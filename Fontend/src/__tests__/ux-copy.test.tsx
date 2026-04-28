@@ -372,11 +372,78 @@ describe('approved UX cleanup copy', () => {
     expect(screen.getByText('Không có upload task phù hợp filter hiện tại.')).toBeTruthy();
   });
 
-  it('only asks for Facebook page target in the new identity form', async () => {
+  it('creates a browser identity without requiring a name', async () => {
+    mockedApiRequest.mockImplementation(async (path, options) => {
+      const url = String(path);
+      if (url.includes('/api/profiles/browser') && options?.method === 'POST') {
+        return { id: 'profile-new' };
+      }
+      if (url.includes('/api/profiles/browser')) return { upload_profiles: [], system_profiles: [] };
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      if (url.includes('/api/render-profiles')) return { profiles: [] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      return {};
+    });
+
     renderWithRouter(<BrowserIdentitiesPage />, '/browser-identities');
 
     await waitFor(() => expect(screen.getByText('New Browser Identity')).toBeTruthy());
-    expect(screen.queryByLabelText('Page Target')).not.toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Create Identity/i }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/api/profiles/browser',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.objectContaining({
+            platform: 'youtube',
+            type: 'upload',
+          }),
+        })
+      );
+    });
+    expect(screen.queryByLabelText('Name')).not.toBeTruthy();
+  });
+
+  it('creates a TikTok browser identity without requiring sessionid', async () => {
+    mockedApiRequest.mockImplementation(async (path, options) => {
+      const url = String(path);
+      if (url.includes('/api/profiles/browser') && options?.method === 'POST') {
+        return { id: 'tiktok-new' };
+      }
+      if (url.includes('/api/profiles/browser')) return { upload_profiles: [], system_profiles: [] };
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      if (url.includes('/api/render-profiles')) return { profiles: [] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      return {};
+    });
+
+    renderWithRouter(<BrowserIdentitiesPage />, '/browser-identities');
+
+    await waitFor(() => expect(screen.getByText('New Browser Identity')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Platform'), { target: { value: 'tiktok' } });
+    expect(screen.queryByLabelText('TikTok sessionid')).not.toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Create Identity/i }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/api/profiles/browser',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.objectContaining({
+            platform: 'tiktok',
+            type: 'upload',
+          }),
+        })
+      );
+    });
+    expect(mockedApiRequest).toHaveBeenCalledWith(
+      '/api/profiles/browser',
+      expect.objectContaining({
+        body: expect.not.objectContaining({ sessionid: expect.anything() }),
+      })
+    );
   });
 
   const mockBrowserIdentityProfile = () => {

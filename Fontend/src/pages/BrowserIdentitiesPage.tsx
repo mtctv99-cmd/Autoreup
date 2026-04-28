@@ -41,7 +41,6 @@ type BrowserProfile = {
 };
 
 type BrowserProfilePayload = {
-  name: string;
   platform: string;
   type: 'upload' | 'system';
   page_target?: string;
@@ -58,7 +57,6 @@ const weekdayOptions = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const defaultScheduleTimes = ['10:00', '18:00'];
 
 const initialBrowserForm: BrowserProfilePayload = {
-  name: '',
   platform: 'youtube',
   type: 'upload',
   page_target: '',
@@ -154,8 +152,11 @@ export const BrowserIdentityListPage: React.FC<{
       const response = await apiRequest<{ id: string }>('/api/profiles/browser', {
         method: 'POST',
         body: {
-          ...browserForm,
-          page_target: browserForm.page_target || null,
+          platform: browserForm.platform,
+          type: browserForm.type,
+          page_target: browserForm.platform === 'facebook' && browserForm.page_target
+            ? browserForm.page_target
+            : null,
         },
       });
       setBrowserForm(initialBrowserForm);
@@ -210,26 +211,16 @@ export const BrowserIdentityListPage: React.FC<{
             <Plus size={16} className="text-primary" />
             <div>
               <h2 className="text-sm font-semibold text-slate-800">New Browser Identity</h2>
-              <p className="text-xs text-slate-500">Tạo profile mới, còn chỉnh sâu sẽ vào trang riêng.</p>
+              <p className="text-xs text-slate-500">Tạo profile trước, mở web đăng nhập, rồi đặt tên trong trang riêng.</p>
             </div>
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Name</label>
-            <input
-              required
-              value={browserForm.name}
-              onChange={(event) =>
-                setBrowserForm((current) => ({ ...current, name: event.target.value }))
-              }
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
-            />
-          </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Platform</label>
+              <label htmlFor="browser-profile-platform" className="mb-1.5 block text-[13px] font-medium text-slate-700">Platform</label>
               <select
+                id="browser-profile-platform"
                 value={browserForm.platform}
                 onChange={(event) =>
                   setBrowserForm((current) => ({
@@ -247,8 +238,9 @@ export const BrowserIdentityListPage: React.FC<{
               </select>
             </div>
             <div>
-              <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Type</label>
+              <label htmlFor="browser-profile-type" className="mb-1.5 block text-[13px] font-medium text-slate-700">Type</label>
               <select
+                id="browser-profile-type"
                 value={browserForm.type}
                 onChange={(event) =>
                   setBrowserForm((current) => ({
@@ -266,8 +258,9 @@ export const BrowserIdentityListPage: React.FC<{
 
           {browserForm.platform === 'facebook' ? (
             <div>
-              <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Page Target</label>
+              <label htmlFor="browser-profile-page-target" className="mb-1.5 block text-[13px] font-medium text-slate-700">Page Target</label>
               <input
+                id="browser-profile-page-target"
                 value={browserForm.page_target}
                 onChange={(event) =>
                   setBrowserForm((current) => ({ ...current, page_target: event.target.value }))
