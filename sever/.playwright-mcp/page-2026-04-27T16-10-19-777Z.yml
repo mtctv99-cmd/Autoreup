@@ -1,0 +1,119 @@
+- generic [ref=e3]:
+  - complementary "Primary navigation" [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - img [ref=e8]
+        - generic [ref=e10]:
+          - generic [ref=e11]: Antigravity
+          - paragraph [ref=e12]: Studio v3.0.0
+      - navigation [ref=e13]:
+        - generic [ref=e14]:
+          - generic [ref=e15]: Operations
+          - generic [ref=e16]:
+            - link "Jobs" [ref=e17] [cursor=pointer]:
+              - /url: /
+              - img [ref=e18]
+              - text: Jobs
+            - link "Playlists" [ref=e23] [cursor=pointer]:
+              - /url: /playlists
+              - img [ref=e24]
+              - text: Playlists
+            - link "Upload Queue" [ref=e26] [cursor=pointer]:
+              - /url: /queue
+              - img [ref=e27]
+              - text: Upload Queue
+        - generic [ref=e30]:
+          - generic [ref=e31]: Configuration
+          - generic [ref=e32]:
+            - link "Browser Identities" [ref=e33] [cursor=pointer]:
+              - /url: /browser-identities
+              - img [ref=e34]
+              - text: Browser Identities
+            - link "Render Studio" [ref=e37] [cursor=pointer]:
+              - /url: /render-studio
+              - img [ref=e38]
+              - text: Render Studio
+            - link "Settings" [ref=e40] [cursor=pointer]:
+              - /url: /settings
+              - img [ref=e41]
+              - text: Settings
+        - generic [ref=e44]:
+          - generic [ref=e45]: Observability
+          - link "Logs" [ref=e47] [cursor=pointer]:
+            - /url: /logs
+            - img [ref=e48]
+            - text: Logs
+  - main [ref=e52]:
+    - generic [ref=e53]:
+      - generic [ref=e54]:
+        - heading "Jobs" [level=1] [ref=e55]
+        - button "Refresh" [ref=e56] [cursor=pointer]:
+          - img [ref=e57]
+          - text: Refresh
+      - generic [ref=e62]:
+        - generic [ref=e63]:
+          - generic [ref=e64]:
+            - heading "System readiness" [level=2] [ref=e65]
+            - paragraph [ref=e66]: Kiểm tra cấu hình tối thiểu trước khi tạo job pipeline.
+          - generic [ref=e67]:
+            - link "Create Browser Identity" [ref=e68] [cursor=pointer]:
+              - /url: /browser-identities
+            - link "Create Render Profile" [ref=e69] [cursor=pointer]:
+              - /url: /render-studio/new
+            - link "Open Worker Settings" [ref=e70] [cursor=pointer]:
+              - /url: /settings
+        - generic [ref=e71]:
+          - generic [ref=e72]:
+            - paragraph [ref=e73]: Render profiles
+            - paragraph [ref=e74]: Missing required profile
+          - generic [ref=e75]:
+            - paragraph [ref=e76]: Upload targets
+            - paragraph [ref=e77]: 0 configured
+          - generic [ref=e78]:
+            - paragraph [ref=e79]: Workers
+            - paragraph [ref=e80]: 0/0 running
+      - generic [ref=e81]:
+        - heading "Create New Job" [level=2] [ref=e83]:
+          - img [ref=e84]
+          - text: Create New Job
+        - generic [ref=e86]:
+          - generic [ref=e87]:
+            - generic [ref=e88]:
+              - generic [ref=e89]:
+                - generic [ref=e90]: Source URL
+                - textbox "Source URL" [ref=e91]:
+                  - /placeholder: Bilibili video/channel/series, YouTube video/playlist...
+              - button "Start Processing Job" [disabled] [ref=e93]:
+                - img [ref=e94]
+                - text: Start Processing Job
+            - generic [ref=e97]:
+              - generic [ref=e98]:
+                - generic [ref=e99]: Type
+                - combobox "Type" [ref=e100]:
+                  - option "Video" [selected]
+                  - option "Playlist"
+                  - option "Short Film"
+              - generic [ref=e101]:
+                - generic [ref=e102]: Render Profile
+                - combobox "Render Profile" [ref=e103]:
+                  - option "Default Profile" [selected]
+              - generic [ref=e104]:
+                - generic [ref=e105]: Voice (TTS)
+                - combobox "Voice (TTS)" [ref=e106]:
+                  - option "Auto (use render profile default)" [selected]
+            - generic [ref=e107]:
+              - checkbox "Upload ngay sau khi xử lý xong Bỏ qua khung giờ upload, upload ngay khi xong." [ref=e108]
+              - generic [ref=e109] [cursor=pointer]:
+                - text: Upload ngay sau khi xử lý xong
+                - generic [ref=e110]: Bỏ qua khung giờ upload, upload ngay khi xong.
+            - generic [ref=e111]:
+              - heading "Worker Status" [level=2] [ref=e113]:
+                - img [ref=e114]
+                - text: Worker Status
+              - generic [ref=e116]: Không có worker nào
+          - generic [ref=e117]:
+            - generic [ref=e118]: Upload Profiles
+            - generic [ref=e119]:
+              - paragraph [ref=e120]: Chọn targets · Facebook thiếu page_target bị khóa
+              - generic [ref=e121]: No upload profiles found. Create them in Browser Identities.
+        - button "Reset Form" [ref=e123] [cursor=pointer]

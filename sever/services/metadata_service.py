@@ -1,0 +1,235 @@
+"""MetadataService — fetch video metadata từ multiple sources.
+
+Tách ra từ metadata_worker.py để tuân thủ constitution:
+- Worker chỉ nhận input, execute (delegate), persist, emit
+- Business logic delegate sang service
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_OUTPUT_DIR = _PROJECT_ROOT / "output"
+_COOKIES_DIR = _PROJECT_ROOT / "data" / "cookies"
+
+
+class MetadataResult:
+    """Kết quả fetch metadata."""
+
+    def __init__(
+        self,
+        title: str,
+        video_id: str,
+        webpage_url: str,
+        duration: int,
+        description: str,
+        uploader: str,
+        thumbnail: str,
+        error: Optional[str] = None,
+    ):
+        self.title = title
+        self.video_id = video_id
+        self.webpage_url = webpage_url
+        self.duration = duration
+        self.description = description
+        self.uploader = uploader
+        self.thumbnail = thumbnail
+        self.error = error
+
+
+async def fetch_metadata(
+    video_url: str, cookie_path: Optional[str] = None, proxy: Optional[str] = None
+) -> Optional[MetadataResult]:
+    """Fetch metadata qua 3 tầng: Bilibili API → yt-dlp → Browser.
+
+    Args:
+        video_url: URL video cần fetch
+        cookie_path: Path tới cookie file (optional)
+        proxy: Proxy URL (optional)
+
+    Returns:
+        MetadataResult nếu thành công, None nếu thất bại
+    """
+    # Tầng 1: Bilibili API
+    if "bilibili.com" in video_url or "BV" in video_url:
+        result = await _try_bilibili_api(video_url)
+        if result:
+            return result
+
+    # Tầng 2: yt-dlp
+    result = await _try_ytdlp(video_url, cookie_path, proxy)
+    if result:
+        return result
+
+    # Tầng 3: Browser scraper
+    result = await _try_browser_scraper(video_url)
+    if result:
+        return result
+
+    return None
+
+
+async def _try_bilibili_api(video_url: str) -> Optional[MetadataResult]:
+    """Thử Bilibili API."""
+    try:
+        from workers.watcher.bilibili_client import BilibiliAPIService
+
+        bvid = None
+        if "bilibili.com/video/" in video_url:
+            bvid = video_url.split("/video/")[-1].split("/")[0].split("?")[0]
+        else:
+            match = re.search(r"BV[\w]+", video_url)
+            if match:
+                bvid = match.group(0)
+
+        if not bvid:
+            return None
+
+        api_service = BilibiliAPIService(logger=logger)
+        info = await api_service.get_video_info(bvid)
+        if info:
+            logger.info("metadata: Bilibili API success bvid=%s", bvid)
+            return MetadataResult(
+                title=info.get("title", ""),
+                video_id=bvid,
+                webpage_url=video_url,
+                duration=info.get("duration", 0),
+                description=info.get("desc", ""),
+                uploader=info.get("owner", {}).get("name", ""),
+                thumbnail=info.get("pic", ""),
+            )
+    except Exception as exc:
+        logger.warning("metadata: Bilibili API failed: %s", exc)
+    return None
+
+
+async def _try_ytdlp(
+    video_url: str, cookie_path: Optional[str], proxy: Optional[str]
+) -> Optional[MetadataResult]:
+    """Thử yt-dlp."""
+    cmd = ["yt-dlp", "--dump-json", "--no-playlist"]
+    if cookie_path and Path(cookie_path).exists():
+        cmd.extend(["--cookies", cookie_path])
+    if proxy:
+        cmd.extend(["--proxy", proxy])
+    cmd.append(video_url)
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+        if proc.returncode == 0 and stdout:
+            output_str = stdout.decode().strip().split("\n")[0]
+            data = json.loads(output_str)
+            return MetadataResult(
+                title=data.get("title", ""),
+                video_id=data.get("id", ""),
+                webpage_url=video_url,
+                duration=data.get("duration", 0),
+                description=data.get("description", ""),
+                uploader=data.get("uploader", ""),
+                thumbnail=data.get("thumbnail", ""),
+            )
+        logger.warning("metadata: yt-dlp failed rc=%s", proc.returncode)
+    except asyncio.TimeoutError:
+        logger.warning("metadata: yt-dlp timeout")
+    except Exception as exc:
+        logger.warning("metadata: yt-dlp error: %s", exc)
+    return None
+
+
+async def _try_browser_scraper(video_url: str) -> Optional[MetadataResult]:
+    """Thử Browser scraper."""
+    try:
+        from shared.bilibili_scraper import BilibiliScraper
+
+        profile_dir = str(_PROJECT_ROOT / "workers" / "browser_profiles" / "bilibili" / "default")
+        scraper = BilibiliScraper(profile_dir=profile_dir, port=9251)
+        metadata = await asyncio.to_thread(scraper.get_video_metadata, video_url)
+        if metadata and metadata.get("title"):
+            logger.info("metadata: Browser scraper success")
+            return MetadataResult(
+                title=metadata.get("title", ""),
+                video_id=video_url.split("/")[-1].split("?")[0],
+                webpage_url=video_url,
+                duration=0,
+                description=metadata.get("description", ""),
+                uploader=metadata.get("uploader", ""),
+                thumbnail=metadata.get("thumbnail", ""),
+            )
+    except Exception as exc:
+        logger.warning("metadata: Browser scraper failed: %s", exc)
+    return None
+
+
+def resolve_cookie_path(platform: str, profile_name: str) -> Optional[str]:
+    """Tìm cookie file theo platform và profile.
+
+    Args:
+        platform: Platform (bilibili, youtube, etc)
+        profile_name: Profile name
+
+    Returns:
+        Path tới cookie file hoặc None
+    """
+    candidates = [
+        _COOKIES_DIR / f"cookies_{platform}_{profile_name}.txt",
+        _COOKIES_DIR / f"cookies_{platform}.txt",
+        _COOKIES_DIR / f"cookies_{platform}.json",
+    ]
+    for path in candidates:
+        if path.exists():
+            logger.debug("metadata: using cookie file %s", path)
+            return str(path)
+    logger.warning("metadata: no cookie for platform=%s profile=%s", platform, profile_name)
+    return None
+
+
+async def download_thumbnail(thumbnail_url: str, output_dir: str) -> Optional[str]:
+    """Download thumbnail về output_dir/cover.jpg.
+
+    Args:
+        thumbnail_url: URL thumbnail
+        output_dir: Thư mục output
+
+    Returns:
+        Path tới thumbnail hoặc None
+    """
+    if not thumbnail_url:
+        return None
+
+    if thumbnail_url.startswith("//"):
+        thumbnail_url = "https:" + thumbnail_url
+
+    thumbnail_path = str(Path(output_dir) / "cover.jpg")
+    try:
+        import aiohttp
+
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Referer": "https://www.bilibili.com/",
+        }
+        async with aiohttp.ClientSession() as session:
+            async with session.get(
+                thumbnail_url, headers=headers, timeout=aiohttp.ClientTimeout(total=15)
+            ) as resp:
+                if resp.status == 200:
+                    content = await resp.read()
+                    with open(thumbnail_path, "wb") as f:
+                        f.write(content)
+                    logger.info("metadata: thumbnail saved to %s", thumbnail_path)
+                    return thumbnail_path
+    except Exception as exc:
+        logger.warning("metadata: thumbnail download failed: %s", exc)
+    return None

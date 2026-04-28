@@ -1,0 +1,61 @@
+- generic [ref=e3]:
+  - complementary "Primary navigation" [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - img [ref=e8]
+        - generic [ref=e10]:
+          - generic [ref=e11]: Antigravity
+          - paragraph [ref=e12]: Studio v3.0.0
+      - navigation [ref=e13]:
+        - generic [ref=e14]:
+          - generic [ref=e15]: Operations
+          - generic [ref=e16]:
+            - link "Jobs" [ref=e17] [cursor=pointer]:
+              - /url: /
+              - img [ref=e18]
+              - text: Jobs
+            - link "Playlists" [ref=e23] [cursor=pointer]:
+              - /url: /playlists
+              - img [ref=e24]
+              - text: Playlists
+            - link "Upload Queue" [ref=e26] [cursor=pointer]:
+              - /url: /queue
+              - img [ref=e27]
+              - text: Upload Queue
+        - generic [ref=e30]:
+          - generic [ref=e31]: Configuration
+          - generic [ref=e32]:
+            - link "Browser Identities" [ref=e33] [cursor=pointer]:
+              - /url: /browser-identities
+              - img [ref=e34]
+              - text: Browser Identities
+            - link "Render Studio" [ref=e37] [cursor=pointer]:
+              - /url: /render-studio
+              - img [ref=e38]
+              - text: Render Studio
+            - link "Settings" [ref=e40] [cursor=pointer]:
+              - /url: /settings
+              - img [ref=e41]
+              - text: Settings
+        - generic [ref=e44]:
+          - generic [ref=e45]: Observability
+          - link "Logs" [ref=e47] [cursor=pointer]:
+            - /url: /logs
+            - img [ref=e48]
+            - text: Logs
+  - main [ref=e52]:
+    - generic [ref=e53]:
+      - generic [ref=e54]:
+        - generic [ref=e55]:
+          - heading "Render Studio" [level=1] [ref=e56]
+          - paragraph [ref=e57]: Quản lý render profiles và mở editor/review chuyên dụng cho từng profile.
+        - generic [ref=e58]:
+          - button "New Profile" [ref=e59] [cursor=pointer]:
+            - img [ref=e60]
+            - text: New Profile
+          - button "Refresh" [ref=e61] [cursor=pointer]:
+            - img [ref=e62]
+            - text: Refresh
+      - generic [ref=e67]:
+        - img [ref=e68]
+        - text: Loading render profiles...

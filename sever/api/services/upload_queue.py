@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+QUEUE_STATUSES = ("pending", "uploading", "done", "failed", "cancelled")
+
+
+def _manifest_dirs(base_dir: Path) -> list[tuple[str, Path]]:
+    dirs: list[tuple[str, Path]] = []
+    for channel_dir in sorted(base_dir.iterdir() if base_dir.exists() else []):
+        if not channel_dir.is_dir():
+            continue
+        for status in QUEUE_STATUSES:
+            status_dir = channel_dir / status
+            if not status_dir.is_dir():
+                continue
+            for job_dir in sorted(status_dir.iterdir()):
+                if (job_dir / "manifest.json").is_file():
+                    dirs.append((status, job_dir))
+    return dirs
+
+
+def _read_manifest(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def read_upload_queue_entries(base_dir: str | Path = "data/upload_queue") -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for status, job_dir in _manifest_dirs(Path(base_dir)):
+        manifest = _read_manifest(job_dir / "manifest.json")
+        entries.append({**manifest, "queue_status": status, "queue_dir": str(job_dir)})
+    return entries
+
+
+def read_upload_queue_stats(base_dir: str | Path = "data/upload_queue") -> dict[str, dict[str, int]]:
+    totals = {status: 0 for status in QUEUE_STATUSES}
+    for status, _ in _manifest_dirs(Path(base_dir)):
+        totals[status] += 1
+    return {"totals": totals}
+
+
+def find_upload_queue_entry(channel_id: str, job_id: str, base_dir: str | Path = "data/upload_queue") -> dict[str, Any] | None:
+    for entry in read_upload_queue_entries(base_dir):
+        if entry.get("channel_id") == channel_id and entry.get("job_id") == job_id:
+            return entry
+    return None
+
+
+def move_upload_queue_entry(channel_id: str, job_id: str, target_status: str, base_dir: str | Path = "data/upload_queue") -> dict[str, Any]:
+    if target_status not in QUEUE_STATUSES:
+        raise ValueError(f"Unknown upload queue status: {target_status}")
+    entry = find_upload_queue_entry(channel_id, job_id, base_dir)
+    if entry is None:
+        raise FileNotFoundError(f"Upload queue entry not found: {channel_id}/{job_id}")
+    source_dir = Path(str(entry["queue_dir"]))
+    target_dir = Path(base_dir) / channel_id / target_status / source_dir.name
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+    shutil.move(str(source_dir), str(target_dir))
+    return {**entry, "queue_status": target_status, "queue_dir": str(target_dir)}

@@ -1,0 +1,67 @@
+import pytest
+
+from sever.core.contracts import (
+    CHUNK_STAGE_FIELDS,
+    JOB_STAGE_FIELDS,
+    QUEUE_ITEM_SCHEMAS,
+    SEGMENT_STAGE_FIELDS,
+    QueueItemScope,
+)
+from sever.core.queue_consumer import QueueConsumerBase
+from sever.tests.test_blackboard import _FakeRedis
+
+
+def test_stage_fields_are_owned_by_exactly_one_scope() -> None:
+    owned = set(JOB_STAGE_FIELDS) | set(CHUNK_STAGE_FIELDS) | set(SEGMENT_STAGE_FIELDS)
+
+    assert "metadata_state" in JOB_STAGE_FIELDS
+    assert "stt_state" in CHUNK_STAGE_FIELDS
+    assert "segment_render_state" in SEGMENT_STAGE_FIELDS
+    assert len(owned) == len(JOB_STAGE_FIELDS) + len(CHUNK_STAGE_FIELDS) + len(SEGMENT_STAGE_FIELDS)
+
+
+def test_queue_item_schemas_are_declared_for_priority_stages() -> None:
+    assert QUEUE_ITEM_SCHEMAS["audio_chunk"].scope is QueueItemScope.JOB
+    assert QUEUE_ITEM_SCHEMAS["stt"].scope is QueueItemScope.CHUNK
+    assert QUEUE_ITEM_SCHEMAS["video_clip"].scope is QueueItemScope.CHUNK
+    assert QUEUE_ITEM_SCHEMAS["segment_render"].scope is QueueItemScope.SEGMENT
+
+
+def test_validate_queue_item_rejects_missing_required_fields() -> None:
+    from sever.core.contracts import validate_queue_item
+
+    try:
+        validate_queue_item("stt", {"job_id": "job-1", "item_id": "job-1:chunk:0"})
+    except ValueError as exc:
+        assert "chunk_index" in str(exc)
+    else:
+        raise AssertionError("validate_queue_item should reject missing chunk_index")
+
+
+@pytest.mark.asyncio
+async def test_queue_consumer_enqueue_validates_stage_queue_payload() -> None:
+    redis = _FakeRedis()
+    consumer = QueueConsumerBase(redis)
+
+    with pytest.raises(ValueError):
+        await consumer.enqueue("queue:stt", {"job_id": "job-1", "item_id": "job-1:chunk:0"})
+
+
+@pytest.mark.asyncio
+async def test_queue_consumer_nack_validates_stage_queue_payload() -> None:
+    redis = _FakeRedis()
+    consumer = QueueConsumerBase(redis)
+
+    with pytest.raises(ValueError):
+        await consumer.nack({"job_id": "job-1", "item_id": "job-1:chunk:0"}, "queue:stt")
+
+
+@pytest.mark.asyncio
+async def test_queue_consumer_preserves_non_stage_queue_behavior() -> None:
+    redis = _FakeRedis()
+    consumer = QueueConsumerBase(redis)
+
+    await consumer.enqueue("custom:dead_letter", {"anything": "goes"})
+
+    queued = await redis.lrange("custom:dead_letter", 0, -1)
+    assert queued == [b'{"anything": "goes"}']

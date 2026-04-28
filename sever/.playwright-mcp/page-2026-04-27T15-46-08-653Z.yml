@@ -1,0 +1,115 @@
+- generic [ref=e3]:
+  - complementary "Primary navigation" [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - img [ref=e8]
+        - generic [ref=e10]:
+          - generic [ref=e11]: Antigravity
+          - paragraph [ref=e12]: Studio v3.0.0
+      - navigation [ref=e13]:
+        - generic [ref=e14]:
+          - generic [ref=e15]: Operations
+          - generic [ref=e16]:
+            - link "Jobs" [ref=e17] [cursor=pointer]:
+              - /url: /
+              - img [ref=e18]
+              - text: Jobs
+            - link "Playlists" [ref=e23] [cursor=pointer]:
+              - /url: /playlists
+              - img [ref=e24]
+              - text: Playlists
+            - link "Upload Queue" [ref=e26] [cursor=pointer]:
+              - /url: /queue
+              - img [ref=e27]
+              - text: Upload Queue
+        - generic [ref=e30]:
+          - generic [ref=e31]: Configuration
+          - generic [ref=e32]:
+            - link "Browser Identities" [ref=e33] [cursor=pointer]:
+              - /url: /browser-identities
+              - img [ref=e34]
+              - text: Browser Identities
+            - link "Render Studio" [ref=e37] [cursor=pointer]:
+              - /url: /render-studio
+              - img [ref=e38]
+              - text: Render Studio
+            - link "Settings" [ref=e40] [cursor=pointer]:
+              - /url: /settings
+              - img [ref=e41]
+              - text: Settings
+        - generic [ref=e44]:
+          - generic [ref=e45]: Observability
+          - link "Logs" [ref=e47] [cursor=pointer]:
+            - /url: /logs
+            - img [ref=e48]
+            - text: Logs
+  - main [ref=e52]:
+    - generic [ref=e53]:
+      - generic [ref=e54]:
+        - generic [ref=e55]:
+          - heading "Browser Identities" [level=1] [ref=e56]
+          - paragraph [ref=e57]: Quản lý tài khoản upload/system, schedule và publishing target. Chọn một profile để mở màn hình cấu hình riêng.
+        - button "Refresh" [active] [ref=e58] [cursor=pointer]:
+          - img [ref=e59]
+          - text: Refresh
+      - generic [ref=e64]:
+        - generic [ref=e65]:
+          - generic [ref=e66]:
+            - img [ref=e67]
+            - generic [ref=e68]:
+              - heading "New Browser Identity" [level=2] [ref=e69]
+              - paragraph [ref=e70]: Tạo profile mới, còn chỉnh sâu sẽ vào trang riêng.
+          - generic [ref=e71]:
+            - generic [ref=e72]: Name
+            - textbox [ref=e73]
+          - generic [ref=e74]:
+            - generic [ref=e75]:
+              - generic [ref=e76]: Platform
+              - combobox [ref=e77]:
+                - option "YouTube" [selected]
+                - option "TikTok"
+                - option "Facebook"
+                - option "Bilibili"
+            - generic [ref=e78]:
+              - generic [ref=e79]: Type
+              - combobox [ref=e80]:
+                - option "Upload" [selected]
+                - option "System"
+          - button "Create Identity" [ref=e81] [cursor=pointer]:
+            - img [ref=e82]
+            - text: Create Identity
+        - generic [ref=e85]:
+          - generic [ref=e86]:
+            - generic [ref=e87]:
+              - paragraph [ref=e88]: Total
+              - paragraph [ref=e89]: "0"
+            - generic [ref=e90]:
+              - paragraph [ref=e91]: Upload
+              - paragraph [ref=e92]: "0"
+            - generic [ref=e93]:
+              - paragraph [ref=e94]: System
+              - paragraph [ref=e95]: "0"
+            - generic [ref=e96]:
+              - paragraph [ref=e97]: Healthy
+              - paragraph [ref=e98]: "0"
+          - generic [ref=e99]:
+            - generic [ref=e100]:
+              - generic [ref=e101]:
+                - img [ref=e103]
+                - generic [ref=e109]:
+                  - heading "Bilibili Login" [level=2] [ref=e110]
+                  - paragraph [ref=e111]: Quét QR hoặc import cookies để đăng nhập Bilibili cho tất cả workers.
+              - generic [ref=e112]:
+                - button "Refresh" [ref=e113] [cursor=pointer]:
+                  - img [ref=e114]
+                  - text: Refresh
+                - button "Import" [ref=e119] [cursor=pointer]:
+                  - img [ref=e120]
+                  - text: Import
+            - generic [ref=e125]: Chưa có profile Bilibili. Quét QR bên dưới để đăng nhập.
+            - button "Đăng nhập bằng QR Code" [ref=e127] [cursor=pointer]:
+              - img [ref=e128]
+              - text: Đăng nhập bằng QR Code
+          - generic [ref=e136]:
+            - heading "Upload Profiles" [level=3] [ref=e137]
+            - generic [ref=e138]: "0"

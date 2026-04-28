@@ -1,0 +1,188 @@
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import HTTPException
+
+from sever.config.activation import (
+    ConfigActivationRecord,
+    activate_config,
+    get_active_config,
+    get_config_history,
+    rollback_config,
+)
+from sever.config.runtime_settings import ConfigClass, get_runtime_settings
+from sever.config.schemas import frontend_editable_settings, validate_business_settings
+from sever.data.db import RenderProfilesDB, SettingsDB
+
+
+def _record_payload(record: ConfigActivationRecord) -> dict[str, Any]:
+    return {
+        "version_id": record.version_id,
+        "activated_at": record.activated_at,
+        "config_class": record.config_class,
+        "source": record.source,
+        "schema_version": record.schema_version,
+        "checksum": record.checksum,
+        "actor": record.actor,
+        "reason": record.reason,
+    }
+
+
+def settings_payload_from_snapshot(snapshot: dict[str, Any], *, version: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "settings": frontend_editable_settings(snapshot).to_dict(),
+        "version": version,
+    }
+
+
+def _sqlite_settings_overlay() -> dict[str, Any]:
+    shared_tier_configs = SettingsDB.get("shared_tier_configs") or []
+    worker_overrides = SettingsDB.get("worker_profile_overrides") or {}
+    pipeline_output = SettingsDB.get("pipeline_output") or {}
+    publish_channels = SettingsDB.get("publish_channels") or {}
+    render_profiles = {
+        str(profile["id"]): {
+            "name": profile["name"],
+            "enabled": profile.get("enabled", True),
+            "config": profile.get("config") or {},
+        }
+        for profile in RenderProfilesDB.list()
+    }
+    return {
+        "workers": {
+            "SHARED_TIER_CONFIGS": shared_tier_configs,
+            "METADATA_TIER_CONFIGS": shared_tier_configs,
+            "TRANSLATE_TIER_CONFIGS": shared_tier_configs,
+        },
+        "shared_tier_configs": shared_tier_configs,
+        "metadata_tier_configs": shared_tier_configs,
+        "translate_tier_configs": shared_tier_configs,
+        "watcher_bilibili_profile": worker_overrides.get("watcher_bilibili_profile", ""),
+        "metadata_bilibili_profile": worker_overrides.get("metadata_bilibili_profile", ""),
+        "downloader_bilibili_profile": worker_overrides.get("downloader_bilibili_profile", ""),
+        "keep_job_output_artifacts": bool(pipeline_output.get("keep_job_output_artifacts", False)),
+        "render_profiles": render_profiles,
+        "publish": {"channels": publish_channels},
+    }
+
+
+def _compose_settings_snapshot(base: dict[str, Any]) -> dict[str, Any]:
+    composed = dict(base)
+    composed.update(_sqlite_settings_overlay())
+    return composed
+
+
+async def build_current_settings_payload() -> dict[str, Any]:
+    settings = _compose_settings_snapshot(await get_runtime_settings())
+    history = get_config_history(ConfigClass.BUSINESS_PROFILE, limit=1)
+    version = _record_payload(history[0]) if history else None
+    return {
+        "settings": frontend_editable_settings(settings).to_dict(),
+        "version": version,
+    }
+
+
+def build_settings_schema_payload() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "sections": ["workers", "profiles", "render_profiles", "publish"],
+        "editable_sections": ["workers", "profiles", "render_profiles", "publish"],
+        "secret_mask": "********",
+    }
+
+
+def validate_settings_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
+    validate_business_settings(snapshot, source="api")
+    return {"valid": True, "errors": []}
+
+
+def build_validation_error(exc: ValueError) -> HTTPException:
+    return HTTPException(status_code=400, detail=str(exc))
+
+
+def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: str) -> dict[str, Any]:
+    workers = snapshot.get("workers") if isinstance(snapshot.get("workers"), dict) else {}
+    if "shared_tier_configs" in snapshot or "SHARED_TIER_CONFIGS" in workers:
+        SettingsDB.set("shared_tier_configs", snapshot.get("shared_tier_configs") or workers.get("SHARED_TIER_CONFIGS") or [])
+    if any(
+        key in snapshot
+        for key in (
+            "watcher_bilibili_profile",
+            "metadata_bilibili_profile",
+            "downloader_bilibili_profile",
+        )
+    ):
+        SettingsDB.set(
+            "worker_profile_overrides",
+            {
+                "watcher_bilibili_profile": str(snapshot.get("watcher_bilibili_profile") or ""),
+                "metadata_bilibili_profile": str(snapshot.get("metadata_bilibili_profile") or ""),
+                "downloader_bilibili_profile": str(snapshot.get("downloader_bilibili_profile") or ""),
+            },
+        )
+    if "keep_job_output_artifacts" in snapshot:
+        SettingsDB.set(
+            "pipeline_output",
+            {"keep_job_output_artifacts": bool(snapshot.get("keep_job_output_artifacts"))},
+        )
+    publish = snapshot.get("publish") if isinstance(snapshot.get("publish"), dict) else None
+    if publish and isinstance(publish.get("channels"), dict):
+        SettingsDB.set("publish_channels", publish["channels"])
+
+    if "profiles" in snapshot or "render_profiles" in snapshot:
+        record = activate_config(
+            ConfigClass.BUSINESS_PROFILE,
+            snapshot,
+            source="api:settings",
+            actor=actor,
+            reason=reason,
+        )
+        return settings_payload_from_snapshot(
+            _compose_settings_snapshot(record.snapshot),
+            version=_record_payload(record),
+        )
+
+    composed = _compose_settings_snapshot({})
+    return settings_payload_from_snapshot(composed, version={"actor": actor, "reason": reason})
+
+
+def build_settings_history_payload(limit: int = 10) -> dict[str, Any]:
+    records = get_config_history(ConfigClass.BUSINESS_PROFILE, limit=limit)
+    return {
+        "items": [
+            {
+                **_record_payload(record),
+                "settings": frontend_editable_settings(record.snapshot).to_dict(),
+            }
+            for record in records
+        ],
+        "limit": limit,
+    }
+
+
+def rollback_settings_payload(target_version_id: str | None = None) -> dict[str, Any]:
+    target = rollback_config(ConfigClass.BUSINESS_PROFILE, target_version_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="No settings version available for rollback")
+    latest = get_config_history(ConfigClass.BUSINESS_PROFILE, limit=1)
+    latest_record = latest[0] if latest else target
+    active = get_active_config(ConfigClass.BUSINESS_PROFILE) or latest_record.snapshot or target.snapshot
+    return settings_payload_from_snapshot(active, version=_record_payload(latest_record))
+
+
+def settings_payload_response_from_payload(model: type[Any], payload: dict[str, Any]) -> Any:
+    return model(**payload)
+
+
+__all__ = [
+    "activate_settings_payload",
+    "build_current_settings_payload",
+    "build_settings_history_payload",
+    "build_settings_schema_payload",
+    "build_validation_error",
+    "rollback_settings_payload",
+    "settings_payload_from_snapshot",
+    "settings_payload_response_from_payload",
+    "validate_settings_payload",
+]

@@ -1,0 +1,101 @@
+- generic [ref=e3]:
+  - button "Close navigation menu"
+  - complementary "Primary navigation" [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - img [ref=e8]
+        - generic [ref=e10]:
+          - heading "Antigravity" [level=1] [ref=e11]
+          - paragraph [ref=e12]: Studio v3.0.0
+        - button "Close navigation menu" [ref=e13] [cursor=pointer]:
+          - img [ref=e14]
+      - navigation [ref=e17]:
+        - generic [ref=e18]:
+          - generic [ref=e19]: Operations
+          - generic [ref=e20]:
+            - link "Jobs" [ref=e21] [cursor=pointer]:
+              - /url: /
+              - img [ref=e22]
+              - text: Jobs
+            - link "Upload Queue" [ref=e27] [cursor=pointer]:
+              - /url: /queue
+              - img [ref=e28]
+              - text: Upload Queue
+            - link "Playlists" [ref=e31] [cursor=pointer]:
+              - /url: /playlists
+              - img [ref=e32]
+              - text: Playlists
+        - generic [ref=e34]:
+          - generic [ref=e35]: System
+          - generic [ref=e36]:
+            - link "Settings" [ref=e37] [cursor=pointer]:
+              - /url: /settings
+              - img [ref=e38]
+              - text: Settings
+            - link "Logs" [ref=e41] [cursor=pointer]:
+              - /url: /logs
+              - img [ref=e42]
+              - text: Logs
+    - generic [ref=e45]:
+      - button "Start" [ref=e46] [cursor=pointer]:
+        - img [ref=e47]
+        - text: Start
+      - button "Restart" [ref=e49] [cursor=pointer]: Restart
+      - button "Stop" [ref=e54] [cursor=pointer]:
+        - img [ref=e55]
+        - text: Stop
+  - generic [ref=e59]:
+    - button "Open navigation menu" [ref=e60] [cursor=pointer]:
+      - img [ref=e61]
+    - main [ref=e62]:
+      - generic [ref=e63]:
+        - generic [ref=e64]:
+          - heading "Jobs" [level=1] [ref=e65]
+          - button "Refresh" [ref=e66] [cursor=pointer]:
+            - img [ref=e67]
+            - text: Refresh
+        - generic [ref=e72]:
+          - heading "Create New Job" [level=2] [ref=e74]:
+            - img [ref=e75]
+            - text: Create New Job
+          - generic [ref=e77]:
+            - generic [ref=e78]:
+              - generic [ref=e79]:
+                - generic [ref=e80]:
+                  - generic [ref=e81]: Source URL
+                  - textbox "Source URL" [ref=e82]:
+                    - /placeholder: Bilibili video/channel/series, YouTube video/playlist...
+                - button "Start Processing Job" [ref=e84] [cursor=pointer]:
+                  - img [ref=e85]
+                  - text: Start Processing Job
+              - generic [ref=e88]:
+                - generic [ref=e89]:
+                  - generic [ref=e90]: Type
+                  - combobox "Type" [ref=e91]:
+                    - option "Video" [selected]
+                    - option "Playlist"
+                    - option "Short Film"
+                - generic [ref=e92]:
+                  - generic [ref=e93]: Render Profile
+                  - combobox "Render Profile" [ref=e94]:
+                    - option "Default Profile" [selected]
+                - generic [ref=e95]:
+                  - generic [ref=e96]: Voice (TTS)
+                  - combobox "Voice (TTS)" [ref=e97]:
+                    - option "Auto (use render profile default)" [selected]
+              - generic [ref=e98]:
+                - checkbox "Upload ngay sau khi xử lý xong Bỏ qua khung giờ upload, upload ngay khi xong." [ref=e99]
+                - generic [ref=e100] [cursor=pointer]:
+                  - text: Upload ngay sau khi xử lý xong
+                  - generic [ref=e101]: Bỏ qua khung giờ upload, upload ngay khi xong.
+              - generic [ref=e102]:
+                - heading "Worker Status" [level=2] [ref=e104]:
+                  - img [ref=e105]
+                  - text: Worker Status
+                - generic [ref=e107]: Không có worker nào
+            - generic [ref=e108]:
+              - generic [ref=e109]: Upload Profiles
+              - generic [ref=e110]:
+                - paragraph [ref=e111]: Chọn targets · Facebook thiếu page_target bị khóa
+                - generic [ref=e112]: No upload profiles found. Create them in Browser Identities.
+          - button "Reset Form" [ref=e114] [cursor=pointer]

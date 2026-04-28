@@ -1,0 +1,67 @@
+- generic [ref=e3]:
+  - complementary "Primary navigation" [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - img [ref=e8]
+        - generic [ref=e10]:
+          - heading "Antigravity" [level=1] [ref=e11]
+          - paragraph [ref=e12]: Studio v3.0.0
+      - navigation [ref=e13]:
+        - generic [ref=e14]:
+          - generic [ref=e15]: Operations
+          - generic [ref=e16]:
+            - link "Jobs" [ref=e17] [cursor=pointer]:
+              - /url: /
+              - img [ref=e18]
+              - text: Jobs
+            - link "Upload Queue" [ref=e23] [cursor=pointer]:
+              - /url: /queue
+              - img [ref=e24]
+              - text: Upload Queue
+            - link "Playlists" [ref=e27] [cursor=pointer]:
+              - /url: /playlists
+              - img [ref=e28]
+              - text: Playlists
+        - generic [ref=e30]:
+          - generic [ref=e31]: System
+          - generic [ref=e32]:
+            - link "Settings" [ref=e33] [cursor=pointer]:
+              - /url: /settings
+              - img [ref=e34]
+              - text: Settings
+            - link "Logs" [ref=e37] [cursor=pointer]:
+              - /url: /logs
+              - img [ref=e38]
+              - text: Logs
+    - generic [ref=e41]:
+      - button "Start" [ref=e42] [cursor=pointer]:
+        - img [ref=e43]
+        - text: Start
+      - button "Restart" [ref=e45] [cursor=pointer]: Restart
+      - button "Stop" [ref=e50] [cursor=pointer]:
+        - img [ref=e51]
+        - text: Stop
+  - main [ref=e56]:
+    - generic [ref=e57]:
+      - generic [ref=e58]:
+        - generic [ref=e59]:
+          - generic [ref=e60]:
+            - heading "Settings" [level=1] [ref=e61]
+            - paragraph [ref=e62]: "Chỉ giữ phần quản trị hệ thống chung: worker runtime controls và shared tier fallback. Metadata và translate giờ dùng chung một chain để dễ kiểm soát hơn, đặc biệt khi dùng ProxyAPI."
+          - generic [ref=e63]:
+            - generic [ref=e64]:
+              - generic [ref=e65] [cursor=pointer]:
+                - checkbox "Tự làm mới 8s" [checked] [ref=e66]
+                - text: Tự làm mới 8s
+              - generic [ref=e67]: Chưa đồng bộ
+            - button "Refresh" [ref=e68] [cursor=pointer]:
+              - img [ref=e69]
+              - text: Refresh
+        - generic [ref=e74]:
+          - button "Workers" [ref=e75] [cursor=pointer]
+          - button "Tiers" [ref=e76] [cursor=pointer]
+          - button "Render Studio" [ref=e77] [cursor=pointer]
+          - button "Browser Identities" [ref=e78] [cursor=pointer]
+      - generic [ref=e79]:
+        - img [ref=e80]
+        - text: Loading settings data...

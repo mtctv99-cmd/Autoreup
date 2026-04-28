@@ -1,0 +1,133 @@
+- generic [ref=e3]:
+  - button "Close navigation menu"
+  - complementary "Primary navigation" [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - img [ref=e8]
+        - generic [ref=e10]:
+          - heading "Antigravity" [level=1] [ref=e11]
+          - paragraph [ref=e12]: Studio v3.0.0
+        - button "Close navigation menu" [ref=e13] [cursor=pointer]:
+          - img [ref=e14]
+      - navigation [ref=e17]:
+        - generic [ref=e18]:
+          - generic [ref=e19]: Operations
+          - generic [ref=e20]:
+            - link "Jobs" [ref=e21] [cursor=pointer]:
+              - /url: /
+              - img [ref=e22]
+              - text: Jobs
+            - link "Upload Queue" [ref=e27] [cursor=pointer]:
+              - /url: /queue
+              - img [ref=e28]
+              - text: Upload Queue
+            - link "Playlists" [ref=e31] [cursor=pointer]:
+              - /url: /playlists
+              - img [ref=e32]
+              - text: Playlists
+        - generic [ref=e34]:
+          - generic [ref=e35]: Studio
+          - generic [ref=e36]:
+            - link "Browser Identities" [ref=e37] [cursor=pointer]:
+              - /url: /browser-identities
+              - img [ref=e38]
+              - text: Browser Identities
+            - link "Render Studio" [ref=e41] [cursor=pointer]:
+              - /url: /render-studio
+              - img [ref=e42]
+              - text: Render Studio
+        - generic [ref=e45]:
+          - generic [ref=e46]: System
+          - generic [ref=e47]:
+            - link "Settings" [ref=e48] [cursor=pointer]:
+              - /url: /settings
+              - img [ref=e49]
+              - text: Settings
+            - link "Logs" [ref=e52] [cursor=pointer]:
+              - /url: /logs
+              - img [ref=e53]
+              - text: Logs
+    - generic [ref=e56]:
+      - button "Start" [ref=e57] [cursor=pointer]:
+        - img [ref=e58]
+        - text: Start
+      - button "Restart" [ref=e60] [cursor=pointer]: Restart
+      - button "Stop" [ref=e65] [cursor=pointer]:
+        - img [ref=e66]
+        - text: Stop
+  - generic [ref=e70]:
+    - button "Open navigation menu" [ref=e71] [cursor=pointer]:
+      - img [ref=e72]
+    - main [ref=e73]:
+      - generic [ref=e74]:
+        - generic [ref=e75]:
+          - heading "Dashboard" [level=1] [ref=e76]
+          - button "Refresh" [ref=e77] [cursor=pointer]:
+            - img [ref=e78]
+            - text: Refresh
+        - generic [ref=e83]:
+          - generic [ref=e84]:
+            - img [ref=e86]
+            - generic [ref=e91]:
+              - paragraph [ref=e92]: Total
+              - paragraph [ref=e93]: ...
+          - generic [ref=e94]:
+            - img [ref=e96]
+            - generic [ref=e98]:
+              - paragraph [ref=e99]: Running
+              - paragraph [ref=e100]: ...
+          - generic [ref=e101]:
+            - img [ref=e103]
+            - generic [ref=e106]:
+              - paragraph [ref=e107]: Completed
+              - paragraph [ref=e108]: ...
+          - generic [ref=e109]:
+            - img [ref=e111]
+            - generic [ref=e115]:
+              - paragraph [ref=e116]: Failed
+              - paragraph [ref=e117]: ...
+        - generic [ref=e118]:
+          - generic [ref=e119]:
+            - heading "Create New Job" [level=2] [ref=e121]:
+              - img [ref=e122]
+              - text: Create New Job
+            - generic [ref=e123]:
+              - generic [ref=e124]:
+                - generic [ref=e125]:
+                  - generic [ref=e126]: Source URL
+                  - textbox "Source URL" [ref=e127]:
+                    - /placeholder: Bilibili video/channel/series, YouTube video/playlist...
+                - button "Start Processing Job" [ref=e129] [cursor=pointer]:
+                  - img [ref=e130]
+                  - text: Start Processing Job
+              - generic [ref=e133]:
+                - generic [ref=e134]:
+                  - generic [ref=e135]: Type
+                  - combobox "Type" [ref=e136]:
+                    - option "Video" [selected]
+                    - option "Playlist"
+                    - option "Short Film"
+                - generic [ref=e137]:
+                  - generic [ref=e138]: Render Profile
+                  - combobox "Render Profile" [ref=e139]:
+                    - option "Default Profile" [selected]
+                - generic [ref=e140]:
+                  - generic [ref=e141]: Voice (TTS)
+                  - combobox "Voice (TTS)" [ref=e142]:
+                    - option "Auto (use render profile default)" [selected]
+              - generic [ref=e143]:
+                - checkbox "Upload ngay sau khi xử lý xong Bỏ qua khung giờ upload đã thiết lập, upload ngay khi video hoàn thành" [ref=e144]
+                - generic [ref=e145] [cursor=pointer]:
+                  - text: Upload ngay sau khi xử lý xong
+                  - paragraph [ref=e146]: Bỏ qua khung giờ upload đã thiết lập, upload ngay khi video hoàn thành
+              - generic [ref=e147]:
+                - generic [ref=e148]: Upload Profiles
+                - generic [ref=e149]:
+                  - paragraph [ref=e150]: "Chọn các upload targets cần dùng cho job này. Profile Facebook thiếu `page_target` sẽ bị khóa."
+                  - generic [ref=e151]: No upload profiles found. Create them in Browser Identities.
+            - button "Reset Form" [ref=e153] [cursor=pointer]
+          - generic [ref=e154]:
+            - heading "Worker Status" [level=2] [ref=e156]:
+              - img [ref=e157]
+              - text: Worker Status
+            - generic [ref=e159]: Không có worker nào

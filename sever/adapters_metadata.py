@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass(frozen=True)
+class MetadataResult:
+    original_title: str
+    translated_title: str
+    output_dir: str
+    duration: int
+    thumbnail_path: str | None
+    raw_metadata: dict[str, Any]
+
+
+class MetadataAdapter:
+    """Intended adapter for metadata fetch, title translation, and output preparation."""
+
+    async def prepare_metadata(self, stage_input: Any) -> MetadataResult:
+        from sever.services.metadata_service import (
+            download_thumbnail,
+            fetch_metadata,
+            resolve_cookie_path,
+        )
+        from sever.services.translation_service import translate_title
+
+        cookie_path = stage_input.cookie_path
+        if not cookie_path and stage_input.profile_id:
+            from sever.services.bilibili_service import BilibiliService
+            from sever.data.db import BilibiliAccountDB
+            
+            account = BilibiliAccountDB.get(int(stage_input.profile_id))
+            if account:
+                cookie_path = BilibiliService().get_cookie_path(account)
+
+        if not cookie_path:
+            cookie_path = resolve_cookie_path(
+                stage_input.platform,
+                stage_input.profile_name,
+            )
+            
+        metadata = await fetch_metadata(stage_input.video_url, cookie_path)
+        if not metadata:
+            raise RuntimeError(f"Failed to fetch metadata for job {stage_input.job_id}")
+        if metadata.error:
+            raise RuntimeError(f"Video blocked/restricted for job {stage_input.job_id}")
+
+        original_title = metadata.title or f"video_{stage_input.job_id}"
+        translated_title = await translate_title(original_title)
+        safe_title = self._safe_output_title(
+            translated_title,
+            fallback=f"video_{metadata.video_id or stage_input.job_id}",
+        )
+        output_dir = str(_PROJECT_ROOT / "output" / safe_title)
+        os.makedirs(output_dir, exist_ok=True)
+        thumbnail_path = await download_thumbnail(metadata.thumbnail, output_dir)
+        return MetadataResult(
+            original_title=original_title,
+            translated_title=translated_title,
+            output_dir=output_dir,
+            duration=metadata.duration,
+            thumbnail_path=thumbnail_path,
+            raw_metadata={
+                "id": metadata.video_id,
+                "description": metadata.description,
+                "uploader": metadata.uploader,
+                "webpage_url": metadata.webpage_url,
+            },
+        )
+
+    def _safe_output_title(self, title: str, *, fallback: str) -> str:
+        safe_title = re.sub(r'[<>:"/\\|?*]', "-", title)
+        safe_title = re.sub(r"\s+", " ", safe_title).strip()[:100].strip("- .")
+        return safe_title or fallback

@@ -1,0 +1,25 @@
+.worktrees
+.worktrees/
+.env
+.env.*
+!.env.example
+.pytest_cache/
+__pycache__/
+node_modules/
+dist/
+
+# Runtime/local state
+.claude/settings.local.json
+scratch/
+data/browser_profiles/
+data/config/runtime_settings_activation*.json
+data/config/config_active.json
+data/config/config_history.json
+.remember/logs/
+.remember/tmp/
+*.log
+*.pid
+*.pyc
+*.db
+*.sqlite
+*.sqlite3

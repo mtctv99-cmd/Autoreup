@@ -1,0 +1,442 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+class ResizeObserverMock {
+  observe = vi.fn();
+  disconnect = vi.fn();
+}
+
+globalThis.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
+
+import { Sidebar } from '../components/layout/Sidebar';
+import { DashboardPage } from '../pages/DashboardPage';
+import { PlaylistsPage } from '../pages/PlaylistsPage';
+import { RenderStudioEditorPage, RenderStudioListPage } from '../pages/RenderStudioPage';
+import { UploadQueuePage } from '../pages/UploadQueuePage';
+import { BrowserIdentitiesPage } from '../pages/BrowserIdentitiesPage';
+import { LogsPage } from '../pages/LogsPage';
+import { SettingsPage } from '../pages/SettingsPage';
+import App from '../App';
+import { apiRequest } from '../lib/api';
+import { QueryProvider } from '../lib/query';
+
+vi.mock('../lib/api', async () => {
+  const actual = await vi.importActual<typeof import('../lib/api')>('../lib/api');
+  return {
+    ...actual,
+    apiRequest: vi.fn(),
+    getLogs: vi.fn().mockResolvedValue([]),
+    clearLogs: vi.fn().mockResolvedValue({ deleted_keys: 0 }),
+    searchLogs: vi.fn().mockResolvedValue([]),
+    getJobLogs: vi.fn().mockResolvedValue([]),
+  };
+});
+
+const mockedApiRequest = vi.mocked(apiRequest);
+
+function renderWithRouter(ui: React.ReactElement, route = '/') {
+  return render(
+    <QueryProvider>
+      <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
+    </QueryProvider>
+  );
+}
+
+function renderAppAt(route: string) {
+  window.history.pushState({}, '', route);
+  return render(
+    <QueryProvider>
+      <App />
+    </QueryProvider>
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockedApiRequest.mockImplementation(async (path) => {
+    const url = String(path);
+    if (url.includes('/api/v2/workers')) return { workers: [] };
+    if (url.includes('/api/render-profiles')) return { profiles: [] };
+    if (url.includes('/api/profiles/voices')) return { voices: [] };
+    if (url.includes('/api/profiles/browser')) return { upload_profiles: [], system_profiles: [] };
+    if (url.includes('/api/v2/playlists')) return { playlists: [], videos: [] };
+    if (url.includes('/api/upload-queue/stats')) return { totals: {} };
+    if (url.includes('/api/upload-queue/entries')) return { entries: [] };
+    if (url.includes('/api/v2/jobs')) return { items: [] };
+    return {};
+  });
+});
+
+describe('approved UX cleanup copy', () => {
+  it('keeps destructive backend controls out of the sidebar and groups navigation by workflow', () => {
+    renderWithRouter(<Sidebar isOpen onClose={() => undefined} />);
+
+    expect(screen.getByText('Operations')).toBeTruthy();
+    expect(screen.getByText('Configuration')).toBeTruthy();
+    expect(screen.getByText('Observability')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Browser Identities' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Render Studio' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /start/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /restart/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /stop/i })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Antigravity' })).toBeNull();
+  });
+
+  it('shows dashboard readiness and blocks job creation until a render profile exists', async () => {
+    renderWithRouter(<DashboardPage />);
+
+    await waitFor(() => expect(screen.getByText('System readiness')).toBeTruthy());
+    expect(screen.getByText('Create Render Profile')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /start processing job/i })).toHaveProperty('disabled', true);
+  });
+
+  it('shows API v2 workers immediately in the dashboard worker panel', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/v2/workers')) {
+        return {
+          items: [
+            {
+              name: 'translate',
+              desired_state: 'running',
+              actual_scale: 3,
+              desired_scale: 3,
+              queue_size: 2,
+              processed: 8,
+              instances: [
+                { worker_key: 'worker:translate-1', runtime_status: 'busy' },
+                { worker_key: 'worker:translate-2', runtime_status: 'idle' },
+                { worker_key: 'worker:translate-3', runtime_status: 'idle' },
+              ],
+            },
+            {
+              name: 'tts',
+              desired_state: 'running',
+              actual_scale: 3,
+              desired_scale: 3,
+              queue_size: 0,
+              processed: 4,
+              instances: [
+                { worker_key: 'worker:tts-1', runtime_status: 'idle' },
+                { worker_key: 'worker:tts-2', runtime_status: 'idle' },
+                { worker_key: 'worker:tts-3', runtime_status: 'idle' },
+              ],
+            },
+          ],
+        };
+      }
+      if (url.includes('/api/render-profiles')) return { profiles: [{ id: 'render-main', name: 'Main Render' }] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      if (url.includes('/api/profiles/browser')) return { upload_profiles: [] };
+      return {};
+    });
+
+    renderWithRouter(<DashboardPage />);
+
+    await waitFor(() => expect(screen.getByText('Worker Status (2/2 running, 1 busy)')).toBeTruthy());
+    expect(screen.getByText('translate')).toBeTruthy();
+    expect(screen.getByText('tts')).toBeTruthy();
+  });
+
+  it('does not recreate Google Translate when shared tiers are empty', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      if (url.includes('/api/v2/settings')) return { settings: { workers: { SHARED_TIER_CONFIGS: [] } } };
+      if (url.includes('/api/profiles/browser')) return { system_profiles: [] };
+      if (url.includes('/api/providers')) return [];
+      return {};
+    });
+
+    renderWithRouter(<SettingsPage />, '/settings?section=tiers');
+
+    await waitFor(() => expect(screen.getByText('Translation Tiers')).toBeTruthy());
+    expect(screen.queryByText('Google Translate')).toBeNull();
+    expect(screen.queryByText(/Google Translate luôn/)).toBeNull();
+  });
+
+  it('saves web-added shared tiers into canonical worker settings', async () => {
+    mockedApiRequest.mockImplementation(async (path, options) => {
+      const url = String(path);
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      if (url.includes('/api/v2/settings/activate')) {
+        const body = options?.body as { settings?: unknown } | undefined;
+        return { settings: body?.settings ?? {} };
+      }
+      if (url.includes('/api/v2/settings')) return { settings: { workers: { SHARED_TIER_CONFIGS: [] } } };
+      if (url.includes('/api/profiles/browser')) return { system_profiles: [] };
+      if (url.includes('/api/providers')) {
+        return [
+          {
+            id: 2,
+            name: 'Ollama (Local)',
+            provider_type: 'ollama',
+            base_url: 'http://localhost:11434',
+            cached_models: ['gemma4:e2b'],
+          },
+        ];
+      }
+      return {};
+    });
+
+    renderWithRouter(<SettingsPage />, '/settings?section=tiers');
+
+    fireEvent.click(await screen.findByRole('button', { name: /add tier/i }));
+    const tierSelects = screen.getAllByRole('combobox');
+    fireEvent.change(tierSelects[0], { target: { value: '2' } });
+    fireEvent.change(tierSelects[1], { target: { value: 'gemma4:e2b' } });
+    fireEvent.click(screen.getByRole('button', { name: /save tiers/i }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/api/v2/settings/activate',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.objectContaining({
+            settings: {
+              workers: {
+                SHARED_TIER_CONFIGS: [
+                  expect.objectContaining({
+                    provider: 'ollama_cloud',
+                    model: 'gemma4:e2b',
+                    provider_id: 2,
+                  }),
+                ],
+              },
+            },
+          }),
+        })
+      );
+    });
+  });
+
+  it('shows backend TTS voices with their voice id and language on the dashboard', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      if (url.includes('/api/render-profiles')) return { profiles: [{ id: 'render-main', name: 'Main Render' }] };
+      if (url.includes('/api/profiles/voices')) {
+        return {
+          voices: [{ id: 1, voice_id: 'vi-VN-NamMinhNeural', name: 'Nam Minh', language: 'vi-VN' }],
+        };
+      }
+      if (url.includes('/api/profiles/browser')) return { upload_profiles: [] };
+      return {};
+    });
+
+    renderWithRouter(<DashboardPage />);
+
+    await waitFor(() => expect(screen.getByText('Nam Minh (vi-VN)')).toBeTruthy());
+    expect(screen.getByRole('option', { name: 'Nam Minh (vi-VN)' })).toHaveProperty('value', 'vi-VN-NamMinhNeural');
+  });
+
+  it('omits a job voice override so TTS can inherit the render profile default', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      if (url.includes('/api/render-profiles')) return { profiles: [{ id: 'render-main', name: 'Main Render' }] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      if (url.includes('/api/profiles/browser')) return { upload_profiles: [] };
+      if (url.includes('/api/v2/jobs')) return { job_id: 'job-1' };
+      return {};
+    });
+
+    renderWithRouter(<DashboardPage />);
+
+    fireEvent.change(await screen.findByLabelText('Source URL'), { target: { value: 'https://example.com/video' } });
+    fireEvent.submit(screen.getByRole('button', { name: /start processing job/i }).closest('form')!);
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/api/v2/jobs',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.not.objectContaining({ voice_id: expect.anything() }),
+        })
+      );
+    });
+  });
+
+  it('explains the first playlist action when no playlist source exists', async () => {
+    renderWithRouter(<PlaylistsPage />);
+
+    await waitFor(() => expect(screen.getAllByText('Chưa có playlist nào').length).toBeGreaterThan(0));
+    expect(screen.getByRole('button', { name: /add playlist source/i })).toBeTruthy();
+  });
+
+  it('shows render profile presets when render studio is empty', async () => {
+    renderWithRouter(<RenderStudioListPage />);
+
+    await waitFor(() => expect(screen.getByText('Chưa có render profile')).toBeTruthy());
+    expect(screen.getByText('Create TikTok 9:16 Profile')).toBeTruthy();
+    expect(screen.getByText('Create YouTube 16:9 Profile')).toBeTruthy();
+  });
+
+  it('opens settings-backed render profiles without legacy translation fields', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) {
+        return {
+          profiles: [
+            {
+              id: 'shorts',
+              name: 'Shorts Profile',
+              enabled: true,
+              config: { output_scale: 720, orientation: 'vertical' },
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    renderWithRouter(<RenderStudioListPage />);
+
+    await waitFor(() => expect(screen.getByText('Shorts Profile')).toBeTruthy());
+    expect(screen.queryByText(/tier_configs/)).toBeNull();
+  });
+
+  it('lets render profiles choose a default voice from the backend voice list', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) {
+        return {
+          profiles: [
+            {
+              id: 'shorts',
+              name: 'Shorts Profile',
+              enabled: true,
+              config: { tts: { voice_id: 'auto' } },
+            },
+          ],
+        };
+      }
+      if (url.includes('/api/profiles/voices')) {
+        return { voices: [{ id: 1, voice_id: 'vi-VN-HoaiMyNeural', name: 'Hoài My', language: 'vi-VN' }] };
+      }
+      return {};
+    });
+
+    renderWithRouter(<RenderStudioEditorPage profileId="shorts" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /audio/i }));
+    expect(await screen.findByRole('option', { name: 'Hoài My (vi-VN)' })).toHaveProperty('value', 'vi-VN-HoaiMyNeural');
+  });
+
+  it('saves existing render profiles through the active settings API contract', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) {
+        return {
+          profiles: [
+            {
+              id: 'shorts',
+              name: 'Shorts Profile',
+              enabled: true,
+              config: { output_scale: 720, orientation: 'vertical' },
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    renderWithRouter(<RenderStudioEditorPage profileId="shorts" />);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /^save$/i })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/api/render-profiles/shorts',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: expect.objectContaining({
+            name: 'Shorts Profile',
+            config: expect.objectContaining({
+              video: expect.objectContaining({ output_scale: 720 }),
+            }),
+          }),
+        })
+      );
+    });
+  });
+
+  it('uses operator wording for upload queue requeue states', async () => {
+    renderWithRouter(<UploadQueuePage />);
+
+    await waitFor(() => expect(screen.getAllByText('Sẵn sàng tạo lượt upload').length).toBeGreaterThan(0));
+    expect(screen.getByText('0 upload task(s)')).toBeTruthy();
+    expect(screen.getByText('Không có upload task phù hợp filter hiện tại.')).toBeTruthy();
+  });
+
+  it('only asks for Facebook page target in the new identity form', async () => {
+    renderWithRouter(<BrowserIdentitiesPage />, '/browser-identities');
+
+    await waitFor(() => expect(screen.getByText('New Browser Identity')).toBeTruthy());
+    expect(screen.queryByLabelText('Page Target')).not.toBeTruthy();
+  });
+
+  const mockBrowserIdentityProfile = () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      if (url.includes('/api/render-profiles')) return { profiles: [] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      if (url.includes('/api/profiles/browser')) {
+        return {
+          upload_profiles: [
+            {
+              id: 'browser-main',
+              name: 'Main Browser',
+              platform: 'tiktok',
+              type: 'upload',
+              health: 'healthy',
+              tts_profile_id: 42,
+              cookies_valid: true,
+              has_cookies: true,
+              page_target: 'Page A',
+              channel_name: 'Channel A',
+            },
+          ],
+          system_profiles: [],
+        };
+      }
+      return {};
+    });
+  };
+
+  it('opens browser identity profiles inside settings without losing the selected id', async () => {
+    mockBrowserIdentityProfile();
+
+    renderWithRouter(<SettingsPage />, '/settings?section=browser_identities');
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /Main Browser/i })).toBeTruthy());
+    expect(screen.getByText(/TTS #42/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Main Browser/i }));
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Main Browser' })).toBeTruthy());
+    expect(screen.getByText('Channel A')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to Browser Identities/i }));
+    await waitFor(() => expect(screen.getByText('New Browser Identity')).toBeTruthy());
+  });
+
+  it('opens old browser identity profile URLs in the matching settings editor', async () => {
+    mockBrowserIdentityProfile();
+
+    renderAppAt('/browser-identities/browser-main');
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Main Browser' })).toBeTruthy());
+    expect(screen.getByText('Channel A')).toBeTruthy();
+  });
+
+  it('renames Redis logs to runtime logs and explains empty filters', async () => {
+    renderWithRouter(<LogsPage />);
+
+    expect(screen.getByText('Runtime Logs')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Chưa có log phù hợp filter này.')).toBeTruthy());
+  });
+});

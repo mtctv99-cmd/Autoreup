@@ -1,0 +1,735 @@
+"""Unit tests for BlackboardClient (Task 3.3).
+
+Feature: sever-v2-rewrite
+Tests: Requirements 3.4, 3.5, 3.6
+
+These tests use a tiny in-memory async Redis double so they stay deterministic
+and do not depend on local Redis credentials.
+"""
+
+from __future__ import annotations
+
+import json
+import fnmatch
+import time
+from collections.abc import AsyncIterator
+from datetime import datetime, timezone
+
+import pytest
+import pytest_asyncio
+
+from sever.core.blackboard import BlackboardClient
+from sever.core.enums import JobStatus, StageState
+from sever.core.events import AuditTrailRecord
+from sever.core.keys import audit_key, chunk_key, inflight_key, job_key, queue_key, segment_key
+from sever.core.transitions import InvalidTransitionError
+
+
+class _FakeRedis:
+    def __init__(self) -> None:
+        self._hashes: dict[str, dict[str, str]] = {}
+        self._strings: dict[str, str] = {}
+        self._lists: dict[str, list[str]] = {}
+        self._sets: dict[str, set[str]] = {}
+        self._expires_at: dict[str, float] = {}
+
+    def _purge_if_expired(self, key: str) -> None:
+        expires_at = self._expires_at.get(key)
+        if expires_at is not None and time.monotonic() >= expires_at:
+            self._expires_at.pop(key, None)
+            self._strings.pop(key, None)
+            self._hashes.pop(key, None)
+            self._lists.pop(key, None)
+            self._sets.pop(key, None)
+
+    async def hget(self, key: str, field: str):
+        self._purge_if_expired(key)
+        value = self._hashes.get(key, {}).get(field)
+        return value.encode() if value is not None else None
+
+    async def hset(self, key: str, field: str | None = None, value: str | None = None, mapping: dict[str, str] | None = None):
+        self._purge_if_expired(key)
+        target = self._hashes.setdefault(key, {})
+        if mapping is not None:
+            target.update(mapping)
+        elif field is not None and value is not None:
+            target[field] = value
+        return 1
+
+    async def hgetall(self, key: str):
+        self._purge_if_expired(key)
+        return {
+            field.encode(): value.encode()
+            for field, value in self._hashes.get(key, {}).items()
+        }
+
+    async def get(self, key: str):
+        self._purge_if_expired(key)
+        value = self._strings.get(key)
+        return value.encode() if value is not None else None
+
+    async def set(self, key: str, value: str, nx: bool = False, ex: int | None = None):
+        self._purge_if_expired(key)
+        if nx and (key in self._strings or key in self._hashes):
+            return False
+        self._strings[key] = value
+        if ex is not None:
+            self._expires_at[key] = time.monotonic() + ex
+        else:
+            self._expires_at.pop(key, None)
+        return True
+
+    async def exists(self, key: str) -> int:
+        self._purge_if_expired(key)
+        return int(key in self._strings or key in self._hashes)
+
+    async def scan(self, cursor: int = 0, match: str | None = None, count: int = 10):
+        all_keys = list(self._hashes.keys()) + list(self._strings.keys()) + list(self._lists.keys()) + list(self._sets.keys())
+        unique_keys = sorted(set(all_keys))
+        if match is not None:
+            unique_keys = [key for key in unique_keys if fnmatch.fnmatch(key, match)]
+        if cursor >= len(unique_keys):
+            return 0, []
+        next_cursor = cursor + count
+        batch = unique_keys[cursor:next_cursor]
+        if next_cursor >= len(unique_keys):
+            next_cursor = 0
+        return next_cursor, [key.encode() for key in batch]
+
+    async def ttl(self, key: str) -> int:
+        self._purge_if_expired(key)
+        expires_at = self._expires_at.get(key)
+        if expires_at is None:
+            return -1
+        remaining = int(expires_at - time.monotonic())
+        return max(remaining, 0)
+
+    async def expire(self, key: str, ttl: int) -> bool:
+        self._purge_if_expired(key)
+        if key not in self._strings and key not in self._hashes and key not in self._sets:
+            return False
+        self._expires_at[key] = time.monotonic() + ttl
+        return True
+
+    async def delete(self, *keys: str) -> int:
+        deleted = 0
+        for key in keys:
+            self._purge_if_expired(key)
+            existed = int(key in self._strings or key in self._hashes or key in self._lists or key in self._sets)
+            self._strings.pop(key, None)
+            self._hashes.pop(key, None)
+            self._lists.pop(key, None)
+            self._sets.pop(key, None)
+            self._expires_at.pop(key, None)
+            deleted += existed
+        return deleted
+
+    async def rpush(self, key: str, *values: str) -> int:
+        self._purge_if_expired(key)
+        target = self._lists.setdefault(key, [])
+        target.extend(values)
+        return len(target)
+
+    async def blpop(self, key: str, timeout: int = 0):
+        self._purge_if_expired(key)
+        values = self._lists.get(key, [])
+        if not values:
+            return None
+        value = values.pop(0)
+        return key.encode(), value.encode()
+
+    async def lrange(self, key: str, start: int, end: int):
+        self._purge_if_expired(key)
+        values = self._lists.get(key, [])
+        if end == -1:
+            end = len(values) - 1
+        return [value.encode() for value in values[start : end + 1]]
+
+    async def lrem(self, key: str, count: int, value: str) -> int:
+        self._purge_if_expired(key)
+        values = self._lists.get(key, [])
+        original_len = len(values)
+        if count == 0:
+            self._lists[key] = [item for item in values if item != value]
+        else:
+            remaining = abs(count)
+            iterable = range(len(values)) if count > 0 else range(len(values) - 1, -1, -1)
+            indexes: set[int] = set()
+            for index in iterable:
+                if values[index] == value and remaining > 0:
+                    indexes.add(index)
+                    remaining -= 1
+            self._lists[key] = [item for index, item in enumerate(values) if index not in indexes]
+        return original_len - len(self._lists.get(key, []))
+
+    async def llen(self, key: str) -> int:
+        self._purge_if_expired(key)
+        return len(self._lists.get(key, []))
+
+    async def lpop(self, key: str):
+        self._purge_if_expired(key)
+        values = self._lists.get(key, [])
+        if not values:
+            return None
+        return values.pop(0).encode()
+
+    async def sadd(self, key: str, *values: str) -> int:
+        self._purge_if_expired(key)
+        target = self._sets.setdefault(key, set())
+        before = len(target)
+        target.update(str(value) for value in values)
+        return len(target) - before
+
+    async def smembers(self, key: str):
+        self._purge_if_expired(key)
+        return {value.encode() for value in self._sets.get(key, set())}
+
+    async def scard(self, key: str) -> int:
+        self._purge_if_expired(key)
+        return len(self._sets.get(key, set()))
+
+    async def srem(self, key: str, *values: str) -> int:
+        self._purge_if_expired(key)
+        target = self._sets.get(key, set())
+        removed = 0
+        for value in values:
+            if value in target:
+                target.remove(value)
+                removed += 1
+        return removed
+
+    async def flushdb(self) -> None:
+        self._hashes.clear()
+        self._strings.clear()
+        self._lists.clear()
+        self._sets.clear()
+        self._expires_at.clear()
+
+    async def close(self) -> None:
+        return None
+
+
+@pytest_asyncio.fixture
+async def redis_client() -> AsyncIterator[_FakeRedis]:
+    client = _FakeRedis()
+    yield client
+    await client.flushdb()
+    await client.close()
+
+
+@pytest_asyncio.fixture
+async def blackboard(redis_client: _FakeRedis) -> BlackboardClient:
+    return BlackboardClient(redis_client)
+
+
+class TestJobStatusOperations:
+    """Test job status read/write operations."""
+
+    @pytest.mark.asyncio
+    async def test_get_job_status_nonexistent(self, blackboard: BlackboardClient) -> None:
+        """get_job_status should return None for nonexistent job."""
+        status = await blackboard.get_job_status("nonexistent-job")
+        assert status is None
+
+    @pytest.mark.asyncio
+    async def test_set_and_get_job_status(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """set_job_status should write and get_job_status should read correctly."""
+        job_id = "test-job-1"
+        
+        # Set initial status
+        await blackboard.set_job_status(job_id, JobStatus.PENDING, JobStatus.RUNNING)
+        
+        # Read back
+        status = await blackboard.get_job_status(job_id)
+        assert status == JobStatus.RUNNING
+        
+        # Verify in Redis directly
+        raw = await redis_client.hget(job_key(job_id), "status")
+        assert raw.decode() == "running"
+
+    @pytest.mark.asyncio
+    async def test_set_job_status_invalid_transition_raises(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """set_job_status should raise InvalidTransitionError on illegal transition."""
+        job_id = "test-job-2"
+        
+        with pytest.raises(InvalidTransitionError) as exc_info:
+            await blackboard.set_job_status(
+                job_id, JobStatus.COMPLETED, JobStatus.RUNNING
+            )
+        assert exc_info.value.current == "completed"
+        assert exc_info.value.next_state == "running"
+
+
+class TestStageStateOperations:
+    """Test stage state read/write operations."""
+
+    @pytest.mark.asyncio
+    async def test_get_stage_state_nonexistent(self, blackboard: BlackboardClient) -> None:
+        """get_stage_state should return None for absent state at the correct scope."""
+        state = await blackboard.get_stage_state("nonexistent-job", "translate", chunk_index=0)
+        assert state is None
+
+    @pytest.mark.asyncio
+    async def test_get_stage_state_requires_scope_indexes(self, blackboard: BlackboardClient) -> None:
+        with pytest.raises(ValueError):
+            await blackboard.get_stage_state("nonexistent-job", "translate")
+
+        with pytest.raises(ValueError):
+            await blackboard.get_stage_state("nonexistent-job", "tts", chunk_index=0)
+
+    @pytest.mark.asyncio
+    async def test_set_and_get_stage_state(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """set_stage_state should write and get_stage_state should read correctly."""
+        job_id = "test-job-3"
+        stage = "translate"
+
+        await blackboard.set_stage_state(
+            job_id, stage, StageState.PENDING, StageState.RUNNING, chunk_index=0
+        )
+
+        state = await blackboard.get_stage_state(job_id, stage, chunk_index=0)
+        assert state == StageState.RUNNING
+
+        raw = await redis_client.hget(chunk_key(job_id, 0), f"{stage}_state")
+        assert raw.decode() == "running"
+
+    @pytest.mark.asyncio
+    async def test_set_and_get_job_scoped_stage_state(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        job_id = "test-job-job-scope"
+        stage = "metadata"
+
+        await blackboard.set_stage_state(job_id, stage, StageState.PENDING, StageState.RUNNING)
+
+        state = await blackboard.get_stage_state(job_id, stage)
+        assert state == StageState.RUNNING
+
+        raw = await redis_client.hget(job_key(job_id), f"{stage}_state")
+        assert raw.decode() == "running"
+
+    @pytest.mark.asyncio
+    async def test_set_and_get_segment_scoped_stage_state(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        job_id = "test-job-segment-scope"
+        stage = "tts"
+
+        await blackboard.set_stage_state(
+            job_id,
+            stage,
+            StageState.PENDING,
+            StageState.RUNNING,
+            chunk_index=0,
+            segment_index=3,
+        )
+
+        state = await blackboard.get_stage_state(
+            job_id,
+            stage,
+            chunk_index=0,
+            segment_index=3,
+        )
+        assert state == StageState.RUNNING
+
+        raw = await redis_client.hget(segment_key(job_id, 0, 3), f"{stage}_state")
+        assert raw.decode() == "running"
+
+    @pytest.mark.asyncio
+    async def test_get_stage_state_requires_owner_scope_indexes(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        with pytest.raises(ValueError):
+            await blackboard.get_stage_state("job-1", "translate")
+
+        with pytest.raises(ValueError):
+            await blackboard.get_stage_state("job-1", "tts", chunk_index=0)
+
+    @pytest.mark.asyncio
+    async def test_set_stage_state_requires_owner_scope_indexes(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        with pytest.raises(ValueError):
+            await blackboard.set_stage_state("job-1", "translate", StageState.PENDING, StageState.RUNNING)
+
+        with pytest.raises(ValueError):
+            await blackboard.set_stage_state(
+                "job-1",
+                "tts",
+                StageState.PENDING,
+                StageState.RUNNING,
+                chunk_index=0,
+            )
+
+        with pytest.raises(ValueError):
+            await blackboard.set_stage_state("job-1", "unknown_stage", StageState.PENDING, StageState.RUNNING)
+
+        with pytest.raises(ValueError):
+            await blackboard.get_stage_state("job-1", "unknown_stage")
+
+    @pytest.mark.asyncio
+    async def test_set_chunk_fields_empty_is_noop(self, blackboard: BlackboardClient, redis_client: _FakeRedis) -> None:
+        job_id = "test-job-chunk-fields-empty"
+
+        await blackboard.set_chunk_fields(job_id, 0, {})
+
+        exists = await redis_client.exists(chunk_key(job_id, 0))
+        assert exists == 0
+
+    @pytest.mark.asyncio
+    async def test_set_job_fields_empty_is_noop(self, blackboard: BlackboardClient, redis_client: _FakeRedis) -> None:
+        job_id = "test-job-job-fields-empty"
+
+        await blackboard.set_job_fields(job_id, {})
+
+        exists = await redis_client.exists(job_key(job_id))
+        assert exists == 0
+
+    @pytest.mark.asyncio
+    async def test_set_chunk_fields_writes_chunk_hash(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        job_id = "test-job-chunk-fields"
+
+        await blackboard.set_chunk_fields(job_id, 2, {"error_code": "ValueError"})
+
+        raw = await redis_client.hget(chunk_key(job_id, 2), "error_code")
+        assert raw.decode() == "ValueError"
+
+    @pytest.mark.asyncio
+    async def test_set_job_fields_writes_job_hash(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        job_id = "test-job-job-fields"
+
+        await blackboard.set_job_fields(job_id, {"error_code": "ValueError"})
+
+        raw = await redis_client.hget(job_key(job_id), "error_code")
+        assert raw.decode() == "ValueError"
+
+    @pytest.mark.asyncio
+    async def test_set_stage_state_invalid_transition_raises(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """set_stage_state should raise InvalidTransitionError on illegal transition."""
+        job_id = "test-job-4"
+
+        with pytest.raises(InvalidTransitionError) as exc_info:
+            await blackboard.set_stage_state(
+                job_id, "stt", StageState.DONE, StageState.PENDING, chunk_index=0
+            )
+        assert exc_info.value.current == "done"
+        assert exc_info.value.next_state == "pending"
+
+    @pytest.mark.asyncio
+    async def test_set_stage_state_invalid_transition_raises(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """set_stage_state should raise InvalidTransitionError on illegal transition."""
+        job_id = "test-job-4"
+        
+        with pytest.raises(InvalidTransitionError) as exc_info:
+            await blackboard.set_stage_state(
+                job_id, "stt", StageState.DONE, StageState.PENDING
+            )
+        assert exc_info.value.current == "done"
+        assert exc_info.value.next_state == "pending"
+
+
+class TestInflightKeyLifecycle:
+    """Test inflight key create/renew/delete lifecycle (Requirement 3.4, 3.5, 3.6)."""
+
+    @pytest.mark.asyncio
+    async def test_create_inflight_success(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """create_inflight should create key with TTL and correct payload."""
+        stage = "translate"
+        item_id = "item-1"
+        worker_id = "worker-123"
+        ttl = 60
+        extra = {
+            "job_id": "job-1",
+            "chunk_index": "0",
+            "segment_index": "5",
+            "claimed_at": "2024-01-01T00:00:00+00:00",
+            "heartbeat_at": "2024-01-01T00:00:00+00:00",
+        }
+        
+        # Create inflight
+        result = await blackboard.create_inflight(stage, item_id, worker_id, ttl, extra)
+        assert result is True
+        
+        # Verify key exists
+        key = inflight_key(stage, item_id)
+        exists = await redis_client.exists(key)
+        assert exists == 1
+        
+        # Verify TTL is set
+        key_ttl = await redis_client.ttl(key)
+        assert 50 < key_ttl <= 60  # Allow some time for execution
+        
+        # Verify payload
+        raw = await redis_client.get(key)
+        payload = json.loads(raw.decode())
+        assert payload["worker_id"] == worker_id
+        assert payload["stage"] == stage
+        assert payload["job_id"] == "job-1"
+        assert payload["chunk_index"] == "0"
+
+    @pytest.mark.asyncio
+    async def test_create_inflight_already_exists(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """create_inflight should return False when key already exists (SET NX)."""
+        stage = "tts"
+        item_id = "item-2"
+        
+        # First claim succeeds
+        result1 = await blackboard.create_inflight(
+            stage, item_id, "worker-1", 60, {"job_id": "job-2"}
+        )
+        assert result1 is True
+        
+        # Second claim fails (key exists)
+        result2 = await blackboard.create_inflight(
+            stage, item_id, "worker-2", 60, {"job_id": "job-2"}
+        )
+        assert result2 is False
+
+    @pytest.mark.asyncio
+    async def test_renew_inflight_extends_ttl(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """renew_inflight should extend TTL of existing key."""
+        stage = "qc"
+        item_id = "item-3"
+        
+        # Create with short TTL
+        await blackboard.create_inflight(
+            stage, item_id, "worker-3", 10, {"job_id": "job-3"}
+        )
+        
+        # Renew with longer TTL
+        result = await blackboard.renew_inflight(stage, item_id, 120)
+        assert result is True
+        
+        # Verify new TTL
+        key = inflight_key(stage, item_id)
+        key_ttl = await redis_client.ttl(key)
+        assert 110 < key_ttl <= 120
+
+    @pytest.mark.asyncio
+    async def test_renew_inflight_nonexistent_returns_false(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """renew_inflight should return False for nonexistent key."""
+        result = await blackboard.renew_inflight("stt", "nonexistent-item", 60)
+        assert result is False
+
+    @pytest.mark.asyncio
+    async def test_delete_inflight_removes_key(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """delete_inflight should remove the key from Redis."""
+        stage = "merge"
+        item_id = "item-4"
+        
+        # Create inflight
+        await blackboard.create_inflight(
+            stage, item_id, "worker-4", 60, {"job_id": "job-4"}
+        )
+        
+        # Verify exists
+        key = inflight_key(stage, item_id)
+        assert await redis_client.exists(key) == 1
+        
+        # Delete
+        await blackboard.delete_inflight(stage, item_id)
+        
+        # Verify gone
+        assert await redis_client.exists(key) == 0
+
+    @pytest.mark.asyncio
+    async def test_delete_inflight_nonexistent_is_noop(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """delete_inflight should not raise when key doesn't exist."""
+        # Should not raise
+        await blackboard.delete_inflight("publish", "nonexistent-item")
+
+    @pytest.mark.asyncio
+    async def test_is_inflight_valid_true_when_exists(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """is_inflight_valid should return True when key exists."""
+        stage = "video_clip"
+        item_id = "item-5"
+        
+        await blackboard.create_inflight(
+            stage, item_id, "worker-5", 60, {"job_id": "job-5"}
+        )
+        
+        result = await blackboard.is_inflight_valid(stage, item_id)
+        assert result is True
+
+    @pytest.mark.asyncio
+    async def test_is_inflight_valid_false_when_expired(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """is_inflight_valid should return False when key expired."""
+        stage = "segment_render"
+        item_id = "item-6"
+        
+        # Create with 1 second TTL
+        await blackboard.create_inflight(
+            stage, item_id, "worker-6", 1, {"job_id": "job-6"}
+        )
+        
+        # Wait for expiry
+        import asyncio
+        await asyncio.sleep(1.5)
+        
+        result = await blackboard.is_inflight_valid(stage, item_id)
+        assert result is False
+
+    @pytest.mark.asyncio
+    async def test_get_inflight_returns_payload(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """get_inflight should return decoded payload dict."""
+        stage = "download"
+        item_id = "item-7"
+        worker_id = "worker-7"
+        extra = {
+            "job_id": "job-7",
+            "claimed_at": "2024-01-01T00:00:00+00:00",
+        }
+        
+        await blackboard.create_inflight(stage, item_id, worker_id, 60, extra)
+        
+        payload = await blackboard.get_inflight(stage, item_id)
+        assert payload is not None
+        assert payload["worker_id"] == worker_id
+        assert payload["stage"] == stage
+        assert payload["job_id"] == "job-7"
+
+    @pytest.mark.asyncio
+    async def test_get_inflight_returns_none_when_expired(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """get_inflight should return None when key expired."""
+        stage = "audio_chunk"
+        item_id = "item-8"
+        
+        # Create with 1 second TTL
+        await blackboard.create_inflight(
+            stage, item_id, "worker-8", 1, {"job_id": "job-8"}
+        )
+        
+        # Wait for expiry
+        import asyncio
+        await asyncio.sleep(1.5)
+        
+        payload = await blackboard.get_inflight(stage, item_id)
+        assert payload is None
+
+
+class TestOperationalWriteHelpers:
+    """Test centralized audit and queue write helpers."""
+
+    @pytest.mark.asyncio
+    async def test_append_audit_record_appends_to_job_audit_list(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        record = AuditTrailRecord(
+            job_id="job-1",
+            stage="metadata",
+            attempt=2,
+            decision="requeue_failed",
+            reason="manual retry",
+            actor="api_manual_retry",
+            ts="2026-01-01T00:00:00+00:00",
+        )
+
+        length = await blackboard.append_audit_record(record)
+
+        assert length == 1
+        stored = [item.decode() for item in await redis_client.lrange(audit_key("job-1"), 0, -1)]
+        assert AuditTrailRecord.from_json(stored[0]) == record
+
+    @pytest.mark.asyncio
+    async def test_enqueue_stage_item_validates_and_serializes_payload(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        payload = {"job_id": "job-1", "item_id": "job:job-1:chunk:0", "chunk_index": 0}
+
+        length = await blackboard.enqueue_stage_item("stt", payload)
+
+        assert length == 1
+        queued = [item.decode() for item in await redis_client.lrange(queue_key("stt"), 0, -1)]
+        assert json.loads(queued[0]) == payload
+
+    @pytest.mark.asyncio
+    async def test_enqueue_stage_item_rejects_invalid_payload(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        with pytest.raises(ValueError):
+            await blackboard.enqueue_stage_item("tts", {"job_id": "job-1", "item_id": "segment-1"})
+
+
+class TestSegmentOperations:
+    """Test segment field read/write operations."""
+
+    @pytest.mark.asyncio
+    async def test_set_and_get_segment_fields(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """set_segment_fields should write and get_segment_fields should read correctly."""
+        job_id = "test-job-5"
+        chunk_index = 0
+        segment_index = 3
+        fields = {
+            "translate_state": "done",
+            "tts_state": "running",
+            "translated_text": "Hello world",
+            "tts_audio_path": "/path/to/audio.wav",
+        }
+        
+        # Write fields
+        await blackboard.set_segment_fields(job_id, chunk_index, segment_index, fields)
+        
+        # Read back
+        result = await blackboard.get_segment_fields(job_id, chunk_index, segment_index)
+        assert result["translate_state"] == "done"
+        assert result["tts_state"] == "running"
+        assert result["translated_text"] == "Hello world"
+        assert result["tts_audio_path"] == "/path/to/audio.wav"
+
+    @pytest.mark.asyncio
+    async def test_get_segment_fields_nonexistent_returns_empty(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        """get_segment_fields should return empty dict for nonexistent segment."""
+        result = await blackboard.get_segment_fields("nonexistent-job", 0, 0)
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_set_segment_fields_empty_is_noop(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """set_segment_fields with empty dict should not create key."""
+        job_id = "test-job-6"
+        
+        await blackboard.set_segment_fields(job_id, 0, 0, {})
+        
+        # Verify key not created
+        key = segment_key(job_id, 0, 0)
+        exists = await redis_client.exists(key)
+        assert exists == 0

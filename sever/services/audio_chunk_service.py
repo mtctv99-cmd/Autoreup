@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from sever.core.blackboard import BlackboardClient
+from sever.core.enums import StageState
+
+logger = logging.getLogger(__name__)
+
+_TARGET_CHUNK_DURATION = 300  # 5 minutes
+_SPLIT_TOLERANCE = 30         # ±30 seconds
+_MIN_SILENCE_LEN_MS = 500     # 500ms minimum silence
+_SILENCE_THRESH_OFFSET = 16   # dB below average
+
+class AudioChunkService:
+    def __init__(self, blackboard: BlackboardClient | None = None):
+        self._blackboard = blackboard
+
+    async def split_into_chunks(self, job_id: str, video_path: Optional[str], vocals_path: Optional[str], output_dir: str) -> dict:
+        """Business logic for audio extraction and splitting."""
+        os.makedirs(output_dir, exist_ok=True)
+
+        audio_path = await self._resolve_audio_source(video_path, vocals_path, output_dir)
+
+        from pydub import AudioSegment  # type: ignore
+        audio = await asyncio.to_thread(AudioSegment.from_wav, audio_path)
+        total_duration = len(audio) / 1000.0
+        
+        logger.info(
+            "audio_chunk_service: job_id=%s total_duration=%.1fs",
+            job_id, total_duration
+        )
+
+        silence_points = await asyncio.to_thread(self._detect_silence_points, audio)
+        split_points = self._find_best_split_points(silence_points, total_duration)
+        num_chunks = len(split_points) - 1
+        
+        chunk_paths = await asyncio.to_thread(
+            self._split_audio_chunks, audio, split_points, output_dir
+        )
+
+        return {
+            "num_chunks": num_chunks,
+            "chunk_paths": chunk_paths,
+            "split_points": split_points,
+            "total_duration": total_duration
+        }
+
+    async def persist_chunks(self, job_id: str, num_chunks: int, chunk_paths: list[str], split_points: list[float]) -> None:
+        """Standardized persistence for chunk records."""
+        if not self._blackboard:
+            raise RuntimeError("BlackboardClient required for persist_chunks")
+
+        now = datetime.now(tz=timezone.utc).isoformat()
+
+        await self._blackboard.set_job_fields(
+            job_id,
+            {
+                "num_chunks": str(num_chunks),
+                "updated_at": now,
+            },
+        )
+
+        # Create Chunks
+        for i, chunk_path in enumerate(chunk_paths):
+            duration = split_points[i + 1] - split_points[i]
+            await self._blackboard.set_chunk_fields(
+                job_id,
+                i,
+                {
+                    "audio_segment_path": chunk_path,
+                    "start_time": str(split_points[i]),
+                    "end_time": str(split_points[i + 1]),
+                    "duration": f"{duration:.2f}",
+                    "stt_state": StageState.PENDING.value,
+                    "translate_state": StageState.PENDING.value,
+                    "video_clip_state": StageState.PENDING.value,
+                },
+            )
+        
+        logger.info("audio_chunk_service: job_id=%s persisted %d chunks", job_id, num_chunks)
+
+    async def _resolve_audio_source(self, video_path: Optional[str], vocals_path: Optional[str], output_dir: str) -> str:
+        if vocals_path and Path(vocals_path).exists():
+            return vocals_path
+
+        if not video_path:
+            raise ValueError("No video_path or vocals_path provided")
+
+        actual_video = video_path
+        if Path(video_path).is_dir():
+            for f in os.listdir(video_path):
+                if f.lower().endswith((".mp4", ".mkv", ".avi", ".mov")):
+                    actual_video = os.path.join(video_path, f)
+                    break
+            else:
+                raise RuntimeError(f"No video file found in directory: {video_path}")
+
+        audio_path = os.path.join(output_dir, "audio_original.wav")
+        cmd = [
+            "ffmpeg", "-i", actual_video, "-vn", "-acodec", "pcm_s16le",
+            "-ar", "16000", "-ac", "1", "-y", audio_path
+        ]
+        
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
+        
+        if proc.returncode != 0:
+            raise RuntimeError(f"FFmpeg error: {stderr.decode()}")
+            
+        return audio_path
+
+    def _detect_silence_points(self, audio: Any) -> list[dict]:
+        from pydub.silence import detect_nonsilent  # type: ignore
+        silence_thresh = audio.dBFS - _SILENCE_THRESH_OFFSET
+        nonsilent_ranges = detect_nonsilent(
+            audio, min_silence_len=_MIN_SILENCE_LEN_MS, silence_thresh=silence_thresh
+        )
+
+        silence_points = []
+        for i in range(len(nonsilent_ranges) - 1):
+            silence_start = nonsilent_ranges[i][1] / 1000.0
+            silence_end = nonsilent_ranges[i + 1][0] / 1000.0
+            if (silence_end - silence_start) > 0.5:
+                silence_points.append({
+                    "time": (silence_start + silence_end) / 2,
+                    "duration": silence_end - silence_start
+                })
+        return silence_points
+
+    def _find_best_split_points(self, silence_points: list[dict], total_duration: float) -> list[float]:
+        split_points = [0.0]
+        current_pos = 0.0
+        while current_pos + _TARGET_CHUNK_DURATION < total_duration:
+            target = current_pos + _TARGET_CHUNK_DURATION
+            best = None
+            min_dist = float("inf")
+            for sp in silence_points:
+                if current_pos < sp["time"] < total_duration:
+                    dist = abs(sp["time"] - target)
+                    if dist < min_dist and dist <= _SPLIT_TOLERANCE:
+                        min_dist = dist
+                        best = sp["time"]
+            
+            p = best if best else target
+            split_points.append(p)
+            current_pos = p
+            
+        if split_points[-1] < total_duration:
+            split_points.append(total_duration)
+        return split_points
+
+    def _split_audio_chunks(self, audio: Any, split_points: list[float], output_dir: str) -> list[str]:
+        paths = []
+        for i in range(len(split_points) - 1):
+            start, end = int(split_points[i] * 1000), int(split_points[i + 1] * 1000)
+            chunk_path = os.path.join(output_dir, f"audio_chunk_{i}.wav")
+            audio[start:end].export(chunk_path, format="wav")
+            paths.append(chunk_path)
+        return paths

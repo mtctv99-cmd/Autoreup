@@ -1,0 +1,114 @@
+"""STTWorker — Chuyển audio chunk thành các segments văn bản.
+
+Stage thứ 5 trong pipeline.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List
+
+from sever.adapters_stt import STTAdapter
+from sever.core.stage_worker_base import StageWorkerBase
+
+logger = logging.getLogger(__name__)
+
+@dataclass
+class STTInput:
+    job_id: str
+    chunk_index: int
+    audio_path: str
+    output_dir: str
+
+@dataclass
+class STTOutput:
+    job_id: str
+    chunk_index: int
+    segments: List[Dict[str, Any]]
+    output_dir: str
+
+class STTWorker(StageWorkerBase):
+    def __init__(self, *args, adapter: STTAdapter | None = None, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._adapter = adapter or STTAdapter()
+
+    async def load_input(self, item: dict) -> STTInput:
+        job_id = item["job_id"]
+        chunk_index = int(item["chunk_index"])
+        
+        # Load chunk data
+        chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
+        audio_path = chunk_data.get("audio_segment_path")
+        
+        # Load job data for output_dir
+        job_data = await self._blackboard.get_job_fields(job_id)
+        output_dir = job_data.get("output_dir", "")
+        
+        if not audio_path:
+            raise ValueError(f"Missing audio_segment_path for job {job_id} chunk {chunk_index}")
+            
+        return STTInput(
+            job_id=job_id,
+            chunk_index=chunk_index,
+            audio_path=audio_path,
+            output_dir=output_dir,
+        )
+
+    async def validate_preconditions(self, stage_input: STTInput) -> None:
+        if not Path(stage_input.audio_path).exists():
+            raise FileNotFoundError(f"Audio file not found: {stage_input.audio_path}")
+
+    async def execute_stage(self, stage_input: STTInput) -> STTOutput:
+        result = await self._adapter.transcribe(stage_input.audio_path, merge_segments=False)
+        if not result.segments:
+            logger.warning(
+                "stt_worker: transcription returned 0 segments for job %s chunk %d",
+                stage_input.job_id,
+                stage_input.chunk_index,
+            )
+
+        return STTOutput(
+            job_id=stage_input.job_id,
+            chunk_index=stage_input.chunk_index,
+            segments=result.segments,
+            output_dir=stage_input.output_dir,
+        )
+
+    async def persist_done(self, output: STTOutput) -> None:
+        # 1. Save to Redis Blackboard
+        segments_json = json.dumps(output.segments, ensure_ascii=False)
+        await self._blackboard.set_chunk_fields(
+            output.job_id,
+            output.chunk_index,
+            {
+                "segments": segments_json,
+                "stt_segments_count": str(len(output.segments)),
+                "total_segments": str(len(output.segments)),
+            },
+        )
+        
+        # 2. Save to file (Inherited from legacy)
+        if output.output_dir:
+            stt_dir = Path(output.output_dir) / "stt"
+            stt_dir.mkdir(parents=True, exist_ok=True)
+            
+            stt_file = stt_dir / f"chunk_{output.chunk_index}_segments.jsonl"
+            with stt_file.open("w", encoding="utf-8") as f:
+                for seg in output.segments:
+                    f.write(json.dumps(seg, ensure_ascii=False) + "\n")
+            logger.info("stt_worker: saved segments to %s", stt_file)
+
+    async def persist_failed(self, error: Exception) -> None:
+        pass
+
+    async def emit_next(self, output: STTOutput) -> None:
+        item = {
+            "job_id": output.job_id,
+            "chunk_index": output.chunk_index,
+            "item_id": f"{output.job_id}:chunk:{output.chunk_index}",
+        }
+        await self._queue_consumer.enqueue("queue:video_clip", item)
+        await self._queue_consumer.enqueue("queue:translate", item)
