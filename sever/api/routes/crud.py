@@ -14,12 +14,16 @@ Routes:
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
+import sqlite3
 import subprocess
 import uuid
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
+from urllib.request import urlopen
 
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -70,11 +74,32 @@ def _default_browser_profile_path(profile_id: str) -> str:
 
 
 def browser_profile_open_url(profile: dict) -> str:
-    return BROWSER_PROFILE_OPEN_URLS.get(str(profile.get("platform") or "").lower(), "about:blank")
+    platform = str(profile.get("platform") or "").lower()
+    if platform == "facebook":
+        page_target = str(profile.get("page_target") or "").strip()
+        if page_target.startswith(("http://", "https://")):
+            parsed = urlparse(page_target)
+            host = (parsed.hostname or "").lower()
+            if host in {"facebook.com", "www.facebook.com", "m.facebook.com"}:
+                return page_target
+            return "https://www.facebook.com"
+        if page_target:
+            return f"https://www.facebook.com/{page_target.lstrip('/')}"
+    return BROWSER_PROFILE_OPEN_URLS.get(platform, "about:blank")
+
+
+def browser_profile_devtools_port(profile_id: str) -> int:
+    normalized = str(profile_id or "").strip()
+    if not normalized:
+        return 9222
+    checksum = sum(ord(ch) for ch in normalized)
+    return 9222 + (checksum % 500)
 
 
 def launch_browser_profile(profile: dict) -> None:
-    profile_path = str(profile.get("profile_path") or profile.get("path") or _default_browser_profile_path(str(profile["id"])))
+    profile_id = str(profile.get("id") or "")
+    profile_path = str(profile.get("profile_path") or profile.get("path") or _default_browser_profile_path(profile_id))
+    devtools_port = int(profile.get("devtools_port") or browser_profile_devtools_port(profile_id))
     Path(profile_path).mkdir(parents=True, exist_ok=True)
     browser = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
     if browser is None:
@@ -83,12 +108,163 @@ def launch_browser_profile(profile: dict) -> None:
         [
             browser,
             f"--user-data-dir={profile_path}",
+            f"--remote-debugging-port={devtools_port}",
+            "--remote-allow-origins=*",
             "--no-first-run",
             "--new-window",
             str(profile.get("open_url") or "about:blank"),
         ],
         start_new_session=True,
     )
+
+
+def read_facebook_session_from_devtools(devtools_port: int) -> str | None:
+    endpoint = f"http://127.0.0.1:{int(devtools_port)}/json"
+    try:
+        with urlopen(endpoint, timeout=2) as response:
+            targets = json.loads(response.read().decode("utf-8"))
+    except Exception:
+        logger.debug("Facebook DevTools endpoint unavailable on port %s", devtools_port, exc_info=True)
+        return None
+
+    websocket_url = None
+    for target in targets if isinstance(targets, list) else []:
+        candidate_url = str(target.get("url") or "")
+        if candidate_url.startswith("https://www.facebook.com"):
+            websocket_url = target.get("webSocketDebuggerUrl")
+            if websocket_url:
+                break
+        if websocket_url is None and target.get("webSocketDebuggerUrl"):
+            websocket_url = target.get("webSocketDebuggerUrl")
+    if not websocket_url:
+        return None
+
+    try:
+        import websocket  # type: ignore
+    except Exception:
+        logger.debug("websocket-client unavailable for Facebook DevTools cookie read", exc_info=True)
+        return None
+
+    try:
+        ws = websocket.create_connection(websocket_url, timeout=2)
+        try:
+            ws.send(json.dumps({
+                "id": 1,
+                "method": "Network.getCookies",
+                "params": {"urls": ["https://www.facebook.com/"]},
+            }))
+            while True:
+                raw_message = ws.recv()
+                message = json.loads(raw_message)
+                if message.get("id") != 1:
+                    continue
+                cookies = message.get("result", {}).get("cookies", [])
+                required_cookies = {
+                    str(cookie.get("name") or ""): str(cookie.get("value") or "")
+                    for cookie in cookies
+                    if str(cookie.get("name") or "") in {"c_user", "xs"}
+                }
+                if required_cookies.get("c_user") and required_cookies.get("xs"):
+                    return required_cookies["c_user"]
+                return None
+        finally:
+            ws.close()
+    except Exception:
+        logger.debug("Failed to read Facebook cookies via DevTools on port %s", devtools_port, exc_info=True)
+        return None
+
+
+def read_facebook_session_from_browser_profile(profile_path: str, devtools_port: int | None = None) -> str | None:
+    if devtools_port is not None:
+        session_cookie = read_facebook_session_from_devtools(devtools_port)
+        if session_cookie:
+            return session_cookie
+    cookies_path = Path(profile_path) / "Default" / "Cookies"
+    if not cookies_path.is_file():
+        return None
+
+    query = (
+        "SELECT name, value, encrypted_value FROM cookies "
+        "WHERE host_key LIKE ? AND name IN (?, ?)"
+    )
+    try:
+        connection = sqlite3.connect(f"file:{cookies_path}?mode=ro", uri=True)
+        try:
+            cursor = connection.execute(query, ("%facebook.com", "c_user", "xs"))
+            rows = cursor.fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        logger.exception("Failed to read Facebook session cookie from %s", cookies_path)
+        return None
+
+    required_cookies: dict[str, str] = {}
+    for name, value, encrypted_value in rows:
+        cookie_name = str(name)
+        if isinstance(value, str) and value:
+            required_cookies[cookie_name] = value
+            continue
+        if isinstance(encrypted_value, bytes) and encrypted_value:
+            continue
+
+    if required_cookies.get("c_user") and required_cookies.get("xs"):
+        return required_cookies["c_user"]
+    return None
+
+
+def check_facebook_profile_readiness(profile: dict) -> dict[str, Any]:
+    profile_id = str(profile.get("id") or "")
+    platform = str(profile.get("platform") or "").lower()
+    profile_path = str(profile.get("profile_path") or profile.get("path") or _default_browser_profile_path(profile_id))
+    devtools_port = int(profile.get("devtools_port") or browser_profile_devtools_port(profile_id))
+    page_target = profile.get("page_target")
+    normalized_page_target = str(page_target).strip() if page_target is not None else None
+    if normalized_page_target == "":
+        normalized_page_target = None
+
+    result = {
+        "profile_id": profile_id,
+        "platform": platform,
+        "profile_path": profile_path,
+        "devtools_port": devtools_port,
+        "page_target": normalized_page_target,
+        "status": "auth_required",
+        "logged_in": False,
+        "page_target_configured": normalized_page_target is not None,
+        "page_ready": False,
+        "message": "Cần mở profile và đăng nhập Facebook thủ công.",
+    }
+
+    if platform != "facebook":
+        result.update(
+            {
+                "status": "unsupported_platform",
+                "message": "Profile này không phải Facebook profile.",
+            }
+        )
+        return result
+
+    if normalized_page_target is None:
+        result.update(
+            {
+                "status": "page_target_missing",
+                "message": "Chưa cấu hình Page Target cho Facebook profile.",
+            }
+        )
+        return result
+
+    session_cookie = read_facebook_session_from_browser_profile(profile_path, devtools_port=devtools_port)
+    if session_cookie:
+        result.update(
+            {
+                "status": "login_ready",
+                "logged_in": True,
+                "page_target_configured": True,
+                "page_ready": False,
+                "message": "Facebook profile đã có session; Page Target đã cấu hình nhưng chưa xác minh quyền đăng.",
+            }
+        )
+    return result
 
 
 def _envelope(data: Any = None, success: bool = True, message: str = "", detail: Any = None) -> dict:
@@ -367,6 +543,10 @@ def _browser_profile_config(request: dict, existing: dict | None = None) -> dict
         "facebook_mode",
         "page_target",
         "tts_profile_id",
+        "health",
+        "has_cookies",
+        "cookies_valid",
+        "fanpage_ready",
     ):
         if key in request:
             config[key] = request[key]
@@ -459,6 +639,7 @@ async def open_browser_profile(profile_id: str) -> dict:
 
     profile_path = profile.get("profile_path") or profile.get("path") or _default_browser_profile_path(profile_id)
     profile["profile_path"] = profile_path
+    profile["devtools_port"] = browser_profile_devtools_port(profile_id)
     profile["open_url"] = browser_profile_open_url(profile)
     try:
         await run_in_threadpool(launch_browser_profile, profile)
@@ -466,6 +647,27 @@ async def open_browser_profile(profile_id: str) -> dict:
         return _envelope(success=False, message=str(exc), data={"profile_id": profile_id, "profile_path": profile_path})
 
     return _envelope(message="Profile opened", data={"profile_id": profile_id, "profile_path": profile_path})
+
+
+@router.post("/profiles/browser/{profile_id}/facebook-readiness")
+async def check_facebook_readiness(profile_id: str) -> dict:
+    service = _admin_config_service()
+    profile = service.get_browser_profile_record(profile_id)
+    if profile is None:
+        return _envelope(success=False, message="Profile not found")
+
+    readiness = await run_in_threadpool(check_facebook_profile_readiness, profile)
+    updated = dict(profile)
+    updated["profile_path"] = readiness["profile_path"]
+    updated["devtools_port"] = readiness["devtools_port"]
+    updated["page_target"] = readiness["page_target"]
+    updated["health"] = "healthy" if readiness["logged_in"] else "warning"
+    updated["has_cookies"] = readiness["logged_in"]
+    updated["cookies_valid"] = readiness["logged_in"]
+    updated["fanpage_ready"] = readiness["page_ready"]
+    service.save_browser_profile(updated)
+
+    return _envelope(data=readiness, message=readiness["message"])
 
 
 # ---------------------------------------------------------------------------

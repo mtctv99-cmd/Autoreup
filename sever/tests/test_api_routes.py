@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import asyncio
+import sqlite3
 
 import pytest
 
@@ -581,6 +582,340 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
 
     assert deleted["success"] is True
     assert all(profile["id"] != "yt-main" for profile in listed_after_delete["data"]["upload_profiles"])
+
+
+def test_facebook_browser_profile_open_url_prefers_page_target() -> None:
+    assert crud.browser_profile_open_url(
+        {
+            "platform": "facebook",
+            "page_target": "https://www.facebook.com/example.page",
+        }
+    ) == "https://www.facebook.com/example.page"
+
+
+def test_facebook_browser_profile_open_url_accepts_page_handle() -> None:
+    assert crud.browser_profile_open_url(
+        {
+            "platform": "facebook",
+            "page_target": "example.page",
+        }
+    ) == "https://www.facebook.com/example.page"
+
+
+def test_facebook_browser_profile_open_url_accepts_page_handle_with_leading_slash() -> None:
+    assert crud.browser_profile_open_url(
+        {
+            "platform": "facebook",
+            "page_target": "/example.page",
+        }
+    ) == "https://www.facebook.com/example.page"
+
+
+def test_facebook_browser_profile_open_url_falls_back_for_external_full_url() -> None:
+    assert crud.browser_profile_open_url(
+        {
+            "platform": "facebook",
+            "page_target": "https://example.com/some/page",
+        }
+    ) == "https://www.facebook.com"
+
+
+def test_facebook_browser_profile_open_url_uses_facebook_home_without_page_target() -> None:
+    assert crud.browser_profile_open_url({"platform": "facebook"}) == "https://www.facebook.com"
+
+
+def test_facebook_readiness_requires_facebook_profile() -> None:
+    result = crud.check_facebook_profile_readiness(
+        {"id": "yt-main", "platform": "youtube", "profile_path": "data/browser_profiles/yt-main"}
+    )
+    assert result == {
+        "profile_id": "yt-main",
+        "platform": "youtube",
+        "profile_path": "data/browser_profiles/yt-main",
+        "devtools_port": crud.browser_profile_devtools_port("yt-main"),
+        "page_target": None,
+        "status": "unsupported_platform",
+        "logged_in": False,
+        "page_target_configured": False,
+        "page_ready": False,
+        "message": "Profile này không phải Facebook profile.",
+    }
+
+
+def test_facebook_readiness_requires_page_target() -> None:
+    result = crud.check_facebook_profile_readiness(
+        {"id": "fb-main", "platform": "facebook", "profile_path": "data/browser_profiles/fb-main"}
+    )
+    assert result["status"] == "page_target_missing"
+    assert result["logged_in"] is False
+    assert result["page_ready"] is False
+    assert result["message"] == "Chưa cấu hình Page Target cho Facebook profile."
+
+
+def _create_chrome_cookies_db(profile_path, cookies: list[tuple[str, str, bytes]]) -> None:
+    cookies_dir = profile_path / "Default"
+    cookies_dir.mkdir(parents=True, exist_ok=True)
+    cookies_path = cookies_dir / "Cookies"
+    connection = sqlite3.connect(cookies_path)
+    try:
+        connection.execute(
+            "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB)"
+        )
+        connection.executemany(
+            "INSERT INTO cookies (host_key, name, value, encrypted_value) VALUES (?, ?, ?, ?)",
+            [(".facebook.com", name, value, encrypted_value) for name, value, encrypted_value in cookies],
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_facebook_readiness_reader_returns_none_with_only_c_user(tmp_path) -> None:
+    profile_path = tmp_path / "fb-main"
+    _create_chrome_cookies_db(profile_path, [("c_user", "12345", b"")])
+
+    assert crud.read_facebook_session_from_browser_profile(str(profile_path)) is None
+
+
+def test_facebook_readiness_reader_prefers_devtools_when_available(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    profile_path = tmp_path / "fb-main"
+    _create_chrome_cookies_db(profile_path, [("c_user", "sqlite-user", b"")])
+    monkeypatch.setattr(crud, "read_facebook_session_from_devtools", lambda port: "devtools-user")
+
+    assert crud.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) == "devtools-user"
+
+
+def test_facebook_readiness_reader_falls_back_to_sqlite_when_devtools_unavailable(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    profile_path = tmp_path / "fb-main"
+    _create_chrome_cookies_db(
+        profile_path,
+        [("c_user", "12345", b""), ("xs", "session-xs", b"")],
+    )
+    monkeypatch.setattr(crud, "read_facebook_session_from_devtools", lambda port: None)
+
+    assert crud.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) == "12345"
+
+
+def test_facebook_readiness_reader_returns_none_when_cookie_value_is_encrypted_only(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    profile_path = tmp_path / "fb-main"
+    _create_chrome_cookies_db(
+        profile_path,
+        [("c_user", "12345", b""), ("xs", "", b"v10\x80\x81")],
+    )
+    monkeypatch.setattr(crud, "read_facebook_session_from_devtools", lambda port: None)
+
+    assert crud.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) is None
+
+
+def test_facebook_readiness_reader_returns_none_without_both_required_sqlite_cookies(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    profile_path = tmp_path / "fb-main"
+    _create_chrome_cookies_db(profile_path, [("xs", "session-xs", b"")])
+    monkeypatch.setattr(crud, "read_facebook_session_from_devtools", lambda port: None)
+
+    assert crud.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) is None
+
+
+def test_facebook_readiness_reader_returns_truthy_marker_with_c_user_and_xs(tmp_path) -> None:
+    profile_path = tmp_path / "fb-main"
+    _create_chrome_cookies_db(
+        profile_path,
+        [("c_user", "12345", b""), ("xs", "session-xs", b"")],
+    )
+
+    assert crud.read_facebook_session_from_browser_profile(str(profile_path)) == "12345"
+
+
+def test_facebook_browser_profile_devtools_port_is_deterministic() -> None:
+    assert crud.browser_profile_devtools_port("fb-main") == crud.browser_profile_devtools_port("fb-main")
+    assert crud.browser_profile_devtools_port("fb-main") != crud.browser_profile_devtools_port("fb-other")
+
+
+def test_launch_browser_profile_includes_remote_debugging_port(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    commands: list[list[str]] = []
+    monkeypatch.setattr(crud.shutil, "which", lambda name: "/usr/bin/google-chrome" if name == "google-chrome" else None)
+    monkeypatch.setattr(crud.subprocess, "Popen", lambda cmd, start_new_session=True: commands.append(cmd))
+
+    crud.launch_browser_profile({"id": "fb-main", "profile_path": str(tmp_path), "open_url": "https://www.facebook.com"})
+
+    assert any(arg.startswith("--remote-debugging-port=") for arg in commands[0])
+    assert "--remote-allow-origins=*" in commands[0]
+
+
+def test_facebook_devtools_reader_returns_none_when_target_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return None
+
+        def read(self):
+            return b"[]"
+
+    monkeypatch.setattr(crud, "urlopen", lambda *args, **kwargs: _Response())
+
+    assert crud.read_facebook_session_from_devtools(9333) is None
+
+
+def test_facebook_devtools_reader_returns_c_user_when_both_cookies_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return None
+
+        def read(self):
+            return json.dumps([
+                {"url": "https://www.facebook.com/", "webSocketDebuggerUrl": "ws://127.0.0.1/devtools/page/1"}
+            ]).encode()
+
+    class _FakeSocket:
+        def send(self, payload: str) -> None:
+            message = json.loads(payload)
+            assert message["method"] == "Network.getCookies"
+            assert message["params"] == {"urls": ["https://www.facebook.com/"]}
+
+        def recv(self) -> str:
+            return json.dumps(
+                {
+                    "id": 1,
+                    "result": {
+                        "cookies": [
+                            {"name": "c_user", "value": "12345"},
+                            {"name": "xs", "value": "session-xs"},
+                        ]
+                    },
+                }
+            )
+
+        def close(self) -> None:
+            return None
+
+    class _FakeWebSocketModule:
+        @staticmethod
+        def create_connection(url: str, timeout: int = 2):
+            assert url == "ws://127.0.0.1/devtools/page/1"
+            return _FakeSocket()
+
+    monkeypatch.setattr(crud, "urlopen", lambda *args, **kwargs: _Response())
+    monkeypatch.setitem(__import__("sys").modules, "websocket", _FakeWebSocketModule())
+
+    assert crud.read_facebook_session_from_devtools(9333) == "12345"
+
+
+def test_facebook_devtools_reader_returns_none_without_both_cookies(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return None
+
+        def read(self):
+            return json.dumps([
+                {"url": "https://www.facebook.com/", "webSocketDebuggerUrl": "ws://127.0.0.1/devtools/page/1"}
+            ]).encode()
+
+    class _FakeSocket:
+        def send(self, payload: str) -> None:
+            return None
+
+        def recv(self) -> str:
+            return json.dumps({"id": 1, "result": {"cookies": [{"name": "c_user", "value": "12345"}]}})
+
+        def close(self) -> None:
+            return None
+
+    class _FakeWebSocketModule:
+        @staticmethod
+        def create_connection(url: str, timeout: int = 2):
+            return _FakeSocket()
+
+    monkeypatch.setattr(crud, "urlopen", lambda *args, **kwargs: _Response())
+    monkeypatch.setitem(__import__("sys").modules, "websocket", _FakeWebSocketModule())
+
+    assert crud.read_facebook_session_from_devtools(9333) is None
+
+
+def test_facebook_readiness_detects_missing_session_cookie(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    profile_path = tmp_path / "fb-main"
+    monkeypatch.setattr(crud, "read_facebook_session_from_browser_profile", lambda path, devtools_port=None: None)
+    result = crud.check_facebook_profile_readiness(
+        {"id": "fb-main", "platform": "facebook", "profile_path": str(profile_path), "page_target": "example.page"}
+    )
+    assert result["profile_path"] == str(profile_path)
+    assert result["page_target"] == "example.page"
+    assert result["status"] == "auth_required"
+    assert result["logged_in"] is False
+    assert result["page_ready"] is False
+    assert result["message"] == "Cần mở profile và đăng nhập Facebook thủ công."
+
+
+def test_facebook_readiness_marks_login_ready_with_session_cookie(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    profile_path = tmp_path / "fb-main"
+    monkeypatch.setattr(crud, "read_facebook_session_from_browser_profile", lambda path, devtools_port=None: "cookie-value")
+    result = crud.check_facebook_profile_readiness(
+        {"id": "fb-main", "platform": "facebook", "profile_path": str(profile_path), "page_target": "example.page"}
+    )
+    assert result["status"] == "login_ready"
+    assert result["logged_in"] is True
+    assert result["page_target_configured"] is True
+    assert result["page_ready"] is False
+    assert result["message"] == "Facebook profile đã có session; Page Target đã cấu hình nhưng chưa xác minh quyền đăng."
+
+
+@pytest.mark.asyncio
+async def test_facebook_readiness_endpoint_updates_profile_health(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+    created = await crud.create_browser_profile(
+        {
+            "id": "fb-main",
+            "name": "Facebook Main",
+            "platform": "facebook",
+            "type": "upload",
+            "page_target": "example.page",
+        }
+    )
+    assert created["success"] is True
+    monkeypatch.setattr(crud, "read_facebook_session_from_browser_profile", lambda path, devtools_port=None: "cookie-value")
+    response = await crud.check_facebook_readiness("fb-main")
+    assert response["success"] is True
+    assert response["data"]["status"] == "login_ready"
+    assert response["data"]["logged_in"] is True
+    assert response["data"]["page_target_configured"] is True
+    assert response["data"]["page_ready"] is False
+    listed = await crud.list_browser_profiles()
+    profile = listed["data"]["upload_profiles"][0]
+    assert profile["health"] == "healthy"
+    assert profile["cookies_valid"] is True
+    assert profile["fanpage_ready"] is False
+
+
+@pytest.mark.asyncio
+async def test_list_browser_profiles_preserves_persisted_facebook_fanpage_ready(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+
+    created = await crud.create_browser_profile(
+        {
+            "id": "fb-preserve",
+            "name": "Facebook Preserve",
+            "platform": "facebook",
+            "type": "upload",
+            "page_target": "example.page",
+            "fanpage_ready": False,
+        }
+    )
+
+    assert created["success"] is True
+
+    listed = await crud.list_browser_profiles()
+    profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "fb-preserve")
+
+    assert profile["page_target"] == "example.page"
+    assert profile["fanpage_ready"] is False
 
 
 @pytest.mark.asyncio

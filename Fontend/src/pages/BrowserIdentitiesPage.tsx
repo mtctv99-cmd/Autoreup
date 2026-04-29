@@ -51,6 +51,14 @@ type BrowserProfilesResponse = {
   system_profiles: BrowserProfile[];
 };
 
+type FacebookReadinessResponse = {
+  status: string;
+  logged_in: boolean;
+  page_target_configured?: boolean;
+  page_ready: boolean;
+  message?: string;
+};
+
 type IdentityEditorTab = 'general' | 'schedule' | 'publishing' | 'health';
 
 const weekdayOptions = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -495,6 +503,23 @@ export const BrowserIdentityEditorPage: React.FC<{
     }
   };
 
+  const checkFacebookReadiness = async (currentProfileId: string) => {
+    try {
+      const result = await apiRequest<FacebookReadinessResponse>(
+        `/api/profiles/browser/${currentProfileId}/facebook-readiness`,
+        { method: 'POST' }
+      );
+      setMessage(result.message || `Facebook Page status: ${result.status}`);
+      await loadProfiles();
+    } catch (readinessError) {
+      setError(
+        readinessError instanceof Error
+          ? readinessError.message
+          : 'Failed to check Facebook Page readiness'
+      );
+    }
+  };
+
   const editorTabs: Array<{ key: IdentityEditorTab; label: string; description: string }> = [
     { key: 'general', label: 'General', description: 'Tên, loại profile, nền tảng, hoạt động gần nhất.' },
     { key: 'schedule', label: 'Schedule', description: 'Khung giờ, ngày chạy và giới hạn mỗi ngày.' },
@@ -561,6 +586,16 @@ export const BrowserIdentityEditorPage: React.FC<{
             <ShieldCheck size={14} className="mr-2 inline-block" />
             Health
           </button>
+          {editingProfile.platform === 'facebook' ? (
+            <button
+              type="button"
+              onClick={() => void checkFacebookReadiness(editingProfile.id)}
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+            >
+              <CheckCircle2 size={14} className="mr-2 inline-block" />
+              Check Page
+            </button>
+          ) : null}
           <button
             type="button"
             disabled={saving}
@@ -911,6 +946,15 @@ export const BrowserIdentityEditorPage: React.FC<{
                     >
                       Run Health Check
                     </button>
+                    {editingProfile.platform === 'facebook' ? (
+                      <button
+                        type="button"
+                        onClick={() => void checkFacebookReadiness(editingProfile.id)}
+                        className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                      >
+                        Check Facebook Page
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               </div>

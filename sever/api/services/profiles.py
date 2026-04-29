@@ -26,6 +26,10 @@ def flatten_browser_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
             "facebook_mode": profile.get("facebook_mode") or config.get("facebook_mode") or "placeholder",
             "page_target": profile.get("page_target") or config.get("page_target"),
             "tts_profile_id": profile.get("tts_profile_id") or config.get("tts_profile_id"),
+            "health": profile.get("health") or config.get("health"),
+            "has_cookies": profile.get("has_cookies") if "has_cookies" in profile else config.get("has_cookies"),
+            "cookies_valid": profile.get("cookies_valid") if "cookies_valid" in profile else config.get("cookies_valid"),
+            "fanpage_ready": profile.get("fanpage_ready") if "fanpage_ready" in profile else config.get("fanpage_ready"),
         }
     )
     return flattened
@@ -83,8 +87,6 @@ class ProfileService:
                     profile["config"] = {}
 
             profile = flatten_browser_profile(profile)
-            if profile.get("platform") == "facebook":
-                profile["fanpage_ready"] = bool(profile.get("page_target"))
 
             if type_filter and profile.get("type") != type_filter:
                 continue
@@ -110,6 +112,10 @@ class ProfileService:
             "facebook_mode",
             "page_target",
             "tts_profile_id",
+            "health",
+            "has_cookies",
+            "cookies_valid",
+            "fanpage_ready",
         ):
             if key in profile and profile[key] is not None:
                 config[key] = profile[key]

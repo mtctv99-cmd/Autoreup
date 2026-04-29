@@ -15,7 +15,7 @@ import { DashboardPage } from '../pages/DashboardPage';
 import { PlaylistsPage } from '../pages/PlaylistsPage';
 import { RenderStudioEditorPage, RenderStudioListPage } from '../pages/RenderStudioPage';
 import { UploadQueuePage } from '../pages/UploadQueuePage';
-import { BrowserIdentitiesPage } from '../pages/BrowserIdentitiesPage';
+import { BrowserIdentitiesPage, BrowserIdentityEditorPage } from '../pages/BrowserIdentitiesPage';
 import { LogsPage } from '../pages/LogsPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import App from '../App';
@@ -505,5 +505,67 @@ describe('approved UX cleanup copy', () => {
 
     expect(screen.getByText('Runtime Logs')).toBeTruthy();
     await waitFor(() => expect(screen.getByText('Chưa có log phù hợp filter này.')).toBeTruthy());
+  });
+
+  it('shows Facebook browser identities with Open and Check Page actions and displays readiness results', async () => {
+    mockedApiRequest.mockImplementation(async (path, options) => {
+      const url = String(path);
+      if (url.includes('/api/profiles/browser/fb-main/facebook-readiness')) {
+        expect(options).toEqual(expect.objectContaining({ method: 'POST' }));
+        return {
+          status: 'login_ready',
+          logged_in: true,
+          page_target_configured: true,
+          page_ready: false,
+          message: 'Facebook profile đã có session; Page Target đã cấu hình nhưng chưa xác minh quyền đăng.',
+        };
+      }
+      if (url.includes('/api/profiles/browser/fb-main/open')) {
+        return { message: 'Browser opened.' };
+      }
+      if (url.includes('/api/profiles/browser')) {
+        return {
+          upload_profiles: [
+            {
+              id: 'fb-main',
+              name: 'FB Main',
+              platform: 'facebook',
+              type: 'upload',
+              health: 'healthy',
+              has_cookies: true,
+              cookies_valid: true,
+              page_target: 'Page A',
+              fanpage_ready: false,
+            },
+          ],
+          system_profiles: [],
+        };
+      }
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      if (url.includes('/api/render-profiles')) return { profiles: [] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      return {};
+    });
+
+    renderWithRouter(<BrowserIdentityEditorPage profileId="fb-main" />, '/browser-identities/fb-main');
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'FB Main' })).toBeTruthy());
+    expect(screen.getAllByRole('button', { name: 'Open' }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Check Page' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Cookies & Health/ }));
+    expect(screen.getByRole('button', { name: 'Check Facebook Page' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check Page' }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/api/profiles/browser/fb-main/facebook-readiness',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+    expect(
+      await screen.findByText('Facebook profile đã có session; Page Target đã cấu hình nhưng chưa xác minh quyền đăng.')
+    ).toBeTruthy();
   });
 });

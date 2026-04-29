@@ -69,6 +69,10 @@ class AdminConfigService:
             "tiktok_mode",
             "facebook_mode",
             "page_target",
+            "health",
+            "has_cookies",
+            "cookies_valid",
+            "fanpage_ready",
         ):
             if key in profile and key not in config and profile[key] is not None:
                 config[key] = profile[key]
