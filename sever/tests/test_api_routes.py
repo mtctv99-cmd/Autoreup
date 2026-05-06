@@ -1004,6 +1004,31 @@ async def test_scan_facebook_pages_rejects_non_facebook_profile(monkeypatch: pyt
 
 
 @pytest.mark.asyncio
+async def test_scan_facebook_pages_rejects_page_upload_profile(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from sever.data.db import BrowserProfilesDB
+
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+
+    try:
+        BrowserProfilesDB.upsert(
+            "fb-page",
+            "FB Page",
+            platform="facebook",
+            type="upload",
+            config={"facebook_role": "page", "parent_profile_id": "fb-login", "page_target": "news.page"},
+        )
+
+        response = await crud.scan_facebook_pages("fb-page")
+
+        assert response["success"] is False
+        assert response["data"]["status"] == "login_identity_required"
+        assert response["data"]["pages"] == []
+    finally:
+        BrowserProfilesDB.delete("fb-page")
+
+
+@pytest.mark.asyncio
 async def test_scan_facebook_pages_returns_normalized_candidates(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     from sever.data.db import BrowserProfilesDB
 

@@ -764,6 +764,15 @@ async def scan_facebook_pages(profile_id: str) -> dict:
             },
             success=False,
         )
+    if str(profile.get("facebook_role") or "").lower() != "login":
+        return _envelope(
+            data={
+                "status": "login_identity_required",
+                "message": "Chỉ scan Page từ Facebook login identity.",
+                "pages": [],
+            },
+            success=False,
+        )
 
     raw_candidates = await run_in_threadpool(scan_facebook_pages_from_browser, profile)
     pages = normalize_facebook_page_candidates(raw_candidates)
