@@ -920,7 +920,7 @@ async def test_facebook_readiness_endpoint_updates_profile_health(monkeypatch: p
     assert response["data"]["page_target_configured"] is True
     assert response["data"]["page_ready"] is False
     listed = await crud.list_browser_profiles()
-    profile = listed["data"]["upload_profiles"][0]
+    profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "fb-main")
     assert profile["health"] == "warning"
     assert profile["cookies_valid"] is True
     assert profile["fanpage_ready"] is False
@@ -979,63 +979,75 @@ def test_normalize_facebook_page_candidates_deduplicates_and_extracts_targets() 
 
 
 @pytest.mark.asyncio
-async def test_scan_facebook_pages_rejects_non_facebook_profile() -> None:
+async def test_scan_facebook_pages_rejects_non_facebook_profile(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     from sever.data.db import BrowserProfilesDB
 
-    BrowserProfilesDB.upsert(
-        "yt-main",
-        "YouTube Main",
-        platform="youtube",
-        type="upload",
-        config={},
-    )
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
 
-    response = await crud.scan_facebook_pages("yt-main")
+    try:
+        BrowserProfilesDB.upsert(
+            "yt-main",
+            "YouTube Main",
+            platform="youtube",
+            type="upload",
+            config={},
+        )
 
-    assert response["success"] is False
-    assert response["data"]["status"] == "unsupported_platform"
-    assert response["data"]["pages"] == []
+        response = await crud.scan_facebook_pages("yt-main")
+
+        assert response["success"] is False
+        assert response["data"]["status"] == "unsupported_platform"
+        assert response["data"]["pages"] == []
+    finally:
+        BrowserProfilesDB.delete("yt-main")
 
 
 @pytest.mark.asyncio
-async def test_scan_facebook_pages_returns_normalized_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_scan_facebook_pages_returns_normalized_candidates(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     from sever.data.db import BrowserProfilesDB
 
-    BrowserProfilesDB.upsert(
-        "fb-login",
-        "FB Login",
-        platform="facebook",
-        type="upload",
-        config={"facebook_role": "login", "profile_path": "data/browser_profiles/fb-login"},
-    )
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
 
-    def fake_scan(profile: dict) -> list[dict[str, str]]:
-        assert profile["id"] == "fb-login"
-        return [
-            {"name": "News Page", "url": "https://www.facebook.com/news.page"},
-            {"name": "Other Page", "url": "https://www.facebook.com/profile.php?id=98765"},
+    try:
+        BrowserProfilesDB.upsert(
+            "fb-login",
+            "FB Login",
+            platform="facebook",
+            type="upload",
+            config={"facebook_role": "login", "profile_path": "data/browser_profiles/fb-login"},
+        )
+
+        def fake_scan(profile: dict) -> list[dict[str, str]]:
+            assert profile["id"] == "fb-login"
+            return [
+                {"name": "News Page", "url": "https://www.facebook.com/news.page"},
+                {"name": "Other Page", "url": "https://www.facebook.com/profile.php?id=98765"},
+            ]
+
+        monkeypatch.setattr(crud, "scan_facebook_pages_from_browser", fake_scan)
+
+        response = await crud.scan_facebook_pages("fb-login")
+
+        assert response["success"] is True
+        assert response["data"]["status"] == "pages_found"
+        assert response["data"]["pages"] == [
+            {
+                "page_id": "news.page",
+                "page_name": "News Page",
+                "page_url": "https://www.facebook.com/news.page",
+                "page_target": "news.page",
+            },
+            {
+                "page_id": "98765",
+                "page_name": "Other Page",
+                "page_url": "https://www.facebook.com/profile.php?id=98765",
+                "page_target": "98765",
+            },
         ]
-
-    monkeypatch.setattr(crud, "scan_facebook_pages_from_browser", fake_scan)
-
-    response = await crud.scan_facebook_pages("fb-login")
-
-    assert response["success"] is True
-    assert response["data"]["status"] == "pages_found"
-    assert response["data"]["pages"] == [
-        {
-            "page_id": "news.page",
-            "page_name": "News Page",
-            "page_url": "https://www.facebook.com/news.page",
-            "page_target": "news.page",
-        },
-        {
-            "page_id": "98765",
-            "page_name": "Other Page",
-            "page_url": "https://www.facebook.com/profile.php?id=98765",
-            "page_target": "98765",
-        },
-    ]
+    finally:
+        BrowserProfilesDB.delete("fb-login")
 
 
 @pytest.mark.asyncio
