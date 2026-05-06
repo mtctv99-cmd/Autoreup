@@ -22,7 +22,7 @@ import subprocess
 import uuid
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 from urllib.request import urlopen
 
 from fastapi import APIRouter, HTTPException
@@ -30,7 +30,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from sever.api.services.profiles import flatten_browser_profile
+from sever.api.services.profiles import BROWSER_PROFILE_CONFIG_FIELDS, flatten_browser_profile
 from sever.api.services.upload_queue import (
     find_upload_queue_entry,
     move_upload_queue_entry,
@@ -210,6 +210,101 @@ def read_facebook_session_from_browser_profile(profile_path: str, devtools_port:
     if required_cookies.get("c_user") and required_cookies.get("xs"):
         return required_cookies["c_user"]
     return None
+
+
+def _clean_facebook_page_url(url: str) -> tuple[str, str] | None:
+    parsed = urlparse(str(url or "").strip())
+    host = (parsed.hostname or "").lower()
+    if host not in {"facebook.com", "www.facebook.com", "m.facebook.com"}:
+        return None
+
+    if parsed.path == "/profile.php":
+        page_id = parse_qs(parsed.query).get("id", [""])[0].strip()
+        if not page_id:
+            return None
+        return page_id, f"https://www.facebook.com/profile.php?id={quote(page_id)}"
+
+    path_parts = [unquote(part).strip() for part in parsed.path.split("/") if part.strip()]
+    if not path_parts:
+        return None
+    if path_parts[0] in {"pages", "groups", "watch", "events", "friends", "messages", "notifications", "settings", "help", "marketplace"}:
+        return None
+
+    page_target = path_parts[0]
+    return page_target, f"https://www.facebook.com/{quote(page_target, safe='')}"
+
+
+def normalize_facebook_page_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, str]]:
+    normalized: list[dict[str, str]] = []
+    seen_targets: set[str] = set()
+    for candidate in candidates:
+        cleaned = _clean_facebook_page_url(str(candidate.get("url") or ""))
+        if cleaned is None:
+            continue
+        page_target, page_url = cleaned
+        if page_target in seen_targets:
+            continue
+        seen_targets.add(page_target)
+        page_name = str(candidate.get("name") or page_target).strip() or page_target
+        normalized.append(
+            {
+                "page_id": page_target,
+                "page_name": page_name,
+                "page_url": page_url,
+                "page_target": page_target,
+            }
+        )
+    return normalized
+
+
+def scan_facebook_pages_from_browser(profile: dict) -> list[dict[str, str]]:
+    profile_id = str(profile.get("id") or "")
+    devtools_port = int(profile.get("devtools_port") or browser_profile_devtools_port(profile_id))
+    endpoint = f"http://127.0.0.1:{devtools_port}/json"
+    try:
+        with urlopen(endpoint, timeout=2) as response:
+            targets = json.loads(response.read().decode("utf-8"))
+    except Exception:
+        logger.debug("Facebook DevTools endpoint unavailable on port %s", devtools_port, exc_info=True)
+        return []
+
+    websocket_url = None
+    for target in targets if isinstance(targets, list) else []:
+        candidate_url = str(target.get("url") or "")
+        if "facebook.com" in candidate_url and target.get("webSocketDebuggerUrl"):
+            websocket_url = target["webSocketDebuggerUrl"]
+            break
+    if websocket_url is None:
+        return []
+
+    try:
+        import websocket  # type: ignore
+    except Exception:
+        logger.debug("websocket-client unavailable for Facebook Page scan", exc_info=True)
+        return []
+
+    expression = """
+(() => Array.from(document.querySelectorAll('a[href]')).map((anchor) => ({
+  name: (anchor.innerText || anchor.getAttribute('aria-label') || anchor.textContent || '').trim(),
+  url: anchor.href || ''
+})).filter((item) => item.url.includes('facebook.com') && item.name.length > 0).slice(0, 200))()
+""".strip()
+
+    try:
+        ws = websocket.create_connection(websocket_url, timeout=2)
+        try:
+            ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": expression, "returnByValue": True}}))
+            while True:
+                message = json.loads(ws.recv())
+                if message.get("id") != 1:
+                    continue
+                value = message.get("result", {}).get("result", {}).get("value", [])
+                return value if isinstance(value, list) else []
+        finally:
+            ws.close()
+    except Exception:
+        logger.debug("Failed to scan Facebook Pages via DevTools on port %s", devtools_port, exc_info=True)
+        return []
 
 
 def check_facebook_profile_readiness(profile: dict) -> dict[str, Any]:
@@ -532,22 +627,7 @@ def _browser_profile_config(request: dict, existing: dict | None = None) -> dict
     if existing is None and "schedule" not in request and "upload_window" not in request:
         config.setdefault("schedule", DEFAULT_UPLOAD_SCHEDULE)
         config.setdefault("upload_window", DEFAULT_UPLOAD_SCHEDULE)
-    for key in (
-        "channel_name",
-        "path",
-        "profile_path",
-        "schedule",
-        "upload_window",
-        "privacy",
-        "tiktok_mode",
-        "facebook_mode",
-        "page_target",
-        "tts_profile_id",
-        "health",
-        "has_cookies",
-        "cookies_valid",
-        "fanpage_ready",
-    ):
+    for key in BROWSER_PROFILE_CONFIG_FIELDS:
         if key in request:
             config[key] = request[key]
     return config
@@ -661,13 +741,49 @@ async def check_facebook_readiness(profile_id: str) -> dict:
     updated["profile_path"] = readiness["profile_path"]
     updated["devtools_port"] = readiness["devtools_port"]
     updated["page_target"] = readiness["page_target"]
-    updated["health"] = "healthy" if readiness["logged_in"] else "warning"
+    updated["health"] = "healthy" if readiness["page_ready"] else "warning"
     updated["has_cookies"] = readiness["logged_in"]
     updated["cookies_valid"] = readiness["logged_in"]
     updated["fanpage_ready"] = readiness["page_ready"]
     service.save_browser_profile(updated)
 
     return _envelope(data=readiness, message=readiness["message"])
+
+
+@router.post("/profiles/browser/{profile_id}/facebook-pages/scan")
+async def scan_facebook_pages(profile_id: str) -> dict:
+    profile = _admin_config_service().get_browser_profile_record(profile_id)
+    if profile is None:
+        return _envelope(success=False, message="Profile not found")
+    if str(profile.get("platform") or "").lower() != "facebook":
+        return _envelope(
+            data={
+                "status": "unsupported_platform",
+                "message": "Profile này không phải Facebook profile.",
+                "pages": [],
+            },
+            success=False,
+        )
+
+    raw_candidates = await run_in_threadpool(scan_facebook_pages_from_browser, profile)
+    pages = normalize_facebook_page_candidates(raw_candidates)
+    if not pages:
+        return _envelope(
+            data={
+                "status": "no_pages_found",
+                "message": "Không tìm thấy Page. Hãy mở Facebook profile, vào khu vực Pages/switch profile, rồi scan lại.",
+                "pages": [],
+            },
+            success=False,
+        )
+
+    return _envelope(
+        data={
+            "status": "pages_found",
+            "message": f"Tìm thấy {len(pages)} Facebook Page.",
+            "pages": pages,
+        }
+    )
 
 
 # ---------------------------------------------------------------------------

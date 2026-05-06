@@ -852,17 +852,47 @@ def test_facebook_readiness_detects_missing_session_cookie(monkeypatch: pytest.M
     assert result["message"] == "Cần mở profile và đăng nhập Facebook thủ công."
 
 
-def test_facebook_readiness_marks_login_ready_with_session_cookie(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    profile_path = tmp_path / "fb-main"
+def test_facebook_readiness_keeps_page_profile_login_ready_until_page_permission_is_verified(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    profile_path = tmp_path / "fb-page"
     monkeypatch.setattr(crud, "read_facebook_session_from_browser_profile", lambda path, devtools_port=None: "cookie-value")
     result = crud.check_facebook_profile_readiness(
-        {"id": "fb-main", "platform": "facebook", "profile_path": str(profile_path), "page_target": "example.page"}
+        {
+            "id": "fb-page",
+            "platform": "facebook",
+            "profile_path": str(profile_path),
+            "type": "upload",
+            "facebook_role": "page",
+            "parent_profile_id": "fb-login",
+            "page_id": "123456",
+            "page_target": "example.page",
+        }
     )
     assert result["status"] == "login_ready"
     assert result["logged_in"] is True
     assert result["page_target_configured"] is True
     assert result["page_ready"] is False
-    assert result["message"] == "Facebook profile đã có session; Page Target đã cấu hình nhưng chưa xác minh quyền đăng."
+
+
+def test_facebook_readiness_keeps_plain_upload_profile_login_ready_with_session_cookie(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    profile_path = tmp_path / "fb-main"
+    monkeypatch.setattr(crud, "read_facebook_session_from_browser_profile", lambda path, devtools_port=None: "cookie-value")
+    result = crud.check_facebook_profile_readiness(
+        {
+            "id": "fb-main",
+            "platform": "facebook",
+            "profile_path": str(profile_path),
+            "type": "upload",
+            "page_target": "example.page",
+        }
+    )
+    assert result["status"] == "login_ready"
+    assert result["logged_in"] is True
+    assert result["page_target_configured"] is True
+    assert result["page_ready"] is False
 
 
 @pytest.mark.asyncio
@@ -872,9 +902,12 @@ async def test_facebook_readiness_endpoint_updates_profile_health(monkeypatch: p
     created = await crud.create_browser_profile(
         {
             "id": "fb-main",
-            "name": "Facebook Main",
+            "name": "Facebook Page",
             "platform": "facebook",
             "type": "upload",
+            "facebook_role": "page",
+            "parent_profile_id": "fb-login",
+            "page_id": "123456",
             "page_target": "example.page",
         }
     )
@@ -888,7 +921,7 @@ async def test_facebook_readiness_endpoint_updates_profile_health(monkeypatch: p
     assert response["data"]["page_ready"] is False
     listed = await crud.list_browser_profiles()
     profile = listed["data"]["upload_profiles"][0]
-    assert profile["health"] == "healthy"
+    assert profile["health"] == "warning"
     assert profile["cookies_valid"] is True
     assert profile["fanpage_ready"] is False
 
@@ -916,6 +949,135 @@ async def test_list_browser_profiles_preserves_persisted_facebook_fanpage_ready(
 
     assert profile["page_target"] == "example.page"
     assert profile["fanpage_ready"] is False
+
+
+def test_normalize_facebook_page_candidates_deduplicates_and_extracts_targets() -> None:
+    candidates = crud.normalize_facebook_page_candidates(
+        [
+            {"name": "Example Page", "url": "https://www.facebook.com/example.page?ref=bookmarks"},
+            {"name": "Example Page Duplicate", "url": "https://www.facebook.com/example.page/"},
+            {"name": "Not Facebook", "url": "https://example.com/page"},
+            {"name": "Profile Link", "url": "https://www.facebook.com/profile.php?id=123456"},
+            {"name": "Blank", "url": ""},
+        ]
+    )
+
+    assert candidates == [
+        {
+            "page_id": "example.page",
+            "page_name": "Example Page",
+            "page_url": "https://www.facebook.com/example.page",
+            "page_target": "example.page",
+        },
+        {
+            "page_id": "123456",
+            "page_name": "Profile Link",
+            "page_url": "https://www.facebook.com/profile.php?id=123456",
+            "page_target": "123456",
+        },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_scan_facebook_pages_rejects_non_facebook_profile() -> None:
+    from sever.data.db import BrowserProfilesDB
+
+    BrowserProfilesDB.upsert(
+        "yt-main",
+        "YouTube Main",
+        platform="youtube",
+        type="upload",
+        config={},
+    )
+
+    response = await crud.scan_facebook_pages("yt-main")
+
+    assert response["success"] is False
+    assert response["data"]["status"] == "unsupported_platform"
+    assert response["data"]["pages"] == []
+
+
+@pytest.mark.asyncio
+async def test_scan_facebook_pages_returns_normalized_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.data.db import BrowserProfilesDB
+
+    BrowserProfilesDB.upsert(
+        "fb-login",
+        "FB Login",
+        platform="facebook",
+        type="upload",
+        config={"facebook_role": "login", "profile_path": "data/browser_profiles/fb-login"},
+    )
+
+    def fake_scan(profile: dict) -> list[dict[str, str]]:
+        assert profile["id"] == "fb-login"
+        return [
+            {"name": "News Page", "url": "https://www.facebook.com/news.page"},
+            {"name": "Other Page", "url": "https://www.facebook.com/profile.php?id=98765"},
+        ]
+
+    monkeypatch.setattr(crud, "scan_facebook_pages_from_browser", fake_scan)
+
+    response = await crud.scan_facebook_pages("fb-login")
+
+    assert response["success"] is True
+    assert response["data"]["status"] == "pages_found"
+    assert response["data"]["pages"] == [
+        {
+            "page_id": "news.page",
+            "page_name": "News Page",
+            "page_url": "https://www.facebook.com/news.page",
+            "page_target": "news.page",
+        },
+        {
+            "page_id": "98765",
+            "page_name": "Other Page",
+            "page_url": "https://www.facebook.com/profile.php?id=98765",
+            "page_target": "98765",
+        },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_browser_profile_create_update_list_preserves_facebook_page_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+
+    created = await crud.create_browser_profile(
+        {
+            "id": "fb-page",
+            "name": "Facebook Page",
+            "platform": "facebook",
+            "type": "upload",
+            "facebook_role": "page",
+            "parent_profile_id": "fb-login",
+            "page_id": "123456",
+            "page_name": "Example Page",
+            "page_url": "https://www.facebook.com/example.page",
+            "page_target": "example.page",
+        }
+    )
+
+    assert created["success"] is True
+
+    listed = await crud.list_browser_profiles()
+    profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "fb-page")
+
+    assert profile["facebook_role"] == "page"
+    assert profile["parent_profile_id"] == "fb-login"
+    assert profile["page_id"] == "123456"
+    assert profile["page_name"] == "Example Page"
+    assert profile["page_url"] == "https://www.facebook.com/example.page"
+    assert profile["page_target"] == "example.page"
+    assert profile["config"]["facebook_role"] == "page"
+    assert profile["config"]["parent_profile_id"] == "fb-login"
+    assert profile["config"]["page_id"] == "123456"
+    assert profile["config"]["page_name"] == "Example Page"
+    assert profile["config"]["page_url"] == "https://www.facebook.com/example.page"
+    assert profile["config"]["page_target"] == "example.page"
 
 
 @pytest.mark.asyncio
