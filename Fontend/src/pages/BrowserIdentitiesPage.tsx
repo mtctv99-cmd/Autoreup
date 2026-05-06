@@ -35,6 +35,11 @@ type BrowserProfile = {
   channel_name?: string;
   schedule?: ScheduleSettings | null;
   page_target?: string | null;
+  facebook_role?: 'login' | 'page' | string | null;
+  parent_profile_id?: string | null;
+  page_id?: string | null;
+  page_name?: string | null;
+  page_url?: string | null;
   fanpage_ready?: boolean;
   last_used?: string | null;
   tts_profile_id?: number | string | null;
@@ -57,6 +62,19 @@ type FacebookReadinessResponse = {
   page_target_configured?: boolean;
   page_ready: boolean;
   message?: string;
+};
+
+type FacebookPageCandidate = {
+  page_id: string;
+  page_name: string;
+  page_url: string;
+  page_target: string;
+};
+
+type FacebookPageScanResponse = {
+  status: string;
+  message?: string;
+  pages: FacebookPageCandidate[];
 };
 
 type IdentityEditorTab = 'general' | 'schedule' | 'publishing' | 'health';
@@ -145,9 +163,21 @@ export const BrowserIdentityListPage: React.FC<{
     [allProfiles, systemProfiles, uploadProfiles]
   );
 
-  const profileGroups: Array<{ title: string; profiles: BrowserProfile[]; type: 'upload' | 'system' }> = [
-    { title: 'Upload Profiles', profiles: uploadProfiles, type: 'upload' },
-    { title: 'System Profiles', profiles: systemProfiles, type: 'system' },
+  const facebookLoginProfiles = uploadProfiles.filter(
+    (profile) => profile.platform === 'facebook' && profile.facebook_role === 'login'
+  );
+  const facebookPageProfiles = uploadProfiles.filter(
+    (profile) => profile.platform === 'facebook' && profile.facebook_role === 'page'
+  );
+  const otherUploadProfiles = uploadProfiles.filter(
+    (profile) => !(profile.platform === 'facebook' && (profile.facebook_role === 'login' || profile.facebook_role === 'page'))
+  );
+
+  const profileGroups: Array<{ key: string; title: string; subtitle?: string; profiles: BrowserProfile[]; type: 'upload' | 'system' }> = [
+    { key: 'facebook-accounts', title: 'Facebook Accounts', subtitle: 'Login identity, not an upload target', profiles: facebookLoginProfiles, type: 'upload' },
+    { key: 'facebook-pages', title: 'Facebook Pages', subtitle: 'Upload targets', profiles: facebookPageProfiles, type: 'upload' },
+    { key: 'upload', title: 'Upload Profiles', profiles: otherUploadProfiles, type: 'upload' },
+    { key: 'system', title: 'System Profiles', profiles: systemProfiles, type: 'system' },
   ];
 
   const createBrowserProfile = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -306,11 +336,14 @@ export const BrowserIdentityListPage: React.FC<{
 
           <BilibiliLoginCard />
 
-          {profileGroups.map(({ title, profiles, type }) => (
-            <div key={type} className="card p-0">
+          {profileGroups.map(({ key, title, subtitle, profiles, type }) => (
+            <div key={key} className="card p-0">
               <div className="border-b border-slate-100 px-4 py-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
+                    {subtitle ? <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p> : null}
+                  </div>
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
                     {profiles.length}
                   </span>
@@ -339,7 +372,7 @@ export const BrowserIdentityListPage: React.FC<{
                         <div>
                           <p className="text-sm font-semibold text-slate-900">{profile.name || profile.id}</p>
                           <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-slate-500">
-                            {profile.platform} • {type}
+                            {profile.platform} • {profile.facebook_role === 'login' ? 'login' : profile.facebook_role === 'page' ? 'page upload' : type}
                           </p>
                         </div>
                         {type === 'upload' ? (
@@ -362,9 +395,13 @@ export const BrowserIdentityListPage: React.FC<{
                         <span>
                           {profile.platform === 'tiktok' && profile.tts_profile_id
                             ? `TTS #${profile.tts_profile_id}`
-                            : profile.page_target
-                              ? 'page target set'
-                              : 'no page target'}
+                            : profile.platform === 'facebook' && profile.facebook_role === 'login'
+                              ? 'login identity'
+                              : profile.page_name
+                                ? profile.page_name
+                                : profile.page_target
+                                  ? 'page target set'
+                                  : 'no page target'}
                         </span>
                         <span>{toVietnamTime(profile.last_used)}</span>
                       </div>
@@ -395,6 +432,9 @@ export const BrowserIdentityEditorPage: React.FC<{
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [facebookPageCandidates, setFacebookPageCandidates] = useState<FacebookPageCandidate[]>([]);
+  const [scanningFacebookPages, setScanningFacebookPages] = useState(false);
+  const [creatingFacebookPageTarget, setCreatingFacebookPageTarget] = useState<string | null>(null);
 
   const loadProfiles = async () => {
     setLoading(true);
@@ -419,6 +459,14 @@ export const BrowserIdentityEditorPage: React.FC<{
     const allProfiles = [...uploadProfiles, ...systemProfiles];
     return allProfiles.find((profile) => profile.id === profileId) || null;
   }, [profileId, systemProfiles, uploadProfiles]);
+
+  const existingFacebookPageTargets = useMemo(
+    () => new Set(uploadProfiles
+      .filter((profile) => profile.platform === 'facebook' && profile.facebook_role === 'page')
+      .map((profile) => profile.page_target)
+      .filter(Boolean)),
+    [uploadProfiles]
+  );
 
   useEffect(() => {
     if (!selectedProfile) {
@@ -517,6 +565,55 @@ export const BrowserIdentityEditorPage: React.FC<{
           ? readinessError.message
           : 'Failed to check Facebook Page readiness'
       );
+    }
+  };
+
+  const scanFacebookPages = async (currentProfileId: string) => {
+    setScanningFacebookPages(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const result = await apiRequest<FacebookPageScanResponse>(
+        `/api/profiles/browser/${currentProfileId}/facebook-pages/scan`,
+        { method: 'POST' }
+      );
+      setFacebookPageCandidates(result.pages || []);
+      setMessage(result.message || `Facebook Page scan: ${result.status}`);
+    } catch (scanError) {
+      setFacebookPageCandidates([]);
+      setError(scanError instanceof Error ? scanError.message : 'Failed to scan Facebook Pages');
+    } finally {
+      setScanningFacebookPages(false);
+    }
+  };
+
+  const createFacebookPageTarget = async (candidate: FacebookPageCandidate) => {
+    if (!editingProfile?.id) return;
+    setCreatingFacebookPageTarget(candidate.page_target);
+    setMessage(null);
+    setError(null);
+    try {
+      await apiRequest('/api/profiles/browser', {
+        method: 'POST',
+        body: {
+          platform: 'facebook',
+          type: 'upload',
+          name: candidate.page_name,
+          channel_name: candidate.page_name,
+          facebook_role: 'page',
+          parent_profile_id: editingProfile.id,
+          page_id: candidate.page_id,
+          page_name: candidate.page_name,
+          page_url: candidate.page_url,
+          page_target: candidate.page_target,
+        },
+      });
+      setMessage(`Created Facebook Page upload target: ${candidate.page_name}`);
+      await loadProfiles();
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : 'Failed to create Facebook Page target');
+    } finally {
+      setCreatingFacebookPageTarget(null);
     }
   };
 
@@ -957,6 +1054,54 @@ export const BrowserIdentityEditorPage: React.FC<{
                     ) : null}
                   </div>
                 </div>
+                {editingProfile.platform === 'facebook' && editingProfile.facebook_role === 'login' ? (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-800">Facebook Pages</h3>
+                        <p className="mt-1 text-xs leading-5 text-slate-500">
+                          Scan Page từ browser account đang mở, rồi tạo upload target riêng cho từng Page.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={scanningFacebookPages}
+                        onClick={() => void scanFacebookPages(editingProfile.id)}
+                        className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-70"
+                      >
+                        {scanningFacebookPages ? 'Scanning...' : 'Scan Pages'}
+                      </button>
+                    </div>
+
+                    {facebookPageCandidates.length > 0 ? (
+                      <div className="mt-4 space-y-2">
+                        {facebookPageCandidates.map((candidate) => {
+                          const exists = existingFacebookPageTargets.has(candidate.page_target);
+                          return (
+                            <div key={candidate.page_target} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-app-muted px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                              <div>
+                                <p className="text-sm font-semibold text-slate-900">{candidate.page_name}</p>
+                                <p className="mt-1 text-xs text-slate-500">{candidate.page_url}</p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={exists || creatingFacebookPageTarget === candidate.page_target}
+                                onClick={() => void createFacebookPageTarget(candidate)}
+                                className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:bg-slate-300"
+                              >
+                                {exists ? 'Already added' : creatingFacebookPageTarget === candidate.page_target ? 'Creating...' : 'Create upload target'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="mt-4 rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-500">
+                        Chưa có Page candidate. Mở browser, vào khu vực Pages/switch profile của Facebook, rồi bấm Scan Pages.
+                      </p>
+                    )}
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>

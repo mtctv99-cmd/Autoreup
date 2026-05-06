@@ -356,7 +356,7 @@ describe('approved UX cleanup copy', () => {
           body: expect.objectContaining({
             name: 'Shorts Profile',
             config: expect.objectContaining({
-              video: expect.objectContaining({ output_scale: 720 }),
+              video: expect.objectContaining({ output_scale: 720, crop_offset_x: 0, crop_offset_y: 0 }),
             }),
           }),
         })
@@ -505,6 +505,167 @@ describe('approved UX cleanup copy', () => {
 
     expect(screen.getByText('Runtime Logs')).toBeTruthy();
     await waitFor(() => expect(screen.getByText('Chưa có log phù hợp filter này.')).toBeTruthy());
+  });
+
+  it('separates Facebook account identities from Facebook page upload targets in Browser Identities', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/profiles/browser')) {
+        return {
+          upload_profiles: [
+            {
+              id: 'fb-login',
+              name: 'FB Login Account',
+              platform: 'facebook',
+              type: 'upload',
+              facebook_role: 'login',
+              cookies_valid: true,
+            },
+            {
+              id: 'fb-page',
+              name: 'News Page',
+              platform: 'facebook',
+              type: 'upload',
+              facebook_role: 'page',
+              parent_profile_id: 'fb-login',
+              page_name: 'News Page',
+              page_target: '12345',
+              fanpage_ready: true,
+            },
+          ],
+          system_profiles: [],
+        };
+      }
+      return {};
+    });
+
+    renderWithRouter(<BrowserIdentitiesPage />, '/browser-identities');
+
+    await waitFor(() => expect(screen.getByText('Facebook Accounts')).toBeTruthy());
+    expect(screen.getByText('Login identity, not an upload target')).toBeTruthy();
+    expect(screen.getByText('Facebook Pages')).toBeTruthy();
+    expect(screen.getByText('Upload targets')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /FB Login Account/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /News Page/i })).toBeTruthy();
+  });
+
+  it('scans Facebook Pages and creates a Page upload target from a login identity', async () => {
+    const postBodies: unknown[] = [];
+    mockedApiRequest.mockImplementation(async (path, options) => {
+      const url = String(path);
+      if (url === '/api/profiles/browser') {
+        if (options?.method === 'POST') {
+          postBodies.push(options.body);
+          return { id: 'fb-page-news' };
+        }
+        return {
+          upload_profiles: [
+            {
+              id: 'fb-login',
+              name: 'FB Login Account',
+              platform: 'facebook',
+              type: 'upload',
+              facebook_role: 'login',
+              cookies_valid: true,
+            },
+          ],
+          system_profiles: [],
+        };
+      }
+      if (url === '/api/profiles/browser/fb-login/facebook-pages/scan') {
+        return {
+          status: 'pages_found',
+          message: 'Tìm thấy 1 Facebook Page.',
+          pages: [
+            {
+              page_id: 'news.page',
+              page_name: 'News Page',
+              page_url: 'https://www.facebook.com/news.page',
+              page_target: 'news.page',
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    renderWithRouter(<BrowserIdentityEditorPage profileId="fb-login" onBack={() => undefined} />);
+
+    await waitFor(() => expect(screen.getByText('Cookies & Health')).toBeTruthy());
+    fireEvent.click(screen.getByText('Cookies & Health'));
+    await waitFor(() => expect(screen.getByText('Facebook Pages')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /Scan Pages/i }));
+    await waitFor(() => expect(screen.getByText('News Page')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /Create upload target/i }));
+
+    await waitFor(() => expect(postBodies).toHaveLength(1));
+    expect(postBodies[0]).toMatchObject({
+      platform: 'facebook',
+      type: 'upload',
+      name: 'News Page',
+      channel_name: 'News Page',
+      facebook_role: 'page',
+      parent_profile_id: 'fb-login',
+      page_id: 'news.page',
+      page_name: 'News Page',
+      page_url: 'https://www.facebook.com/news.page',
+      page_target: 'news.page',
+    });
+  });
+
+  it('hides Facebook login identities from dashboard upload target selection', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      if (url.includes('/api/render-profiles')) return { profiles: [{ id: 'render-main', name: 'Main Render' }] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      if (url.includes('/api/profiles/browser')) {
+        return {
+          upload_profiles: [
+            { id: 'fb-login', name: 'FB Login Account', platform: 'facebook', facebook_role: 'login' },
+            { id: 'fb-page', name: 'News Page', platform: 'facebook', facebook_role: 'page', fanpage_ready: true },
+            { id: 'fb-page-unknown', name: 'Unverified Page', platform: 'facebook', facebook_role: 'page' },
+          ],
+        };
+      }
+      return {};
+    });
+
+    renderWithRouter(<DashboardPage />);
+
+    await waitFor(() => expect(screen.getByText('News Page')).toBeTruthy());
+    expect(screen.getByText('Unverified Page')).toBeTruthy();
+    expect(screen.getByText('Unverified Page').closest('button')).toHaveProperty('disabled', true);
+    expect(screen.queryByText('FB Login Account')).toBeNull();
+  });
+
+  it('hides Facebook login identities from upload queue requeue targets', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/upload-queue/stats')) return { totals: {} };
+      if (url.includes('/api/upload-queue/entries')) return { entries: [] };
+      if (url.includes('/api/v2/jobs')) return { items: [{ id: 'job-1', title: 'Done Job' }] };
+      if (url.includes('/api/profiles/browser')) {
+        return {
+          upload_profiles: [
+            { id: 'fb-login', name: 'FB Login Account', platform: 'facebook', facebook_role: 'login' },
+            { id: 'fb-page', name: 'News Page', platform: 'facebook', facebook_role: 'page', fanpage_ready: true },
+            { id: 'fb-page-unknown', name: 'Unverified Page', platform: 'facebook', facebook_role: 'page' },
+          ],
+        };
+      }
+      return {};
+    });
+
+    renderWithRouter(<UploadQueuePage />);
+
+    await waitFor(() => expect(screen.getByText('Done Job')).toBeTruthy());
+    fireEvent.click(screen.getByTitle('Requeue to channels'));
+
+    await waitFor(() => expect(screen.getByText('News Page')).toBeTruthy());
+    expect(screen.getByText('Unverified Page')).toBeTruthy();
+    expect(screen.getByText('Unverified Page').closest('button')).toHaveProperty('disabled', true);
+    expect(screen.queryByText('FB Login Account')).toBeNull();
   });
 
   it('shows Facebook browser identities with Open and Check Page actions and displays readiness results', async () => {
