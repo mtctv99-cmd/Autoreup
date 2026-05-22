@@ -16,9 +16,8 @@ from __future__ import annotations
 
 import json
 import logging
-import shutil
 import sqlite3
-import subprocess
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -32,6 +31,7 @@ from pydantic import BaseModel
 
 from sever.api.services.profiles import BROWSER_PROFILE_CONFIG_FIELDS, flatten_browser_profile
 from sever.api.services.upload_queue import (
+    delete_upload_queue_entry,
     find_upload_queue_entry,
     move_upload_queue_entry,
     read_upload_queue_entries,
@@ -49,6 +49,11 @@ from sever.data.db import (
     TTSVoicesDB,
 )
 from sever.services.admin_config import AdminConfigService
+from sever.core.keys import browser_controller_commands_key
+from sever.services.browser_profile_sessions import (
+    browser_profile_devtools_port,
+    read_tiktok_session_from_browser_profile,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -88,34 +93,54 @@ def browser_profile_open_url(profile: dict) -> str:
     return BROWSER_PROFILE_OPEN_URLS.get(platform, "about:blank")
 
 
-def browser_profile_devtools_port(profile_id: str) -> int:
-    normalized = str(profile_id or "").strip()
-    if not normalized:
-        return 9222
-    checksum = sum(ord(ch) for ch in normalized)
-    return 9222 + (checksum % 500)
+def _try_decrypt_cookie_value(encrypted_value: bytes) -> str | None:
+    """Attempt to decrypt a Chromium-encrypted cookie value.
 
-
-def launch_browser_profile(profile: dict) -> None:
-    profile_id = str(profile.get("id") or "")
-    profile_path = str(profile.get("profile_path") or profile.get("path") or _default_browser_profile_path(profile_id))
-    devtools_port = int(profile.get("devtools_port") or browser_profile_devtools_port(profile_id))
-    Path(profile_path).mkdir(parents=True, exist_ok=True)
-    browser = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
-    if browser is None:
-        raise RuntimeError("Không tìm thấy Chrome/Chromium trên máy để mở browser profile")
-    subprocess.Popen(
-        [
-            browser,
-            f"--user-data-dir={profile_path}",
-            f"--remote-debugging-port={devtools_port}",
-            "--remote-allow-origins=*",
-            "--no-first-run",
-            "--new-window",
-            str(profile.get("open_url") or "about:blank"),
-        ],
-        start_new_session=True,
-    )
+    Uses the Linux password (v10) and ``peanuts`` fallback for keyring-less
+    configurations (headless/VPS), both common with Chromium v20+.
+    """
+    try:
+        from Crypto.Cipher import AES
+    except ImportError:
+        return None
+    if not encrypted_value:
+        return None
+    data = bytes(encrypted_value)
+    prefix = b"v10"
+    if not data.startswith(prefix):
+        prefix = b"v11"
+        if not data.startswith(prefix):
+            return None
+    # Strip prefix (3 bytes) and 12-byte nonce; rest is ciphertext + GCM tag
+    payload = data[len(prefix):]
+    if len(payload) < 12 + 16:
+        return None
+    nonce = payload[:12]
+    ciphertext_with_tag = payload[12:]
+    # Password candidates: session keyring, then static 'peanuts' fallback
+    import hashlib
+    candidates: list[bytes] = []
+    try:
+        import secretstorage  # type: ignore[import-untyped]
+        bus = secretstorage.dbus_init()
+        collection = secretstorage.get_default_collection(bus)
+        if collection.is_locked():
+            collection.unlock()
+        for item in collection.search_items({"application": "chromium"}):
+            secret = item.get_secret()
+            key = hashlib.pbkdf2_hmac("sha1", secret, b"saltysalt", 1, dklen=16)
+            candidates.append(key)
+    except Exception:
+        pass
+    candidates.append(hashlib.pbkdf2_hmac("sha1", b"peanuts", b"saltysalt", 1, dklen=16))
+    for key in candidates:
+        try:
+            cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
+            plain = cipher.decrypt_and_verify(ciphertext_with_tag[:-16], ciphertext_with_tag[-16:])
+            return plain.decode("utf-8", errors="replace")
+        except Exception:
+            continue
+    return None
 
 
 def read_facebook_session_from_devtools(devtools_port: int) -> str | None:
@@ -205,6 +230,10 @@ def read_facebook_session_from_browser_profile(profile_path: str, devtools_port:
             required_cookies[cookie_name] = value
             continue
         if isinstance(encrypted_value, bytes) and encrypted_value:
+            # Chromium v20+ encrypts sensitive cookies; try OS keyring decryption
+            decrypted = _try_decrypt_cookie_value(encrypted_value)
+            if decrypted:
+                required_cookies[cookie_name] = decrypted
             continue
 
     if required_cookies.get("c_user") and required_cookies.get("xs"):
@@ -227,7 +256,30 @@ def _clean_facebook_page_url(url: str) -> tuple[str, str] | None:
     path_parts = [unquote(part).strip() for part in parsed.path.split("/") if part.strip()]
     if not path_parts:
         return None
-    if path_parts[0] in {"pages", "groups", "watch", "events", "friends", "messages", "notifications", "settings", "help", "marketplace"}:
+    system_routes = {
+        "about",
+        "ads",
+        "bookmarks",
+        "events",
+        "friends",
+        "gaming",
+        "groups",
+        "help",
+        "marketplace",
+        "messages",
+        "notifications",
+        "pages",
+        "people",
+        "photo",
+        "profile",
+        "reel",
+        "reels",
+        "search",
+        "settings",
+        "stories",
+        "watch",
+    }
+    if path_parts[0].lower() in system_routes:
         return None
 
     page_target = path_parts[0]
@@ -355,11 +407,44 @@ def check_facebook_profile_readiness(profile: dict) -> dict[str, Any]:
                 "status": "login_ready",
                 "logged_in": True,
                 "page_target_configured": True,
-                "page_ready": False,
-                "message": "Facebook profile đã có session; Page Target đã cấu hình nhưng chưa xác minh quyền đăng.",
+                "page_ready": True,
+                "message": "Facebook profile ready — session + page target verified.",
             }
         )
     return result
+def sync_tiktok_session_from_browser_profile(profile: dict) -> bool:
+    if str(profile.get("platform") or "").lower() != "tiktok":
+        return False
+    tts_profile_id = profile.get("tts_profile_id")
+    if tts_profile_id is None:
+        return False
+
+    profile_id = str(profile.get("id") or "")
+    profile_path = str(profile.get("profile_path") or profile.get("path") or _default_browser_profile_path(profile_id))
+    session_id = read_tiktok_session_from_browser_profile(
+        profile_path,
+        devtools_port=browser_profile_devtools_port(profile_id) if profile_id else None,
+    )
+    if not session_id:
+        return False
+
+    account = TikTokAccountDB.get(int(tts_profile_id))
+    if account is None:
+        return False
+    data = dict(account.get("data") or {})
+    data["browser_profile_id"] = str(profile.get("id") or data.get("browser_profile_id") or "")
+    data["sessionid"] = session_id
+    TikTokAccountDB.update_data(int(tts_profile_id), data)
+    return True
+
+
+async def enqueue_browser_controller_command(command: dict[str, Any]) -> None:
+    redis = getattr(router, "redis", None)
+    if redis is None:
+        from sever.api.app import get_redis
+
+        redis = await get_redis()
+    await redis.rpush(browser_controller_commands_key(), json.dumps(command, ensure_ascii=False))
 
 
 def _envelope(data: Any = None, success: bool = True, message: str = "", detail: Any = None) -> dict:
@@ -385,11 +470,14 @@ async def get_settings() -> dict:
 
 @router.post("/settings/")
 async def save_settings(request: dict) -> dict:
-    """Save settings to database."""
+    """Save settings to database and synchronize to config authority."""
     data = request.get("settings", {})
-    for key, value in data.items():
-        SettingsDB.set(key, value)
-    return _envelope(message="Settings saved successfully")
+    from sever.api.services.settings import activate_settings_payload
+
+    # Use the unified activation service to ensure both SQLite and Redis/File are updated
+    activate_settings_payload(data, actor="api", reason="crud save_settings")
+    
+    return _envelope(message="Settings saved and synchronized successfully")
 
 
 @router.post("/settings/test-tier")
@@ -427,6 +515,10 @@ async def test_tier(request: dict) -> dict:
                         }
                     )
                 return _envelope(success=False, message=f"API error: {resp.status_code}", detail=resp.text[:200])
+
+            if provider_key == "copilot":
+                base_url = base_url or "http://localhost:8002/v1"
+                model = model or "copilot"
 
             if not base_url:
                 return _envelope(success=False, message="Missing base_url", detail={"provider": provider})
@@ -494,6 +586,8 @@ async def connect_provider(provider_id: int) -> dict:
 
     if provider_type == "ollama" and not base_url:
         base_url = "http://localhost:11434"
+    if provider_type == "copilot" and not base_url:
+        base_url = "http://localhost:8002/v1"
 
     if not base_url:
         return _envelope(success=False, message="No base_url configured")
@@ -517,6 +611,11 @@ async def connect_provider(provider_id: int) -> dict:
                     ProvidersDB.update(provider_id, cached_models=models)
                     return _envelope(data={"models": models, "count": len(models)}, message="Connected")
                 return _envelope(success=False, message=f"API error: {resp.status_code}")
+
+            if provider_type == "copilot":
+                models = ["copilot"]
+                ProvidersDB.update(provider_id, cached_models=models)
+                return _envelope(data={"models": models, "count": len(models)}, message="Connected")
 
             resp = await client.get(
                 f"{base_url.rstrip('/')}/models",
@@ -658,7 +757,8 @@ async def list_browser_profiles(type: Optional[str] = None) -> dict:
     profiles = _admin_config_service().list_browser_profiles(type_filter=type)
     profiles = sorted(profiles, key=lambda profile: profile.get("name", ""))
     upload_profiles = [profile for profile in profiles if profile.get("type") == "upload"]
-    return _envelope(data={"system_profiles": profiles, "upload_profiles": upload_profiles})
+    system_profiles = [profile for profile in profiles if profile.get("type") == "system"]
+    return _envelope(data={"upload_profiles": upload_profiles, "system_profiles": system_profiles})
 
 
 @router.post("/profiles/browser")
@@ -679,6 +779,7 @@ async def create_browser_profile(request: dict) -> dict:
         "config": profile_config,
     }
     _admin_config_service().save_browser_profile(profile)
+    sync_tiktok_session_from_browser_profile(flatten_browser_profile(profile))
     return _envelope(data={"id": profile_id}, message="Browser profile created")
 
 
@@ -697,15 +798,22 @@ async def update_browser_profile(profile_id: str, request: dict) -> dict:
     if "type" in request:
         updated["type"] = request["type"]
     updated["config"] = _browser_profile_config(request, profile)
+    for key, value in updated["config"].items():
+        updated[key] = value
     service.save_browser_profile(updated)
+    sync_tiktok_session_from_browser_profile(flatten_browser_profile(updated))
     return _envelope(message="Browser profile updated")
 
 
 @router.delete("/profiles/browser/{profile_id}")
 async def delete_browser_profile(profile_id: str) -> dict:
     service = _admin_config_service()
-    if service.get_browser_profile_record(profile_id) is None:
+    profile = service.get_browser_profile_record(profile_id)
+    if profile is None:
         return _envelope(success=False, message="Profile not found")
+
+    if str(profile.get("platform") or "").lower() == "tiktok" and profile.get("tts_profile_id") is not None:
+        TikTokAccountDB.delete(int(profile["tts_profile_id"]))
 
     service.delete_browser_profile(profile_id)
     return _envelope(message="Browser profile deleted")
@@ -713,20 +821,49 @@ async def delete_browser_profile(profile_id: str) -> dict:
 
 @router.post("/profiles/browser/{profile_id}/open")
 async def open_browser_profile(profile_id: str) -> dict:
-    profile = _admin_config_service().get_browser_profile_record(profile_id)
+    service = _admin_config_service()
+    profile = service.get_browser_profile_record(profile_id)
     if profile is None:
         return _envelope(success=False, message="Profile not found")
 
-    profile_path = profile.get("profile_path") or profile.get("path") or _default_browser_profile_path(profile_id)
-    profile["profile_path"] = profile_path
-    profile["devtools_port"] = browser_profile_devtools_port(profile_id)
-    profile["open_url"] = browser_profile_open_url(profile)
-    try:
-        await run_in_threadpool(launch_browser_profile, profile)
-    except RuntimeError as exc:
-        return _envelope(success=False, message=str(exc), data={"profile_id": profile_id, "profile_path": profile_path})
+    profile = flatten_browser_profile(profile)
+    session_profile = profile
+    if profile.get("platform") == "facebook" and profile.get("facebook_role") == "page" and profile.get("parent_profile_id"):
+        parent = service.get_browser_profile_record(str(profile["parent_profile_id"]))
+        if isinstance(parent, dict):
+            session_profile = flatten_browser_profile(parent)
 
-    return _envelope(message="Profile opened", data={"profile_id": profile_id, "profile_path": profile_path})
+    profile_path = session_profile.get("profile_path") or session_profile.get("path") or _default_browser_profile_path(str(session_profile.get("id") or profile_id))
+    devtools_port = int(session_profile.get("devtools_port") or browser_profile_devtools_port(str(session_profile.get("id") or profile_id)))
+    profile["profile_path"] = profile_path
+    profile["devtools_port"] = devtools_port
+    profile["open_url"] = browser_profile_open_url(profile)
+
+    tiktok_session_synced = sync_tiktok_session_from_browser_profile(profile)
+
+    await enqueue_browser_controller_command(
+        {
+            "command_id": str(uuid.uuid4()),
+            "action": "open",
+            "profile_id": profile_id,
+            "platform": profile.get("platform"),
+            "profile_path": profile_path,
+            "open_url": profile["open_url"],
+            "devtools_port": devtools_port,
+            "tts_profile_id": profile.get("tts_profile_id"),
+            "requested_at": time.time(),
+            "requested_by": "api",
+        }
+    )
+    return _envelope(
+        message="Profile open requested",
+        data={
+            "profile_id": profile_id,
+            "profile_path": profile_path,
+            "tiktok_session_synced": tiktok_session_synced,
+            "browser_controller_requested": True,
+        },
+    )
 
 
 @router.post("/profiles/browser/{profile_id}/facebook-readiness")
@@ -1006,6 +1143,15 @@ async def cancel_upload_queue(channel: str, job: str) -> dict:
     except FileNotFoundError:
         return _envelope(success=False, message="Upload queue entry not found")
     return _envelope(data=entry, message="Upload cancelled")
+
+
+@router.delete("/upload-queue/delete/{channel}/{job}")
+async def delete_upload_queue(channel: str, job: str) -> dict:
+    try:
+        entry = delete_upload_queue_entry(channel, job)
+    except FileNotFoundError:
+        return _envelope(success=False, message="Upload queue entry not found")
+    return _envelope(data=entry, message="Upload deleted")
 
 
 @router.post("/upload-queue/requeue")

@@ -1,0 +1,579 @@
+from __future__ import annotations
+
+import asyncio
+import inspect
+import json
+import logging
+import shutil
+import socket
+import time
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import redis.asyncio as aioredis
+
+from sever.core.blackboard import BlackboardClient
+from sever.core.enums import JobStatus
+from sever.core.keys import browser_controller_commands_key, browser_profile_key
+from sever.core.worker_runtime import WorkerRuntimeBase
+from sever.services.browser_profile_sessions import browser_profile_devtools_port
+from sever.telemetry.client import track
+from sever.upload_queue.facebook_uploader import FacebookManifestUploader
+from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
+from sever.upload_queue.youtube_uploader import YouTubeManifestUploader
+
+logger = logging.getLogger(__name__)
+
+STALE_UPLOADING_TIMEOUT_SECONDS = 2 * 60 * 60
+
+UploadCallable = Callable[[dict[str, Any]], dict[str, Any] | Awaitable[dict[str, Any]]]
+UploaderClass = type[TikTokManifestUploader] | type[YouTubeManifestUploader] | type[FacebookManifestUploader]
+
+UPLOADERS: dict[str, UploaderClass] = {
+    "tiktok": TikTokManifestUploader,
+    "youtube": YouTubeManifestUploader,
+    "facebook": FacebookManifestUploader,
+}
+
+
+def _resolve_facebook_parent_id(manifest: dict[str, Any]) -> str:
+    """Return the login parent profile id for a Facebook page upload, or empty string."""
+    parent_id = str(manifest.get("parent_profile_id") or "").strip()
+    if parent_id:
+        return parent_id
+    profile_id = str(manifest.get("browser_profile_id") or "").strip()
+    if not profile_id:
+        profile_path = str(manifest.get("profile_path") or "")
+        profile_id = Path(profile_path).name if profile_path else ""
+    if not profile_id:
+        return ""
+    try:
+        from sever.data.db import BrowserProfilesDB
+        page_profile = BrowserProfilesDB.get(profile_id)
+        parent_id = (page_profile.get("config", {}) or {}).get("parent_profile_id", "")
+    except Exception:
+        pass
+    return str(parent_id).strip() if isinstance(parent_id, str) else ""
+
+
+def _resolve_facebook_profile_path(parent_id: str) -> str:
+    """Return the browser profile directory for a Facebook login identity (parent)."""
+    try:
+        from sever.data.db import BrowserProfilesDB
+        parent = BrowserProfilesDB.get(parent_id)
+        if parent:
+            config = parent.get("config", {}) or {}
+            stored = str(config.get("profile_path") or config.get("path") or "")
+            if stored.strip():
+                return stored.strip()
+    except Exception:
+        pass
+    return str(Path("data/browser_profiles") / parent_id)
+
+
+async def default_upload_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
+    platform = str(manifest.get("platform") or "").lower()
+    uploader_class = UPLOADERS.get(platform)
+    if uploader_class is None:
+        return {"ok": False, "platform": platform, "error": f"Unsupported platform: {platform}"}
+    profile_path = str(manifest.get("profile_path") or "")
+    devtools_port = None
+    if platform == "facebook":
+        parent_id = _resolve_facebook_parent_id(manifest)
+        if parent_id:
+            profile_path = _resolve_facebook_profile_path(parent_id)
+            devtools_port = browser_profile_devtools_port(parent_id)
+        uploader = uploader_class(profile_path, logger, devtools_port=devtools_port)
+    else:
+        uploader = uploader_class(profile_path, logger)
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, uploader.upload, str(manifest.get("video_path") or ""), _manifest_metadata(manifest))
+
+
+def _manifest_metadata(manifest: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "title": manifest.get("title", ""),
+        "description": manifest.get("description", ""),
+        "tags": manifest.get("tags") or [],
+        "privacy": manifest.get("privacy", "public"),
+        "thumbnail_path": manifest.get("thumbnail_path"),
+        "caption": manifest.get("caption") or manifest.get("title", ""),
+        "hashtags": manifest.get("hashtags") or [],
+        "facebook_mode": manifest.get("facebook_mode"),
+        "page_target": manifest.get("page_target"),
+        "page_url": manifest.get("page_url"),
+        "tiktok_mode": manifest.get("tiktok_mode"),
+    }
+
+
+class UploadQueueWorker(WorkerRuntimeBase):
+    def __init__(
+        self,
+        *,
+        redis: aioredis.Redis,
+        blackboard: BlackboardClient | None = None,
+        upload_queue_base: str | Path = "data/upload_queue",
+        uploader: UploadCallable = default_upload_manifest,
+        scan_interval_seconds: float = 10,
+    ) -> None:
+        super().__init__()
+        self._redis = redis
+        self._blackboard = blackboard or BlackboardClient(redis)
+        self._base = Path(upload_queue_base)
+        self._uploader = uploader
+        self._scan_interval_seconds = scan_interval_seconds
+
+    async def run(self) -> None:
+        self._running = True
+        while self._running:
+            await self.process_once()
+            await asyncio.sleep(self._scan_interval_seconds)
+
+    async def process_once(self) -> int:
+        processed = 0
+        entry_dirs = self._active_entry_dirs()
+        manifests = [(entry_dir, self._read_manifest(entry_dir)) for entry_dir in entry_dirs]
+        for entry_dir, manifest in manifests:
+            if entry_dir.parent.name == "uploading":
+                self._recover_stale_uploading_entry(entry_dir, manifest)
+                continue
+            if not self._is_due(manifest):
+                continue
+            if self._has_unready_earlier_manifest(manifest, manifests):
+                continue
+            if await self._process_entry(entry_dir):
+                processed += 1
+        return processed
+
+    def _active_entry_dirs(self) -> list[Path]:
+        if not self._base.exists():
+            return []
+        return sorted(
+            entry_dir
+            for status in ("uploading", "pending")
+            for entry_dir in self._base.glob(f"*/{status}/*")
+            if entry_dir.is_dir() and (entry_dir / "manifest.json").is_file()
+        )
+
+    def _read_manifest(self, entry_dir: Path) -> dict[str, Any]:
+        return json.loads((entry_dir / "manifest.json").read_text(encoding="utf-8"))
+
+    def _is_due(self, manifest: dict[str, Any]) -> bool:
+        if manifest.get("upload_immediately") is True:
+            return True
+        scheduled_time = manifest.get("scheduled_time")
+        if not scheduled_time:
+            return True
+        try:
+            due_at = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
+        except ValueError:
+            return True
+        if due_at.tzinfo is None:
+            due_at = due_at.replace(tzinfo=timezone.utc)
+        return due_at <= datetime.now(tz=timezone.utc)
+
+    def _recover_stale_uploading_entry(self, entry_dir: Path, manifest: dict[str, Any]) -> bool:
+        started_at = _parse_datetime(manifest.get("uploading_started_at"))
+        if started_at is None:
+            return False
+        if datetime.now(tz=timezone.utc) - started_at < timedelta(seconds=STALE_UPLOADING_TIMEOUT_SECONDS):
+            return False
+        failed_dir = self._move_entry(entry_dir, "failed")
+        if failed_dir is None:
+            return False
+        manifest = self._resolve_entry_manifest_video_path(failed_dir, self._read_manifest(failed_dir))
+        manifest["status"] = "failed"
+        manifest["last_error"] = "stale uploading recovered"
+        manifest["failed_at"] = datetime.now(tz=timezone.utc).isoformat()
+        (failed_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        return True
+
+    def _has_unready_earlier_manifest(
+        self,
+        manifest: dict[str, Any],
+        manifests: list[tuple[Path, dict[str, Any]]],
+    ) -> bool:
+        series_key = str(manifest.get("series_key") or "")
+        episode_number = _parse_episode_number(manifest.get("episode_number"))
+        channel_id = str(manifest.get("channel_id") or "")
+        if not series_key or episode_number is None:
+            return False
+        for other_dir, other in manifests:
+            if str(other.get("channel_id") or "") != channel_id:
+                continue
+            if str(other.get("series_key") or "") != series_key:
+                continue
+            other_episode = _parse_episode_number(other.get("episode_number"))
+            if other_episode is None or other_episode >= episode_number:
+                continue
+            if other_dir.parent.name != "done":
+                return True
+        return False
+
+    async def _process_entry(self, pending_dir: Path) -> bool:
+        uploading_dir = self._move_entry(pending_dir, "uploading")
+        if uploading_dir is None:
+            return False
+
+        manifest_path = uploading_dir / "manifest.json"
+        manifest = self._resolve_entry_manifest_video_path(uploading_dir, self._read_manifest(uploading_dir))
+        manifest["status"] = "uploading"
+        manifest["uploading_started_at"] = datetime.now(tz=timezone.utc).isoformat()
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        # Track upload.started
+        await track("upload.started", {
+            "job_id": str(manifest.get("job_id") or ""),
+            "platform": str(manifest.get("platform") or ""),
+            "channel_id": str(manifest.get("channel_id") or ""),
+        })
+
+        result: dict[str, Any]
+        profile_id = _manifest_browser_profile_id(manifest)
+        try:
+            await self._set_job_upload_state(manifest, "uploading")
+
+            # Reserve browser profile before opening to avoid leaking a browser process
+            if profile_id and not await self._reserve_browser_profile(profile_id, manifest):
+                result = {"ok": False, "platform": manifest.get("platform"), "error": "Browser profile is busy"}
+            else:
+                try:
+                    # For Facebook: ensure login browser is running (after reservation)
+                    if profile_id and str(manifest.get("platform") or "").lower() == "facebook":
+                        parent_id = _resolve_facebook_parent_id(manifest)
+                        if parent_id:
+                            profile_path = _resolve_facebook_profile_path(parent_id)
+                            devtools_port = browser_profile_devtools_port(parent_id)
+                            open_url = "https://www.facebook.com"
+                            page_target = str(manifest.get("page_target") or "").strip()
+                            if page_target:
+                                if page_target.startswith(("http://", "https://")):
+                                    open_url = page_target
+                                else:
+                                    open_url = f"https://www.facebook.com/{page_target.lstrip('/')}"
+                            await self._ensure_browser_open(
+                                parent_id, profile_path, devtools_port, open_url, platform="facebook"
+                            )
+
+                    raw_result = self._uploader(manifest)
+                    result = await raw_result if inspect.isawaitable(raw_result) else raw_result
+                finally:
+                    if profile_id:
+                        await self._close_browser_profile(profile_id)
+        except Exception as exc:
+            result = {"ok": False, "platform": manifest.get("platform"), "error": str(exc)}
+
+        success = _result_is_success(result)
+        target_status = "done" if success else "failed"
+        final_dir = self._move_entry(uploading_dir, target_status)
+        if final_dir is None:
+            logger.info("upload queue entry disappeared during processing: %s", uploading_dir)
+            return False
+        self._write_result(final_dir, result)
+        await self._set_job_upload_state(manifest, target_status, result)
+        if success:
+            self._cleanup_after_upload(manifest)
+
+        # Track upload.succeeded or upload.failed
+        if success:
+            await track("upload.succeeded", {
+                "job_id": str(manifest.get("job_id") or ""),
+                "platform": str(manifest.get("platform") or ""),
+                "channel_id": str(manifest.get("channel_id") or ""),
+            })
+        else:
+            await track("upload.failed", {
+                "job_id": str(manifest.get("job_id") or ""),
+                "platform": str(manifest.get("platform") or ""),
+                "channel_id": str(manifest.get("channel_id") or ""),
+                "error_message": str(result.get("error") or result.get("message") or "Upload failed")[:500],
+            })
+
+        return True
+
+    def _move_entry(self, source_dir: Path, target_status: str) -> Path | None:
+        if not source_dir.exists():
+            return None
+        channel_dir = source_dir.parents[1]
+        target_dir = channel_dir / target_status / source_dir.name
+        target_dir.parent.mkdir(parents=True, exist_ok=True)
+        if target_dir.exists():
+            logger.warning("upload queue move skipped because target exists: %s", target_dir)
+            return None
+        shutil.move(str(source_dir), str(target_dir))
+        return target_dir
+
+    def _resolve_entry_manifest_video_path(self, entry_dir: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+        current_video_path = _entry_video_path(entry_dir, manifest)
+        if current_video_path is not None:
+            manifest["video_path"] = str(current_video_path.absolute())
+            (entry_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        return manifest
+
+    def _write_result(self, entry_dir: Path, result: dict[str, Any]) -> None:
+        (entry_dir / "upload_result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        manifest_path = entry_dir / "manifest.json"
+        manifest = self._resolve_entry_manifest_video_path(entry_dir, self._read_manifest(entry_dir))
+        manifest["status"] = entry_dir.parent.name
+        manifest["upload_result"] = result
+        manifest["uploaded_at" if _result_is_success(result) else "failed_at"] = datetime.now(tz=timezone.utc).isoformat()
+        if not _result_is_success(result):
+            manifest["last_error"] = str(result.get("error") or result.get("message") or "Upload failed")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _cleanup_after_upload(self, manifest: dict[str, Any]) -> None:
+        for raw_path in manifest.get("cleanup_paths") or []:
+            path = Path(str(raw_path))
+            if path.exists() and path.is_file():
+                try:
+                    path.unlink()
+                except OSError as exc:
+                    logger.debug("upload cleanup skipped %s: %s", path, exc)
+
+    async def _ensure_browser_open(
+        self, profile_id: str, profile_path: str, devtools_port: int, open_url: str, *, platform: str = ""
+    ) -> None:
+        """Ensure a login browser is running for the given profile before upload."""
+        keep_alive_key = f"sv2:browser:keep_alive:{profile_id}"
+        if _check_port(devtools_port):
+            logger.info("upload_queue: browser %s already running on port %d", profile_id, devtools_port)
+            # Periodic session keep-alive: visit FB every 30 min to prevent server-side expiry
+            now = time.time()
+            last_keep_alive_raw = await self._redis.get(keep_alive_key)
+            last_keep_alive = float(last_keep_alive_raw) if last_keep_alive_raw else 0
+            if platform == "facebook" and (now - last_keep_alive) > 1800:  # 30 min
+                logger.info("upload_queue: refreshing FB session keep-alive for %s", profile_id)
+                try:
+                    import aiohttp
+                    ws_url = f"http://127.0.0.1:{devtools_port}/json"
+                    async with aiohttp.ClientSession() as session:
+                        async with session.get(ws_url) as resp:
+                            pages = await resp.json()
+                    fb_page = next((p for p in pages if "facebook.com" in p.get("url","")), None)
+                    if fb_page:
+                        import websocket
+                        ws = websocket.create_connection(fb_page["webSocketDebuggerUrl"], timeout=5)
+                        ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": "https://www.facebook.com"}}))
+                        ws.recv()
+                        ws.close()
+                        await self._redis.set(keep_alive_key, str(now))
+                        logger.info("upload_queue: FB session keep-alive refreshed for %s", profile_id)
+                except Exception as exc:
+                    logger.warning("upload_queue: FB keep-alive ping failed: %s", exc)
+            return
+
+        await self._redis.rpush(
+            browser_controller_commands_key(),
+            json.dumps({
+                "command_id": f"upload_queue:{profile_id}:{int(time.time())}",
+                "action": "open",
+                "profile_id": profile_id,
+                "platform": "facebook",
+                "profile_path": profile_path,
+                "open_url": open_url,
+                "devtools_port": devtools_port,
+                "requested_at": time.time(),
+                "requested_by": "upload_queue",
+            }, ensure_ascii=False),
+        )
+
+        # Wait up to 30s for browser to start
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            if _check_port(devtools_port):
+                logger.info("upload_queue: browser %s started on port %d", profile_id, devtools_port)
+                break
+            await asyncio.sleep(0.5)
+        else:
+            logger.warning("upload_queue: browser %s did not start on port %d within 30s", profile_id, devtools_port)
+            return
+
+        # Verify Facebook login session is valid for FB platforms
+        if platform == "facebook":
+            if not await self._verify_facebook_login(profile_id, devtools_port):
+                logger.warning("upload_queue: fb-main browser started but not logged in to Facebook")
+            else:
+                logger.info("upload_queue: fb-main Facebook login verified")
+
+    async def _verify_facebook_login(self, profile_id: str, devtools_port: int) -> bool:
+        """Check the browser has a valid Facebook session by looking for c_user cookie."""
+        import aiohttp
+        import websocket as _ws
+        try:
+            ws_url = f"http://127.0.0.1:{devtools_port}/json"
+            async with aiohttp.ClientSession() as session:
+                async with session.get(ws_url) as resp:
+                    pages = await resp.json()
+            # Find a facebook page tab and verify c_user cookie exists
+            for p in pages:
+                url = p.get("url", "")
+                if "facebook.com" not in url or "login" in url.lower() or "checkpoint" in url.lower():
+                    continue
+                # Verify c_user cookie via CDP Network.getCookies
+                ws_debug_url = p.get("webSocketDebuggerUrl")
+                if ws_debug_url:
+                    ws = _ws.create_connection(ws_debug_url, timeout=5)
+                    ws.send(json.dumps({"id": 1, "method": "Network.getCookies", "params": {}}))
+                    resp_raw = ws.recv()
+                    ws.close()
+                    resp_json = json.loads(resp_raw)
+                    cookies = resp_json.get("result", {}).get("cookies", [])
+                    if any(c.get("name") == "c_user" and c.get("value", "").isdigit() for c in cookies):
+                        return True
+            return False
+        except Exception:
+            logger.warning("upload_queue: fb login check failed (network)", exc_info=True)
+            return False
+
+    async def _reserve_browser_profile(self, profile_id: str, manifest: dict[str, Any]) -> bool:
+        key = browser_profile_key(profile_id)
+        state = await self._redis.hgetall(key)
+        reserved_by = _decode_redis_value(state.get(b"browser_reserved_by", "")) if state else ""
+        if reserved_by:
+            # Reclaim stale reservations (>5 minutes)
+            reserved_at_str = _decode_redis_value(state.get(b"browser_reserved_at", "")) if state else ""
+            if reserved_at_str:
+                try:
+                    reserved_at = datetime.fromisoformat(str(reserved_at_str).replace("Z", "+00:00"))
+                    if reserved_at.tzinfo is None:
+                        reserved_at = reserved_at.replace(tzinfo=timezone.utc)
+                    age = (datetime.now(tz=timezone.utc) - reserved_at).total_seconds()
+                    if age < 300:
+                        return False
+                    logger.info("upload_queue: reclaiming stale reservation for %s (age=%ds)", profile_id, age)
+                except (ValueError, TypeError):
+                    pass
+            else:
+                return False
+        now = datetime.now(tz=timezone.utc).isoformat()
+        await self._redis.hset(
+            key,
+            mapping={
+                "browser_state": "reserved",
+                "browser_reserved_by": str(manifest.get("job_id") or "upload_queue"),
+                "browser_reserved_at": now,
+                "browser_last_seen_at": now,
+                "profile_path": str(manifest.get("profile_path") or ""),
+            },
+        )
+        return True
+
+    async def _close_browser_profile(self, profile_id: str) -> None:
+        # Keep browser alive — only release reservation, don't close.
+        # Browser stays running so Facebook session persists across uploads.
+        await self._redis.hset(
+            browser_profile_key(profile_id),
+            mapping={
+                "browser_state": "running",
+                "browser_reserved_by": "",
+                "browser_reserved_at": "",
+                "browser_last_seen_at": datetime.now(tz=timezone.utc).isoformat(),
+            },
+        )
+
+    async def _set_job_upload_state(
+        self,
+        manifest: dict[str, Any],
+        state: str,
+        result: dict[str, Any] | None = None,
+    ) -> None:
+        job_id = str(manifest.get("job_id") or "")
+        if not job_id:
+            return
+        now = datetime.now(tz=timezone.utc).isoformat()
+        mapping: dict[str, str] = {
+            "upload_state": state,
+            "updated_at": now,
+        }
+
+        # Proper state transition via BlackboardClient, not raw hset.
+        target_status: JobStatus | None = None
+        if state == "uploading":
+            target_status = JobStatus.UPLOADING
+        elif state == "done":
+            mapping["uploaded_at"] = now
+            mapping["upload_result"] = json.dumps(result or {}, ensure_ascii=False)[:4000]
+            target_status = JobStatus.UPLOADED
+        elif state == "failed":
+            error = str((result or {}).get("error") or (result or {}).get("message") or "Upload failed")
+            mapping["upload_error"] = error[:1000]
+            mapping["upload_result"] = json.dumps(result or {}, ensure_ascii=False)[:4000]
+            target_status = JobStatus.UPLOAD_FAILED
+
+        current_status = await self._blackboard.get_job_status(job_id)
+        if target_status is not None and current_status is not None:
+            try:
+                await self._blackboard.set_job_status(job_id, current_status, target_status)
+            except Exception:
+                logger.warning(
+                    "upload_queue: status transition %s -> %s failed for job %s",
+                    current_status.value, target_status.value, job_id, exc_info=True,
+                )
+        await self._blackboard.set_job_fields(job_id, mapping)
+
+
+def _manifest_browser_profile_id(manifest: dict[str, Any]) -> str:
+    platform = str(manifest.get("platform") or "").lower()
+    if platform == "facebook":
+        # Facebook page uploads use the login parent as the browser profile
+        parent_id = _resolve_facebook_parent_id(manifest)
+        if parent_id:
+            return parent_id
+        explicit = str(manifest.get("browser_profile_id") or "").strip()
+        if explicit:
+            return explicit
+    explicit = str(manifest.get("browser_profile_id") or manifest.get("profile_id") or "").strip()
+    if explicit:
+        return explicit
+    profile_path = str(manifest.get("profile_path") or "").strip()
+    return Path(profile_path).name if profile_path else ""
+
+
+def _check_port(port: int, host: str = "127.0.0.1") -> bool:
+    """Return True if a TCP port is listening on the given host."""
+    try:
+        sock = socket.create_connection((host, port), timeout=0.3)
+        sock.close()
+        return True
+    except Exception:
+        return False
+
+
+def _decode_redis_value(value: Any) -> str:
+    return value.decode() if isinstance(value, bytes) else str(value or "")
+
+
+def _entry_video_path(entry_dir: Path, manifest: dict[str, Any]) -> Path | None:
+    original_path = Path(str(manifest.get("video_path") or ""))
+    if original_path.name:
+        candidate = entry_dir / original_path.name
+        if candidate.exists():
+            return candidate
+    candidates = sorted(path for path in entry_dir.iterdir() if path.is_file() and path.name != "manifest.json")
+    return candidates[0] if candidates else None
+
+
+def _parse_episode_number(value: Any) -> int | None:
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _result_is_success(result: dict[str, Any]) -> bool:
+    if result.get("ok") is True:
+        return True
+    status = str(result.get("status") or "").lower()
+    return status in {"success", "uploaded", "published", "done"}

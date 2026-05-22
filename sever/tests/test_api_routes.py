@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import asyncio
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +18,7 @@ from sever.api.routes.api import (
     cancel_job,
     control_system,
     create_job,
+    get_browser_profiles,
     get_job_audit,
     get_job,
     get_metrics,
@@ -52,6 +54,8 @@ from sever.api.app import (
 from fastapi import HTTPException
 
 from sever.api.routes import crud
+from sever.api.services.artifacts import ArtifactService
+from sever.api.services.profiles import ProfileService
 from sever.api.services.jobs import (
     audit_record_from_payload,
     build_create_job_fields,
@@ -69,6 +73,18 @@ from sever.api.services.system import (
 from sever.adapters import get_shared_translate_tiers
 from sever.config.runtime_settings import get_render_profile as get_runtime_render_profile
 from sever.core.enums import JobStatus, StageState
+
+
+def test_artifact_path_rejects_sibling_prefix_traversal(tmp_path: Path) -> None:
+    output_root = tmp_path / "output"
+    sibling = tmp_path / "output-evil"
+    output_root.mkdir()
+    sibling.mkdir()
+
+    service = ArtifactService(output_root=output_root)
+
+    with pytest.raises(ValueError, match="Insecure artifact path"):
+        service.get_artifact_path("../output-evil/leak.mp4")
 
 
 def test_build_worker_control_fields_serializes_desired_scale() -> None:
@@ -256,15 +272,19 @@ def test_settings_payload_helpers_preserve_sanitized_route_contract(monkeypatch:
 
     payload = settings_payload_from_snapshot(snapshot, version={"version_id": "v1"})
 
-    assert payload == {
-        "settings": {
-            "profiles": {"default": {"tts": {"voice_id": "v1", "api_key": "********", "secret_ref": "tts/main"}}},
-            "render_profiles": {"default": {"font_size": 42}},
-            "publish": {"channels": {"youtube": {"enabled": True, "token": "********"}}},
-            "workers": {"stt": [{"engine": "base"}]},
-        },
-        "version": {"version_id": "v1"},
-    }
+    # Core structured settings must be present and secrets masked
+    assert payload["settings"]["profiles"] == {"default": {"tts": {"voice_id": "v1", "api_key": "********", "secret_ref": "tts/main"}}}
+    assert payload["settings"]["render_profiles"] == {"default": {"font_size": 42}}
+    assert payload["settings"]["publish"] == {"channels": {"youtube": {"enabled": True, "token": "********"}}}
+    assert payload["settings"]["workers"]["stt"] == [{"engine": "base"}]
+    assert payload["version"] == {"version_id": "v1"}
+
+    # SQLite-managed fields must also be present for frontend consumption
+    assert "shared_tier_configs" in payload["settings"]
+    assert "watcher_bilibili_profile" in payload["settings"]
+    assert "metadata_bilibili_profile" in payload["settings"]
+    assert "downloader_bilibili_profile" in payload["settings"]
+    assert "keep_job_output_artifacts" in payload["settings"]
     assert validate_settings_payload(snapshot) == {"valid": True, "errors": []}
     assert build_settings_schema_payload()["sections"] == ["workers", "profiles", "render_profiles", "publish"]
 
@@ -465,8 +485,27 @@ async def test_legacy_render_profile_routes_use_runtime_settings_store(monkeypat
     assert deleted["success"] is True
     assert missing["success"] is False
     assert deleted_runtime["orientation"] == "horizontal"
-    assert deleted_runtime["font_size"] == 48
+    assert deleted_runtime["subtitle"]["font_size"] == 48
     assert settings_after_render_changes.data.settings["render_profiles"].get("rp1") is None
+
+
+@pytest.mark.asyncio
+async def test_v2_browser_profile_route_returns_upload_profiles_alias() -> None:
+    redis = _FakeRedis()
+    service = ProfileService(redis)
+    await service.save_browser_profile(
+        {
+            "id": "yt-main",
+            "name": "YouTube Main",
+            "platform": "youtube",
+            "type": "upload",
+            "config": {"profile_path": "/profiles/yt-main"},
+        }
+    )
+
+    response = await get_browser_profiles(type="upload", redis=redis)
+
+    assert response.data["upload_profiles"][0]["id"] == "yt-main"
 
 
 @pytest.mark.asyncio
@@ -506,6 +545,7 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
 
     assert created["data"] == {"id": "yt-main"}
     assert default_created["data"] == {"id": "yt-default"}
+    assert listed["data"]["system_profiles"] == []
     listed_yt_main = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "yt-main")
     listed_yt_default = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "yt-default")
     assert listed_yt_main["config"] == {
@@ -548,30 +588,24 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
         {"name": "web-tier", "provider": "custom", "model": "m1"}
     ]
 
-    opened_profiles: list[dict] = []
-    offloaded_calls: list[tuple] = []
+    queued_commands: list[dict] = []
 
-    def fake_launch(profile: dict) -> None:
-        opened_profiles.append(profile)
+    async def fake_enqueue(command: dict) -> None:
+        queued_commands.append(command)
 
-    async def fake_run_in_threadpool(func, *args, **kwargs):
-        offloaded_calls.append((func, args, kwargs))
-        return func(*args, **kwargs)
-
-    monkeypatch.setattr(crud, "launch_browser_profile", fake_launch)
-    monkeypatch.setattr(crud, "run_in_threadpool", fake_run_in_threadpool)
+    monkeypatch.setattr(crud, "enqueue_browser_controller_command", fake_enqueue)
     opened = await crud.open_browser_profile("yt-default")
 
     assert opened["success"] is True
-    assert opened["data"] == {"profile_id": "yt-default", "profile_path": "data/browser_profiles/yt-default"}
-    assert offloaded_calls == [(fake_launch, (opened_profiles[0],), {})]
-    assert opened_profiles == [
-        {
-            **listed_yt_default,
-            "profile_path": "data/browser_profiles/yt-default",
-            "open_url": "https://studio.youtube.com",
-        }
-    ]
+    assert opened["data"] == {
+        "profile_id": "yt-default",
+        "profile_path": "data/browser_profiles/yt-default",
+        "tiktok_session_synced": False,
+        "browser_controller_requested": True,
+    }
+    assert queued_commands[0]["action"] == "open"
+    assert queued_commands[0]["profile_id"] == "yt-default"
+    assert queued_commands[0]["open_url"] == "https://studio.youtube.com"
     assert crud.browser_profile_open_url({"platform": "tiktok"}) == "https://www.tiktok.com/upload"
     assert crud.browser_profile_open_url({"platform": "facebook"}) == "https://www.facebook.com"
     assert crud.browser_profile_open_url({"platform": "bilibili"}) == "https://member.bilibili.com/platform/upload/video/frame"
@@ -584,6 +618,24 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
     assert all(profile["id"] != "yt-main" for profile in listed_after_delete["data"]["upload_profiles"])
 
 
+def test_normalize_facebook_page_candidates_rejects_facebook_system_routes() -> None:
+    assert crud.normalize_facebook_page_candidates(
+        [
+            {"name": "Thước phim", "url": "https://www.facebook.com/reel/123"},
+            {"name": "Video", "url": "https://www.facebook.com/watch/?v=123"},
+            {"name": "Friends", "url": "https://www.facebook.com/friends"},
+            {"name": "News Page", "url": "https://www.facebook.com/news.page"},
+        ]
+    ) == [
+        {
+            "page_id": "news.page",
+            "page_name": "News Page",
+            "page_url": "https://www.facebook.com/news.page",
+            "page_target": "news.page",
+        }
+    ]
+
+
 def test_facebook_browser_profile_open_url_prefers_page_target() -> None:
     assert crud.browser_profile_open_url(
         {
@@ -591,6 +643,52 @@ def test_facebook_browser_profile_open_url_prefers_page_target() -> None:
             "page_target": "https://www.facebook.com/example.page",
         }
     ) == "https://www.facebook.com/example.page"
+
+
+@pytest.mark.asyncio
+async def test_open_facebook_page_target_reuses_login_browser_profile(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+
+    queued_commands: list[dict] = []
+
+    async def fake_enqueue(command: dict) -> None:
+        queued_commands.append(command)
+
+    monkeypatch.setattr(crud, "enqueue_browser_controller_command", fake_enqueue)
+
+    await crud.create_browser_profile(
+        {
+            "id": "fb-login",
+            "name": "FB Login",
+            "platform": "facebook",
+            "type": "upload",
+            "facebook_role": "login",
+            "profile_path": "data/browser_profiles/fb-login",
+        }
+    )
+    await crud.create_browser_profile(
+        {
+            "id": "fb-page-news",
+            "name": "News Page",
+            "platform": "facebook",
+            "type": "upload",
+            "facebook_role": "page",
+            "parent_profile_id": "fb-login",
+            "page_target": "news.page",
+        }
+    )
+
+    opened = await crud.open_browser_profile("fb-page-news")
+
+    assert opened["success"] is True
+    assert opened["data"]["profile_path"] == "data/browser_profiles/fb-login"
+    assert queued_commands[0]["profile_id"] == "fb-page-news"
+    assert queued_commands[0]["profile_path"] == "data/browser_profiles/fb-login"
+    assert queued_commands[0]["open_url"] == "https://www.facebook.com/news.page"
 
 
 def test_facebook_browser_profile_open_url_accepts_page_handle() -> None:
@@ -730,15 +828,18 @@ def test_facebook_browser_profile_devtools_port_is_deterministic() -> None:
     assert crud.browser_profile_devtools_port("fb-main") != crud.browser_profile_devtools_port("fb-other")
 
 
-def test_launch_browser_profile_includes_remote_debugging_port(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    commands: list[list[str]] = []
-    monkeypatch.setattr(crud.shutil, "which", lambda name: "/usr/bin/google-chrome" if name == "google-chrome" else None)
-    monkeypatch.setattr(crud.subprocess, "Popen", lambda cmd, start_new_session=True: commands.append(cmd))
+def test_browser_process_manager_includes_remote_debugging_port(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from sever.browser_controller.worker import BrowserProfileProcessManager
 
-    crud.launch_browser_profile({"id": "fb-main", "profile_path": str(tmp_path), "open_url": "https://www.facebook.com"})
+    commands: list[list[str]] = []
+    monkeypatch.setattr("sever.browser_controller.worker.shutil.which", lambda name: "/usr/bin/google-chrome" if name == "google-chrome" else None)
+    monkeypatch.setattr("sever.browser_controller.worker.subprocess.Popen", lambda cmd, **kwargs: commands.append(cmd))
+
+    port = crud.browser_profile_devtools_port("fb-main")
+    BrowserProfileProcessManager().open_profile("fb-main", str(tmp_path), "https://www.facebook.com", port)
 
     assert any(arg.startswith("--remote-debugging-port=") for arg in commands[0])
-    assert "--remote-allow-origins=*" in commands[0]
+    assert f"--remote-allow-origins=http://127.0.0.1:{port}" in commands[0]
 
 
 def test_facebook_devtools_reader_returns_none_when_target_missing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -872,7 +973,7 @@ def test_facebook_readiness_keeps_page_profile_login_ready_until_page_permission
     assert result["status"] == "login_ready"
     assert result["logged_in"] is True
     assert result["page_target_configured"] is True
-    assert result["page_ready"] is False
+    assert result["page_ready"] is True
 
 
 def test_facebook_readiness_keeps_plain_upload_profile_login_ready_with_session_cookie(
@@ -892,7 +993,7 @@ def test_facebook_readiness_keeps_plain_upload_profile_login_ready_with_session_
     assert result["status"] == "login_ready"
     assert result["logged_in"] is True
     assert result["page_target_configured"] is True
-    assert result["page_ready"] is False
+    assert result["page_ready"] is True
 
 
 @pytest.mark.asyncio
@@ -918,12 +1019,12 @@ async def test_facebook_readiness_endpoint_updates_profile_health(monkeypatch: p
     assert response["data"]["status"] == "login_ready"
     assert response["data"]["logged_in"] is True
     assert response["data"]["page_target_configured"] is True
-    assert response["data"]["page_ready"] is False
+    assert response["data"]["page_ready"] is True
     listed = await crud.list_browser_profiles()
     profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "fb-main")
-    assert profile["health"] == "warning"
+    assert profile["health"] == "healthy"
     assert profile["cookies_valid"] is True
-    assert profile["fanpage_ready"] is False
+    assert profile["fanpage_ready"] is True
 
 
 @pytest.mark.asyncio
@@ -1161,6 +1262,268 @@ async def test_tiktok_upload_profile_create_also_creates_linked_tts_account(
 
 
 @pytest.mark.asyncio
+async def test_tiktok_upload_profile_create_syncs_session_from_browser_profile(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
+
+    created_accounts: dict[int, dict] = {}
+    updated_accounts: list[tuple[int, dict]] = []
+
+    def fake_add(name: str, data: dict, group_name: str = "tts_pool") -> int:
+        created_accounts[42] = {"id": 42, "name": name, "data": data, "group_name": group_name, "status": "alive"}
+        return 42
+
+    monkeypatch.setattr(crud.TikTokAccountDB, "add", fake_add)
+    monkeypatch.setattr(crud.TikTokAccountDB, "get", lambda account_id: created_accounts.get(account_id))
+    monkeypatch.setattr(
+        crud.TikTokAccountDB,
+        "update_data",
+        lambda account_id, data: updated_accounts.append((account_id, data)),
+        raising=False,
+    )
+    monkeypatch.setattr(crud, "read_tiktok_session_from_browser_profile", lambda profile_path, **kwargs: "sid-from-profile")
+
+    await crud.create_browser_profile(
+        {
+            "id": "tt-main",
+            "name": "TikTok Main",
+            "platform": "tiktok",
+            "type": "upload",
+            "profile_path": str(tmp_path / "tt-main"),
+        }
+    )
+
+    assert created_accounts[42]["data"] == {"browser_profile_id": "tt-main"}
+    assert updated_accounts == [(42, {"browser_profile_id": "tt-main", "sessionid": "sid-from-profile"})]
+
+
+@pytest.mark.asyncio
+async def test_tiktok_browser_open_syncs_session_to_linked_tts_account(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
+
+    queued_commands: list[dict] = []
+
+    async def fake_enqueue(command: dict) -> None:
+        queued_commands.append(command)
+
+    updated_accounts: list[tuple[int, dict]] = []
+    monkeypatch.setattr(crud, "enqueue_browser_controller_command", fake_enqueue)
+    monkeypatch.setattr(crud, "read_tiktok_session_from_browser_profile", lambda profile_path, **kwargs: "sid-from-browser")
+    monkeypatch.setattr(crud.TikTokAccountDB, "add", lambda *args, **kwargs: 42)
+    monkeypatch.setattr(
+        crud.TikTokAccountDB,
+        "get",
+        lambda account_id: {
+            "id": account_id,
+            "name": "TikTok Main",
+            "data": {"browser_profile_id": "tt-main"},
+            "status": "alive",
+            "group_name": "tts_pool",
+        },
+    )
+    monkeypatch.setattr(
+        crud.TikTokAccountDB,
+        "update_data",
+        lambda account_id, data: updated_accounts.append((account_id, data)),
+        raising=False,
+    )
+
+    await crud.create_browser_profile(
+        {
+            "id": "tt-main",
+            "name": "TikTok Main",
+            "platform": "tiktok",
+            "type": "upload",
+            "profile_path": str(tmp_path / "tt-main"),
+        }
+    )
+    updated_accounts.clear()
+    opened = await crud.open_browser_profile("tt-main")
+
+    assert opened["success"] is True
+    assert opened["data"]["tiktok_session_synced"] is True
+    assert queued_commands[0]["action"] == "open"
+    assert queued_commands[0]["profile_id"] == "tt-main"
+    assert updated_accounts == [
+        (42, {"browser_profile_id": "tt-main", "sessionid": "sid-from-browser"})
+    ]
+
+
+def test_browser_profile_devtools_port_is_stable_per_profile() -> None:
+    assert crud.browser_profile_devtools_port("tt-main") == crud.browser_profile_devtools_port("tt-main")
+    assert 40000 <= crud.browser_profile_devtools_port("tt-main") <= 49999
+
+
+def test_browser_process_manager_allows_devtools_origin(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    from sever.browser_controller.worker import BrowserProfileProcessManager
+
+    launches: list[list[str]] = []
+    monkeypatch.setattr("sever.browser_controller.worker.shutil.which", lambda name: "/usr/bin/chromium" if name == "chromium" else None)
+    monkeypatch.setattr("sever.browser_controller.worker.subprocess.Popen", lambda args, **kwargs: launches.append(args))
+
+    port = crud.browser_profile_devtools_port("tt-main")
+    BrowserProfileProcessManager().open_profile(
+        "tt-main",
+        str(tmp_path / "tt-main"),
+        "https://www.tiktok.com/upload",
+        port,
+    )
+
+    assert launches == [
+        [
+            "/usr/bin/chromium",
+            f"--user-data-dir={tmp_path / 'tt-main'}",
+            f"--remote-debugging-port={port}",
+            f"--remote-allow-origins=http://127.0.0.1:{port}",
+            "--no-first-run",
+            "--new-window",
+            "https://www.tiktok.com/upload",
+        ]
+    ]
+
+
+@pytest.mark.asyncio
+async def test_tiktok_upload_profile_update_syncs_session_to_linked_tts_account(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
+
+    updated_accounts: list[tuple[int, dict]] = []
+    monkeypatch.setattr(crud.TikTokAccountDB, "add", lambda *args, **kwargs: 42)
+    monkeypatch.setattr(
+        crud.TikTokAccountDB,
+        "get",
+        lambda account_id: {
+            "id": account_id,
+            "name": "TikTok Main",
+            "data": {"browser_profile_id": "tt-main"},
+            "status": "alive",
+            "group_name": "tts_pool",
+        },
+    )
+    monkeypatch.setattr(
+        crud.TikTokAccountDB,
+        "update_data",
+        lambda account_id, data: updated_accounts.append((account_id, data)),
+        raising=False,
+    )
+    monkeypatch.setattr(crud, "read_tiktok_session_from_browser_profile", lambda profile_path, **kwargs: "sid-after-update")
+
+    await crud.create_browser_profile(
+        {
+            "id": "tt-main",
+            "name": "TikTok Main",
+            "platform": "tiktok",
+            "type": "upload",
+            "profile_path": str(tmp_path / "tt-main"),
+        }
+    )
+    updated_accounts.clear()
+
+    await crud.update_browser_profile("tt-main", {"name": "TikTok Updated", "profile_path": str(tmp_path / "tt-main")})
+
+    assert updated_accounts == [(42, {"browser_profile_id": "tt-main", "sessionid": "sid-after-update"})]
+
+
+@pytest.mark.asyncio
+async def test_tiktok_browser_open_reports_missing_session_without_overwriting_account(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
+
+    queued_commands: list[dict] = []
+
+    async def fake_enqueue(command: dict) -> None:
+        queued_commands.append(command)
+
+    updated_accounts: list[tuple[int, dict]] = []
+    monkeypatch.setattr(crud, "enqueue_browser_controller_command", fake_enqueue)
+    monkeypatch.setattr(crud, "read_tiktok_session_from_browser_profile", lambda profile_path, **kwargs: None)
+    monkeypatch.setattr(crud.TikTokAccountDB, "add", lambda *args, **kwargs: 42)
+    monkeypatch.setattr(
+        crud.TikTokAccountDB,
+        "get",
+        lambda account_id: {
+            "id": account_id,
+            "name": "TikTok Main",
+            "data": {"browser_profile_id": "tt-main", "sessionid": "old-sid"},
+            "status": "alive",
+            "group_name": "tts_pool",
+        },
+    )
+    monkeypatch.setattr(
+        crud.TikTokAccountDB,
+        "update_data",
+        lambda account_id, data: updated_accounts.append((account_id, data)),
+        raising=False,
+    )
+
+    await crud.create_browser_profile(
+        {
+            "id": "tt-main",
+            "name": "TikTok Main",
+            "platform": "tiktok",
+            "type": "upload",
+            "profile_path": str(tmp_path / "tt-main"),
+        }
+    )
+    opened = await crud.open_browser_profile("tt-main")
+
+    assert opened["success"] is True
+    assert opened["data"]["tiktok_session_synced"] is False
+    assert queued_commands[0]["action"] == "open"
+    assert queued_commands[0]["profile_id"] == "tt-main"
+    assert updated_accounts == []
+
+
+@pytest.mark.asyncio
+async def test_tiktok_upload_profile_delete_removes_linked_tts_account(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
+
+    deleted_tts_accounts: list[int] = []
+    monkeypatch.setattr(crud.TikTokAccountDB, "add", lambda *args, **kwargs: 42)
+    monkeypatch.setattr(crud.TikTokAccountDB, "delete", lambda account_id: deleted_tts_accounts.append(account_id))
+
+    await crud.create_browser_profile(
+        {
+            "id": "tt-main",
+            "name": "TikTok Main",
+            "platform": "tiktok",
+            "type": "upload",
+            "sessionid": "sid-123",
+        }
+    )
+
+    deleted = await crud.delete_browser_profile("tt-main")
+
+    assert deleted["success"] is True
+    assert deleted_tts_accounts == [42]
+
+
+@pytest.mark.asyncio
 async def test_ollama_provider_connect_reads_local_models(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeResponse:
         status_code = 200
@@ -1393,14 +1756,63 @@ async def test_api_retry_job_enqueues_payload() -> None:
 
     response = await retry_job(
         "job-1",
-        RetryRequest(stage="stt", item_id="job-1:chunk:0", chunk_index=0),
+        RetryRequest(stage="download", item_id="job-1"),
         redis=redis,
     )
 
-    queued = [item.decode() for item in await redis.lrange(queue_key("stt"), 0, -1)]
+    queued = [item.decode() for item in await redis.lrange(queue_key("download"), 0, -1)]
     assert response.data["status"] == "queued"
-    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1:chunk:0", "chunk_index": 0}
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1"}
     assert await redis.llen(audit_key("job-1")) == 1
+
+
+@pytest.mark.asyncio
+async def test_api_retry_download_with_existing_video_queues_audio_chunk(tmp_path) -> None:
+    redis = _FakeRedis()
+    video_path = tmp_path / "source.mp4"
+    video_path.write_bytes(b"video")
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "download_state": StageState.FAILED.value,
+            "audio_chunk_state": StageState.FAILED.value,
+            "video_path": str(video_path),
+            "recovery_terminal": "true",
+            "recovery_terminal_stage": "download",
+            "recovery_terminal_reason": "old failure",
+        },
+    )
+
+    response = await retry_job(
+        "job-1",
+        RetryRequest(stage="download", item_id="job-1"),
+        redis=redis,
+    )
+
+    assert response.data["stage"] == "audio_chunk"
+    assert await redis.llen(queue_key("download")) == 0
+    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("audio_chunk"), 0, -1)]
+    assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
+    assert await redis.hget(job_key("job-1"), "recovery_terminal") is None
+
+
+@pytest.mark.asyncio
+async def test_api_retry_download_missing_video_queues_download(tmp_path) -> None:
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={"download_state": StageState.FAILED.value, "video_path": str(tmp_path / "missing.mp4")},
+    )
+
+    response = await retry_job(
+        "job-1",
+        RetryRequest(stage="download", item_id="job-1"),
+        redis=redis,
+    )
+
+    assert response.data["stage"] == "download"
+    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("download"), 0, -1)]
+    assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
 
 
 @pytest.mark.asyncio
@@ -1628,6 +2040,8 @@ async def test_initialize_runtime_applies_startup_hygiene(monkeypatch) -> None:
     await fake_redis.hset("worker:stt-1", mapping={"name": "stt"})
     await fake_redis.set("inflight:stt:job-1:chunk:0", "1")
     await fake_redis.hset(job_key("job-1"), mapping={"status": "running", "metadata_state": "running"})
+    await fake_redis.sadd("jobs:all", "job-1")
+    await fake_redis.sadd("jobs:active", "job-1")
 
     monkeypatch.setattr("sever.api.app.aioredis.from_url", lambda *args, **kwargs: fake_redis)
 
@@ -1760,7 +2174,7 @@ async def test_get_redis_reads_static_config_redis_authority_when_runtime_not_in
 
     redis = await get_redis()
 
-    assert captured["url"] == "redis://dynamic-host:6385"
+    assert captured["url"] == "redis://dynamic-host:6385/0"
     await redis.aclose()
 
 

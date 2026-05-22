@@ -1,0 +1,883 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from sever.control.factory import build_worker_runtime
+from sever.control.registry import WORKER_TYPE_NAMES
+from sever.core.keys import browser_profile_key
+from sever.tests.test_blackboard import _FakeRedis
+from sever.upload_queue.facebook_uploader import FacebookManifestUploader
+from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
+from sever.upload_queue.worker import UploadQueueWorker, default_upload_manifest
+from sever.upload_queue.youtube_uploader import YouTubeManifestUploader
+
+
+def test_upload_queue_worker_is_registered_and_buildable() -> None:
+    assert "upload_queue" in WORKER_TYPE_NAMES
+    assert build_worker_runtime("upload_queue", _FakeRedis()).worker_name == "upload_queue"
+
+
+@pytest.mark.asyncio
+async def test_default_tiktok_upload_uses_manifest_uploader(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    uploads: list[tuple[str, dict[str, object]]] = []
+
+    class FakeTikTokManifestUploader:
+        def __init__(self, profile_path: str, log: object | None = None, *, devtools_port: int | None = None) -> None:
+            self.profile_path = profile_path
+
+        def upload(self, video_path: str, metadata: dict[str, object]) -> dict[str, object]:
+            uploads.append((video_path, metadata))
+            return {"ok": True, "platform": "tiktok", "status": "published"}
+
+    monkeypatch.setitem(__import__("sever.upload_queue.worker", fromlist=["UPLOADERS"]).UPLOADERS, "tiktok", FakeTikTokManifestUploader)
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+
+    result = await default_upload_manifest(
+        {
+            "platform": "tiktok",
+            "profile_path": "data/browser_profiles/tiktok-main",
+            "video_path": str(video_path),
+            "title": "Video title",
+            "caption": "Caption text",
+            "hashtags": ["tag1", "#tag2"],
+        }
+    )
+
+    assert result["ok"] is True
+    assert uploads[0][0] == str(video_path)
+    assert uploads[0][1]["title"] == "Video title"
+    assert uploads[0][1]["caption"] == "Caption text"
+    assert uploads[0][1]["hashtags"] == ["tag1", "#tag2"]
+
+
+@pytest.mark.asyncio
+async def test_default_youtube_upload_uses_manifest_uploader(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    uploads: list[tuple[str, dict[str, object]]] = []
+
+    class FakeYouTubeManifestUploader:
+        def __init__(self, profile_path: str, log: object | None = None, *, devtools_port: int | None = None) -> None:
+            self.profile_path = profile_path
+
+        def upload(self, video_path: str, metadata: dict[str, object]) -> dict[str, object]:
+            uploads.append((video_path, metadata | {"profile_path": self.profile_path}))
+            return {"ok": True, "platform": "youtube", "status": "published"}
+
+    monkeypatch.setitem(__import__("sever.upload_queue.worker", fromlist=["UPLOADERS"]).UPLOADERS, "youtube", FakeYouTubeManifestUploader)
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+
+    result = await default_upload_manifest(
+        {
+            "platform": "youtube",
+            "profile_path": "data/browser_profiles/youtube-main",
+            "video_path": str(video_path),
+            "title": "Video title",
+            "description": "Description text",
+            "tags": ["tag1", "tag2"],
+            "privacy": "unlisted",
+        }
+    )
+
+    assert result["ok"] is True
+    assert uploads[0][0] == str(video_path)
+    assert uploads[0][1]["profile_path"] == "data/browser_profiles/youtube-main"
+    assert uploads[0][1]["title"] == "Video title"
+    assert uploads[0][1]["description"] == "Description text"
+    assert uploads[0][1]["tags"] == ["tag1", "tag2"]
+    assert uploads[0][1]["privacy"] == "unlisted"
+
+
+@pytest.mark.asyncio
+async def test_default_facebook_upload_uses_manifest_uploader(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    uploads: list[tuple[str, dict[str, object]]] = []
+
+    class FakeFacebookManifestUploader:
+        def __init__(self, profile_path: str, log: object | None = None, *, devtools_port: int | None = None) -> None:
+            self.profile_path = profile_path
+
+        def upload(self, video_path: str, metadata: dict[str, object]) -> dict[str, object]:
+            uploads.append((video_path, metadata | {"profile_path": self.profile_path}))
+            return {"ok": True, "platform": "facebook", "status": "published"}
+
+    monkeypatch.setitem(__import__("sever.upload_queue.worker", fromlist=["UPLOADERS"]).UPLOADERS, "facebook", FakeFacebookManifestUploader)
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+
+    result = await default_upload_manifest(
+        {
+            "platform": "facebook",
+            "profile_path": "data/browser_profiles/facebook-main",
+            "video_path": str(video_path),
+            "title": "Video title",
+            "description": "Description text",
+            "caption": "Caption text",
+            "hashtags": ["tag1", "#tag2"],
+            "facebook_mode": "page",
+            "page_target": "svrv.page",
+        }
+    )
+
+    assert result["ok"] is True
+    assert uploads[0][0] == str(video_path)
+    assert uploads[0][1]["profile_path"] == "data/browser_profiles/facebook-main"
+    assert uploads[0][1]["title"] == "Video title"
+    assert uploads[0][1]["description"] == "Description text"
+    assert uploads[0][1]["caption"] == "Caption text"
+    assert uploads[0][1]["hashtags"] == ["tag1", "#tag2"]
+    assert uploads[0][1]["facebook_mode"] == "page"
+    assert uploads[0][1]["page_target"] == "svrv.page"
+
+
+def test_facebook_uploader_requires_page_target(tmp_path: Path) -> None:
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+    uploader = FacebookManifestUploader(str(tmp_path / "profile"))
+
+    result = uploader.upload(str(video_path), {"caption": "Caption text"})
+
+    assert result["ok"] is False
+    assert "Facebook Page Target is required" in result["error"]
+
+
+def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+    uploader = FacebookManifestUploader(str(tmp_path / "profile"))
+    calls: list[object] = []
+
+    monkeypatch.setattr(uploader, "_ensure_page", lambda: calls.append("connect"))
+    monkeypatch.setattr(uploader, "_navigate_composer", lambda page_target: calls.append(("composer", page_target)) or True)
+    monkeypatch.setattr(uploader, "_has_video_preview", lambda: False)
+    monkeypatch.setattr(uploader, "_upload_file", lambda path: calls.append(("file", path)) or True)
+    monkeypatch.setattr(uploader, "_wait_upload_ready", lambda: calls.append("wait_upload"))
+    monkeypatch.setattr(uploader, "_fill_caption", lambda caption: calls.append(("caption", caption)))
+    monkeypatch.setattr(uploader, "_upload_thumbnail", lambda path: None)
+    monkeypatch.setattr(uploader, "_click_share_tab", lambda: calls.append("share_tab") or True)
+    monkeypatch.setattr(uploader, "_ensure_share_to_feed_enabled", lambda: calls.append("feed_toggle"))
+    monkeypatch.setattr(uploader, "_click_blue_publish_button", lambda: calls.append("publish") or True)
+    monkeypatch.setattr(uploader, "_dismiss_processing_notification", lambda: calls.append("dismiss_processing"))
+    monkeypatch.setattr(uploader, "_disconnect", lambda: calls.append("disconnect"))
+
+    result = uploader.upload(str(video_path), {"page_target": "428356633693202", "caption": "Caption text", "hashtags": ["tag1", "#tag2"]})
+
+    assert result["ok"] is True
+    assert result["status"] == "published"
+    assert result["page_target"] == "428356633693202"
+    assert calls == [
+        "connect",
+        ("composer", "428356633693202"),
+        ("file", str(video_path.resolve())),
+        "wait_upload",
+        ("caption", "Caption text #tag1 #tag2"),
+        "share_tab",
+        "feed_toggle",
+        "publish",
+        "dismiss_processing",
+        "disconnect",
+    ]
+
+
+def test_facebook_upload_url_uses_business_suite_asset_id() -> None:
+    uploader = FacebookManifestUploader("profile")
+
+    assert uploader._upload_url("428356633693202") == (
+        "https://business.facebook.com/latest/reels_composer/"
+        "?ref=biz_web_home_create_reel&page_id=428356633693202&context_ref=HOME"
+    )
+
+
+
+def test_tiktok_uploader_closes_browser_after_success(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    uploader = TikTokManifestUploader(str(tmp_path / "profile"))
+    closed: list[bool] = []
+
+    monkeypatch.setattr(uploader, "_open_page", lambda: None)
+    monkeypatch.setattr(uploader, "_ensure_upload_page", lambda: True)
+    monkeypatch.setattr(uploader, "_upload_file", lambda path: True)
+    monkeypatch.setattr(uploader, "_wait_until_post_ready", lambda: True)
+    monkeypatch.setattr(uploader, "_fill_caption", lambda caption: None)
+    monkeypatch.setattr(uploader, "_click_post", lambda: True)
+    monkeypatch.setattr(uploader, "_close_page", lambda: closed.append(True))
+
+    result = uploader.upload(str(tmp_path / "video.mp4"), {"caption": "Caption"})
+
+    assert result["ok"] is True
+    assert closed == [True]
+
+
+def test_tiktok_uploader_closes_browser_after_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    uploader = TikTokManifestUploader(str(tmp_path / "profile"))
+    closed: list[bool] = []
+
+    monkeypatch.setattr(uploader, "_open_page", lambda: None)
+    monkeypatch.setattr(uploader, "_ensure_upload_page", lambda: False)
+    monkeypatch.setattr(uploader, "_close_page", lambda: closed.append(True))
+
+    result = uploader.upload(str(tmp_path / "video.mp4"), {"caption": "Caption"})
+
+    assert result["ok"] is False
+    assert closed == [True]
+
+
+def test_tiktok_uploader_accepts_native_alert_after_post_click() -> None:
+    class FakeButton:
+        states = type("States", (), {"is_enabled": True})()
+
+        def __init__(self) -> None:
+            self.clicks = 0
+
+        def click(self) -> None:
+            self.clicks += 1
+
+    class FakePage:
+        url = "https://www.tiktok.com/tiktokstudio/upload"
+
+        def __init__(self) -> None:
+            self.button = FakeButton()
+            self.alerts: list[tuple[bool, object]] = []
+            self.ele_calls = 0
+
+        def ele(self, selector: str, timeout: float = 0.5):
+            self.ele_calls += 1
+            if self.ele_calls == 1:
+                return self.button
+            return None
+
+        def handle_alert(self, accept: bool = True, send: object = None, timeout: float | None = None, next_one: bool = False):
+            self.alerts.append((accept, timeout))
+            return True
+
+    uploader = TikTokManifestUploader("profile")
+    fake_page = FakePage()
+    uploader.page = fake_page  # type: ignore[assignment]
+
+    assert uploader._click_post() is True
+    assert fake_page.button.clicks == 1
+    assert fake_page.alerts
+
+
+def test_tiktok_uploader_clicks_review_continue_dialog_button() -> None:
+    class FakeButton:
+        states = type("States", (), {"is_enabled": True})()
+
+        def __init__(self) -> None:
+            self.clicks = 0
+
+        def click(self) -> None:
+            self.clicks += 1
+
+    class FakePage:
+        def __init__(self) -> None:
+            self.button = FakeButton()
+
+        def ele(self, selector: str, timeout: float = 0.5):
+            if "Continue" in selector:
+                return self.button
+            return None
+
+    uploader = TikTokManifestUploader("profile")
+    fake_page = FakePage()
+    uploader.page = fake_page  # type: ignore[assignment]
+
+    uploader._dismiss_all_popups()
+
+    assert fake_page.button.clicks == 1
+
+
+def test_youtube_publish_confirmation_does_not_reuse_existing_video_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    clicks: list[str] = []
+
+    monkeypatch.setattr(uploader, "_visible_video_url", lambda: "https://youtu.be/draft123")
+    monkeypatch.setattr(uploader, "_click_first", lambda selectors, name: clicks.append(name) or True)
+    monkeypatch.setattr(uploader, "_wait_upload_success", lambda timeout: None)
+
+    assert uploader._publish_and_confirm() is None
+    assert clicks == ["publish"]
+
+
+def test_youtube_share_dialog_url_returns_dialog_link(tmp_path: Path) -> None:
+    class FakePage:
+        def run_js(self, script: str) -> str | None:
+            if "return (()" not in script:
+                return None
+            return "https://youtu.be/final123"
+
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    uploader.page = FakePage()  # type: ignore[assignment]
+
+    assert uploader._share_dialog_url() == "https://youtu.be/final123"
+
+
+def test_youtube_visibility_js_returns_false_when_radio_is_not_checked(tmp_path: Path) -> None:
+    class FakePage:
+        def run_js(self, script: str, index: int, labels: list[str]) -> bool:
+            return "|| true" in script
+
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    uploader.page = FakePage()  # type: ignore[assignment]
+
+    assert uploader._click_visibility_by_js("public") is False
+
+
+def test_youtube_upload_success_waits_while_upload_dialog_is_open(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    class FakeBody:
+        text = "https://youtu.be/pending123"
+
+    class FakePage:
+        url = "https://studio.youtube.com/channel/UC/videos/upload"
+
+        def ele(self, selector: str, timeout: float = 0.3):
+            if selector == "tag:body":
+                return FakeBody()
+            if selector == "ytcp-uploads-dialog":
+                return object()
+            return None
+
+        def run_js(self, script: str):
+            if "ytcp-video-share-dialog" in script:
+                return None
+            return "https://youtu.be/pending123"
+
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    uploader.page = FakePage()  # type: ignore[assignment]
+
+    assert uploader._wait_upload_success(timeout=1) is None
+
+
+def test_youtube_upload_checking_state_is_not_terminal_failure(tmp_path: Path) -> None:
+    class FakeBody:
+        text = "Checking video for copyright issues"
+
+    class FakePage:
+        url = "https://studio.youtube.com/channel/UC/videos/upload"
+
+        def ele(self, selector: str, timeout: float = 0.3):
+            if selector == "tag:body":
+                return FakeBody()
+            return None
+
+        def run_js(self, script: str):
+            return None
+
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    uploader.page = FakePage()  # type: ignore[assignment]
+
+    assert uploader._upload_is_still_processing() is True
+
+
+def test_youtube_videos_page_url_returns_first_video_link(tmp_path: Path) -> None:
+    class FakePage:
+        def get(self, url: str, timeout: int = 30) -> None:
+            self.url = url
+
+        def run_js(self, script: str):
+            if "video-title" in script:
+                return "https://youtu.be/latest123"
+            return None
+
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    uploader.page = FakePage()  # type: ignore[assignment]
+
+    assert uploader._videos_page_url() == "https://youtu.be/latest123"
+
+
+def test_youtube_videos_page_wait_polls_until_url_appears(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    urls = iter([None, None, "https://youtu.be/latest123"])
+    monkeypatch.setattr(uploader, "_videos_page_url", lambda: next(urls))
+    monkeypatch.setattr("sever.upload_queue.youtube_uploader.time.sleep", lambda seconds: None)
+
+    assert uploader._wait_videos_page_url(timeout=10) == "https://youtu.be/latest123"
+
+
+def test_youtube_upload_success_ignores_visible_url_while_draft_is_present(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    class FakeBody:
+        text = "https://youtu.be/draft123\nBản nháp\nTiếp tục tải lên"
+
+    class FakePage:
+        url = "https://studio.youtube.com/channel/UC/videos/upload"
+
+        def ele(self, selector: str, timeout: float = 0.3):
+            if selector == "tag:body":
+                return FakeBody()
+            if selector == "ytcp-uploads-dialog":
+                return object()
+            return None
+
+        def run_js(self, script: str):
+            if "ytcp-video-share-dialog" in script:
+                return None
+            return "https://youtu.be/draft123"
+
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    uploader.page = FakePage()  # type: ignore[assignment]
+
+    assert uploader._wait_upload_success(timeout=1) is None
+
+
+def test_youtube_uploader_fails_when_publish_cannot_be_confirmed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    closed: list[bool] = []
+
+    monkeypatch.setattr(uploader, "_open_page", lambda: None)
+    monkeypatch.setattr(uploader, "_open_studio", lambda: True)
+    monkeypatch.setattr(uploader, "_open_upload_dialog", lambda: True)
+    monkeypatch.setattr(uploader, "_upload_file", lambda path: True)
+    monkeypatch.setattr(uploader, "_fill_details", lambda metadata: None)
+    monkeypatch.setattr(uploader, "_advance_to_visibility", lambda: True)
+    monkeypatch.setattr(uploader, "_set_visibility", lambda privacy: True)
+    monkeypatch.setattr(uploader, "_publish_and_confirm", lambda: None)
+    monkeypatch.setattr(uploader, "_wait_videos_page_url", lambda timeout: None)
+    monkeypatch.setattr(uploader, "_close_page", lambda: closed.append(True))
+
+    result = uploader.upload(str(video_path), {"title": "Video title"})
+
+    assert result["ok"] is False
+    assert "could not be confirmed" in result["error"]
+    assert closed == [True]
+
+
+def test_youtube_uploader_closes_browser_after_confirmed_success(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    closed: list[bool] = []
+
+    monkeypatch.setattr(uploader, "_open_page", lambda: None)
+    monkeypatch.setattr(uploader, "_open_studio", lambda: True)
+    monkeypatch.setattr(uploader, "_open_upload_dialog", lambda: True)
+    monkeypatch.setattr(uploader, "_upload_file", lambda path: True)
+    monkeypatch.setattr(uploader, "_fill_details", lambda metadata: None)
+    monkeypatch.setattr(uploader, "_advance_to_visibility", lambda: True)
+    monkeypatch.setattr(uploader, "_set_visibility", lambda privacy: True)
+    monkeypatch.setattr(uploader, "_publish_and_confirm", lambda: "https://youtu.be/abc123")
+    monkeypatch.setattr(uploader, "_close_page", lambda: closed.append(True))
+
+    result = uploader.upload(str(video_path), {"title": "Video title", "privacy": "unlisted"})
+
+    assert result["ok"] is True
+    assert result["url"] == "https://youtu.be/abc123"
+    assert result["privacy"] == "unlisted"
+    assert closed == [True]
+
+
+def test_youtube_uploader_fails_when_required_title_is_not_filled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+    closed: list[bool] = []
+
+    monkeypatch.setattr(uploader, "_open_page", lambda: None)
+    monkeypatch.setattr(uploader, "_open_studio", lambda: True)
+    monkeypatch.setattr(uploader, "_open_upload_dialog", lambda: True)
+    monkeypatch.setattr(uploader, "_upload_file", lambda path: True)
+    monkeypatch.setattr(uploader, "_find", lambda selectors, timeout=5: None)
+    monkeypatch.setattr(uploader, "_close_page", lambda: closed.append(True))
+
+    result = uploader.upload(str(video_path), {"title": "Video title"})
+
+    assert result["ok"] is False
+    assert "title could not be filled" in result["error"]
+    assert closed == [True]
+
+
+def _write_manifest(base: Path, *, job_id: str = "job-1", platform: str = "tiktok") -> Path:
+    entry_dir = base / "channel-1" / "pending" / f"{job_id}_final"
+    entry_dir.mkdir(parents=True)
+    video_path = entry_dir / "video.mp4"
+    video_path.write_bytes(b"video")
+    manifest = {
+        "job_id": job_id,
+        "channel_id": "channel-1",
+        "platform": platform,
+        "profile_path": "data/browser_profiles/channel-1",
+        "video_path": str(video_path),
+        "title": "Video title",
+        "artifact_kind": "final",
+    }
+    (entry_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return entry_dir
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_reserves_and_keeps_browser_profile_alive(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base)
+    manifest_path = entry_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["browser_profile_id"] = "fb-main"
+    manifest["profile_path"] = str(tmp_path / "profiles" / "fb-main")
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    observed_states: list[bytes | None] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        state = await redis.hgetall(browser_profile_key("fb-main"))
+        observed_states.append(state.get(b"browser_state"))
+        return {"ok": True, "platform": "facebook", "url": "https://example.test/video"}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 1
+    assert observed_states == [b"reserved"]
+    state = await redis.hgetall(browser_profile_key("fb-main"))
+    assert state[b"browser_state"] == b"running"
+    assert state[b"browser_reserved_by"] == b""
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_keeps_browser_profile_alive_after_upload_failure(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base)
+    manifest_path = entry_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["browser_profile_id"] = "fb-main"
+    manifest["profile_path"] = str(tmp_path / "profiles" / "fb-main")
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        return {"ok": False, "platform": "facebook", "error": "upload failed"}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 1
+    state = await redis.hgetall(browser_profile_key("fb-main"))
+    assert state[b"browser_state"] == b"running"
+    assert state[b"browser_reserved_by"] == b""
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_skips_upload_when_browser_profile_is_busy(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    await redis.hset(browser_profile_key("fb-main"), mapping={"browser_state": "reserved", "browser_reserved_by": "other-job"})
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base)
+    manifest_path = entry_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["browser_profile_id"] = "fb-main"
+    manifest["profile_path"] = str(tmp_path / "profiles" / "fb-main")
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    uploads: list[dict[str, object]] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(manifest)
+        return {"ok": True}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 1
+    assert uploads == []
+    failed_manifest = base / "channel-1" / "failed" / "job-1_final" / "manifest.json"
+    stored_manifest = json.loads(failed_manifest.read_text(encoding="utf-8"))
+    assert "Browser profile is busy" in stored_manifest["last_error"]
+    state = await redis.hgetall(browser_profile_key("fb-main"))
+    assert state[b"browser_reserved_by"] == b"other-job"
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_moves_due_manifest_to_done(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    from sever.core.keys import job_key
+    await redis.hset(job_key("job-1"), mapping={"status": "ready_for_upload"})
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base)
+    thumbnail = tmp_path / "upload_thumbnail.jpg"
+    thumbnail.write_bytes(b"thumbnail")
+    manifest_path = entry_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["cleanup_paths"] = [str(thumbnail)]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    uploads: list[dict[str, object]] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(manifest)
+        return {"ok": True, "platform": "tiktok", "url": "https://example.test/video"}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 1
+    assert uploads[0]["job_id"] == "job-1"
+    assert uploads[0]["video_path"] == str((base / "channel-1" / "uploading" / "job-1_final" / "video.mp4").absolute())
+    done_manifest = base / "channel-1" / "done" / "job-1_final" / "manifest.json"
+    assert done_manifest.exists()
+    stored_manifest = json.loads(done_manifest.read_text(encoding="utf-8"))
+    assert stored_manifest["video_path"] == str((done_manifest.parent / "video.mp4").absolute())
+    result = json.loads((done_manifest.parent / "upload_result.json").read_text(encoding="utf-8"))
+    assert result["ok"] is True
+    stored = await redis.hgetall("job:job-1")
+    assert stored[b"status"] == b"uploaded"
+    assert stored[b"upload_state"] == b"done"
+    assert not thumbnail.exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_moves_failed_manifest_to_failed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    from sever.core.keys import job_key
+    await redis.hset(job_key("job-1"), mapping={"status": "ready_for_upload"})
+    base = tmp_path / "upload_queue"
+    _write_manifest(base)
+
+    uploads: list[dict[str, object]] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(manifest)
+        return {"ok": False, "platform": "tiktok", "error": "not logged in"}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 1
+    assert uploads[0]["video_path"] == str((base / "channel-1" / "uploading" / "job-1_final" / "video.mp4").absolute())
+    failed_manifest = base / "channel-1" / "failed" / "job-1_final" / "manifest.json"
+    assert failed_manifest.exists()
+    stored_manifest = json.loads(failed_manifest.read_text(encoding="utf-8"))
+    assert stored_manifest["video_path"] == str((failed_manifest.parent / "video.mp4").absolute())
+    result = json.loads((failed_manifest.parent / "upload_result.json").read_text(encoding="utf-8"))
+    assert result["error"] == "not logged in"
+    stored = await redis.hgetall("job:job-1")
+    assert stored[b"status"] == b"upload_failed"
+    assert stored[b"upload_state"] == b"failed"
+    assert stored[b"upload_error"] == b"not logged in"
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_skips_manifest_scheduled_in_future(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base)
+    manifest_path = entry_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["scheduled_time"] = (datetime.now(tz=timezone.utc) + timedelta(hours=1)).isoformat()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    uploads: list[dict[str, object]] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(manifest)
+        return {"ok": True}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 0
+    assert uploads == []
+    assert (base / "channel-1" / "pending" / "job-1_final" / "manifest.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_waits_for_earlier_series_manifest(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    episode_2 = _write_manifest(base, job_id="episode-2")
+    manifest_path = episode_2 / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["series_key"] = "series-1"
+    manifest["episode_number"] = 2
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    episode_1 = _write_manifest(base, job_id="episode-1")
+    manifest_path = episode_1 / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["series_key"] = "series-1"
+    manifest["episode_number"] = 1
+    manifest["scheduled_time"] = (datetime.now(tz=timezone.utc) + timedelta(hours=1)).isoformat()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    uploads: list[str] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(str(manifest["job_id"]))
+        return {"ok": True}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 0
+    assert uploads == []
+    assert (base / "channel-1" / "pending" / "episode-2_final" / "manifest.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_does_not_crash_when_entry_is_removed_during_upload(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    _write_manifest(base)
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploading_dir = base / "channel-1" / "uploading" / "job-1_final"
+        for path in sorted(uploading_dir.iterdir(), reverse=True):
+            path.unlink()
+        uploading_dir.rmdir()
+        return {"ok": False, "platform": "tiktok", "error": "deleted"}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 0
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_does_not_auto_retry_failed_manifest(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    failed_entry = _write_manifest(base)
+    failed_dir = base / "channel-1" / "failed" / failed_entry.name
+    failed_dir.parent.mkdir(parents=True)
+    failed_entry.rename(failed_dir)
+    manifest_path = failed_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["status"] = "failed"
+    manifest["video_path"] = str((failed_dir / "video.mp4").absolute())
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    uploads: list[str] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(str(manifest["job_id"]))
+        return {"ok": True}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 0
+    assert uploads == []
+    assert (base / "channel-1" / "failed" / "job-1_final" / "manifest.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_marks_stale_uploading_manifest_failed(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base)
+    uploading_dir = base / "channel-1" / "uploading" / entry_dir.name
+    uploading_dir.parent.mkdir(parents=True)
+    entry_dir.rename(uploading_dir)
+    manifest_path = uploading_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["status"] = "uploading"
+    manifest["uploading_started_at"] = (datetime.now(tz=timezone.utc) - timedelta(hours=3)).isoformat()
+    manifest["video_path"] = str((uploading_dir / "video.mp4").absolute())
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    uploads: list[str] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(str(manifest["job_id"]))
+        return {"ok": True}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 0
+    assert uploads == []
+    failed_manifest = base / "channel-1" / "failed" / "job-1_final" / "manifest.json"
+    assert failed_manifest.exists()
+    stored_manifest = json.loads(failed_manifest.read_text(encoding="utf-8"))
+    assert stored_manifest["last_error"] == "stale uploading recovered"
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_does_not_mark_fresh_uploading_manifest_failed(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base)
+    uploading_dir = base / "channel-1" / "uploading" / entry_dir.name
+    uploading_dir.parent.mkdir(parents=True)
+    entry_dir.rename(uploading_dir)
+    manifest_path = uploading_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["status"] = "uploading"
+    manifest["uploading_started_at"] = datetime.now(tz=timezone.utc).isoformat()
+    manifest["video_path"] = str((uploading_dir / "video.mp4").absolute())
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    uploads: list[str] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(str(manifest["job_id"]))
+        return {"ok": True}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 0
+    assert uploads == []
+    assert (base / "channel-1" / "uploading" / "job-1_final" / "manifest.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_skips_move_when_target_status_exists(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base)
+    conflict_dir = base / "channel-1" / "uploading" / entry_dir.name
+    conflict_dir.mkdir(parents=True)
+    (conflict_dir / "manifest.json").write_text(json.dumps({"job_id": "existing"}), encoding="utf-8")
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        return {"ok": True}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 0
+    assert entry_dir.exists()
+    assert json.loads((conflict_dir / "manifest.json").read_text(encoding="utf-8"))["job_id"] == "existing"
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_does_not_advance_later_series_episode_while_earlier_uploading(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    uploading_episode_1 = _write_manifest(base, job_id="episode-1")
+    uploading_dir = base / "channel-1" / "uploading" / uploading_episode_1.name
+    uploading_dir.parent.mkdir(parents=True)
+    uploading_episode_1.rename(uploading_dir)
+    manifest_path = uploading_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["series_key"] = "series-1"
+    manifest["episode_number"] = 1
+    manifest["status"] = "uploading"
+    manifest["video_path"] = str((uploading_dir / "video.mp4").absolute())
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    episode_2 = _write_manifest(base, job_id="episode-2")
+    manifest_path = episode_2 / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["series_key"] = "series-1"
+    manifest["episode_number"] = 2
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    uploads: list[str] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(str(manifest["job_id"]))
+        return {"ok": True}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 0
+    assert uploads == []
+    assert (base / "channel-1" / "pending" / "episode-2_final" / "manifest.json").exists()
