@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from sever.config.static import get_runtime_log_level
+from sever.config.static import get_redis_url, get_runtime_log_level
 from sever.control.reconciler import (
     WorkerControlReconciler,
     build_worker_control_fields,
@@ -32,23 +32,31 @@ class _RecordingRuntimeManager:
     def __init__(self) -> None:
         self.desired_map: dict[str, int] | None = None
 
+    async def reconcile(self, worker_name: str, desired_scale: int):
+        return {"worker_name": worker_name, "actual_scale": desired_scale, "desired_scale": desired_scale}
+
     async def reconcile_all(self, desired_map: dict[str, int]):
         self.desired_map = desired_map
         return [{"worker_name": key, "actual_scale": value, "desired_scale": value} for key, value in desired_map.items()]
 
 
 @pytest.mark.asyncio
-async def test_reconcile_from_control_state_defaults_missing_workers_to_zero() -> None:
+async def test_reconcile_from_control_state_seeds_missing_default_control_state() -> None:
     redis = _FakeRedis()
-    await redis.hset("sv2:worker-control:stt", mapping={"desired_scale": "2"})
+    await redis.hset("sv2:worker-control:stt", mapping={"desired_state": "running", "desired_scale": "2"})
     manager = _RecordingRuntimeManager()
 
     results = await reconcile_from_control_state(manager, redis)
 
     assert manager.desired_map is not None
     assert manager.desired_map["stt"] == 2
-    assert manager.desired_map["translate"] == 0
+    assert manager.desired_map["translate"] == 3
     assert any(item["worker_name"] == "stt" and item["desired_scale"] == 2 for item in results)
+    seeded = await redis.hgetall("sv2:worker-control:translate")
+    assert seeded[b"desired_state"] == b"running"
+    assert seeded[b"desired_scale"] == b"3"
+    assert seeded[b"worker_name"] == b"translate"
+    assert seeded[b"updated_at"]
 
 
 @pytest.mark.asyncio
@@ -102,6 +110,18 @@ async def test_reconcile_from_control_state_honors_stopped_state_as_zero_scale()
     assert manager.desired_map is not None
     assert manager.desired_map["stt"] == 0
     assert any(item["worker_name"] == "stt" and item["desired_scale"] == 0 for item in results)
+
+
+@pytest.mark.asyncio
+async def test_reconcile_once_honors_stopped_state_as_zero_scale() -> None:
+    redis = _FakeRedis()
+    await redis.hset("sv2:worker-control:stt", mapping={"desired_state": "stopped", "desired_scale": "2"})
+    manager = _RecordingRuntimeManager()
+
+    result = await WorkerControlReconciler(redis, manager).reconcile_once("stt")
+
+    assert result["actual_scale"] == 0
+    assert result["desired_scale"] == 0
 
 
 @pytest.mark.asyncio
@@ -211,6 +231,16 @@ async def test_run_supervisor_uses_shared_redis_url_authority(monkeypatch: pytes
     assert calls["redis_closed"] is True
 
 
+def test_get_redis_url_includes_redis_db_when_url_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.delenv("REDIS_PASSWORD", raising=False)
+    monkeypatch.setenv("REDIS_HOST", "redis.local")
+    monkeypatch.setenv("REDIS_PORT", "6380")
+    monkeypatch.setenv("REDIS_DB", "2")
+
+    assert get_redis_url() == "redis://redis.local:6380/2"
+
+
 def test_get_runtime_log_level_reads_current_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
 
@@ -230,6 +260,34 @@ def test_runtime_supervisor_defaults_are_declared_entrypoint_defaults_not_config
     assert inspect.signature(run_supervisor).parameters["interval_seconds"].default == 5.0
     assert inspect.signature(run_stack).parameters["interval_seconds"].default == 5.0
     assert inspect.signature(run_supervisor).parameters["redis_url"].default is None
+
+
+@pytest.mark.asyncio
+async def test_run_api_disables_noisy_uvicorn_access_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever import runtime as runtime_module
+
+    captured: dict[str, object] = {}
+
+    class _Config:
+        def __init__(self, app, **kwargs):
+            captured["app"] = app
+            captured.update(kwargs)
+
+    class _Server:
+        def __init__(self, config):
+            captured["server_config"] = config
+
+        async def serve(self) -> None:
+            captured["served"] = True
+
+    monkeypatch.setattr(runtime_module.uvicorn, "Config", _Config)
+    monkeypatch.setattr(runtime_module.uvicorn, "Server", _Server)
+
+    await runtime_module.run_api(host="127.0.0.1", port=9000)
+
+    assert captured["access_log"] is False
+    assert captured["log_level"] == "warning"
+    assert captured["served"] is True
 
 
 def test_main_uses_shared_log_level_authority(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -260,6 +318,8 @@ def test_main_uses_shared_log_level_authority(monkeypatch: pytest.MonkeyPatch) -
     runtime_module.main()
 
     assert captured["level"] == "WARNING"
+    assert captured["format"] == "%(asctime)s %(levelname).1s %(name)s: %(message)s"
+    assert captured["datefmt"] == "%H:%M:%S"
     assert captured["coroutine_type"] == "object"
     if hasattr(runtime_module.run_api, "close"):
         runtime_module.run_api.close()

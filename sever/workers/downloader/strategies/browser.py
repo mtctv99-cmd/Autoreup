@@ -3,12 +3,11 @@ import json
 import logging
 import os
 import random
+import shutil
 import socket
 from typing import Dict, List, Optional
 
 import requests
-
-from shared.browser_runtime import resolve_browser_path
 
 from sever.workers.downloader.utils import calculate_tier_timeouts, monitor_process
 from sever.workers.downloader.strategies.base import BaseDownloadStrategy
@@ -167,6 +166,24 @@ def _cleanup_zombie_browser_for_port(port: int, logger: logging.Logger) -> int:
     if killed:
         logger.warning(f"  🧹 Killed {killed} stale browser process(es) on debug port {port}")
     return killed
+
+
+def resolve_browser_path(logger: logging.Logger | None = None) -> str | None:
+    candidates = [
+        os.environ.get("SEVER_BROWSER_PATH"),
+        os.environ.get("CHROME_PATH"),
+        os.environ.get("CHROMIUM_PATH"),
+        shutil.which("google-chrome"),
+        shutil.which("google-chrome-stable"),
+        shutil.which("chromium"),
+        shutil.which("chromium-browser"),
+    ]
+    for candidate in candidates:
+        if candidate and os.path.exists(candidate):
+            return candidate
+    if logger:
+        logger.info("No explicit Chrome/Chromium executable found; using DrissionPage default browser resolution")
+    return None
 
 
 class DrissionPageStrategy(BaseDownloadStrategy):

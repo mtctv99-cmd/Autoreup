@@ -34,6 +34,7 @@ class TranslationBatch:
     segments: List[TranslationSegment]
     history: Optional[List[TranslatedSegment]] = None
     context: Optional[str] = None
+    title_mode: bool = False
 
 @dataclass
 class TranslationResult:
@@ -46,12 +47,16 @@ class TranslationResult:
 
 SEGMENT_RULES_ZH_VI = """
 NGUYÊN TẮC DỊCH (áp dụng đồng thời):
-1. **Thoát ý & giọng điệu**: Ưu tiên ý nghĩa và cảm xúc của lời thoại, không dịch word-by-word. Có thể gộp/nới câu để tiếng Việt tự nhiên.
+1. **Phong cách Văn nói (Spoken Style)**: Bản dịch phải tự nhiên như người Việt đang nói chuyện. Ưu tiên ý nghĩa và cảm xúc của lời thoại, không dịch word-by-word. Có thể gộp/nới câu để tiếng Việt trôi chảy, phù hợp cho việc thuyết minh (dubbing/TTS).
 2. **Ngữ cảnh & nhất quán**: Nếu có NGỮ CẢNH bên dưới, bám theo cách gọi nhân vật, môn phái, phe phái và đại từ xưng hô đã dùng; không đổi tên cùng một người giữa các đoạn liền kề.
 3. **Âm Hán Việt cho tên riêng**: Người, địa danh, môn phái, công pháp trong bối cảnh cổ trang/manhua → dùng cách đọc **Hán Việt** thông dụng (ví dụ: 叶凡 → Diệp Phàm).
-4. **Tránh phiên âm sai**: KHÔNG dùng chuỗi Latin kiểu phiên âm từng âm tiết (Pinyin) làm tên hiển thị.
+4. **Tương thích TTS (Cực kỳ quan trọng)**:
+    - Loại bỏ hoàn toàn các ký tự đặc biệt như: *, #, @, ^, ~, [], {}, <>.
+    - Không để dấu ngoặc kép bọc cả câu.
+    - Tránh các chuỗi chỉ có dấu chấm, dấu phẩy hoặc ký hiệu. Nếu câu gốc không có nghĩa hoặc chỉ là tiếng động, hãy dịch thành một từ mô tả ngắn (ví dụ: [Tiếng động], [Im lặng]) hoặc bỏ trống.
+    - Đảm bảo câu có dấu kết thúc rõ ràng (. ! ?) để TTS ngắt nghỉ đúng.
 5. **Xưng hô**: Cổ trang — Huynh/Đệ/Ta/Ngươi/Mỗ…; hiện đại — Anh/Em/Tôi/Cậu… theo bối cảnh.
-6. **Đầu ra sạch**: Không để sót chữ Hán, không chèn giải thích.
+6. **Đầu ra sạch**: Không để sót chữ Hán, không chèn giải thích, không thêm ghi chú của người dịch.
 """
 
 SEGMENT_JSON_OUTPUT_INSTRUCTIONS = """
@@ -85,6 +90,9 @@ class TranslationValidator:
     def is_valid(self, original: str, translated: str) -> bool:
         if not translated or not translated.strip(): return False
         if self.has_chinese(translated): return False
+        # Filter out punctuation-only outputs (TikTok TTS fails on these)
+        if not re.search(r'[a-zA-Z0-9\u00C0-\u1EF9]', translated):
+            return False
         # Ratio check: translated shouldn't be suspiciously short compared to original
         if len(original) > 10 and len(translated) < 2: return False
         return True
@@ -97,7 +105,11 @@ class TranslationService:
         self.validator = TranslationValidator()
         self.max_retries = 2
 
-    async def translate_batch(self, batch: TranslationBatch) -> TranslationResult:
+    async def translate_batch(
+        self,
+        batch: TranslationBatch,
+        on_partial_success: Optional[Callable[[List[TranslatedSegment]], Coroutine[Any, Any, None]]] = None
+    ) -> TranslationResult:
         pending = list(batch.segments)
         successful: Dict[int, TranslatedSegment] = {}
         
@@ -116,10 +128,18 @@ class TranslationService:
             failed_this_tier = []
             
             for sub in sub_batches:
-                result = await self._translate_sub_batch(tier, sub, batch.history, batch.context)
+                result = await self._translate_sub_batch(tier, sub, batch.history, batch.context, batch.title_mode)
                 if result:
+                    translated_list = []
                     for orig, trans in zip(sub, result):
                         successful[orig.index] = trans
+                        translated_list.append(trans)
+                    
+                    if on_partial_success:
+                        try:
+                            await on_partial_success(translated_list)
+                        except Exception:
+                            logger.exception("translation_service: partial success callback failed")
                 else:
                     failed_this_tier.extend(sub)
             
@@ -140,9 +160,9 @@ class TranslationService:
         )
 
     async def _translate_sub_batch(self, tier: Dict[str, Any], segments: List[TranslationSegment],
-                                  history: Optional[List[TranslatedSegment]], context: Optional[str]) -> Optional[List[TranslatedSegment]]:
+                                  history: Optional[List[TranslatedSegment]], context: Optional[str], title_mode: bool = False) -> Optional[List[TranslatedSegment]]:
         for attempt in range(self.max_retries):
-            content = await self._request_translation(tier, segments, history, context)
+            content = await self._request_translation(tier, segments, history, context, title_mode)
             if content is not None:
                 parsed = self._parse_json(content, segments, tier.get("provider"))
                 if parsed is not None:
@@ -164,31 +184,44 @@ class TranslationService:
         segments: List[TranslationSegment],
         history: Optional[List[TranslatedSegment]],
         context: Optional[str],
+        title_mode: bool = False,
     ) -> str | None:
         provider = str(tier.get("provider", "")).strip().lower()
         base_url = tier.get("base_url") or tier.get("baseUrl")
         api_key = tier.get("api_key") or tier.get("apiKey", "")
-        model = tier.get("model", "gpt-3.5-turbo")
-        prompt = self._build_prompt(segments, history, context)
+        if provider == "copilot":
+            base_url = base_url or "http://localhost:8002/v1"
+            model = tier.get("model") or "copilot"
+        else:
+            model = tier.get("model", "gpt-3.5-turbo")
+        prompt = self._build_prompt(segments, history, context, title_mode)
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+        if provider == "google":
+            return await self._request_google_translation(segments)
 
         if provider == "ollama":
             url = f"{(base_url or 'http://localhost:11434').rstrip('/')}/api/generate"
             payload = {"model": model, "prompt": prompt, "stream": False}
         else:
-            url = base_url or "http://localhost:8317/v1/chat/completions"
+            if not base_url:
+                logger.warning("translation_service: tier [%s] missing base_url", tier.get("provider"))
+                return None
+            url = self._chat_completions_url(str(base_url))
             payload = {
                 "model": model,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.3,
-                "response_format": {"type": "json_object"} if "gpt-4" in model or "gpt-5" in model else None,
+                "stream": False,
             }
+            if "gpt-4" in model or "gpt-5" in model:
+                payload["response_format"] = {"type": "json_object"}
 
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.post(url, json=payload, headers=headers, timeout=120) as resp:
                     if resp.status == 200:
-                        data = await resp.json()
+                        data = await self._read_response_json(resp)
                         if provider == "ollama":
                             return data.get("response")
                         return data["choices"][0]["message"]["content"]
@@ -197,8 +230,62 @@ class TranslationService:
             logger.error("translation_service: tier [%s] error: %s", tier.get("provider"), e)
         return None
 
-    def _build_prompt(self, segments: List[TranslationSegment], history: Optional[List[TranslatedSegment]], context: Optional[str]) -> str:
-        prompt = f"Bạn là dịch giả Trung-Việt chuyên nghiệp.\n{SEGMENT_RULES_ZH_VI}\n{SEGMENT_JSON_OUTPUT_INSTRUCTIONS}\n"
+    async def _read_response_json(self, resp: aiohttp.ClientResponse) -> dict[str, Any]:
+        try:
+            return await resp.json()
+        except Exception:
+            text = await resp.text()
+            return self._parse_response_text(text)
+
+    def _parse_response_text(self, text: str) -> dict[str, Any]:
+        events = []
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith("data:"):
+                line = line.removeprefix("data:").strip()
+            if line == "[DONE]":
+                continue
+            events.append(json.loads(line))
+
+        if not events:
+            raise ValueError("empty translation response")
+        if len(events) == 1:
+            return events[0]
+
+        content = "".join(
+            str(choice.get("delta", {}).get("content", ""))
+            for event in events
+            for choice in event.get("choices", [])
+        )
+        return {"choices": [{"message": {"content": content}}]}
+
+    def _chat_completions_url(self, base_url: str) -> str:
+        url = base_url.rstrip("/")
+        if url.endswith("/chat/completions"):
+            return url
+        return f"{url}/chat/completions"
+
+    async def _request_google_translation(self, segments: List[TranslationSegment]) -> str | None:
+        try:
+            from deep_translator import GoogleTranslator
+
+            translator = GoogleTranslator(source="auto", target="vi")
+            items = []
+            for segment in segments:
+                translated = await asyncio.to_thread(translator.translate, segment.text)
+                items.append({"index": segment.index, "translated": translated})
+            return json.dumps(items, ensure_ascii=False)
+        except Exception as e:
+            logger.error("translation_service: tier [google] error: %s", e)
+            return None
+
+    def _build_prompt(self, segments: List[TranslationSegment], history: Optional[List[TranslatedSegment]], context: Optional[str], title_mode: bool = False) -> str:
+        if title_mode:
+            prompt = f"Bạn là dịch giả Trung-Việt chuyên dịch tiêu đề phim.\n{TITLE_RULES_ZH_VI}\n{TITLE_OUTPUT_INSTRUCTIONS}\n"
+        else:
+            prompt = f"Bạn là dịch giả Trung-Việt chuyên nghiệp.\n{SEGMENT_RULES_ZH_VI}\n{SEGMENT_JSON_OUTPUT_INSTRUCTIONS}\n"
         if context:
             prompt += f"BỐI CẢNH: {context}\n\n"
         if history:
@@ -206,7 +293,7 @@ class TranslationService:
             for h in history[-5:]:
                 prompt += f"  {h.text} -> {h.translated}\n"
             prompt += "\n"
-        
+
         input_data = [{"index": s.index, "text": s.text} for s in segments]
         prompt += f"INPUT: {json.dumps(input_data, ensure_ascii=False)}\n\nOUTPUT:"
         return prompt
@@ -224,15 +311,16 @@ class TranslationService:
 
     def _parse_json(self, content: str, original: List[TranslationSegment], tier_name: str) -> Optional[List[TranslatedSegment]]:
         try:
-            # Clean markdown if present
-            clean_content = re.sub(r'^```json\s*|\s*```$', '', content.strip(), flags=re.MULTILINE)
+            clean_content = content.strip()
+            clean_content = re.sub(r'^```(?:json)?\s*', '', clean_content, flags=re.IGNORECASE)
+            clean_content = re.sub(r'\s*```$', '', clean_content)
             data = json.loads(clean_content)
-            
+
             # Handle wrapped format {"translations": [...]}
             items = data.get("translations", data) if isinstance(data, dict) else data
-            
+
             if not isinstance(items, list): return None
-            
+
             if len(items) != len(original):
                 return None
 
@@ -252,5 +340,39 @@ class TranslationService:
                 ))
             return result
         except Exception as e:
-            logger.warning("translation_service: failed to parse JSON: %s", e)
+            preview = content.strip().replace("\n", " ")[:240]
+            logger.warning("translation_service: failed to parse JSON: %s; content_preview=%r", e, preview)
             return None
+
+
+TITLE_RULES_ZH_VI = """
+NGUYÊN TẮC DỊCH TIÊU ĐỀ (áp dụng đồng thời):
+1. **Dịch tiêu đề phim/truyện** từ Trung sang Việt, giữ nguyên nội dung chính và cảm xúc kịch tính.
+2. **Âm Hán Việt cho tên riêng**: Người, địa danh, môn phái → dùng Hán Việt thông dụng.
+3. **TỐI ĐA 100 KÝ TỰ**. Cô đọng, súc tích, giữ được drama và hấp dẫn. Tuyệt đối không quá 100 ký tự.
+4. **Đầu ra sạch**: Chỉ trả về tiêu đề đã dịch, không thêm ghi chú, không dấu ngoặc kép.
+""".strip()
+
+TITLE_OUTPUT_INSTRUCTIONS = """
+OUTPUT FORMAT (CHỈ là JSON): [{"index": 0, "translated": "..."}]
+""".strip()
+
+
+async def translate_title(title: str) -> str:
+    from sever.adapters import get_shared_translate_tiers
+
+    tier_configs = await get_shared_translate_tiers()
+    if not tier_configs:
+        return title
+
+    service = TranslationService(tier_configs=tier_configs)
+    result = await service.translate_batch(
+        TranslationBatch(segments=[TranslationSegment(index=0, text=title)], title_mode=True)
+    )
+    if not result.success or not result.segments:
+        return title
+    translated = result.segments[0].translated or title
+    # Safety truncation: if still > 100 chars, cut at last space before 100
+    if len(translated) > 100:
+        translated = translated[:100].rsplit(" ", 1)[0].rstrip(",. ;") + "..."
+    return translated

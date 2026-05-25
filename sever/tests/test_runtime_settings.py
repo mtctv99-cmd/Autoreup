@@ -13,6 +13,7 @@ from sever.config.runtime_settings import (
     get_config_policies,
     get_config_policy,
     get_default_render_profile,
+    _normalize_render_profile_config,
     get_frontend_editable_settings,
     get_render_profile,
     get_runtime_settings_activation_record,
@@ -58,7 +59,7 @@ def test_get_redis_url_ignores_blank_explicit_url(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("REDIS_HOST", "redis-service")
     monkeypatch.setenv("REDIS_PORT", "6381")
 
-    assert get_redis_url() == "redis://redis-service:6381"
+    assert get_redis_url() == "redis://redis-service:6381/0"
 
 
 def test_get_redis_url_reads_current_host_port_password_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -67,7 +68,7 @@ def test_get_redis_url_reads_current_host_port_password_env(monkeypatch: pytest.
     monkeypatch.setenv("REDIS_PORT", "6381")
     monkeypatch.setenv("REDIS_PASSWORD", "secret")
 
-    assert get_redis_url() == "redis://:secret@redis-service:6381"
+    assert get_redis_url() == "redis://:secret@redis-service:6381/0"
 
 
 def test_get_redis_url_normalizes_blank_host_to_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -76,8 +77,7 @@ def test_get_redis_url_normalizes_blank_host_to_default(monkeypatch: pytest.Monk
     monkeypatch.setenv("REDIS_PORT", "6381")
     monkeypatch.delenv("REDIS_PASSWORD", raising=False)
 
-    assert get_redis_url() == "redis://localhost:6381"
-
+    assert get_redis_url() == "redis://localhost:6381/0"
 
 def test_get_redis_url_normalizes_blank_password_to_no_auth(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("REDIS_URL", raising=False)
@@ -85,7 +85,17 @@ def test_get_redis_url_normalizes_blank_password_to_no_auth(monkeypatch: pytest.
     monkeypatch.setenv("REDIS_PORT", "6381")
     monkeypatch.setenv("REDIS_PASSWORD", "   ")
 
-    assert get_redis_url() == "redis://redis-service:6381"
+    assert get_redis_url() == "redis://redis-service:6381/0"
+
+
+def test_get_redis_url_reads_current_redis_db_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv("REDIS_HOST", "redis-service")
+    monkeypatch.setenv("REDIS_PORT", "6381")
+    monkeypatch.setenv("REDIS_DB", "4")
+    monkeypatch.delenv("REDIS_PASSWORD", raising=False)
+
+    assert get_redis_url() == "redis://redis-service:6381/4"
 
 
 def test_get_redis_url_invalid_port_falls_back_to_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -94,8 +104,7 @@ def test_get_redis_url_invalid_port_falls_back_to_default(monkeypatch: pytest.Mo
     monkeypatch.setenv("REDIS_PORT", "invalid")
     monkeypatch.delenv("REDIS_PASSWORD", raising=False)
 
-    assert get_redis_url() == "redis://redis-service:6379"
-
+    assert get_redis_url() == "redis://redis-service:6379/0"
 
 def test_import_time_settings_snapshot_uses_shared_redis_port_validation() -> None:
     assert isinstance(worker_settings.USE_DOCKER_BROWSERS, bool)
@@ -336,13 +345,23 @@ async def test_runtime_settings_returns_isolated_defaults(monkeypatch: pytest.Mo
     monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
 
     first = await get_runtime_settings()
-    first["workers"]["SHARED_TIER_CONFIGS"].append({"name": "polluted"})
+    first["workers"]["BILIBILI_TIER_CONFIG"]["metadata"] = "polluted"
     first["publish"]["channels"]["youtube"] = {"enabled": True}
 
     second = await get_runtime_settings()
 
-    assert second["workers"]["SHARED_TIER_CONFIGS"] == []
+    assert second["workers"]["BILIBILI_TIER_CONFIG"]["metadata"] == "guest"
     assert second["publish"] == {"channels": {}}
+
+
+def test_default_render_profile_uses_tts_dubbed_workflow() -> None:
+    profile = get_default_render_profile()
+    assert profile["workflow"] == {"mode": "tts_dubbed"}
+
+
+def test_normalize_render_profile_preserves_workflow_mode() -> None:
+    profile = _normalize_render_profile_config({"workflow": {"mode": "subtitle_only"}})
+    assert profile["workflow"] == {"mode": "subtitle_only"}
 
 
 @pytest.mark.asyncio
@@ -351,82 +370,44 @@ async def test_render_profile_returns_isolated_nested_defaults(monkeypatch: pyte
 
     first = await get_render_profile("missing")
     first["sync"]["pre_slow_ratio"] = 0.1
-    first["logo"]["enabled"] = True
+    first["logo"]["enabled"] = False
     first["lip_sync"]["enabled"] = True
 
     second = await get_render_profile("missing")
     default_profile = get_default_render_profile()
 
     assert second["sync"]["pre_slow_ratio"] == 0.95
-    assert second["logo"] == {"enabled": False}
+    assert second["logo"] == default_profile["logo"]
     assert second["lip_sync"] == {"enabled": False}
     assert default_profile["sync"]["pre_slow_ratio"] == 0.95
-    assert default_profile["logo"] == {"enabled": False}
+    assert default_profile["logo"]["enabled"] is True
     assert default_profile["lip_sync"] == {"enabled": False}
 
 
 @pytest.mark.asyncio
-async def test_runtime_settings_activation_record_captures_source_and_version(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_get_runtime_settings_does_not_activate_config(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """get_runtime_settings() must NOT produce activation records — only explicit user saves should activate."""
+    history_path = tmp_path / "config_history.json"
+    active_path = tmp_path / "config_active.json"
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(history_path))
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(active_path))
     monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"profiles": {"p1": {}}}))
 
     await get_runtime_settings()
     record = get_runtime_settings_activation_record()
 
-    assert record is not None
-    assert record.config_class == "business_profile"
-    assert record.version_id.startswith("business_profile-")
-    assert record.source == "defaults+env"
-    assert record.reason == "runtime_settings_activated"
+    assert record is None
 
+    history = json.loads(history_path.read_text()) if history_path.exists() else {"entries": []}
+    assert len(history["entries"]) == 0
+    assert not active_path.exists()
 
-@pytest.mark.asyncio
-async def test_runtime_settings_activation_uses_generic_activation_record(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path,
-) -> None:
-    history_path = tmp_path / "config_history.json"
-    active_path = tmp_path / "config_active.json"
-    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(history_path))
-    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(active_path))
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"profiles": {"p1": {}}}))
-
-    await get_runtime_settings()
-
-    history = json.loads(history_path.read_text())
-    [entry] = history["entries"]
-    assert entry["config_class"] == "business_profile"
-    assert entry["source"] == "defaults+env"
-    assert entry["schema_version"] == 1
-    assert entry["checksum"].startswith("sha256:")
-    assert entry["actor"] == "runtime_settings"
-    assert entry["reason"] == "runtime_settings_activated"
-    assert entry["snapshot"]["profiles"] == {"p1": {}}
-
-    active = json.loads(active_path.read_text())
-    assert active["business_profile"]["version_id"] == entry["version_id"]
-
-
-@pytest.mark.asyncio
-async def test_runtime_settings_activation_version_ids_are_unique_for_rapid_same_class_activations(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path,
-) -> None:
-    history_path = tmp_path / "config_history.json"
-    active_path = tmp_path / "config_active.json"
-    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(history_path))
-    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(active_path))
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"profiles": {"p1": {}}}))
-
-    version_ids = []
+    # Multiple calls should also not activate
     for _ in range(3):
         await get_runtime_settings()
-        record = get_runtime_settings_activation_record()
-        assert record is not None
-        version_ids.append(record.version_id)
-    history = json.loads(history_path.read_text())
 
-    assert len({entry["version_id"] for entry in history["entries"]}) == 3
-    assert len(set(version_ids)) == len(version_ids)
+    history = json.loads(history_path.read_text()) if history_path.exists() else {"entries": []}
+    assert len(history["entries"]) == 0
 
 
 @pytest.mark.asyncio
@@ -434,17 +415,15 @@ async def test_business_profile_rollback_reactivates_previous_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ) -> None:
-    from sever.config.activation import rollback_config
+    from sever.config.activation import activate_config, rollback_config
 
     history_path = tmp_path / "config_history.json"
     active_path = tmp_path / "config_active.json"
     monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(history_path))
     monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(active_path))
 
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"profiles": {"first": {}}}))
-    await get_runtime_settings()
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"profiles": {"second": {}}}))
-    await get_runtime_settings()
+    activate_config(ConfigClass.BUSINESS_PROFILE, {"profiles": {"first": {}}}, source="test")
+    activate_config(ConfigClass.BUSINESS_PROFILE, {"profiles": {"second": {}}}, source="test")
 
     target = rollback_config(ConfigClass.BUSINESS_PROFILE)
 
@@ -461,14 +440,15 @@ async def test_runtime_settings_activation_history_is_generic_and_bounded(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ) -> None:
+    from sever.config.activation import activate_config
+
     history_path = tmp_path / "config_history.json"
     active_path = tmp_path / "config_active.json"
     monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(history_path))
     monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(active_path))
 
     for index in range(12):
-        monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"profiles": {f"p{index}": {}}}))
-        await get_runtime_settings()
+        activate_config(ConfigClass.BUSINESS_PROFILE, {"profiles": {f"p{index}": {}}}, source="test")
 
     history = json.loads(history_path.read_text())
     assert len(history["entries"]) == 10
@@ -480,11 +460,12 @@ async def test_runtime_settings_activation_history_is_generic_and_bounded(
 
 
 @pytest.mark.asyncio
-async def test_runtime_settings_activation_emits_structured_audit_log(
+async def test_get_runtime_settings_no_longer_emits_audit_log(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ) -> None:
+    """get_runtime_settings() must not emit audit events — only explicit saves should."""
     active_path = tmp_path / "config_active.json"
     history_path = tmp_path / "config_history.json"
     monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"profiles": {"p1": {}}}))
@@ -500,13 +481,7 @@ async def test_runtime_settings_activation_emits_structured_audit_log(
         if record.name == "sever.config.runtime_settings"
         and getattr(record, "audit_event", None) == "runtime_settings_activated"
     ]
-    assert len(audit_records) == 1
-    audit_record = audit_records[0]
-    activation_record = get_runtime_settings_activation_record()
-    assert activation_record is not None
-    assert audit_record.config_class == "business_profile"
-    assert audit_record.activation_version == activation_record.version_id
-    assert audit_record.sources == ["defaults", "env"]
+    assert len(audit_records) == 0
 
 
 @pytest.mark.asyncio
@@ -516,9 +491,6 @@ async def test_runtime_settings_missing_sections_keep_declared_defaults(monkeypa
     settings = await get_runtime_settings()
 
     assert settings["workers"] == {
-        "SHARED_TIER_CONFIGS": [],
-        "TRANSLATE_TIER_CONFIGS": [],
-        "METADATA_TIER_CONFIGS": [],
         "BILIBILI_TIER_CONFIG": {
             "metadata": "guest",
             "download": "vip",
@@ -963,7 +935,60 @@ async def test_runtime_settings_helpers_share_single_authority(monkeypatch: pyte
     assert translate_tiers == [{"name": "balanced"}]
     assert voice == "edge_vi"
     assert render_profile["orientation"] == "vertical"
-    assert render_profile["font_size"] == 48
+    assert render_profile["subtitle"]["font_size"] == 48
+
+
+@pytest.mark.asyncio
+async def test_get_render_profile_flattens_video_section_for_render_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.data.db import RenderProfilesDB
+
+    monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
+    monkeypatch.setattr(
+        RenderProfilesDB,
+        "get",
+        staticmethod(
+            lambda profile_id: {
+                "id": profile_id,
+                "name": "Zoom profile",
+                "enabled": True,
+                "config": {
+                    "video": {
+                        "output_scale": 720,
+                        "orientation": "horizontal",
+                        "zoom": 1.3,
+                        "crop_w": 720,
+                        "crop_h": 1280,
+                        "crop_x": 120,
+                        "crop_y": 0,
+                        "crop_offset_x": 12,
+                        "crop_offset_y": -4,
+                        "flip": True,
+                        "background_blur": True,
+                        "blur_regions": [{"x": 10, "y": 20, "w": 30, "h": 40, "sigma": 12}],
+                    },
+                    "subtitle": {"font_size": 30},
+                    "sync": {"max_additional_speed": 1.15},
+                },
+            }
+        ),
+    )
+
+    render_profile = await get_render_profile("zoom-profile")
+
+    assert render_profile["output_scale"] == 720
+    assert render_profile["orientation"] == "horizontal"
+    assert render_profile["zoom"] == 1.3
+    assert render_profile["crop_w"] == 720
+    assert render_profile["crop_h"] == 1280
+    assert render_profile["crop_x"] == 120
+    assert render_profile["crop_y"] == 0
+    assert render_profile["crop_offset_x"] == 12
+    assert render_profile["crop_offset_y"] == -4
+    assert render_profile["flip"] is True
+    assert render_profile["background_blur"] is True
+    assert render_profile["blur_regions"] == [{"x": 10, "y": 20, "w": 30, "h": 40, "sigma": 12}]
+    assert render_profile["subtitle"]["font_size"] == 30
+    assert render_profile["sync"]["max_additional_speed"] == 1.15
 
 
 @pytest.mark.asyncio

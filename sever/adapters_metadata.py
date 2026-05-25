@@ -57,7 +57,9 @@ class MetadataAdapter:
             translated_title,
             fallback=f"video_{metadata.video_id or stage_input.job_id}",
         )
-        output_dir = str(_PROJECT_ROOT / "output" / safe_title)
+        # Include job_id in output folder to prevent collisions
+        output_folder = f"{stage_input.job_id}_{safe_title}"
+        output_dir = str(_PROJECT_ROOT / "output" / output_folder)
         os.makedirs(output_dir, exist_ok=True)
         thumbnail_path = await download_thumbnail(metadata.thumbnail, output_dir)
         return MetadataResult(

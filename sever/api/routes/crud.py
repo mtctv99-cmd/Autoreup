@@ -49,6 +49,7 @@ from sever.data.db import (
     TTSVoicesDB,
 )
 from sever.services.admin_config import AdminConfigService
+from sever.services.upload_schedule import apply_default_schedule
 from sever.core.keys import browser_controller_commands_key
 from sever.services.browser_profile_sessions import (
     browser_profile_devtools_port,
@@ -58,13 +59,6 @@ from sever.services.browser_profile_sessions import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["legacy"])
-
-DEFAULT_UPLOAD_SCHEDULE = {
-    "mode": "weekly",
-    "times": ["10:00", "18:00"],
-    "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-    "max_per_day": 2,
-}
 
 BROWSER_PROFILE_OPEN_URLS = {
     "youtube": "https://studio.youtube.com",
@@ -76,6 +70,17 @@ BROWSER_PROFILE_OPEN_URLS = {
 
 def _default_browser_profile_path(profile_id: str) -> str:
     return str(Path("data/browser_profiles") / profile_id)
+
+
+def _normalize_facebook_profile_request(request: dict) -> dict:
+    if str(request.get("platform") or "").lower() != "facebook":
+        return request
+    normalized = dict(request)
+    if not normalized.get("facebook_role"):
+        normalized["facebook_role"] = "page" if normalized.get("page_target") else "login"
+    if "fanpage_ready" not in normalized:
+        normalized["fanpage_ready"] = normalized["facebook_role"] == "page" and bool(normalized.get("page_target"))
+    return normalized
 
 
 def browser_profile_open_url(profile: dict) -> str:
@@ -391,7 +396,8 @@ def check_facebook_profile_readiness(profile: dict) -> dict[str, Any]:
         )
         return result
 
-    if normalized_page_target is None:
+    facebook_role = str(profile.get("facebook_role") or "").lower()
+    if normalized_page_target is None and facebook_role != "login":
         result.update(
             {
                 "status": "page_target_missing",
@@ -402,15 +408,26 @@ def check_facebook_profile_readiness(profile: dict) -> dict[str, Any]:
 
     session_cookie = read_facebook_session_from_browser_profile(profile_path, devtools_port=devtools_port)
     if session_cookie:
-        result.update(
-            {
-                "status": "login_ready",
-                "logged_in": True,
-                "page_target_configured": True,
-                "page_ready": True,
-                "message": "Facebook profile ready — session + page target verified.",
-            }
-        )
+        if facebook_role == "login":
+            result.update(
+                {
+                    "status": "login_ready",
+                    "logged_in": True,
+                    "page_target_configured": False,
+                    "page_ready": False,
+                    "message": "Facebook login identity ready — scan Pages to create upload targets.",
+                }
+            )
+        else:
+            result.update(
+                {
+                    "status": "login_ready",
+                    "logged_in": True,
+                    "page_target_configured": True,
+                    "page_ready": True,
+                    "message": "Facebook profile ready — session + page target verified.",
+                }
+            )
     return result
 def sync_tiktok_session_from_browser_profile(profile: dict) -> bool:
     if str(profile.get("platform") or "").lower() != "tiktok":
@@ -723,13 +740,10 @@ async def delete_render_profile(profile_id: str) -> dict:
 
 def _browser_profile_config(request: dict, existing: dict | None = None) -> dict:
     config = dict(existing.get("config") if existing and isinstance(existing.get("config"), dict) else {})
-    if existing is None and "schedule" not in request and "upload_window" not in request:
-        config.setdefault("schedule", DEFAULT_UPLOAD_SCHEDULE)
-        config.setdefault("upload_window", DEFAULT_UPLOAD_SCHEDULE)
     for key in BROWSER_PROFILE_CONFIG_FIELDS:
         if key in request:
             config[key] = request[key]
-    return config
+    return apply_default_schedule(config)
 
 
 def _create_linked_tiktok_tts_account(profile_id: str, request: dict) -> int | None:
@@ -763,6 +777,7 @@ async def list_browser_profiles(type: Optional[str] = None) -> dict:
 
 @router.post("/profiles/browser")
 async def create_browser_profile(request: dict) -> dict:
+    request = _normalize_facebook_profile_request(request)
     profile_id = request.get("id") or str(uuid.uuid4())[:8]
     profile_config = _browser_profile_config(
         {"profile_path": _default_browser_profile_path(profile_id), **request}
@@ -785,6 +800,7 @@ async def create_browser_profile(request: dict) -> dict:
 
 @router.put("/profiles/browser/{profile_id}")
 async def update_browser_profile(profile_id: str, request: dict) -> dict:
+    request = _normalize_facebook_profile_request(request)
     service = _admin_config_service()
     profile = service.get_browser_profile_record(profile_id)
     if not isinstance(profile, dict):

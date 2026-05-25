@@ -51,6 +51,14 @@ def segment_key(job_id: str, chunk_index: int, segment_index: int) -> str:
     return f"job:{job_id}:chunk:{chunk_index}:segment:{segment_index}"
 
 
+def no_transcript_key(job_id: str, chunk_index: int, no_transcript_index: int) -> str:
+    return f"job:{job_id}:chunk:{chunk_index}:no_transcript:{no_transcript_index}"
+
+
+def gap_key(job_id: str, chunk_index: int, gap_index: int) -> str:
+    return f"job:{job_id}:chunk:{chunk_index}:gap:{gap_index}"
+
+
 def inflight_key(stage: str, item_id: str) -> str:
     """Return the Redis key for an inflight claim record.
 
@@ -171,6 +179,16 @@ def playlist_source_seen_key(playlist_id: str) -> str:
     return f"source:playlist:{playlist_id}:seen"
 
 
+def watcher_source_jobs_key(source_id: str) -> str:
+    """Secondary index: Redis Set chứa job_id của từng watcher source."""
+    return f"watcher:source:{source_id}:jobs"
+
+
+def series_episodes_key(series_key: str) -> str:
+    """ZSET: score = episode_number, value = job_id cho từng series."""
+    return f"series:{series_key}:episodes"
+
+
 def shortfilm_batches_all() -> str:
     return "batch:shortfilm:all"
 
@@ -199,6 +217,10 @@ def system_logs_key() -> str:
 def browser_profiles_all_key() -> str:
     """Return the Redis key for the set of all browser profile IDs."""
     return "sv2:profiles:browser:all"
+
+
+def browser_controller_commands_key() -> str:
+    return "sv2:browser-controller:commands"
 
 
 def browser_profile_key(profile_id: str) -> str:

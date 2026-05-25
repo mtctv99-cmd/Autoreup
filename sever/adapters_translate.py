@@ -15,17 +15,18 @@ logger = logging.getLogger(__name__)
 class TranslateAdapter:
     """Adapter for translation services using dynamic shared tiers."""
 
-    async def get_service(self) -> TranslationService:
+    async def get_translator(self) -> TranslationService:
         """Build TranslationService using shared tier configs from Web UI."""
         from sever.adapters import get_shared_translate_tiers
-        
+
         tier_configs = await get_shared_translate_tiers()
         if not tier_configs:
-            logger.warning("translate_adapter: no shared translation tiers configured!")
-            
-        return TranslationService(tier_configs=tier_configs or [])
+            logger.warning("translate_adapter: no shared translation tiers configured, using Google Translate fallback")
+            tier_configs = [{"provider": "google", "name": "google-fallback", "batch_size": 50}]
 
-    def build_batch(
+        return TranslationService(tier_configs=tier_configs)
+
+    def to_translation_batch(
         self,
         segments: List[Dict[str, Any]],
         history: List[Dict[str, Any]],

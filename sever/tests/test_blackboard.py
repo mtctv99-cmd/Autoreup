@@ -9,6 +9,7 @@ and do not depend on local Redis credentials.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import fnmatch
 import time
@@ -20,6 +21,7 @@ import pytest_asyncio
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus, StageState
+from sever.api.services.actions import enqueue_manual_retry
 from sever.core.events import AuditTrailRecord
 from sever.core.keys import audit_key, chunk_key, inflight_key, job_key, queue_key, segment_key
 from sever.core.transitions import InvalidTransitionError
@@ -31,6 +33,7 @@ class _FakeRedis:
         self._strings: dict[str, str] = {}
         self._lists: dict[str, list[str]] = {}
         self._sets: dict[str, set[str]] = {}
+        self._zsets: dict[str, dict[str, float]] = {}
         self._expires_at: dict[str, float] = {}
 
     def _purge_if_expired(self, key: str) -> None:
@@ -58,10 +61,34 @@ class _FakeRedis:
 
     async def hgetall(self, key: str):
         self._purge_if_expired(key)
+        if key in self._strings or key in self._lists or key in self._sets:
+            raise TypeError("WRONGTYPE Operation against a key holding the wrong kind of value")
         return {
             field.encode(): value.encode()
             for field, value in self._hashes.get(key, {}).items()
         }
+
+    async def hdel(self, key: str, *fields: str) -> int:
+        self._purge_if_expired(key)
+        target = self._hashes.get(key, {})
+        removed = 0
+        for field in fields:
+            if field in target:
+                target.pop(field, None)
+                removed += 1
+        return removed
+
+    async def type(self, key: str):
+        self._purge_if_expired(key)
+        if key in self._hashes:
+            return b"hash"
+        if key in self._strings:
+            return b"string"
+        if key in self._lists:
+            return b"list"
+        if key in self._sets:
+            return b"set"
+        return b"none"
 
     async def get(self, key: str):
         self._purge_if_expired(key)
@@ -145,7 +172,7 @@ class _FakeRedis:
             end = len(values) - 1
         return [value.encode() for value in values[start : end + 1]]
 
-    async def lrem(self, key: str, count: int, value: str) -> int:
+    def _lrem_sync(self, key: str, count: int, value: str) -> int:
         self._purge_if_expired(key)
         values = self._lists.get(key, [])
         original_len = len(values)
@@ -161,6 +188,12 @@ class _FakeRedis:
                     remaining -= 1
             self._lists[key] = [item for index, item in enumerate(values) if index not in indexes]
         return original_len - len(self._lists.get(key, []))
+
+    async def lrem(self, key: str, count: int, value: str) -> int:
+        return self._lrem_sync(key, count, value)
+
+    def pipeline(self, transaction: bool = True):
+        return _FakePipeline(self)
 
     async def llen(self, key: str) -> int:
         self._purge_if_expired(key)
@@ -184,9 +217,45 @@ class _FakeRedis:
         self._purge_if_expired(key)
         return {value.encode() for value in self._sets.get(key, set())}
 
+    async def sismember(self, key: str, value: str) -> bool:
+        self._purge_if_expired(key)
+        return str(value) in self._sets.get(key, set())
+
     async def scard(self, key: str) -> int:
         self._purge_if_expired(key)
         return len(self._sets.get(key, set()))
+
+    async def zadd(self, key: str, mapping: dict[str, float]) -> int:
+        self._purge_if_expired(key)
+        target = self._zsets.setdefault(key, {})
+        added = 0
+        for member, score in mapping.items():
+            if member not in target:
+                added += 1
+            target[str(member)] = float(score)
+        return added
+
+    async def zrangebyscore(self, key: str, min_score: str, max_score: str, *, withscores: bool = False):
+        self._purge_if_expired(key)
+        target = self._zsets.get(key, {})
+        lo = float("-inf") if min_score == "-inf" else float(min_score)
+        hi = float(max_score)
+        result = [
+            member.encode() if isinstance(member, str) else member
+            for member, score in target.items()
+            if lo <= float(score) <= hi
+        ]
+        return result
+
+    async def zrem(self, key: str, *values: str) -> int:
+        self._purge_if_expired(key)
+        target = self._zsets.get(key, {})
+        removed = 0
+        for value in values:
+            if str(value) in target:
+                del target[str(value)]
+                removed += 1
+        return removed
 
     async def srem(self, key: str, *values: str) -> int:
         self._purge_if_expired(key)
@@ -207,6 +276,73 @@ class _FakeRedis:
 
     async def close(self) -> None:
         return None
+
+
+class _FakePipeline:
+    def __init__(self, redis: _FakeRedis) -> None:
+        self._redis = redis
+        self._commands: list[tuple[str, tuple[str, ...]]] = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        self._commands.clear()
+
+    def lrem(self, key: str, count: int, value: str):
+        self._commands.append(("lrem", (key, str(count), value)))
+        return self
+
+    def rpush(self, key: str, *values: str):
+        self._commands.append(("rpush", (key, *values)))
+        return self
+
+    def delete(self, *keys: str):
+        self._commands.append(("delete", keys))
+        return self
+
+    def srem(self, key: str, *values: str):
+        self._commands.append(("srem", (key, *values)))
+        return self
+
+    def hgetall(self, key: str):
+        self._commands.append(("hgetall", (key,)))
+        return self
+
+    async def execute(self):
+        results: list = []
+        for name, args in self._commands:
+            if name == "lrem":
+                key, count, value = args
+                results.append(self._redis._lrem_sync(key, int(count), value))
+            elif name == "rpush":
+                key, *values = args
+                results.append(await self._redis.rpush(key, *values))
+            elif name == "delete":
+                results.append(await self._redis.delete(*args))
+            elif name == "srem":
+                key, *values = args
+                results.append(await self._redis.srem(key, *values))
+            elif name == "hgetall":
+                key = args[0]
+                results.append(await self._redis.hgetall(key))
+        self._commands.clear()
+        return results
+
+
+class _RaceRedis(_FakeRedis):
+    def __init__(self) -> None:
+        super().__init__()
+        self._lrem_calls = 0
+        self._both_lrem_started = asyncio.Event()
+
+    async def lrem(self, key: str, count: int, value: str) -> int:
+        removed = self._lrem_sync(key, count, value)
+        self._lrem_calls += 1
+        if self._lrem_calls >= 2:
+            self._both_lrem_started.set()
+        await self._both_lrem_started.wait()
+        return removed
 
 
 @pytest_asyncio.fixture
@@ -414,6 +550,18 @@ class TestStageStateOperations:
         assert raw.decode() == "ValueError"
 
     @pytest.mark.asyncio
+    async def test_set_job_fields_status_syncs_active_index(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        job_id = "test-job-status-index"
+
+        await blackboard.set_job_fields(job_id, {"status": JobStatus.RUNNING.value})
+        assert await redis_client.sismember("jobs:active", job_id)
+
+        await blackboard.set_job_fields(job_id, {"status": JobStatus.COMPLETED.value})
+        assert not await redis_client.sismember("jobs:active", job_id)
+
+    @pytest.mark.asyncio
     async def test_set_stage_state_invalid_transition_raises(
         self, blackboard: BlackboardClient
     ) -> None:
@@ -508,7 +656,7 @@ class TestInflightKeyLifecycle:
         self, blackboard: BlackboardClient, redis_client: _FakeRedis
     ) -> None:
         """renew_inflight should extend TTL of existing key."""
-        stage = "qc"
+        stage = "segment_render"
         item_id = "item-3"
         
         # Create with short TTL
@@ -677,11 +825,73 @@ class TestOperationalWriteHelpers:
         assert json.loads(queued[0]) == payload
 
     @pytest.mark.asyncio
+    async def test_enqueue_stage_item_deduplicates_existing_stage_payload(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        first_payload = {
+            "job_id": "job-1",
+            "item_id": "job:job-1:chunk:0:segment:1",
+            "chunk_index": 0,
+            "segment_index": 1,
+        }
+        second_payload = {
+            "job_id": "job-1",
+            "chunk_index": 0,
+            "segment_index": 1,
+            "item_id": "job:job-1:chunk:0:segment:1",
+        }
+
+        await blackboard.enqueue_stage_item("tts", first_payload)
+        length = await blackboard.enqueue_stage_item("tts", second_payload)
+
+        queued = [item.decode() for item in await redis_client.lrange(queue_key("tts"), 0, -1)]
+        assert length == 1
+        assert [json.loads(item) for item in queued] == [second_payload]
+
+    @pytest.mark.asyncio
     async def test_enqueue_stage_item_rejects_invalid_payload(
         self, blackboard: BlackboardClient
     ) -> None:
         with pytest.raises(ValueError):
             await blackboard.enqueue_stage_item("tts", {"job_id": "job-1", "item_id": "segment-1"})
+
+    @pytest.mark.asyncio
+    async def test_enqueue_stage_item_deduplicates_concurrent_same_payload(self) -> None:
+        redis = _RaceRedis()
+        blackboard = BlackboardClient(redis)
+        payload = {
+            "job_id": "job-1",
+            "item_id": "job:job-1:chunk:0:segment:1",
+            "chunk_index": 0,
+            "segment_index": 1,
+        }
+
+        await asyncio.gather(
+            blackboard.enqueue_stage_item("tts", payload),
+            blackboard.enqueue_stage_item("tts", payload),
+        )
+
+        queued = [item.decode() for item in await redis.lrange(queue_key("tts"), 0, -1)]
+        assert [json.loads(item) for item in queued] == [payload]
+
+    @pytest.mark.asyncio
+    async def test_manual_retry_marks_failed_stage_retry_scheduled_before_enqueue(
+        self, redis_client: _FakeRedis
+    ) -> None:
+        await redis_client.hset(job_key("job-1"), mapping={"job_init_state": StageState.FAILED.value})
+
+        await enqueue_manual_retry(
+            redis_client,
+            job_id="job-1",
+            stage="job_init",
+            item_id="job-1",
+            chunk_index=None,
+            segment_index=None,
+            reason="manual retry",
+        )
+
+        stored = await redis_client.hgetall(job_key("job-1"))
+        assert stored[b"job_init_state"] == StageState.RETRY_SCHEDULED.value.encode()
 
 
 class TestSegmentOperations:

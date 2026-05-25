@@ -1,0 +1,1 @@
+"""Upload queue consumer package."""

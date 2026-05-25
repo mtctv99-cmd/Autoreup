@@ -5,14 +5,16 @@ Stage thứ 5 trong pipeline.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List
 
-from sever.adapters_stt import STTAdapter
+from sever.adapters_stt import STTAdapter, get_stt_transcriber
 from sever.core.stage_worker_base import StageWorkerBase
+from sever.services.stt_service import STTService
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,12 @@ class STTWorker(StageWorkerBase):
     def __init__(self, *args, adapter: STTAdapter | None = None, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._adapter = adapter or STTAdapter()
+        self._stt_service = STTService()
+
+    async def on_start(self) -> None:
+        logger.info("stt_worker: pre-loading STT model...")
+        await asyncio.to_thread(get_stt_transcriber)
+        logger.info("stt_worker: STT model loaded")
 
     async def load_input(self, item: dict) -> STTInput:
         job_id = item["job_id"]
@@ -62,7 +70,7 @@ class STTWorker(StageWorkerBase):
             raise FileNotFoundError(f"Audio file not found: {stage_input.audio_path}")
 
     async def execute_stage(self, stage_input: STTInput) -> STTOutput:
-        result = await self._adapter.transcribe(stage_input.audio_path, merge_segments=False)
+        result = await self._adapter.transcribe_chunk(stage_input.audio_path)
         if not result.segments:
             logger.warning(
                 "stt_worker: transcription returned 0 segments for job %s chunk %d",
@@ -90,15 +98,13 @@ class STTWorker(StageWorkerBase):
             },
         )
         
-        # 2. Save to file (Inherited from legacy)
+        # 2. Save to file via service (delegate file I/O)
         if output.output_dir:
-            stt_dir = Path(output.output_dir) / "stt"
-            stt_dir.mkdir(parents=True, exist_ok=True)
-            
-            stt_file = stt_dir / f"chunk_{output.chunk_index}_segments.jsonl"
-            with stt_file.open("w", encoding="utf-8") as f:
-                for seg in output.segments:
-                    f.write(json.dumps(seg, ensure_ascii=False) + "\n")
+            stt_file = await self._stt_service.save_segments_to_file(
+                segments=output.segments,
+                output_dir=output.output_dir,
+                chunk_index=output.chunk_index,
+            )
             logger.info("stt_worker: saved segments to %s", stt_file)
 
     async def persist_failed(self, error: Exception) -> None:
@@ -110,5 +116,4 @@ class STTWorker(StageWorkerBase):
             "chunk_index": output.chunk_index,
             "item_id": f"{output.job_id}:chunk:{output.chunk_index}",
         }
-        await self._queue_consumer.enqueue("queue:video_clip", item)
         await self._queue_consumer.enqueue("queue:translate", item)

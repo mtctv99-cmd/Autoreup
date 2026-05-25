@@ -34,7 +34,9 @@ type BrowserProfile = {
   id: string;
   name?: string;
   platform?: string;
+  facebook_role?: string;
   fanpage_ready?: boolean;
+  page_ready?: boolean;
   schedule?: {
     times?: string[];
     max_per_day?: number;
@@ -93,9 +95,18 @@ export const UploadQueuePage: React.FC = () => {
   );
 
   const stats = uploadQueueQuery.data?.stats || null;
-  const entries = uploadQueueQuery.data?.entries || [];
-  const completedJobs = uploadQueueQuery.data?.completedJobs || [];
-  const uploadProfiles = uploadQueueQuery.data?.uploadProfiles || [];
+  const entries = useMemo(
+    () => uploadQueueQuery.data?.entries || [],
+    [uploadQueueQuery.data?.entries]
+  );
+  const completedJobs = useMemo(
+    () => uploadQueueQuery.data?.completedJobs || [],
+    [uploadQueueQuery.data?.completedJobs]
+  );
+  const uploadProfiles = useMemo(
+    () => (uploadQueueQuery.data?.uploadProfiles || []).filter((profile) => !(profile.platform === 'facebook' && profile.facebook_role === 'login')),
+    [uploadQueueQuery.data?.uploadProfiles]
+  );
   const loading = uploadQueueQuery.isLoading;
 
   const allEntriesCount = entries.length + completedJobs.length;
@@ -234,6 +245,23 @@ export const UploadQueuePage: React.FC = () => {
     }
   };
 
+  const deleteUpload = async (entry: QueueEntry) => {
+    if (!entry.channel_id || !entry.job_id) return;
+    const confirmed = window.confirm(`Delete upload video ${entry.job_id}?`);
+    if (!confirmed) return;
+
+    try {
+      await apiRequest(`/api/upload-queue/delete/${entry.channel_id}/${entry.job_id}`, {
+        method: 'DELETE',
+      });
+      setMessage('Upload video deleted.');
+      invalidateQuery('upload-queue:bootstrap');
+      await uploadQueueQuery.refetch();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Failed to delete upload video');
+    }
+  };
+
   const submitRequeue = async () => {
     if (!requeueJobId || selectedChannels.length === 0) {
       return;
@@ -241,7 +269,7 @@ export const UploadQueuePage: React.FC = () => {
 
     const invalidFacebookSelections = selectedChannels.filter((profileId) => {
       const profile = uploadProfiles.find((item) => item.id === profileId);
-      return profile?.platform === 'facebook' && profile.fanpage_ready === false;
+      return profile?.platform === 'facebook' && !profile.fanpage_ready && !profile.page_ready;
     });
 
     if (invalidFacebookSelections.length > 0) {
@@ -458,6 +486,17 @@ export const UploadQueuePage: React.FC = () => {
                             title="Requeue to channels"
                           >
                             <UploadCloud size={16} />
+                          </button>
+                        ) : null}
+                        {entry.channel_id && entry.job_id ? (
+                          <button
+                            type="button"
+                            onClick={() => void deleteUpload(entry)}
+                            className="rounded-md p-1.5 text-rose-600 transition-colors hover:bg-rose-50"
+                            title="Delete upload video"
+                            aria-label="Delete upload video"
+                          >
+                            <Trash2 size={16} />
                           </button>
                         ) : null}
                       </div>
@@ -718,7 +757,7 @@ export const UploadQueuePage: React.FC = () => {
           <div className="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
             {uploadProfiles.map((profile) => {
               const selected = selectedChannels.includes(profile.id);
-              const disabled = profile.platform === 'facebook' && profile.fanpage_ready === false;
+              const disabled = profile.platform === 'facebook' && !profile.fanpage_ready && !profile.page_ready;
               return (
                 <button
                   key={profile.id}

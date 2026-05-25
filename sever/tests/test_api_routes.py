@@ -550,7 +550,24 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
     listed_yt_default = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "yt-default")
     assert listed_yt_main["config"] == {
         "profile_path": "/profiles/yt-main",
-        "upload_window": {"start": "08:00", "end": "10:00"},
+        "schedule": {
+            "start": "08:00",
+            "end": "10:00",
+            "mode": "weekly",
+            "times": ["08:00"],
+            "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+            "max_per_day": 1,
+            "timezone": "Asia/Ho_Chi_Minh",
+        },
+        "upload_window": {
+            "start": "08:00",
+            "end": "10:00",
+            "mode": "weekly",
+            "times": ["08:00"],
+            "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+            "max_per_day": 1,
+            "timezone": "Asia/Ho_Chi_Minh",
+        },
         "privacy": "private",
     }
     assert listed_yt_main["id"] == "yt-main"
@@ -560,8 +577,8 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
     assert listed_yt_main["channel_name"] == "YouTube Main"
     assert listed_yt_main["profile_path"] == "/profiles/yt-main"
     assert listed_yt_main["path"] == "/profiles/yt-main"
-    assert listed_yt_main["upload_window"] == {"start": "08:00", "end": "10:00"}
-    assert listed_yt_main["schedule"] == {"start": "08:00", "end": "10:00"}
+    assert listed_yt_main["upload_window"] == listed_yt_main["config"]["upload_window"]
+    assert listed_yt_main["schedule"] == listed_yt_main["upload_window"]
     assert listed_yt_main["privacy"] == "private"
     assert listed_yt_main["tiktok_mode"] == ""
     assert listed_yt_main["facebook_mode"] == "placeholder"
@@ -571,6 +588,7 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
         "times": ["10:00", "18:00"],
         "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
         "max_per_day": 2,
+        "timezone": "Asia/Ho_Chi_Minh",
     }
     assert listed_yt_default["upload_window"] == listed_yt_default["schedule"]
 
@@ -616,6 +634,88 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
 
     assert deleted["success"] is True
     assert all(profile["id"] != "yt-main" for profile in listed_after_delete["data"]["upload_profiles"])
+
+
+@pytest.mark.asyncio
+async def test_facebook_profile_without_page_target_becomes_login_identity(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+
+    await crud.create_browser_profile(
+        {
+            "id": "e8216bf3",
+            "name": "e8216bf3",
+            "platform": "facebook",
+            "type": "upload",
+            "profile_path": "data/browser_profiles/e8216bf3",
+        }
+    )
+
+    listed = await crud.list_browser_profiles()
+    profile = next(item for item in listed["data"]["upload_profiles"] if item["id"] == "e8216bf3")
+
+    assert profile["facebook_role"] == "login"
+    assert profile["fanpage_ready"] is False
+
+
+@pytest.mark.asyncio
+async def test_facebook_login_readiness_does_not_require_page_target(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+    monkeypatch.setattr(crud, "read_facebook_session_from_browser_profile", lambda *args, **kwargs: "c_user=1")
+
+    await crud.create_browser_profile(
+        {
+            "id": "e8216bf3",
+            "name": "e8216bf3",
+            "platform": "facebook",
+            "type": "upload",
+            "facebook_role": "login",
+            "profile_path": "data/browser_profiles/e8216bf3",
+        }
+    )
+
+    response = await crud.check_facebook_readiness("e8216bf3")
+
+    assert response["success"] is True
+    assert response["data"]["status"] == "login_ready"
+    assert response["data"]["logged_in"] is True
+    assert response["data"]["page_ready"] is False
+
+
+@pytest.mark.asyncio
+async def test_facebook_page_target_created_from_scan_is_fanpage_ready(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+
+    await crud.create_browser_profile(
+        {
+            "id": "mtc-page",
+            "name": "MTC",
+            "platform": "facebook",
+            "type": "upload",
+            "facebook_role": "page",
+            "parent_profile_id": "e8216bf3",
+            "page_id": "61565768766719",
+            "page_name": "MTC",
+            "page_url": "https://www.facebook.com/61565768766719",
+            "page_target": "61565768766719",
+        }
+    )
+
+    listed = await crud.list_browser_profiles()
+    profile = next(item for item in listed["data"]["upload_profiles"] if item["id"] == "mtc-page")
+
+    assert profile["fanpage_ready"] is True
 
 
 def test_normalize_facebook_page_candidates_rejects_facebook_system_routes() -> None:
@@ -835,11 +935,14 @@ def test_browser_process_manager_includes_remote_debugging_port(monkeypatch: pyt
     monkeypatch.setattr("sever.browser_controller.worker.shutil.which", lambda name: "/usr/bin/google-chrome" if name == "google-chrome" else None)
     monkeypatch.setattr("sever.browser_controller.worker.subprocess.Popen", lambda cmd, **kwargs: commands.append(cmd))
 
+    (tmp_path / "Default").mkdir()
     port = crud.browser_profile_devtools_port("fb-main")
     BrowserProfileProcessManager().open_profile("fb-main", str(tmp_path), "https://www.facebook.com", port)
 
     assert any(arg.startswith("--remote-debugging-port=") for arg in commands[0])
-    assert f"--remote-allow-origins=http://127.0.0.1:{port}" in commands[0]
+    assert "--remote-allow-origins=*" in commands[0]
+    assert "--password-store=basic" not in commands[0]
+    assert "--disable-features=LockProfileCookieDatabase" in commands[0]
 
 
 def test_facebook_devtools_reader_returns_none_when_target_missing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1373,10 +1476,12 @@ def test_browser_process_manager_allows_devtools_origin(
     monkeypatch.setattr("sever.browser_controller.worker.shutil.which", lambda name: "/usr/bin/chromium" if name == "chromium" else None)
     monkeypatch.setattr("sever.browser_controller.worker.subprocess.Popen", lambda args, **kwargs: launches.append(args))
 
+    profile_path = tmp_path / "tt-main"
+    (profile_path / "Default").mkdir(parents=True)
     port = crud.browser_profile_devtools_port("tt-main")
     BrowserProfileProcessManager().open_profile(
         "tt-main",
-        str(tmp_path / "tt-main"),
+        str(profile_path),
         "https://www.tiktok.com/upload",
         port,
     )
@@ -1384,9 +1489,10 @@ def test_browser_process_manager_allows_devtools_origin(
     assert launches == [
         [
             "/usr/bin/chromium",
-            f"--user-data-dir={tmp_path / 'tt-main'}",
+            f"--user-data-dir={profile_path}",
             f"--remote-debugging-port={port}",
-            f"--remote-allow-origins=http://127.0.0.1:{port}",
+            "--remote-allow-origins=*",
+            "--disable-features=LockProfileCookieDatabase",
             "--no-first-run",
             "--new-window",
             "https://www.tiktok.com/upload",

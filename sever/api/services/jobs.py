@@ -13,7 +13,10 @@ from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, SEGMENT_STAGES
 from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord
-from sever.core.keys import audit_key, job_key
+from sever.core.keys import audit_key, chunk_key, job_key, segment_key
+
+
+ORPHAN_PRUNE_SETS = ("jobs:active", "jobs:pending", "jobs:completed", "jobs:failed")
 
 
 STAGES: list[str] = [
@@ -24,10 +27,8 @@ STAGES: list[str] = [
     "stt",
     "translate",
     "tts",
-    "qc",
-    "video_clip",
-    "segment_render",
-    "merge",
+    "overlay_chunk",
+    "final_concat",
     "publish",
 ]
 
@@ -54,6 +55,7 @@ def build_create_job_fields(
     target_channels: list[str] | None = None,
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
+    remove_vocals: bool | None = None,
 ) -> dict[str, str]:
     fields: dict[str, str] = {
         "status": JobStatus.PENDING.value,
@@ -75,6 +77,8 @@ def build_create_job_fields(
         fields["upload_immediately"] = str(upload_immediately).lower()
     if series_title_reuse is not None:
         fields["series_title_reuse"] = str(series_title_reuse).lower()
+    if remove_vocals is not None:
+        fields["remove_vocals"] = str(remove_vocals).lower()
     for stage in STAGES:
         fields[f"{stage}_state"] = StageState.PENDING.value
     return fields
@@ -143,12 +147,102 @@ def build_pipeline_meta(data: dict[str, str]) -> dict[str, object]:
         "render_done_segments": data.get("render_done_segments", ""),
         "render_missing_count": data.get("render_missing_count", ""),
         "render_progress": data.get("render_progress", ""),
-        "render_ready_for_merge": data.get("render_ready_for_merge", ""),
+        "stt_state": data.get("stt_state", ""),
+        "translate_state": data.get("translate_state", ""),
+        "tts_state": data.get("tts_state", ""),
+        "overlay_chunk_state": data.get("overlay_chunk_state", ""),
+        "final_concat_state": data.get("final_concat_state", ""),
         "render_first_missing": data.get("render_first_missing", ""),
         "final_video_path": data.get("final_video_path", ""),
         "queued_for_upload": data.get("queued_for_upload", ""),
         "published_dirs": _json_list(data.get("published_dirs", "[]")),
     }
+
+
+_STATE_RANK = {
+    "": 0,
+    StageState.PENDING.value: 1,
+    StageState.RETRY_SCHEDULED.value: 2,
+    StageState.RUNNING.value: 3,
+    StageState.DONE.value: 4,
+    StageState.FAILED.value: 5,
+}
+
+
+def _rollup_states(states: list[str]) -> str:
+    values = [state for state in states if state]
+    if not values:
+        return ""
+    if any(state == StageState.FAILED.value for state in values):
+        return StageState.FAILED.value
+    if any(state == StageState.RUNNING.value for state in values):
+        return StageState.RUNNING.value
+    if any(state == StageState.RETRY_SCHEDULED.value for state in values):
+        return StageState.RETRY_SCHEDULED.value
+    if all(state == StageState.DONE.value for state in values):
+        return StageState.DONE.value
+    if any(state == StageState.DONE.value for state in values):
+        return StageState.RUNNING.value
+    return max(values, key=lambda state: _STATE_RANK.get(state, 0))
+
+
+async def hydrate_scoped_stage_rollups(redis: aioredis.Redis, job_id: str, data: dict[str, str]) -> dict[str, str]:
+    result = dict(data)
+    total_chunks_raw = result.get("num_chunks") or result.get("total_chunks") or "0"
+    try:
+        total_chunks = int(total_chunks_raw)
+    except ValueError:
+        total_chunks = 0
+
+    chunk_hashes: list[tuple[int, dict[str, str]]] = []
+    for chunk_index in range(max(total_chunks, 0)):
+        raw_chunk = await redis.hgetall(chunk_key(job_id, chunk_index))
+        chunk_hashes.append((chunk_index, decode_hash(raw_chunk) if raw_chunk else {}))
+
+    if chunk_hashes:
+        result["stt_state"] = _rollup_states([chunk.get("stt_state", StageState.PENDING.value) for _, chunk in chunk_hashes])
+        result["translate_state"] = _rollup_states([chunk.get("translate_state", StageState.PENDING.value) for _, chunk in chunk_hashes])
+        result["overlay_chunk_state"] = _rollup_states([chunk.get("overlay_chunk_state", StageState.PENDING.value) for _, chunk in chunk_hashes])
+
+    segment_states: list[str] = []
+    total_segments = 0
+    done_segments = 0
+    first_missing = ""
+    for chunk_index, chunk in chunk_hashes:
+        if not chunk:
+            if not first_missing:
+                first_missing = f"chunk:{chunk_index}"
+            continue
+        try:
+            chunk_segments = int(chunk.get("total_segments") or 0)
+        except ValueError:
+            chunk_segments = 0
+        total_segments += chunk_segments
+        for segment_index in range(chunk_segments):
+            raw_segment = await redis.hgetall(segment_key(job_id, chunk_index, segment_index))
+            if not raw_segment:
+                segment_states.append("")
+                if not first_missing:
+                    first_missing = f"chunk:{chunk_index}:segment:{segment_index}"
+                continue
+            segment = decode_hash(raw_segment)
+            state = segment.get("tts_state", "")
+            segment_states.append(state)
+            if state == StageState.DONE.value:
+                done_segments += 1
+            elif not first_missing:
+                first_missing = f"chunk:{chunk_index}:segment:{segment_index}:tts_state"
+
+    if segment_states:
+        result["tts_state"] = _rollup_states(segment_states)
+    if total_segments:
+        result["render_total_segments"] = str(total_segments)
+        result["render_done_segments"] = str(done_segments)
+        result["render_missing_count"] = str(max(total_segments - done_segments, 0))
+        result["render_progress"] = f"{done_segments / total_segments * 100:.2f}"
+        result["render_first_missing"] = first_missing
+
+    return result
 
 
 def build_job_detail_payload(job_id: str, data: dict[str, str]) -> dict[str, object]:
@@ -165,6 +259,16 @@ def build_job_detail_payload(job_id: str, data: dict[str, str]) -> dict[str, obj
         "chunk_stage_scopes": list(CHUNK_STAGES),
         "segment_stage_scopes": list(SEGMENT_STAGES),
         "pipeline_meta": build_pipeline_meta(data),
+        "recovery": {
+            "active": data.get("queue_state", "none"),
+            "terminal": data.get("recovery_terminal") == "true",
+            "terminal_stage": data.get("recovery_terminal_stage") or None,
+            "terminal_reason": data.get("recovery_terminal_reason") or None,
+            "deferred": data.get("recovery_deferred") == "true",
+            "deferred_stage": data.get("recovery_deferred_stage") or None,
+            "deferred_reason": data.get("recovery_deferred_reason") or None,
+            "retry_count": int(data.get("retry_count", "0")),
+        },
         "capabilities": {
             "retry": status_lower not in {
                 JobStatus.COMPLETED.value,
@@ -249,6 +353,7 @@ async def create_job_payload(
     target_channels: list[str] | None = None,
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
+    remove_vocals: bool | None = None,
 ) -> dict[str, object]:
     """Create a new job record on the Blackboard."""
     job_id = str(uuid4())
@@ -267,6 +372,7 @@ async def create_job_payload(
             target_channels=target_channels,
             upload_immediately=upload_immediately,
             series_title_reuse=series_title_reuse,
+            remove_vocals=remove_vocals,
         ),
     )
     await blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
@@ -278,8 +384,14 @@ async def create_legacy_job_payload(
     *,
     source_url: str,
     title: str | None,
+    remove_vocals: bool | None = None,
 ) -> dict[str, object]:
-    return await create_job_payload(redis, source_url=source_url, title=title)
+    return await create_job_payload(
+        redis,
+        source_url=source_url,
+        title=title,
+        remove_vocals=remove_vocals,
+    )
 
 
 async def build_job_list_payload(
@@ -312,7 +424,8 @@ async def read_job_detail_payload(redis: aioredis.Redis, job_id: str) -> dict[st
     raw: dict = await redis.hgetall(job_key(job_id))
     if not raw:
         raise KeyError(job_id)
-    return build_job_detail_payload(job_id, decode_hash(raw))
+    data = await hydrate_scoped_stage_rollups(redis, job_id, decode_hash(raw))
+    return build_job_detail_payload(job_id, data)
 
 
 async def read_job_detail_payload_or_error(redis: aioredis.Redis, job_id: str) -> dict[str, object]:
@@ -448,27 +561,30 @@ async def update_job_payload(
     updates: dict[str, Any],
 ) -> dict[str, object]:
     """Update job metadata (title, target_channels, etc.) in Redis."""
-    key = job_key(job_id)
-    if not await redis.exists(key):
+    blackboard = BlackboardClient(redis)
+
+    # Check if job exists
+    job_data = await blackboard.get_job_fields(job_id)
+    if not job_data:
         raise KeyError(job_id)
 
     # Filter allowed fields to update
     allowed_fields = {"title", "target_channels", "voice_id", "render_profile_id"}
     fields_to_set = {}
-    
+
     for k, v in updates.items():
         if k in allowed_fields:
             if isinstance(v, (list, dict)):
                 fields_to_set[k] = json.dumps(v)
             else:
                 fields_to_set[k] = str(v)
-                
+
     if fields_to_set:
         fields_to_set["updated_at"] = datetime.now(timezone.utc).isoformat()
-        await redis.hset(key, mapping=fields_to_set)
-        
-    data = await redis.hgetall(key)
-    return build_job_detail_payload(job_id, decode_hash(data))
+        await blackboard.set_job_fields(job_id, fields_to_set)
+
+    data = await blackboard.get_job_fields(job_id)
+    return build_job_detail_payload(job_id, data)
 
 
 async def delete_job_payload(
@@ -476,22 +592,102 @@ async def delete_job_payload(
     job_id: str,
 ) -> dict[str, str]:
     """Completely delete a job and all its related records from Redis."""
-    # 1. Get all related keys (chunks, segments, audit)
-    keys_to_delete = [
-        job_key(job_id),
-        audit_key(job_id),
-    ]
-    
-    # Use scan to find chunks and segments
+    blackboard = BlackboardClient(redis)
+    await blackboard.delete_job_cascade(job_id)
+    return {"job_id": job_id, "status": "deleted"}
+
+
+def _decode_text(value: Any) -> str:
+    return value.decode() if isinstance(value, bytes) else str(value)
+
+
+async def _scan_keys(redis: aioredis.Redis, pattern: str) -> list[str]:
+    keys: list[str] = []
     cursor = 0
     while True:
-        cursor, keys = await redis.scan(cursor=cursor, match=f"job:{job_id}:*", count=100)
-        for k in keys:
-            keys_to_delete.append(k.decode() if isinstance(k, bytes) else k)
+        cursor, batch = await redis.scan(cursor=cursor, match=pattern, count=200)
+        keys.extend(_decode_text(key) for key in batch)
         if cursor == 0:
             break
-            
-    if keys_to_delete:
-        await redis.delete(*keys_to_delete)
-        
-    return {"job_id": job_id, "status": "deleted"}
+    return sorted(set(keys))
+
+
+def _queue_item_belongs_to_job(item: str, job_id: str) -> bool:
+    try:
+        payload = json.loads(item)
+    except json.JSONDecodeError:
+        return False
+    return isinstance(payload, dict) and str(payload.get("job_id", "")) == job_id
+
+
+async def _inspect_queue_payloads(redis: aioredis.Redis, job_id: str) -> dict[str, int]:
+    queue_payloads: dict[str, int] = {}
+    for queue in await _scan_keys(redis, "queue:*"):
+        items = [_decode_text(item) for item in await redis.lrange(queue, 0, -1)]
+        count = sum(1 for item in items if _queue_item_belongs_to_job(item, job_id))
+        if count:
+            queue_payloads[queue] = count
+    return queue_payloads
+
+
+async def _remove_queue_payloads(redis: aioredis.Redis, job_id: str) -> dict[str, int]:
+    removed: dict[str, int] = {}
+    for queue in await _scan_keys(redis, "queue:*"):
+        items = [_decode_text(item) for item in await redis.lrange(queue, 0, -1)]
+        stale_items = [item for item in items if _queue_item_belongs_to_job(item, job_id)]
+        for item in stale_items:
+            await redis.lrem(queue, 0, item)
+        if stale_items:
+            removed[queue] = len(stale_items)
+    return removed
+
+
+async def inspect_orphan_job_payload(redis: aioredis.Redis, job_id: str) -> dict[str, object]:
+    blackboard = BlackboardClient(redis)
+    if await blackboard.job_is_authoritative(job_id):
+        raise HTTPException(status_code=409, detail=f"Job {job_id!r} is still authoritative")
+
+    root_keys = [key for key in (job_key(job_id), audit_key(job_id)) if await redis.exists(key)]
+    keys = sorted(
+        set(
+            root_keys
+            + await _scan_keys(redis, f"job:{job_id}:*")
+            + await _scan_keys(redis, f"inflight:*{job_id}*")
+            + await _scan_keys(redis, f"recovery_lock:*{job_id}*")
+        )
+    )
+    queue_payloads = await _inspect_queue_payloads(redis, job_id)
+    return {
+        "job_id": job_id,
+        "dry_run": True,
+        "blocked": False,
+        "keys": keys,
+        "key_count": len(keys),
+        "queue_payloads": queue_payloads,
+        "queue_payload_count": sum(queue_payloads.values()),
+    }
+
+
+async def prune_orphan_job_payload(redis: aioredis.Redis, job_id: str, *, dry_run: bool = True) -> dict[str, object]:
+    report = await inspect_orphan_job_payload(redis, job_id)
+    report["dry_run"] = dry_run
+    if dry_run:
+        return report
+
+    keys = [str(key) for key in report["keys"]]
+    deleted_keys = await redis.delete(*keys) if keys else 0
+    removed_queue_payloads = await _remove_queue_payloads(redis, job_id)
+    removed_sets: dict[str, int] = {}
+    for set_key in ORPHAN_PRUNE_SETS:
+        removed = await redis.srem(set_key, job_id)
+        if removed:
+            removed_sets[set_key] = int(removed)
+
+    return {
+        **report,
+        "dry_run": False,
+        "deleted_key_count": int(deleted_keys),
+        "removed_queue_payloads": removed_queue_payloads,
+        "removed_queue_payload_count": sum(removed_queue_payloads.values()),
+        "removed_sets": removed_sets,
+    }

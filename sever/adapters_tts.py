@@ -10,8 +10,10 @@ class TTSAdapter:
     def __init__(self, *, redis: Any | None = None) -> None:
         self._redis = redis
 
-    async def generate_audio(self, *, text: str, voice_id: str, output_path: str, engine: str) -> bool:
+    async def generate_audio(self, *, text: str, voice_id: str, output_path: str, engine: str, language: str | None = None) -> bool:
         generator, resolved_voice = self._resolve_generator(engine, voice_id)
+        if language:
+            return await generator.generate(text, resolved_voice, output_path, language=language)
         return await generator.generate(text, resolved_voice, output_path)
 
     async def _get_profile_tts_config(self, profile_id: str) -> dict[str, Any]:
@@ -19,12 +21,12 @@ class TTSAdapter:
 
         profile = await get_profile(profile_id)
         if not profile:
-            return {"voice_id": "vi-VN-NamMinhNeural", "engine": "edge"}
+            return {"voice_id": "BV074_streaming", "engine": "tiktok"}
 
         tts_cfg = profile.get("tts", {})
         return {
-            "voice_id": tts_cfg.get("voice_id") or "vi-VN-NamMinhNeural",
-            "engine": tts_cfg.get("engine") or "edge",
+            "voice_id": tts_cfg.get("voice_id") or "BV074_streaming",
+            "engine": tts_cfg.get("engine") or "tiktok",
         }
 
     def _engine_resolvers(self) -> dict[str, Callable[[str], tuple[Any, str]]]:
@@ -33,6 +35,7 @@ class TTSAdapter:
             "edge": self._resolve_edge,
             "gtts": self._resolve_gtts,
             "f5": self._resolve_f5,
+            "omnivoice": self._resolve_omnivoice,
         }
 
     def _resolve_generator(self, engine: str, voice_id: str) -> tuple[Any, str]:
@@ -60,11 +63,10 @@ class TTSAdapter:
         return GTTSWorker(), language
 
     def _resolve_f5(self, voice_id: str) -> tuple[Any, str]:
-        try:
-            from workers.tts.f5_tts_vietnamese import F5TTSVietnamese  # type: ignore
-        except ImportError as exc:
-            raise RuntimeError(f"F5-TTS not available for voice '{voice_id}'") from exc
-        return F5TTSVietnamese(voice_id), voice_id
+        return get_tts_service(redis=self._redis)._f5, voice_id or "ngoc_huyen"
+
+    def _resolve_omnivoice(self, voice_id: str) -> tuple[Any, str]:
+        return get_tts_service(redis=self._redis)._omnivoice, voice_id
 
     def _gtts_language_from_voice(self, voice_id: str) -> str:
         normalized = (voice_id or "vi").lower()

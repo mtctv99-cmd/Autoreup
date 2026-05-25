@@ -14,17 +14,27 @@ Constitution-compliant: worker chỉ delegate, không own business logic.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
 
 from sever.adapters import MetadataAdapter
+from sever.config.dynamic import get_worker_bilibili_profile_override
 from sever.config.runtime_settings import get_bilibili_tier_config
 from sever.core.enums import StageState
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.services.bilibili_service import BilibiliService
 
 logger = logging.getLogger(__name__)
+
+
+def _safe_output_title(title: str, *, fallback: str) -> str:
+    safe_title = re.sub(r'[<>:"/\\|?*]', "-", title)
+    safe_title = re.sub(r"\s+", " ", safe_title).strip()[:100].strip("- .")
+    return safe_title or fallback
+
 
 @dataclass
 class MetadataInput:
@@ -60,18 +70,8 @@ class MetadataWorker(StageWorkerBase):
         self._metadata = metadata or MetadataAdapter()
         self._bili_service = BilibiliService()
 
-    @staticmethod
-    def _decode_hash(raw_hash: dict) -> dict[str, str]:
-        return {
-            (key.decode() if isinstance(key, bytes) else key): (
-                value.decode() if isinstance(value, bytes) else value
-            )
-            for key, value in raw_hash.items()
-        }
-
     async def _read_job_fields(self, job_id: str) -> dict[str, str]:
-        raw_job = await self._blackboard._redis.hgetall(f"job:{job_id}")
-        return self._decode_hash(raw_job)
+        return await self._blackboard.get_job_fields(job_id)
 
     async def load_input(self, item: dict) -> MetadataInput:
         """Load job data từ Redis và chuẩn bị input."""
@@ -87,7 +87,10 @@ class MetadataWorker(StageWorkerBase):
 
         platform = job_data.get("platform", "bilibili").lower()
         profile_name = job_data.get("profile_name", "default")
-        
+        override = await get_worker_bilibili_profile_override("metadata")
+        if override:
+            profile_name = override
+
         cookie_path = job_data.get("cookie_path")
         profile_id = job_data.get("profile_id")
         
@@ -95,7 +98,7 @@ class MetadataWorker(StageWorkerBase):
             tier_config = await get_bilibili_tier_config()
             account = await self._bili_service.get_account_for_task(min_tier=tier_config["metadata"])
             if account:
-                cookie_path = self._bili_service.get_cookie_path(account)
+                cookie_path = self._bili_service.get_cookie_path(account, format="netscape")
                 profile_id = str(account["id"])
                 logger.info("metadata: using pooled bilibili account %s (id=%s)", account["name"], profile_id)
 
@@ -124,26 +127,50 @@ class MetadataWorker(StageWorkerBase):
         if not series_key:
             return translated_title
 
-        cache_key = f"series_title:{series_key}"
-        cached = self._decode_hash(await self._blackboard._redis.hgetall(cache_key))
-        cached_title = cached.get("translated_title")
+        cached_title = await self._blackboard.get_series_title(series_key)
         if cached_title:
             return cached_title
 
-        await self._blackboard._redis.hset(cache_key, mapping={"translated_title": translated_title})
+        await self._blackboard.set_series_title(series_key, translated_title)
         return translated_title
+
+    def _move_output_dir_to_title(self, output_dir: str, translated_title: str) -> str:
+        source = Path(output_dir)
+        safe_title = _safe_output_title(translated_title, fallback=source.name)
+        target = source.with_name(safe_title)
+        if source == target:
+            return str(source)
+        if not source.exists():
+            return str(target)
+        if target.exists():
+            return str(target)
+        source.rename(target)
+        return str(target)
+
+    def _relocate_thumbnail(self, thumbnail_path: str | None, old_output_dir: str, new_output_dir: str) -> str | None:
+        if not thumbnail_path:
+            return thumbnail_path
+        thumbnail = Path(thumbnail_path)
+        old_dir = Path(old_output_dir)
+        new_dir = Path(new_output_dir)
+        try:
+            return str(new_dir / thumbnail.relative_to(old_dir))
+        except ValueError:
+            return thumbnail_path
 
     async def execute_stage(self, stage_input: MetadataInput) -> MetadataOutput:
         """Fetch metadata, dịch tiêu đề, tạo output dir, download thumbnail."""
         result = await self._metadata.prepare_metadata(stage_input)
         translated_title = await self._resolve_series_title(stage_input.job_id, result.translated_title)
+        output_dir = self._move_output_dir_to_title(result.output_dir, translated_title)
+        thumbnail_path = self._relocate_thumbnail(result.thumbnail_path, result.output_dir, output_dir)
         return MetadataOutput(
             job_id=stage_input.job_id,
             original_title=result.original_title,
             translated_title=translated_title,
-            output_dir=result.output_dir,
+            output_dir=output_dir,
             duration=result.duration,
-            thumbnail_path=result.thumbnail_path,
+            thumbnail_path=thumbnail_path,
             raw_metadata=result.raw_metadata,
             cookie_path=stage_input.cookie_path,
             profile_id=stage_input.profile_id,

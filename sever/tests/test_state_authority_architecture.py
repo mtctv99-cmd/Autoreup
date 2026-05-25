@@ -12,16 +12,35 @@ QUEUE_CONSUMER_PATH = REPO_ROOT / "core" / "queue_consumer.py"
 CONTROL_RECONCILER_PATH = REPO_ROOT / "control" / "reconciler.py"
 OBSERVER_WORKER_PATH = REPO_ROOT / "observer" / "observer_worker.py"
 RECOVERY_WORKER_PATH = REPO_ROOT / "recovery" / "recovery_worker.py"
+WATCHER_STATE_PATH = REPO_ROOT / "core" / "watcher_state.py"
+TTS_SERVICE_PATH = REPO_ROOT / "services" / "tts_service.py"
 
 _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (BLACKBOARD_PATH, "create_inflight", "BlackboardClient", "set"),
     (BLACKBOARD_PATH, "delete_inflight", "BlackboardClient", "delete"),
+    (BLACKBOARD_PATH, "delete_job_cascade", "BlackboardClient", "delete"),
+    (BLACKBOARD_PATH, "clear_job_fields", "BlackboardClient", "hdel"),
+    (BLACKBOARD_PATH, "clear_chunk_fields", "BlackboardClient", "hdel"),
+    (BLACKBOARD_PATH, "clear_segment_fields", "BlackboardClient", "hdel"),
     (BLACKBOARD_PATH, "set_job_fields", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "set_job_status", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "set_chunk_fields", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "set_segment_fields", "BlackboardClient", "hset"),
+    (BLACKBOARD_PATH, "set_no_transcript_fields", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "append_audit_record", "BlackboardClient", "rpush"),
     (BLACKBOARD_PATH, "enqueue_stage_item", "BlackboardClient", "rpush"),
+    (WATCHER_STATE_PATH, "update_source_scan_time", "WatcherStateClient", "hset"),
+    (WATCHER_STATE_PATH, "update_source_metadata", "WatcherStateClient", "hset"),
+    (WATCHER_STATE_PATH, "register_source", "WatcherStateClient", "hset"),
+    (WATCHER_STATE_PATH, "delete_source", "WatcherStateClient", "delete"),
+    (WATCHER_STATE_PATH, "push_to_source_queue", "WatcherStateClient", "rpush"),
+    (WATCHER_STATE_PATH, "rewrite_source_queue", "WatcherStateClient", "delete"),
+    (WATCHER_STATE_PATH, "rewrite_source_queue", "WatcherStateClient", "rpush"),
+    (WATCHER_STATE_PATH, "mark_as_seen", "WatcherStateClient", "set"),
+    (WATCHER_STATE_PATH, "send_command", "WatcherStateClient", "rpush"),
+    (TTS_SERVICE_PATH, "release", "TikTokSessionPool", "delete"),
+    (TTS_SERVICE_PATH, "cooldown", "TikTokSessionPool", "set"),
+    (TTS_SERVICE_PATH, "_try_lease", "TikTokSessionPool", "set"),
     (REPO_ROOT / "core" / "event_emitter.py", "emit", "EventEmitter", "xadd"),
     (HEARTBEAT_PATH, "_renew_once", "HeartbeatService", "hset"),
     (METRICS_PATH, "record_queue_depth", "MetricsAdapter", "hset"),
@@ -31,6 +50,14 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (OBSERVER_WORKER_PATH, "observe_queue_depth", "PipelineObserverWorker", "hset"),
     (RECOVERY_WORKER_PATH, "execute_recovery", "RecoveryWorker", "set"),
     (REPO_ROOT / "startup" / "sanitize.py", "_scan_and_delete", None, "delete"),
+    (REPO_ROOT / "api" / "routes" / "crud.py", "enqueue_browser_controller_command", None, "rpush"),
+    (BLACKBOARD_PATH, "acquire_lock", "BlackboardClient", "set"),
+    (BLACKBOARD_PATH, "renew_lock", "BlackboardClient", "set"),
+    (BLACKBOARD_PATH, "release_lock", "BlackboardClient", "delete"),
+    (BLACKBOARD_PATH, "set_series_title", "BlackboardClient", "hset"),
+    (TTS_SERVICE_PATH, "_acquire_redis_lock", "F5TTSEngine", "set"),
+    (TTS_SERVICE_PATH, "_release_redis_lock", "F5TTSEngine", "delete"),
+    (REPO_ROOT / "api" / "services" / "jobs.py", "prune_orphan_job_payload", None, "delete"),
 }
 _MUTATION_METHODS = {
     "delete",

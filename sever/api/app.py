@@ -6,6 +6,7 @@ includes all route modules, and manages startup/shutdown lifecycle.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
@@ -22,6 +23,7 @@ from sever.api.routes import jobs, metrics, api, workers, crud
 from sever.services.admin_config import AdminConfigService, backfill_sqlite_from_active_settings
 from sever.startup.resume import startup_resume
 from sever.startup.sanitize import startup_sanitize
+from sever.control.process_manager import adopt_orphan_workers
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +83,11 @@ async def initialize_runtime(
 
     redis = aioredis.from_url(resolved_redis_url, decode_responses=False)
     blackboard = BlackboardClient(redis)
-    runtime_manager = WorkerRuntimeManager(redis)
+    runtime_manager = WorkerRuntimeManager(redis, redis_url=resolved_redis_url)
+
+    adopted = await asyncio.to_thread(adopt_orphan_workers)
+    if adopted:
+        logger.warning("startup: adopted and killed %d orphan worker process(es)", adopted)
 
     await _run_startup_steps(
         redis,

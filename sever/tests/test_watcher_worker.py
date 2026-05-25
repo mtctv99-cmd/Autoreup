@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
 import pytest
@@ -11,14 +12,6 @@ from sever.tests.test_blackboard import _FakeRedis
 from sever.workers.watcher_worker import WatcherWorker
 
 
-class _WatcherBackend:
-    def __init__(self) -> None:
-        self.scan_all_sources = AsyncMock()
-        self.scan_single_source = AsyncMock(return_value=True)
-        self.drip_feed_queues = AsyncMock()
-        self.periodic_scan_for_new_videos = AsyncMock()
-
-
 def _worker(redis: _FakeRedis) -> WatcherWorker:
     worker = WatcherWorker(redis)
     worker._running = False
@@ -26,11 +19,44 @@ def _worker(redis: _FakeRedis) -> WatcherWorker:
 
 
 def test_watcher_string_command_handlers_are_explicit() -> None:
-    assert set(WatcherWorker.string_command_handlers()) == {"SCAN", "ADD_PLAYLIST", "DRIP"}
+    assert set(WatcherWorker.string_command_handlers()) == {"SCAN", "DRIP"}
 
 
 def test_watcher_json_command_handlers_are_explicit() -> None:
-    assert set(WatcherWorker.json_command_handlers()) == {"SCAN", "CREATE_JOB"}
+    assert set(WatcherWorker.json_command_handlers()) == {"SCAN", "CREATE_JOB", "DRIP"}
+
+
+def test_watcher_video_item_helpers_parse_json_and_ids() -> None:
+    from sever.workers.watcher_worker import (
+        decode_watcher_video_item,
+        encode_watcher_video_item,
+        watcher_video_item_ids,
+        watcher_video_item_job_id,
+    )
+
+    raw = '{"identity":"BV1:p100","bvid":"BV1","job_id":"job-100","id":"row-100","title":"Tập 100"}'
+    item = decode_watcher_video_item(raw)
+
+    assert item["identity"] == "BV1:p100"
+    assert watcher_video_item_ids(item) == {"BV1:p100", "BV1", "job-100", "row-100"}
+    assert watcher_video_item_job_id(item) == "job-100"
+    assert encode_watcher_video_item(item) == raw
+
+
+def test_watcher_video_item_helpers_preserve_legacy_string_items() -> None:
+    from sever.workers.watcher_worker import (
+        decode_watcher_video_item,
+        encode_watcher_video_item,
+        watcher_video_item_ids,
+        watcher_video_item_job_id,
+    )
+
+    item = decode_watcher_video_item("legacy-job-id")
+
+    assert item == {"id": "legacy-job-id", "job_id": "legacy-job-id", "watcher_status": "queued"}
+    assert watcher_video_item_ids(item) == {"legacy-job-id"}
+    assert watcher_video_item_job_id(item) == "legacy-job-id"
+    assert encode_watcher_video_item(item) == '{"id":"legacy-job-id","job_id":"legacy-job-id","watcher_status":"queued"}'
 
 
 def test_watcher_create_job_payload_uses_core_contract() -> None:
@@ -50,12 +76,26 @@ def test_watcher_create_job_payload_uses_core_contract() -> None:
     assert fields["publish_state"] == StageState.PENDING.value
 
 
-def test_watcher_legacy_backend_bridge_is_explicit_compatibility_exception() -> None:
-    boundary = WatcherWorker.legacy_backend_bridge_boundary()
+def test_watcher_worker_has_no_legacy_backend_bridge() -> None:
+    assert not hasattr(WatcherWorker, "legacy_backend_bridge_boundary")
+    assert not hasattr(WatcherWorker, "_legacy_scan_single_source")
+    assert not hasattr(WatcherWorker, "_get_watcher_backend")
 
-    assert boundary["adapter_builder"] == "sever.adapters.build_legacy_watcher_adapter"
-    assert boundary["scope"] == "watcher backend only"
-    assert "long-term watcher architecture" in boundary["limit"]
+
+@pytest.mark.asyncio
+async def test_json_scan_command_uses_new_scan_source_not_legacy(monkeypatch) -> None:
+    redis = _FakeRedis()
+    worker = WatcherWorker(redis)
+    calls: list[tuple[str, bool]] = []
+
+    async def fake_scan_source(source_id: str, *, force: bool = False) -> None:
+        calls.append((source_id, force))
+
+    monkeypatch.setattr(worker, "_scan_source", fake_scan_source)
+
+    await worker._handle_queue_command(json.dumps({"command": "SCAN", "args": "source-1", "payload": {"force": True}}))
+
+    assert calls == [("source-1", True)]
 
 
 @pytest.mark.asyncio
@@ -92,7 +132,203 @@ async def test_create_job_from_command_enqueues_job_init_payload() -> None:
     assert stored[b"status"] == JobStatus.PENDING.value.encode()
     assert stored[b"metadata_state"] == StageState.PENDING.value.encode()
     assert stored[b"publish_state"] == StageState.PENDING.value.encode()
+    assert stored[b"download_type"] == b"video"
     assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1"}
+
+
+@pytest.mark.asyncio
+async def test_update_playlist_sends_scan_command_for_existing_source() -> None:
+    from sever.services.watcher import WatcherService
+    from sever.core.keys import playlist_source_key
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    await redis.hset(playlist_source_key("playlist-1"), mapping={"id": "playlist-1", "url": "https://example.com/list"})
+
+    updated = await service.update_playlist("playlist-1", {"name": "Updated"})
+
+    commands = [json.loads(item.decode()) for item in await redis.lrange("queue:watcher", 0, -1)]
+    assert updated is not None
+    assert updated["name"] == "Updated"
+    assert commands[-1]["command"] == "SCAN"
+    assert commands[-1]["args"] == "playlist-1"
+
+
+@pytest.mark.asyncio
+async def test_add_playlist_defaults_to_first_upload_profile_when_target_channels_empty(monkeypatch) -> None:
+    from sever.services.watcher import PlaylistCreateRequest, WatcherService
+    from sever.api.services.profiles import ProfileService
+    from sever.core.keys import playlist_source_key
+
+    redis = _FakeRedis()
+    await ProfileService(redis).save_browser_profile({
+        "id": "yt-main",
+        "name": "YouTube Main",
+        "platform": "youtube",
+        "type": "upload",
+        "config": {"profile_path": "/profiles/yt-main"},
+    })
+    service = WatcherService(redis)
+
+    async def fake_resolve_source_context(self, url: str):
+        return {"type": "video", "bvid": "BV1s1421o7a1", "is_multi_part": False}
+
+    monkeypatch.setattr(
+        "sever.services.bilibili_source_service.BilibiliSourceService.resolve_source_context",
+        fake_resolve_source_context,
+    )
+
+    source = await service.add_playlist(PlaylistCreateRequest(url="https://www.bilibili.com/video/BV1s1421o7a1/"))
+
+    stored = await redis.hgetall(playlist_source_key(source["id"]))
+    assert stored[b"target_channels"] == b'["yt-main"]'
+
+
+@pytest.mark.asyncio
+async def test_add_playlist_normalizes_legacy_profile_id_to_enabled_render_profile(monkeypatch) -> None:
+    from sever.services.watcher import PlaylistCreateRequest, WatcherService
+    from sever.core.keys import playlist_source_key
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+
+    async def fake_resolve_source_context(self, url: str):
+        return {"type": "video", "bvid": "BV1s1421o7a1", "is_multi_part": False}
+
+    monkeypatch.setattr(
+        "sever.services.bilibili_source_service.BilibiliSourceService.resolve_source_context",
+        fake_resolve_source_context,
+    )
+    monkeypatch.setattr(
+        "sever.services.watcher.RenderProfilesDB.get",
+        staticmethod(lambda profile_id: None),
+    )
+    monkeypatch.setattr(
+        "sever.services.watcher.RenderProfilesDB.list",
+        staticmethod(lambda: [{"id": "shorts", "name": "Shorts", "config": {}, "enabled": True}]),
+    )
+    monkeypatch.setattr(
+        "sever.services.watcher.get_render_profile",
+        AsyncMock(return_value={"tts": {"voice_id": "BV074_streaming"}}),
+    )
+
+    source = await service.add_playlist(PlaylistCreateRequest(url="https://www.bilibili.com/video/BV1s1421o7a1/", profile_id="1"))
+
+    stored = await redis.hgetall(playlist_source_key(source["id"]))
+    assert stored[b"profile_id"] == b"shorts"
+    assert stored[b"render_profile_id"] == b"shorts"
+    assert stored[b"voice_id"] == b"BV074_streaming"
+
+
+@pytest.mark.asyncio
+async def test_add_playlist_reuses_series_source_id_for_episode_urls(monkeypatch) -> None:
+    from sever.services.watcher import PlaylistCreateRequest, WatcherService
+    from sever.core.keys import playlist_sources_all
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+
+    async def fake_resolve_source_context(self, url: str):
+        return {"type": "playlist", "sid": "12345", "bvid": "BV1", "is_multi_part": False}
+
+    monkeypatch.setattr(
+        "sever.services.bilibili_source_service.BilibiliSourceService.resolve_source_context",
+        fake_resolve_source_context,
+    )
+
+    first = await service.add_playlist(PlaylistCreateRequest(url="https://www.bilibili.com/video/BV1?sid=12345&p=1"))
+    second = await service.add_playlist(PlaylistCreateRequest(url="https://www.bilibili.com/video/BV1?sid=12345&p=2"))
+
+    source_ids = await redis.smembers(playlist_sources_all())
+    watcher_commands = [json.loads(item.decode()) for item in await redis.lrange("queue:watcher", 0, -1)]
+    assert first["id"] == second["id"] == "bili-series-12345"
+    assert first["source_type"] == second["source_type"] == "short_film"
+    assert source_ids == {b"bili-series-12345"}
+    assert [command["args"] for command in watcher_commands] == ["bili-series-12345"]
+
+
+@pytest.mark.asyncio
+async def test_add_playlist_uses_series_source_for_direct_bv_with_series_context(monkeypatch) -> None:
+    from sever.services.watcher import PlaylistCreateRequest, WatcherService
+    from sever.core.keys import playlist_sources_all
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+
+    async def fake_resolve_source_context(self, url: str):
+        return {"type": "playlist", "sid": "12345", "bvid": "BV1s1421o7a1", "is_multi_part": False}
+
+    monkeypatch.setattr(
+        "sever.services.bilibili_source_service.BilibiliSourceService.resolve_source_context",
+        fake_resolve_source_context,
+    )
+
+    source = await service.add_playlist(PlaylistCreateRequest(url="https://www.bilibili.com/video/BV1s1421o7a1/"))
+
+    source_ids = await redis.smembers(playlist_sources_all())
+    assert source["id"] == "bili-series-12345"
+    assert source["source_type"] == "short_film"
+    assert source_ids == {b"bili-series-12345"}
+
+
+@pytest.mark.asyncio
+async def test_add_playlist_keeps_plain_direct_bv_url_as_single_video_source(monkeypatch) -> None:
+    from sever.services.watcher import PlaylistCreateRequest, WatcherService
+    from sever.core.keys import playlist_sources_all
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+
+    async def fake_resolve_source_context(self, url: str):
+        return {"type": "video", "bvid": "BV1s1421o7a1", "is_multi_part": False}
+
+    monkeypatch.setattr(
+        "sever.services.bilibili_source_service.BilibiliSourceService.resolve_source_context",
+        fake_resolve_source_context,
+    )
+
+    source = await service.add_playlist(PlaylistCreateRequest(url="https://www.bilibili.com/video/BV1s1421o7a1/"))
+
+    source_ids = await redis.smembers(playlist_sources_all())
+    assert source["id"] == "bili-video-BV1s1421o7a1"
+    assert source["source_type"] == "playlist"
+    assert source_ids == {b"bili-video-BV1s1421o7a1"}
+
+
+@pytest.mark.asyncio
+async def test_add_playlist_stores_anchor_and_canonical_source_url(monkeypatch) -> None:
+    from sever.services.watcher import PlaylistCreateRequest, WatcherService
+    from sever.core.keys import playlist_source_key
+
+    redis = _FakeRedis()
+
+    async def fake_context(self, url: str) -> dict[str, Any]:
+        return {
+            "sid": "series-42",
+            "bvid": "BV100",
+            "url": "https://www.bilibili.com/list/series-42",
+            "title": "Series 42",
+            "is_multi_part": True,
+        }
+
+    monkeypatch.setattr(
+        "sever.services.bilibili_source_service.BilibiliSourceService.resolve_source_context",
+        fake_context,
+    )
+    monkeypatch.setattr("sever.services.watcher.RenderProfilesDB.get", staticmethod(lambda profile_id: {"id": profile_id, "enabled": True}))
+    monkeypatch.setattr("sever.services.watcher.get_render_profile", AsyncMock(return_value={"tts": {"voice_id": "voice-1"}}))
+    monkeypatch.setattr("sever.api.services.profiles.ProfileService.list_browser_profiles", AsyncMock(return_value=[{"id": "upload-1"}]))
+
+    service = WatcherService(redis)
+    source = await service.add_playlist(PlaylistCreateRequest(url="https://www.bilibili.com/video/BV100?p=100", profile_id="render-1"))
+    stored = await redis.hgetall(playlist_source_key(source["id"]))
+
+    assert source["id"] == "bili-series-series-42"
+    assert source["anchor_url"] == "https://www.bilibili.com/video/BV100?p=100"
+    assert source["anchor_video_id"] == "BV100"
+    assert source["source_url"] == "https://www.bilibili.com/list/series-42"
+    assert source["url"] == "https://www.bilibili.com/list/series-42"
+    assert stored[b"anchor_url"] == b"https://www.bilibili.com/video/BV100?p=100"
 
 
 @pytest.mark.asyncio
@@ -110,45 +346,678 @@ async def test_create_reup_job_carries_playlist_series_title_reuse_context() -> 
     assert await service.create_reup_job("playlist-1", "video-1", ["yt-main"])
 
     stored = await redis.hgetall("job:video-1")
+    queued = [item.decode() for item in await redis.lrange("queue:job_init", 0, -1)]
     assert stored[b"series_title_reuse"] == b"true"
     assert stored[b"series_key"] == b"playlist-1"
+    assert stored[b"download_type"] == b"video"
+    assert json.loads(queued[0]) == {"job_id": "video-1", "item_id": "video-1"}
 
 
 @pytest.mark.asyncio
-async def test_scan_single_source_uses_backend_boundary() -> None:
+async def test_create_reup_job_carries_playlist_render_profile_context() -> None:
+    from sever.services.watcher import WatcherService
+    from sever.core.keys import playlist_source_key
+
     redis = _FakeRedis()
-    worker = _worker(redis)
-    backend = _WatcherBackend()
-    worker._watcher_backend = backend
+    service = WatcherService(redis)
+    await redis.hset(playlist_source_key("playlist-1"), mapping={"profile_id": "8d1c2057"})
+    await redis.hset("job:video-1", mapping={"title": "Episode 1"})
 
-    await worker._scan_single_source("source-1", force=True)
+    assert await service.create_reup_job("playlist-1", "video-1", ["yt-main"])
 
-    backend.scan_single_source.assert_awaited_once_with("source-1", force=True)
+    stored = await redis.hgetall("job:video-1")
+    assert stored[b"render_profile_id"] == b"8d1c2057"
 
 
 @pytest.mark.asyncio
-async def test_queue_consumer_dispatches_json_scan_command() -> None:
+async def test_create_reup_job_carries_voice_and_channel_overrides() -> None:
+    from sever.services.watcher import WatcherService
+    from sever.core.keys import playlist_source_key
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={"profile_id": "source-profile", "voice_id": "source-voice", "target_channels": json.dumps(["source-channel"])},
+    )
+    await redis.hset(
+        "job:video-1",
+        mapping={"title": "Episode 1", "profile_id": "video-profile", "voice_id": "video-voice", "channel_id": "video-channel"},
+    )
+
+    assert await service.create_reup_job("playlist-1", "video-1", [])
+
+    stored = await redis.hgetall("job:video-1")
+    assert stored[b"render_profile_id"] == b"video-profile"
+    assert stored[b"voice_id"] == b"video-voice"
+    assert stored[b"target_channels"] == b'["video-channel"]'
+
+
+@pytest.mark.asyncio
+async def test_delete_playlist_deletes_jobs_referenced_by_json_queue(monkeypatch) -> None:
+    from sever.services.watcher import WatcherService
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key, playlist_sources_all
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    source_id = "source-delete"
+    deleted: list[str] = []
+
+    await redis.hset(playlist_source_key(source_id), mapping={"id": source_id, "url": "https://example/source"})
+    await redis.sadd(playlist_sources_all(), source_id)
+    await redis.rpush(
+        playlist_source_queue_key(source_id),
+        json.dumps({"identity": "BV1", "job_id": "job-1", "watcher_status": "running"}),
+    )
+
+    async def fake_delete_job_payload(redis_client, job_id: str) -> dict[str, Any]:
+        deleted.append(job_id)
+        return {"deleted": True}
+
+    monkeypatch.setattr("sever.api.services.jobs.delete_job_payload", fake_delete_job_payload)
+
+    assert await service.delete_playlist(source_id) is True
+    assert deleted == ["job-1"]
+
+
+@pytest.mark.asyncio
+async def test_reorder_videos_preserves_json_items() -> None:
+    from sever.services.watcher import WatcherService
+    from sever.core.keys import playlist_source_queue_key
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    source_id = "source-reorder"
+    first = {"identity": "BV1", "title": "One", "watcher_status": "queued"}
+    second = {"identity": "BV2", "title": "Two", "watcher_status": "queued"}
+    await redis.rpush(playlist_source_queue_key(source_id), json.dumps(first), json.dumps(second))
+
+    assert await service.reorder_videos(source_id, ["BV2", "BV1"]) is True
+
+    items = [json.loads(raw) for raw in await redis.lrange(playlist_source_queue_key(source_id), 0, -1)]
+    assert [item["identity"] for item in items] == ["BV2", "BV1"]
+    assert items[0]["title"] == "Two"
+    assert items[1]["title"] == "One"
+
+
+@pytest.mark.asyncio
+async def test_playlist_videos_include_dripped_pipeline_jobs_in_episode_order() -> None:
+    from sever.services.watcher import WatcherService
+    from sever.core.keys import playlist_source_queue_key
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    await redis.hset("job:job-2", mapping={"job_id": "job-2", "source_id": "playlist-1", "episode_number": "2", "title": "Episode 2"})
+    await redis.hset("job:job-1", mapping={"job_id": "job-1", "source_id": "playlist-1", "episode_number": "1", "title": "Episode 1"})
+    await redis.rpush(playlist_source_queue_key("playlist-1"), json.dumps({"identity": "pending-3", "episode": 3, "title": "Episode 3"}))
+
+    videos = await service.get_playlist_videos("playlist-1")
+
+    assert [video["title"] for video in videos] == ["Episode 1", "Episode 2", "Episode 3"]
+
+
+@pytest.mark.asyncio
+async def test_playlist_videos_ignore_non_hash_job_keys() -> None:
+    from sever.services.watcher import WatcherService
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    await redis.hset("job:job-1", mapping={"job_id": "job-1", "source_id": "playlist-1", "episode_number": "1", "title": "Episode 1"})
+    await redis.rpush("job:job-1:audit", "{}")
+
+    videos = await service.get_playlist_videos("playlist-1")
+
+    assert [video["title"] for video in videos] == ["Episode 1"]
+
+
+@pytest.mark.asyncio
+async def test_scan_source_requeues_stale_seen_identity_without_queue_or_job() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key, playlist_source_seen_key
+
     redis = _FakeRedis()
     worker = _worker(redis)
-    backend = _WatcherBackend()
-    worker._watcher_backend = backend
+    await redis.hset(playlist_source_key("playlist-1"), mapping={"url": "https://example.com/playlist"})
+    await redis.sadd(playlist_source_seen_key("playlist-1"), "BV1")
+    worker._source_service.discover_videos = AsyncMock(return_value=[{
+        "bvid": "BV1",
+        "identity": "BV1",
+        "url": "https://example.com/video/BV1",
+        "title": "Episode 1",
+        "episode": 1,
+    }])
+
+    await worker._scan_source("playlist-1")
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange(playlist_source_queue_key("playlist-1"), 0, -1)]
+    assert [item["identity"] for item in queued] == ["BV1"]
+
+
+@pytest.mark.asyncio
+async def test_anchor_episode_100_does_not_become_first_drip_job(monkeypatch) -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key, playlist_sources_all
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    source_id = "bili-series-series-42"
+    await redis.hset(
+        playlist_source_key(source_id),
+        mapping={
+            "id": source_id,
+            "url": "https://www.bilibili.com/list/series-42",
+            "source_url": "https://www.bilibili.com/list/series-42",
+            "anchor_url": "https://www.bilibili.com/video/BV100?p=100",
+            "anchor_video_id": "BV100",
+            "render_profile_id": "render-1",
+            "voice_id": "voice-1",
+            "target_channels": json.dumps(["upload-1"]),
+        },
+    )
+    await redis.sadd(playlist_sources_all(), source_id)
+
+    async def fake_discover(url: str) -> list[dict[str, Any]]:
+        assert url == "https://www.bilibili.com/list/series-42"
+        return [
+            {"identity": "BV100:p100", "bvid": "BV100", "url": "https://example/100", "title": "Tập 100", "episode": 100},
+            {"identity": "BV001:p1", "bvid": "BV001", "url": "https://example/1", "title": "Tập 1", "episode": 1},
+        ]
+
+    monkeypatch.setattr(worker._source_service, "discover_videos", fake_discover)
+
+    await worker._scan_source(source_id)
+    await worker._drip_feed_source(source_id, limit=1)
+
+    job_ids = await redis.smembers("jobs:all")
+    assert len(job_ids) == 1
+    job_id = next(iter(job_ids))
+    job_id = job_id.decode() if isinstance(job_id, bytes) else str(job_id)
+    job = await worker._blackboard.get_job_fields(job_id)
+    queued_items = [json.loads(item.decode()) for item in await redis.lrange(playlist_source_queue_key(source_id), 0, -1)]
+
+    assert [item["identity"] for item in queued_items] == ["BV001:p1", "BV100:p100"]
+    assert job["bvid"] == "BV001"
+    assert job["video_identity"] == "BV001:p1"
+    assert job["episode_number"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_drip_blocks_video_when_target_channels_empty() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    source_id = "source-no-upload"
+    await redis.hset(
+        playlist_source_key(source_id),
+        mapping={
+            "id": source_id,
+            "url": "https://example/source",
+            "render_profile_id": "render-1",
+            "voice_id": "voice-1",
+            "target_channels": json.dumps([]),
+        },
+    )
+    await redis.rpush(
+        playlist_source_queue_key(source_id),
+        json.dumps({
+            "identity": "BV1",
+            "bvid": "BV1",
+            "url": "https://example/BV1",
+            "title": "Video 1",
+            "episode": 1,
+            "watcher_status": "queued",
+        }),
+    )
+
+    await worker._drip_feed_source(source_id, limit=1)
+
+    assert await redis.smembers("jobs:all") == set()
+    queued = json.loads((await redis.lrange(playlist_source_queue_key(source_id), 0, -1))[0])
+    assert queued["watcher_status"] == "blocked"
+    assert queued["block_reason"] == "missing target_channels"
+
+
+@pytest.mark.asyncio
+async def test_drip_skips_running_items_and_activates_next_queued() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    source_id = "source-running"
+    await redis.hset(
+        playlist_source_key(source_id),
+        mapping={
+            "id": source_id,
+            "url": "https://example/source",
+            "render_profile_id": "render-1",
+            "voice_id": "voice-1",
+            "target_channels": json.dumps(["upload-1"]),
+        },
+    )
+    await redis.rpush(
+        playlist_source_queue_key(source_id),
+        json.dumps({"identity": "BV1", "bvid": "BV1", "url": "https://example/1", "title": "Running", "episode": 1, "watcher_status": "running", "job_id": "job-existing"}),
+        json.dumps({"identity": "BV2", "bvid": "BV2", "url": "https://example/2", "title": "Queued", "episode": 2, "watcher_status": "queued"}),
+    )
+
+    await worker._drip_feed_source(source_id, limit=1)
+
+    job_ids = {item.decode() if isinstance(item, bytes) else str(item) for item in await redis.smembers("jobs:all")}
+    assert len(job_ids) == 1
+    job = await worker._blackboard.get_job_fields(next(iter(job_ids)))
+    assert job["bvid"] == "BV2"
+
+
+@pytest.mark.asyncio
+async def test_drip_feed_source_creates_video_execution_job() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={"id": "playlist-1", "render_profile_id": "render-1", "target_channels": json.dumps(["upload-1"])},
+    )
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+        }),
+    )
+
+    await worker._drip_feed_source("playlist-1")
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    job_id = queued[0]["job_id"]
+    stored = await redis.hgetall(f"job:{job_id}")
+    assert queued == [{"job_id": job_id, "item_id": job_id}]
+    assert stored[b"download_type"] == b"video"
+    assert stored[b"source_kind"] == b"watcher"
+    assert stored[b"episode_number"] == b"1"
+
+
+@pytest.mark.asyncio
+async def test_scan_source_does_not_flush_short_film_queue_all_at_once() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key, playlist_source_seen_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={
+            "id": "playlist-1",
+            "url": "https://www.bilibili.com/video/BV1?sid=12345",
+            "source_type": "short_film",
+            "short_film_mode": "true",
+        },
+    )
+    worker._source_service.discover_videos = AsyncMock(return_value=[
+        {
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+        },
+        {
+            "bvid": "BV2",
+            "url": "https://www.bilibili.com/video/BV2?p=2",
+            "title": "Episode 2",
+            "identity": "BV2:p2",
+            "episode": 2,
+        },
+    ])
+
+    await worker._scan_source("playlist-1")
+
+    job_init_items = await redis.lrange("queue:job_init", 0, -1)
+    queue_items = [json.loads(item.decode()) for item in await redis.lrange(playlist_source_queue_key("playlist-1"), 0, -1)]
+    seen = await redis.smembers(playlist_source_seen_key("playlist-1"))
+    assert job_init_items == []
+    assert [item["identity"] for item in queue_items] == ["BV1:p1", "BV2:p2"]
+    assert seen == {b"BV1:p1", b"BV2:p2"}
+
+
+@pytest.mark.asyncio
+async def test_forced_drip_feed_all_still_limits_playlist_sources_to_one_video() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key, playlist_sources_all
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.sadd(playlist_sources_all(), "playlist-1")
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={
+            "id": "playlist-1",
+            "source_type": "playlist",
+            "drip_interval": "10800",
+            "render_profile_id": "render-1",
+            "target_channels": json.dumps(["upload-1"]),
+        },
+    )
+    for episode in range(1, 4):
+        await redis.rpush(
+            playlist_source_queue_key("playlist-1"),
+            json.dumps({
+                "bvid": f"BV{episode}",
+                "url": f"https://www.bilibili.com/video/BV{episode}?p={episode}",
+                "title": f"Episode {episode}",
+                "identity": f"BV{episode}:p{episode}",
+                "episode": episode,
+            }),
+        )
+
+    await worker._drip_feed_all(force=True)
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    queue_items = [json.loads(item.decode()) for item in await redis.lrange(playlist_source_queue_key("playlist-1"), 0, -1)]
+    assert len(queued) == 1
+    assert [item.get("watcher_status", "queued") for item in queue_items] == ["running", "queued", "queued"]
+
+
+@pytest.mark.asyncio
+async def test_drip_feed_all_does_not_skip_short_film_sources_when_due() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key, playlist_sources_all
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    old_drip = (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat()
+    await redis.sadd(playlist_sources_all(), "playlist-1")
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={
+            "id": "playlist-1",
+            "source_type": "short_film",
+            "short_film_mode": "true",
+            "drip_interval": "10800",
+            "last_drip_feed": old_drip,
+            "render_profile_id": "render-1",
+            "target_channels": json.dumps(["upload-1"]),
+        },
+    )
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+        }),
+    )
+
+    await worker._drip_feed_all()
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    job_id = queued[0]["job_id"]
+    stored = await redis.hgetall(f"job:{job_id}")
+    assert queued == [{"job_id": job_id, "item_id": job_id}]
+    assert stored[b"source_id"] == b"playlist-1"
+
+
+@pytest.mark.asyncio
+async def test_drip_feed_source_activates_existing_queued_job_item() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={"id": "playlist-1", "render_profile_id": "render-1", "target_channels": json.dumps(["upload-1"])},
+    )
+    await redis.hset("job:job-1", mapping={"job_id": "job-1", "status": "queued"})
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+            "job_id": "job-1",
+            "id": "job-1",
+            "status": "queued",
+        }),
+    )
+
+    await worker._drip_feed_source("playlist-1")
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    stored = await redis.hgetall("job:job-1")
+    queue_items = [json.loads(item.decode()) for item in await redis.lrange(playlist_source_queue_key("playlist-1"), 0, -1)]
+    assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
+    assert stored[b"status"] == b"pending"
+    assert queue_items[0]["status"] == "running"
+
+
+@pytest.mark.asyncio
+async def test_drip_feed_source_applies_config_when_activating_existing_queued_job_item() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={"id": "playlist-1", "profile_id": "source-profile", "voice_id": "source-voice", "target_channels": json.dumps(["source-channel"])},
+    )
+    await redis.hset("job:job-1", mapping={"job_id": "job-1", "status": "queued"})
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+            "job_id": "job-1",
+            "id": "job-1",
+            "status": "queued",
+            "profile_id": "video-profile",
+            "voice_id": "video-voice",
+            "channel_id": "video-channel",
+        }),
+    )
+
+    await worker._drip_feed_source("playlist-1")
+
+    stored = await redis.hgetall("job:job-1")
+    assert stored[b"render_profile_id"] == b"video-profile"
+    assert stored[b"voice_id"] == b"video-voice"
+    assert stored[b"target_channels"] == b'["video-channel"]'
+
+
+@pytest.mark.asyncio
+async def test_drip_feed_source_copies_source_target_channels() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={"id": "playlist-1", "render_profile_id": "render-1", "target_channels": json.dumps(["tiktok-main"])},
+    )
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+        }),
+    )
+
+    await worker._drip_feed_source("playlist-1")
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    stored = await redis.hgetall(f"job:{queued[0]['job_id']}")
+    assert stored[b"target_channels"] == b'["tiktok-main"]'
+
+
+@pytest.mark.asyncio
+async def test_drip_feed_source_copies_source_render_profile_and_voice() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={"id": "playlist-1", "profile_id": "shorts", "voice_id": "gtts:vi", "target_channels": json.dumps(["upload-1"])},
+    )
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+        }),
+    )
+
+    await worker._drip_feed_source("playlist-1")
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    stored = await redis.hgetall(f"job:{queued[0]['job_id']}")
+    assert stored[b"render_profile_id"] == b"shorts"
+    assert stored[b"voice_id"] == b"gtts:vi"
+
+
+@pytest.mark.asyncio
+async def test_queued_video_config_overrides_source_defaults_when_dripped() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+    from sever.services.watcher import WatcherService
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    service = WatcherService(redis)
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={
+            "id": "playlist-1",
+            "profile_id": "source-profile",
+            "voice_id": "source-voice",
+            "target_channels": json.dumps(["source-channel"]),
+        },
+    )
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+        }),
+    )
+
+    assert await service.update_video_config(
+        "playlist-1",
+        "BV1:p1",
+        {"profile_id": "video-profile", "voice_id": "video-voice", "channel_id": "video-channel"},
+    )
+    queued_items = [json.loads(item.decode()) for item in await redis.lrange(playlist_source_queue_key("playlist-1"), 0, -1)]
+    assert queued_items[0]["profile_id"] == "video-profile"
+    assert queued_items[0]["voice_id"] == "video-voice"
+    assert queued_items[0]["channel_id"] == "video-channel"
+
+    await worker._drip_feed_source("playlist-1")
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    stored = await redis.hgetall(f"job:{queued[0]['job_id']}")
+    assert stored[b"render_profile_id"] == b"video-profile"
+    assert stored[b"voice_id"] == b"video-voice"
+    assert stored[b"target_channels"] == b'["video-channel"]'
+
+
+@pytest.mark.asyncio
+async def test_drip_feed_source_keeps_playlist_display_list_stable() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(playlist_source_key("playlist-1"), mapping={"id": "playlist-1"})
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+        }),
+    )
+
+    await worker._drip_feed_source("playlist-1")
+
+    from sever.services.watcher import WatcherService
+
+    videos = await WatcherService(redis).get_playlist_videos("playlist-1")
+
+    assert [video["title"] for video in videos] == ["Episode 1"]
+    assert await redis.llen(playlist_source_queue_key("playlist-1")) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("video_id", ["BV1:p1", "BV1"])
+async def test_remove_video_from_queue_clears_seen_identity(video_id: str) -> None:
+    from sever.core.keys import playlist_source_queue_key, playlist_source_seen_key
+    from sever.services.watcher import WatcherService
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({"identity": "BV1:p1", "bvid": "BV1", "title": "Episode 1"}),
+    )
+    await redis.sadd(playlist_source_seen_key("playlist-1"), "BV1:p1", "BV1")
+
+    await service.remove_video_from_queue("playlist-1", video_id)
+
+    assert await redis.lrange(playlist_source_queue_key("playlist-1"), 0, -1) == []
+    assert await redis.smembers(playlist_source_seen_key("playlist-1")) == set()
+
+
+@pytest.mark.asyncio
+async def test_delete_playlist_removes_scanned_video_jobs() -> None:
+    from sever.services.watcher import WatcherService
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key, playlist_source_seen_key, playlist_sources_all
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    await redis.hset(playlist_source_key("playlist-1"), mapping={"name": "Playlist 1"})
+    await redis.sadd(playlist_sources_all(), "playlist-1")
+    await redis.rpush(playlist_source_queue_key("playlist-1"), "video-1")
+    await redis.sadd(playlist_source_seen_key("playlist-1"), "https://example.com/v/1")
+    await redis.hset("job:video-1", mapping={"source": "watcher:playlist-1", "video_url": "https://example.com/v/1"})
+    await redis.hset("job:video-1:chunk:0", mapping={"status": "done"})
+    await redis.rpush("job:video-1:audit", "{}")
+    await redis.sadd("jobs:all", "video-1")
+    await redis.sadd("jobs:active", "video-1")
+
+    assert await service.delete_playlist("playlist-1")
+
+    assert await redis.hgetall("job:video-1") == {}
+    assert await redis.hgetall("job:video-1:chunk:0") == {}
+    assert await redis.lrange("job:video-1:audit", 0, -1) == []
+    assert await redis.smembers("jobs:all") == set()
+    assert await redis.smembers("jobs:active") == set()
+
+
+@pytest.mark.asyncio
+async def test_queue_consumer_dispatches_json_scan_command(monkeypatch) -> None:
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    calls: list[tuple[str, bool]] = []
+
+    async def fake_scan_source(source_id: str, *, force: bool = False) -> None:
+        calls.append((source_id, force))
+
+    monkeypatch.setattr(worker, "_scan_source", fake_scan_source)
     await worker._handle_queue_command(json.dumps({"command": "SCAN", "args": "source-1", "payload": {}}))
 
-    backend.scan_single_source.assert_awaited_once_with("source-1", force=False)
+    assert calls == [("source-1", False)]
 
-
-@pytest.mark.asyncio
-async def test_get_watcher_backend_builds_adapter_once(monkeypatch) -> None:
-    redis = _FakeRedis()
-    worker = _worker(redis)
-    backend = _WatcherBackend()
-    build_backend = AsyncMock(return_value=backend)
-
-    monkeypatch.setattr("sever.adapters.build_legacy_watcher_adapter", build_backend)
-
-    first = await worker._get_watcher_backend()
-    second = await worker._get_watcher_backend()
-
-    assert first is backend
-    assert second is backend
-    build_backend.assert_awaited_once_with(redis)

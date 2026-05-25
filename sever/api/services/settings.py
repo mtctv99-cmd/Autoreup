@@ -13,7 +13,7 @@ from sever.config.activation import (
 )
 from sever.config.runtime_settings import ConfigClass, get_runtime_settings
 from sever.config.schemas import frontend_editable_settings, validate_business_settings
-from sever.data.db import RenderProfilesDB, SettingsDB
+from sever.data.db import ProvidersDB, RenderProfilesDB, SettingsDB
 
 
 def _record_payload(record: ConfigActivationRecord) -> dict[str, Any]:
@@ -30,14 +30,30 @@ def _record_payload(record: ConfigActivationRecord) -> dict[str, Any]:
 
 
 def settings_payload_from_snapshot(snapshot: dict[str, Any], *, version: dict[str, Any] | None = None) -> dict[str, Any]:
+    payload = frontend_editable_settings(snapshot).to_dict()
+
+    # Include SQLite-managed fields that the frontend needs for display
+    sqlite_overlay = _sqlite_settings_overlay()
+    payload["shared_tier_configs"] = sqlite_overlay.get("shared_tier_configs", [])
+    payload["metadata_tier_configs"] = sqlite_overlay.get("metadata_tier_configs", [])
+    payload["translate_tier_configs"] = sqlite_overlay.get("translate_tier_configs", [])
+    payload["watcher_bilibili_profile"] = sqlite_overlay.get("watcher_bilibili_profile", "")
+    payload["metadata_bilibili_profile"] = sqlite_overlay.get("metadata_bilibili_profile", "")
+    payload["downloader_bilibili_profile"] = sqlite_overlay.get("downloader_bilibili_profile", "")
+    payload["keep_job_output_artifacts"] = sqlite_overlay.get("keep_job_output_artifacts", False)
+
     return {
-        "settings": frontend_editable_settings(snapshot).to_dict(),
+        "settings": payload,
         "version": version,
     }
 
 
+def hydrated_shared_tier_configs() -> list[dict[str, Any]]:
+    return SettingsDB.hydrated_shared_tier_configs()
+
+
 def _sqlite_settings_overlay() -> dict[str, Any]:
-    shared_tier_configs = SettingsDB.get("shared_tier_configs") or []
+    shared_tier_configs = SettingsDB.hydrated_shared_tier_configs()
     worker_overrides = SettingsDB.get("worker_profile_overrides") or {}
     pipeline_output = SettingsDB.get("pipeline_output") or {}
     publish_channels = SettingsDB.get("publish_channels") or {}
@@ -77,8 +93,23 @@ async def build_current_settings_payload() -> dict[str, Any]:
     settings = _compose_settings_snapshot(await get_runtime_settings())
     history = get_config_history(ConfigClass.BUSINESS_PROFILE, limit=1)
     version = _record_payload(history[0]) if history else None
+
+    # Start with the structured editable settings (workers, profiles, render_profiles, publish)
+    payload = frontend_editable_settings(settings).to_dict()
+
+    # Overlay SQLite-managed fields that the frontend needs but aren't part of
+    # the BusinessSettings schema (worker profile overrides, pipeline settings, tier configs).
+    sqlite_overlay = _sqlite_settings_overlay()
+    payload["shared_tier_configs"] = sqlite_overlay.get("shared_tier_configs", [])
+    payload["metadata_tier_configs"] = sqlite_overlay.get("metadata_tier_configs", [])
+    payload["translate_tier_configs"] = sqlite_overlay.get("translate_tier_configs", [])
+    payload["watcher_bilibili_profile"] = sqlite_overlay.get("watcher_bilibili_profile", "")
+    payload["metadata_bilibili_profile"] = sqlite_overlay.get("metadata_bilibili_profile", "")
+    payload["downloader_bilibili_profile"] = sqlite_overlay.get("downloader_bilibili_profile", "")
+    payload["keep_job_output_artifacts"] = sqlite_overlay.get("keep_job_output_artifacts", False)
+
     return {
-        "settings": frontend_editable_settings(settings).to_dict(),
+        "settings": payload,
         "version": version,
     }
 
@@ -102,9 +133,13 @@ def build_validation_error(exc: ValueError) -> HTTPException:
 
 
 def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: str) -> dict[str, Any]:
+    # 1. Update SQLite for persistent relational data
     workers = snapshot.get("workers") if isinstance(snapshot.get("workers"), dict) else {}
     if "shared_tier_configs" in snapshot or "SHARED_TIER_CONFIGS" in workers:
-        SettingsDB.set("shared_tier_configs", snapshot.get("shared_tier_configs") or workers.get("SHARED_TIER_CONFIGS") or [])
+        tiers = snapshot.get("shared_tier_configs") or workers.get("SHARED_TIER_CONFIGS") or []
+        if tiers:
+            SettingsDB.set("shared_tier_configs", tiers)
+    
     if any(
         key in snapshot
         for key in (
@@ -121,30 +156,34 @@ def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: s
                 "downloader_bilibili_profile": str(snapshot.get("downloader_bilibili_profile") or ""),
             },
         )
+    
     if "keep_job_output_artifacts" in snapshot:
         SettingsDB.set(
             "pipeline_output",
             {"keep_job_output_artifacts": bool(snapshot.get("keep_job_output_artifacts"))},
         )
+    
     publish = snapshot.get("publish") if isinstance(snapshot.get("publish"), dict) else None
     if publish and isinstance(publish.get("channels"), dict):
         SettingsDB.set("publish_channels", publish["channels"])
 
-    if "profiles" in snapshot or "render_profiles" in snapshot:
-        record = activate_config(
-            ConfigClass.BUSINESS_PROFILE,
-            snapshot,
-            source="api:settings",
-            actor=actor,
-            reason=reason,
-        )
-        return settings_payload_from_snapshot(
-            _compose_settings_snapshot(record.snapshot),
-            version=_record_payload(record),
-        )
-
-    composed = _compose_settings_snapshot({})
-    return settings_payload_from_snapshot(composed, version={"actor": actor, "reason": reason})
+    # 2. Synchronize to Global Config Authority (Redis/File)
+    # We always activate a new version when settings are changed to ensure 
+    # the entire system (workers included) stays in sync.
+    hydrated_snapshot = _compose_settings_snapshot(snapshot)
+    
+    record = activate_config(
+        ConfigClass.BUSINESS_PROFILE,
+        hydrated_snapshot,
+        source="api:settings",
+        actor=actor,
+        reason=reason,
+    )
+    
+    return settings_payload_from_snapshot(
+        _compose_settings_snapshot(record.snapshot),
+        version=_record_payload(record),
+    )
 
 
 def build_settings_history_payload(limit: int = 10) -> dict[str, Any]:

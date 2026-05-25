@@ -35,7 +35,14 @@ def build_worker_runtime_payload(worker_key: str, data: dict[str, str]) -> dict[
         "runtime_status": data.get("runtime_status", data.get("status", "unknown")),
         "last_heartbeat_at": data.get("last_heartbeat_at") or data.get("last_heartbeat"),
         "queue": data.get("queue"),
+        "stage": data.get("stage"),
         "current_job": data.get("current_job"),
+        "current_item": data.get("current_item"),
+        "item_id": data.get("item_id"),
+        "chunk_index": data.get("chunk_index"),
+        "segment_index": data.get("segment_index"),
+        "claimed_at": data.get("claimed_at"),
+        "processed_count": data.get("processed_count"),
     }
 
 

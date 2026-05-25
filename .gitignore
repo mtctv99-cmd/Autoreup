@@ -10,6 +10,12 @@ dist/
 
 # Runtime/local state
 .claude/settings.local.json
+.claude/
+.commandcode/
+.antigravitycli/
+.kiro/
+.playwright-mcp/
+.superpowers/
 scratch/
 data/browser_profiles/
 data/config/runtime_settings_activation*.json
@@ -23,3 +29,35 @@ data/config/config_history.json
 *.db
 *.sqlite
 *.sqlite3
+# CocoIndex Code (ccc)
+/.cocoindex_code/
+
+# Virtual envs
+.venv/
+.venv-tools/
+venv/
+
+# Output / generated
+output/
+output.backup-*/
+backups/
+dump.rdb
+logs/
+
+# AI agent metadata
+*.rvf
+*.rvf.lock
+
+# Telemetry
+.telemetry/
+
+# Manual downloads
+manual_downloads/
+
+# Docs artifacts
+docs/superpowers/plans/
+docs/superpowers/specs/
+
+# Thumbnail cache
+upload-thumbnail-*.png
+data/tools/OmniVoice-Studio/

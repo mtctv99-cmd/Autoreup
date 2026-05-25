@@ -47,10 +47,8 @@ PIPELINE_STAGES: List[str] = [
     "stt",
     "translate",
     "tts",
-    "qc",
-    "video_clip",
-    "segment_render",
-    "merge",
+    "overlay_chunk",
+    "final_concat",
     "publish",
 ]
 

@@ -22,9 +22,6 @@ _CONFIG_DIR = _DATA_DIR / "config"
 _RUNTIME_SETTINGS_PATH = _CONFIG_DIR / "sever_settings.json"
 _DEFAULT_RUNTIME_SETTINGS: dict[str, Any] = {
     "workers": {
-        "SHARED_TIER_CONFIGS": [],
-        "TRANSLATE_TIER_CONFIGS": [],
-        "METADATA_TIER_CONFIGS": [],
         "BILIBILI_TIER_CONFIG": {
             "metadata": "guest",
             "download": "vip",
@@ -45,16 +42,66 @@ _DEFAULT_RENDER_PROFILE: dict[str, Any] = {
         "safe_margin_seconds": 0.1,
         "silence_threshold_db": -40,
     },
-    "font_size": 48,
-    "font_color": "#FFFFFF",
-    "outline_color": "#000000",
-    "outline_width": 2,
+    "subtitle": {
+        "font_family": "Arial",
+        "font_size": 48,
+        "font_color": "#FFFFFF",
+        "secondary_color": "#000000",
+        "outline_color": "#000000",
+        "back_color": "#80000000",
+        "outline_width": 2,
+        "shadow": 2,
+        "position": "bottom",
+        "alignment": "center",
+        "margin_v": 50,
+        "margin_l": 20,
+        "margin_r": 20,
+        "bold": True,
+        "italic": False,
+        "underline": False,
+        "strikeout": False,
+        "scale_x": 100,
+        "scale_y": 100,
+        "spacing": 0,
+        "angle": 0,
+        "border_style": 1,
+        "encoding": 1,
+    },
+    "encoder": {
+        "use_gpu": False,
+        "preset": "p4",
+        "crf": 26,
+        "audio_bitrate": "160k",
+        "fps": 30,
+    },
+    "background_audio": {
+        "enabled": True,
+        "volume": "-30dB",
+    },
     "output_scale": 480,
     "orientation": "horizontal",
     "zoom": 1.0,
     "flip": False,
-    "logo": {"enabled": False},
+    "background_blur": True,
+    "blur_regions": [],
+    "logo": {
+        "enabled": True,
+        "path": "data/assets/logo.png",
+        "scale": 0.4,
+        "opacity": 0.6,
+        "position": "top-right",
+        "margin_h": 20,
+        "margin_v": 20,
+    },
     "lip_sync": {"enabled": False},
+    "workflow": {"mode": "tts_dubbed"},
+    "final_speed": 1.0,
+    "render_engine": "legacy_concat",
+    "overlay": {
+        "max_atempo": 1.15,
+        "min_gap_keep_ms": 200,
+        "mute_original_in_speech": True,
+    },
 }
 
 
@@ -89,8 +136,6 @@ class ConfigPolicy:
         if self.rollback_evidence is None:
             object.__setattr__(self, "rollback_evidence", self.rollback_expectation)
 
-
-_runtime_settings_activation_record: ConfigActivationRecord | None = None
 
 
 _CONFIG_POLICIES: dict[ConfigClass, ConfigPolicy] = {
@@ -182,20 +227,7 @@ def _load_env_settings() -> dict[str, Any]:
 
 
 def get_runtime_settings_activation_record() -> ConfigActivationRecord | None:
-    return _runtime_settings_activation_record
-
-
-def _runtime_settings_sources(file_settings: dict[str, Any], env_settings: dict[str, Any]) -> tuple[str, ...]:
-    sources = ["defaults"]
-    if file_settings:
-        sources.append("file")
-    if env_settings:
-        sources.append("env")
-    return tuple(sources)
-
-
-def _runtime_settings_source_label(file_settings: dict[str, Any], env_settings: dict[str, Any]) -> str:
-    return "+".join(_runtime_settings_sources(file_settings, env_settings))
+    return None
 
 
 async def get_runtime_settings() -> dict[str, Any]:
@@ -209,32 +241,10 @@ async def get_runtime_settings() -> dict[str, Any]:
         if active_settings is not None:
             return _validate_settings_shape(active_settings, source="active")
 
-    settings = _deep_merge(
+    return _deep_merge(
         _deep_merge(_DEFAULT_RUNTIME_SETTINGS, file_settings),
         env_settings,
     )
-
-    from sever.config.activation import activate_config
-
-    global _runtime_settings_activation_record
-    _runtime_settings_activation_record = activate_config(
-        ConfigClass.BUSINESS_PROFILE,
-        settings,
-        source=_runtime_settings_source_label(file_settings, env_settings),
-        schema_version=1,
-        actor="runtime_settings",
-        reason="runtime_settings_activated",
-    )
-    logger.info(
-        "runtime settings activated",
-        extra={
-            "audit_event": "runtime_settings_activated",
-            "config_class": _runtime_settings_activation_record.config_class,
-            "activation_version": _runtime_settings_activation_record.version_id,
-            "sources": list(_runtime_settings_sources(file_settings, env_settings)),
-        },
-    )
-    return settings
 
 
 async def get_frontend_editable_settings() -> dict[str, Any]:
@@ -286,13 +296,104 @@ async def get_tts_voice_for_profile(profile_id: str) -> str:
     return "female_soft"
 
 
+def _normalize_render_profile_config(config: dict[str, Any]) -> dict[str, Any]:
+    normalized = dict(config)
+    video = config.get("video") if isinstance(config.get("video"), dict) else {}
+    for key in (
+        "output_scale",
+        "orientation",
+        "zoom",
+        "crop_w",
+        "crop_h",
+        "crop_x",
+        "crop_y",
+        "crop_offset_x",
+        "crop_offset_y",
+        "flip",
+        "background_blur",
+        "blur_regions",
+    ):
+        if key in video:
+            normalized[key] = video[key]
+    return normalized
+
+
+def _validate_render_profile(profile: dict[str, Any]) -> bool:
+    """Validate render profile structure.
+
+    Supports both OLD format (flat fields) and NEW format (nested configs).
+
+    Args:
+        profile: Profile dict to validate
+
+    Returns:
+        True if valid, False otherwise
+    """
+    # Check for required top-level fields
+    if not isinstance(profile, dict):
+        logger.warning("render_profile: invalid type, expected dict")
+        return False
+
+    # NEW format validation (nested configs)
+    has_new_format = (
+        isinstance(profile.get("sync"), dict) and
+        isinstance(profile.get("subtitle"), dict) and
+        isinstance(profile.get("encoder"), dict)
+    )
+
+    # OLD format validation (flat fields)
+    has_old_format = (
+        "font_size" in profile or
+        "font_color" in profile or
+        "output_scale" in profile
+    )
+
+    if not has_new_format and not has_old_format:
+        logger.warning("render_profile: missing required fields (neither NEW nor OLD format)")
+        return False
+
+    # Validate sync config if present
+    if isinstance(profile.get("sync"), dict):
+        sync = profile["sync"]
+        required_sync = ["pre_slow_ratio", "max_additional_speed", "min_additional_speed"]
+        for field in required_sync:
+            if field not in sync:
+                logger.warning("render_profile: missing sync.%s", field)
+                return False
+
+    # Validate subtitle config if present
+    if isinstance(profile.get("subtitle"), dict):
+        subtitle = profile["subtitle"]
+        required_subtitle = ["font_family", "font_size", "font_color"]
+        for field in required_subtitle:
+            if field not in subtitle:
+                logger.warning("render_profile: missing subtitle.%s", field)
+                return False
+
+    # Validate encoder config if present
+    if isinstance(profile.get("encoder"), dict):
+        encoder = profile["encoder"]
+        required_encoder = ["preset", "crf"]
+        for field in required_encoder:
+            if field not in encoder:
+                logger.warning("render_profile: missing encoder.%s", field)
+                return False
+
+    return True
+
+
 async def get_render_profile(profile_id: str = "0") -> dict[str, Any]:
     from sever.data.db import RenderProfilesDB
 
     profile = RenderProfilesDB.get(str(profile_id))
     if isinstance(profile, dict):
         config = profile.get("config") if isinstance(profile.get("config"), dict) else {}
-        return _deep_merge(_DEFAULT_RENDER_PROFILE, config)
+        normalized = _normalize_render_profile_config(config)
+        merged = _deep_merge(_DEFAULT_RENDER_PROFILE, normalized)
+        if not _validate_render_profile(merged):
+            logger.warning("render_profile: validation failed for profile_id=%s, using default", profile_id)
+            return copy.deepcopy(_DEFAULT_RENDER_PROFILE)
+        return merged
 
     settings = await get_runtime_settings()
     profiles = settings.get("render_profiles", {})
@@ -300,7 +401,12 @@ async def get_render_profile(profile_id: str = "0") -> dict[str, Any]:
         runtime_profile = profiles.get(str(profile_id))
         if isinstance(runtime_profile, dict):
             config = runtime_profile.get("config") if isinstance(runtime_profile.get("config"), dict) else runtime_profile
-            return _deep_merge(_DEFAULT_RENDER_PROFILE, config)
+            normalized = _normalize_render_profile_config(config)
+            merged = _deep_merge(_DEFAULT_RENDER_PROFILE, normalized)
+            if not _validate_render_profile(merged):
+                logger.warning("render_profile: validation failed for profile_id=%s, using default", profile_id)
+                return copy.deepcopy(_DEFAULT_RENDER_PROFILE)
+            return merged
 
     return copy.deepcopy(_DEFAULT_RENDER_PROFILE)
 

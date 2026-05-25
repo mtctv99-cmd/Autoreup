@@ -11,12 +11,14 @@ const PROVIDER_PRESETS = [
   { value: 'together', label: 'Together AI', provider_type: 'openai_compatible', url: 'https://api.together.xyz/v1', needsKey: true },
   { value: 'mistral', label: 'Mistral', provider_type: 'openai_compatible', url: 'https://api.mistral.ai/v1', needsKey: true },
   { value: 'ollama', label: 'Ollama (Local)', provider_type: 'ollama', url: 'http://localhost:11434', needsKey: false },
+  { value: 'copilot', label: 'Copilot Local', provider_type: 'copilot', url: 'http://localhost:8002/v1', needsKey: false },
   { value: 'custom', label: 'Custom (tự nhập URL)', provider_type: 'openai_compatible', url: '', needsKey: false },
 ] as const;
 
 const PROVIDER_TYPE_LABELS: Record<string, string> = {
   openai_compatible: 'OpenAI-Compatible',
   ollama: 'Ollama',
+  copilot: 'Copilot Local',
 };
 
 

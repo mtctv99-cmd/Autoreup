@@ -373,3 +373,104 @@ export function logLevelLabel(level?: string): string {
       return 'LOG';
   }
 }
+
+// ============================================
+// JOB DETAIL API
+// ============================================
+
+export type JobStageState = {
+  name: string;
+  state: string;
+  scope: 'job' | 'chunk' | 'segment';
+  chunk_index?: number;
+  segment_index?: number;
+};
+
+export type JobDetailResponse = {
+  job_id: string;
+  status: string;
+  source_url: string;
+  title?: string;
+  created_at?: string;
+  updated_at?: string;
+  output_dir?: string;
+  video_path?: string;
+  final_video_path?: string;
+  render_profile_id?: string;
+  voice_id?: string;
+  target_channels?: string[];
+  num_chunks?: string;
+  remove_vocals?: string;
+  stages?: Record<string, string>;
+  pipeline_meta?: {
+    stages: JobStageState[];
+  };
+};
+
+export type AuditRecord = {
+  timestamp: string;
+  job_id: string;
+  stage: string;
+  status: string;
+  actor: string;
+  decision?: string;
+  message?: string;
+  error?: string;
+};
+
+export async function getJobDetail(jobId: string): Promise<JobDetailResponse> {
+  return apiRequest<JobDetailResponse>(`/api/v2/jobs/${encodeURIComponent(jobId)}`);
+}
+
+export async function getJobAudit(jobId: string): Promise<AuditRecord[]> {
+  const response = await apiRequest<{ audit?: AuditRecord[] } | AuditRecord[]>(
+    `/api/v2/jobs/${encodeURIComponent(jobId)}/audit`
+  );
+  if (Array.isArray(response)) return response;
+  return (response as { audit?: AuditRecord[] }).audit ?? [];
+}
+
+export async function retryJobStage(jobId: string, stage: string, itemId: string, chunkIndex?: number, segmentIndex?: number, reason?: string): Promise<unknown> {
+  return apiRequest(`/api/v2/jobs/${encodeURIComponent(jobId)}/retry`, {
+    method: 'POST',
+    body: { stage, item_id: itemId, chunk_index: chunkIndex, segment_index: segmentIndex, reason },
+  });
+}
+
+export async function cancelJob(jobId: string): Promise<unknown> {
+  return apiRequest(`/api/v2/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST',
+  });
+}
+
+export async function deleteJob(jobId: string): Promise<unknown> {
+  return apiRequest(`/api/v2/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function updateJob(jobId: string, updates: Record<string, unknown>): Promise<JobDetailResponse> {
+  return apiRequest<JobDetailResponse>(`/api/v2/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'PATCH',
+    body: updates,
+  });
+}
+
+export async function getJobLogsForJob(jobId: string, limit = 100): Promise<LogEntry[]> {
+  return getLogs({ job_id: jobId, limit });
+}
+
+export async function getSystemStatus(): Promise<Record<string, unknown>> {
+  return apiRequest<Record<string, unknown>>('/api/v2/system/status');
+}
+
+export async function getSettingsHistory(limit = 20): Promise<Record<string, unknown>> {
+  return apiRequest<Record<string, unknown>>(`/api/v2/settings/history?limit=${limit}`);
+}
+
+export async function rollbackSettings(targetVersionId?: string): Promise<Record<string, unknown>> {
+  return apiRequest<Record<string, unknown>>('/api/v2/settings/rollback', {
+    method: 'POST',
+    body: targetVersionId ? { target_version_id: targetVersionId } : {},
+  });
+}

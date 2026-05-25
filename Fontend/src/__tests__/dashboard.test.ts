@@ -18,6 +18,7 @@ describe('Dashboard create job payload', () => {
           target_channels: ['yt-main', 'tt-main'],
           upload_immediately: true,
           series_title_reuse: true,
+          remove_vocals: true,
         },
         'https://example.com/a',
         'fast-cpu'
@@ -30,6 +31,36 @@ describe('Dashboard create job payload', () => {
       target_channels: ['yt-main', 'tt-main'],
       upload_immediately: true,
       series_title_reuse: true,
+      remove_vocals: true,
+    });
+  });
+
+  it('keeps Bilibili episode jobs on the direct video path with the Shorts profile', () => {
+    const url = 'https://www.bilibili.com/video/BV1nN4y1U7k4/?spm_id_from=333.788.videopod.episodes&p=2';
+
+    expect(
+      createJobPayload(
+        {
+          url,
+          download_type: 'video',
+          render_profile_id: 'shorts',
+          voice_id: 'auto',
+          target_channels: [],
+          upload_immediately: false,
+          series_title_reuse: false,
+          remove_vocals: false,
+        },
+        url,
+        'shorts'
+      )
+    ).toEqual({
+      source_url: url,
+      download_type: 'video',
+      render_profile_id: 'shorts',
+      target_channels: [],
+      upload_immediately: false,
+      series_title_reuse: false,
+      remove_vocals: false,
     });
   });
 });

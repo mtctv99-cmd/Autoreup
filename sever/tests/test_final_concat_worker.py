@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from sever.core.blackboard import BlackboardClient
+from sever.core.keys import chunk_key, job_key
+from sever.tests.test_blackboard import _FakeRedis
+from sever.workers.final_concat_worker import FinalConcatOutput, FinalConcatWorker
+
+
+def _worker(redis: _FakeRedis) -> FinalConcatWorker:
+    worker = FinalConcatWorker.__new__(FinalConcatWorker)
+    worker._blackboard = BlackboardClient(redis)
+    worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
+    worker._inflight = type("Inflight", (), {"claim": AsyncMock(return_value=True), "release": AsyncMock()})()
+    worker._metrics = type("Metrics", (), {"record_stage_duration": AsyncMock(), "record_stage_error": AsyncMock()})()
+    worker._heartbeat = AsyncMock()
+    worker._event_emitter = None
+    worker.stage = "final_concat"
+    worker.queue_name = "queue:final_concat"
+    worker.worker_id = "final-concat-test"
+    worker._inflight_ttl = 60
+    return worker
+
+
+@pytest.mark.asyncio
+async def test_final_concat_loads_overlay_chunks_in_order(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    chunk0 = tmp_path / "chunk0.mp4"
+    chunk1 = tmp_path / "chunk1.mp4"
+    chunk0.write_bytes(b"video")
+    chunk1.write_bytes(b"video")
+    await redis.hset(job_key("job-1"), mapping={"num_chunks": "2", "output_dir": str(tmp_path), "title": "A/B"})
+    await redis.hset(chunk_key("job-1", 0), mapping={"overlay_chunk_path": str(chunk0)})
+    await redis.hset(chunk_key("job-1", 1), mapping={"overlay_chunk_path": str(chunk1)})
+
+    stage_input = await _worker(redis).load_input({"job_id": "job-1", "item_id": "job-1"})
+
+    assert stage_input.chunk_paths == [str(chunk0), str(chunk1)]
+    assert stage_input.output_path == str(tmp_path / "A B.mp4")
+
+
+@pytest.mark.asyncio
+async def test_final_concat_persists_final_and_emits_publish() -> None:
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await worker.persist_done(FinalConcatOutput("job-1", "/tmp/final.mp4"))
+    await worker.emit_next(FinalConcatOutput("job-1", "/tmp/final.mp4"))
+
+    job = await redis.hgetall(job_key("job-1"))
+    assert job[b"final_video_path"] == b"/tmp/final.mp4"
+    worker._queue_consumer.enqueue.assert_awaited_once_with(
+        "queue:publish",
+        {"job_id": "job-1", "item_id": "job-1"},
+    )

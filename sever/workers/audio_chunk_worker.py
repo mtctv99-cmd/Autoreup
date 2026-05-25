@@ -20,6 +20,7 @@ class AudioChunkInput:
     video_path: Optional[str]
     vocals_path: Optional[str]
     output_dir: str
+    background_video_path: Optional[str] = None
 
 @dataclass
 class AudioChunkOutput:
@@ -27,6 +28,7 @@ class AudioChunkOutput:
     num_chunks: int
     chunk_paths: list[str]
     split_points: list[float]
+    video_chunk_paths: list[str]
 
 class AudioChunkWorker(StageWorkerBase):
     """Worker tách audio thành chunks."""
@@ -45,18 +47,14 @@ class AudioChunkWorker(StageWorkerBase):
         if not job_id:
             raise ValueError(f"Missing job_id in queue item: {item}")
 
-        # Worker handles Redis read (allowed responsibility)
-        raw_job = await self._blackboard._redis.hgetall(f"job:{job_id}")
-        job_data = {
-            (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
-            for k, v in raw_job.items()
-        }
+        job_data = await self._blackboard.get_job_fields(job_id)
 
         return AudioChunkInput(
             job_id=job_id,
             video_path=job_data.get("video_path") or None,
             vocals_path=job_data.get("vocals_path") or None,
             output_dir=job_data.get("output_dir", ""),
+            background_video_path=job_data.get("background_video_path") or None,
         )
 
     async def validate_preconditions(self, stage_input: AudioChunkInput) -> None:
@@ -73,6 +71,7 @@ class AudioChunkWorker(StageWorkerBase):
             num_chunks=result.num_chunks,
             chunk_paths=result.chunk_paths,
             split_points=result.split_points,
+            video_chunk_paths=result.video_chunk_paths,
         )
 
     async def persist_done(self, output: AudioChunkOutput) -> None:
@@ -84,7 +83,8 @@ class AudioChunkWorker(StageWorkerBase):
             job_id=output.job_id,
             num_chunks=output.num_chunks,
             chunk_paths=output.chunk_paths,
-            split_points=output.split_points
+            split_points=output.split_points,
+            video_chunk_paths=output.video_chunk_paths,
         )
 
     async def persist_failed(self, error: Exception) -> None:

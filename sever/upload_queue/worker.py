@@ -18,7 +18,7 @@ from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus
 from sever.core.keys import browser_controller_commands_key, browser_profile_key
 from sever.core.worker_runtime import WorkerRuntimeBase
-from sever.services.browser_profile_sessions import browser_profile_devtools_port
+from sever.services.browser_profile_sessions import browser_profile_devtools_port, tiktok_browser_profile_has_session
 from sever.telemetry.client import track
 from sever.upload_queue.facebook_uploader import FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
@@ -80,11 +80,23 @@ async def default_upload_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "platform": platform, "error": f"Unsupported platform: {platform}"}
     profile_path = str(manifest.get("profile_path") or "")
     devtools_port = None
+    if platform == "tiktok":
+        browser_profile_id = str(manifest.get("browser_profile_id") or "").strip()
+        if not browser_profile_id:
+            browser_profile_id = Path(profile_path).name if profile_path else ""
+        devtools_port = browser_profile_devtools_port(browser_profile_id) if browser_profile_id else None
+        if not tiktok_browser_profile_has_session(profile_path, devtools_port=devtools_port):
+            return {
+                "ok": False,
+                "platform": "tiktok",
+                "error": f"TikTok browser profile is not upload-ready: {browser_profile_id or profile_path}",
+            }
     if platform == "facebook":
         parent_id = _resolve_facebook_parent_id(manifest)
         if parent_id:
             profile_path = _resolve_facebook_profile_path(parent_id)
             devtools_port = browser_profile_devtools_port(parent_id)
+        logger.info("upload_queue: facebook uploader profile_path=%s devtools_port=%s parent_id=%s", profile_path, devtools_port, parent_id)
         uploader = uploader_class(profile_path, logger, devtools_port=devtools_port)
     else:
         uploader = uploader_class(profile_path, logger)
@@ -180,14 +192,15 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return False
         if datetime.now(tz=timezone.utc) - started_at < timedelta(seconds=STALE_UPLOADING_TIMEOUT_SECONDS):
             return False
-        failed_dir = self._move_entry(entry_dir, "failed")
-        if failed_dir is None:
+        manifest["last_error"] = "stale uploading recovered, requeued to pending"
+        manifest.pop("uploading_started_at", None)
+        (entry_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending_dir = self._move_entry(entry_dir, "pending")
+        if pending_dir is None:
             return False
-        manifest = self._resolve_entry_manifest_video_path(failed_dir, self._read_manifest(failed_dir))
-        manifest["status"] = "failed"
-        manifest["last_error"] = "stale uploading recovered"
-        manifest["failed_at"] = datetime.now(tz=timezone.utc).isoformat()
-        (failed_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
+        manifest["status"] = "pending"
+        (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return True
 
     def _has_unready_earlier_manifest(
@@ -240,7 +253,6 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 result = {"ok": False, "platform": manifest.get("platform"), "error": "Browser profile is busy"}
             else:
                 try:
-                    # For Facebook: ensure login browser is running (after reservation)
                     if profile_id and str(manifest.get("platform") or "").lower() == "facebook":
                         parent_id = _resolve_facebook_parent_id(manifest)
                         if parent_id:
@@ -266,31 +278,33 @@ class UploadQueueWorker(WorkerRuntimeBase):
             result = {"ok": False, "platform": manifest.get("platform"), "error": str(exc)}
 
         success = _result_is_success(result)
-        target_status = "done" if success else "failed"
-        final_dir = self._move_entry(uploading_dir, target_status)
-        if final_dir is None:
-            logger.info("upload queue entry disappeared during processing: %s", uploading_dir)
-            return False
-        self._write_result(final_dir, result)
-        await self._set_job_upload_state(manifest, target_status, result)
         if success:
+            final_dir = self._move_entry(uploading_dir, "done")
+            if final_dir is None:
+                logger.info("upload queue entry disappeared during processing: %s", uploading_dir)
+                return False
+            self._write_result(final_dir, result)
+            await self._set_job_upload_state(manifest, "done", result)
             self._cleanup_after_upload(manifest)
-
-        # Track upload.succeeded or upload.failed
-        if success:
             await track("upload.succeeded", {
                 "job_id": str(manifest.get("job_id") or ""),
                 "platform": str(manifest.get("platform") or ""),
                 "channel_id": str(manifest.get("channel_id") or ""),
             })
-        else:
-            await track("upload.failed", {
-                "job_id": str(manifest.get("job_id") or ""),
-                "platform": str(manifest.get("platform") or ""),
-                "channel_id": str(manifest.get("channel_id") or ""),
-                "error_message": str(result.get("error") or result.get("message") or "Upload failed")[:500],
-            })
+            return True
 
+        final_dir = self._move_entry(uploading_dir, "failed")
+        if final_dir is None:
+            logger.info("upload queue entry disappeared during processing: %s", uploading_dir)
+            return False
+        self._write_result(final_dir, result)
+        await self._set_job_upload_state(manifest, "failed", result)
+        await track("upload.failed", {
+            "job_id": str(manifest.get("job_id") or ""),
+            "platform": str(manifest.get("platform") or ""),
+            "channel_id": str(manifest.get("channel_id") or ""),
+            "error_message": str(result.get("error") or result.get("message") or "Upload failed")[:500],
+        })
         return True
 
     def _move_entry(self, source_dir: Path, target_status: str) -> Path | None:
@@ -460,6 +474,16 @@ class UploadQueueWorker(WorkerRuntimeBase):
         )
         return True
 
+    async def _close_browser_profile_for_local_upload(self, profile_id: str) -> None:
+        await self._redis.rpush(
+            browser_controller_commands_key(),
+            json.dumps({
+                "action": "close",
+                "profile_id": profile_id,
+                "requested_by": "upload_queue",
+            }, ensure_ascii=False),
+        )
+
     async def _close_browser_profile(self, profile_id: str) -> None:
         # Keep browser alive — only release reservation, don't close.
         # Browser stays running so Facebook session persists across uploads.
@@ -545,13 +569,22 @@ def _decode_redis_value(value: Any) -> str:
     return value.decode() if isinstance(value, bytes) else str(value or "")
 
 
+VIDEO_FILE_SUFFIXES = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"}
+
+
+def _is_video_file(path: Path) -> bool:
+    return path.is_file() and path.suffix.lower() in VIDEO_FILE_SUFFIXES
+
+
 def _entry_video_path(entry_dir: Path, manifest: dict[str, Any]) -> Path | None:
     original_path = Path(str(manifest.get("video_path") or ""))
     if original_path.name:
         candidate = entry_dir / original_path.name
-        if candidate.exists():
+        if _is_video_file(candidate):
             return candidate
-    candidates = sorted(path for path in entry_dir.iterdir() if path.is_file() and path.name != "manifest.json")
+        if _is_video_file(original_path):
+            return original_path
+    candidates = sorted(path for path in entry_dir.iterdir() if _is_video_file(path))
     return candidates[0] if candidates else None
 
 

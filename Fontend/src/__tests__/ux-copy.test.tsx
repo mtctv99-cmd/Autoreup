@@ -10,6 +10,7 @@ class ResizeObserverMock {
 
 globalThis.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
 
+import { AppLayout } from '../components/layout/AppLayout';
 import { Sidebar } from '../components/layout/Sidebar';
 import { DashboardPage } from '../pages/DashboardPage';
 import { PlaylistsPage } from '../pages/PlaylistsPage';
@@ -21,6 +22,7 @@ import { SettingsPage } from '../pages/SettingsPage';
 import App from '../App';
 import { apiRequest } from '../lib/api';
 import { QueryProvider } from '../lib/query';
+import { createEmptyRenderProfile } from '../lib/renderStudio';
 
 vi.mock('../lib/api', async () => {
   const actual = await vi.importActual<typeof import('../lib/api')>('../lib/api');
@@ -82,6 +84,16 @@ describe('approved UX cleanup copy', () => {
     expect(screen.queryByRole('button', { name: /restart/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /stop/i })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Antigravity' })).toBeNull();
+  });
+
+  it('keeps the mobile sidebar open after tapping the menu button', async () => {
+    renderWithRouter(<AppLayout />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Primary navigation').className).not.toContain('-translate-x-full');
+    });
   });
 
   it('shows dashboard readiness and blocks job creation until a render profile exists', async () => {
@@ -266,6 +278,87 @@ describe('approved UX cleanup copy', () => {
     expect(screen.getByRole('button', { name: /add playlist source/i })).toBeTruthy();
   });
 
+  it('submits new playlist links with the selected render profile id', async () => {
+    mockedApiRequest.mockImplementation(async (path, options) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) return { profiles: [{ id: 'shorts', name: 'Shorts' }] };
+      if (url.includes('/api/profiles/browser')) return { upload_profiles: [{ id: 'upload-main', name: 'Upload Main' }] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      if (url === '/api/v2/playlists' && options?.method === 'POST') return { id: 'bili-video-1' };
+      if (url === '/api/v2/playlists') return { playlists: [] };
+      return {};
+    });
+
+    renderWithRouter(<PlaylistsPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /add playlist source/i }));
+    fireEvent.change(screen.getByPlaceholderText('https://space.bilibili.com/.../seriesdetail?sid=...'), {
+      target: { value: 'https://www.bilibili.com/video/BV1s1421o7a1/' },
+    });
+    fireEvent.submit(screen.getByRole('button', { name: /thêm playlist/i }).closest('form')!);
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/api/v2/playlists',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.objectContaining({
+            profile_id: 'shorts',
+            target_channels: ['upload-main'],
+          }),
+        })
+      );
+    });
+  });
+
+  it('normalizes playlist counts and shows pipeline stage status', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) return { profiles: [{ id: 'shorts', name: 'Shorts' }] };
+      if (url.includes('/api/profiles/browser')) return { upload_profiles: [] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      if (url === '/api/v2/playlists') {
+        return {
+          playlists: [
+            {
+              id: 'bili-series-1',
+              url: 'https://www.bilibili.com/video/BV123',
+              active: true,
+              video_count: '688',
+              pending_count: '344',
+              last_scan: '2026-05-01T14:26:00.000000+00:00',
+            },
+          ],
+        };
+      }
+      if (url.includes('/api/v2/playlists/bili-series-1/videos')) {
+        return {
+          videos: [
+            {
+              id: 'video-1',
+              title: 'Episode 1',
+              status: 'running',
+              download_state: 'retry_scheduled',
+              audio_chunk_state: 'pending',
+              stt_state: 'pending',
+              created_at: '2026-05-01T10:54:48.000000+00:00',
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    renderWithRouter(<PlaylistsPage />);
+
+    await waitFor(() => expect(screen.getByText('688')).toBeTruthy());
+    expect(screen.getByText('344')).toBeTruthy();
+    expect(screen.queryByText('0688')).toBeNull();
+    expect(screen.queryByText('0344')).toBeNull();
+    await waitFor(() => expect(screen.getByText('download: retry_scheduled')).toBeTruthy());
+    expect(mockedApiRequest).toHaveBeenCalledWith('/api/v2/playlists/bili-series-1/videos?limit=1000');
+  });
+
   it('shows render profile presets when render studio is empty', async () => {
     renderWithRouter(<RenderStudioListPage />);
 
@@ -321,8 +414,145 @@ describe('approved UX cleanup copy', () => {
 
     renderWithRouter(<RenderStudioEditorPage profileId="shorts" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /audio/i }));
+    await waitFor(() => expect(screen.getByText('Audio & Sync')).toBeTruthy());
     expect(await screen.findByRole('option', { name: 'Hoài My (vi-VN)' })).toHaveProperty('value', 'vi-VN-HoaiMyNeural');
+  });
+
+  it('shows render profile editor as split settings and preview workspace', async () => {
+    const profile = { ...createEmptyRenderProfile(), id: 'split-main', name: 'Split Main' };
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) return { profiles: [profile] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      return {};
+    });
+
+    renderWithRouter(<RenderStudioEditorPage profileId="split-main" />);
+
+    await waitFor(() => expect(screen.getByText('Settings')).toBeTruthy());
+    expect(screen.getByText('Live Preview')).toBeTruthy();
+    expect(screen.getByText('Output & Crop')).toBeTruthy();
+    expect(screen.getByText('Blur zones')).toBeTruthy();
+    expect(screen.getByText('Applied settings')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Visual' })).toBeNull();
+  });
+
+  it('labels crop preview as post-crop output for overlays', async () => {
+    const profile = createEmptyRenderProfile();
+    profile.video.crop_w = 720;
+    profile.video.crop_h = 1280;
+    profile.video.crop_x = 120;
+    profile.video.crop_y = 40;
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) return { profiles: [{ id: 'crop-main', name: 'Crop Main', enabled: true, config: profile }] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      return {};
+    });
+
+    renderWithRouter(<RenderStudioEditorPage profileId="crop-main" />);
+
+    await waitFor(() => expect(screen.getByText('Crop preview: 720×1280 @ 120,40')).toBeTruthy());
+    expect(screen.getByText('Overlays use post-crop output scale')).toBeTruthy();
+  });
+
+  it('offers an edit crop mode with draggable crop handles', async () => {
+    const profile = createEmptyRenderProfile();
+    profile.video.crop_w = 720;
+    profile.video.crop_h = 1280;
+    profile.video.crop_x = 120;
+    profile.video.crop_y = 40;
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) return { profiles: [{ id: 'crop-main', name: 'Crop Main', enabled: true, config: profile }] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      return {};
+    });
+
+    renderWithRouter(<RenderStudioEditorPage profileId="crop-main" />);
+
+    await waitFor(() => expect(screen.getByText('Crop preview: 720×1280 @ 120,40')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit crop' }));
+
+    expect(screen.getByText('Crop edit mode')).toBeTruthy();
+    expect(screen.getByLabelText('Drag crop box')).toBeTruthy();
+    expect(screen.getByLabelText('Resize crop top left')).toBeTruthy();
+    expect(screen.getByLabelText('Resize crop top right')).toBeTruthy();
+    expect(screen.getByLabelText('Resize crop bottom left')).toBeTruthy();
+    expect(screen.getByLabelText('Resize crop bottom right')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Review output' })).toBeTruthy();
+  });
+
+  it('maps manual overlays through post-output coordinates', async () => {
+    const profile = createEmptyRenderProfile();
+    profile.video.crop_w = 720;
+    profile.video.crop_h = 1280;
+    profile.video.crop_x = 120;
+    profile.video.crop_y = 40;
+    profile.logo.enabled = true;
+    profile.logo.position = 'manual';
+    profile.logo.x = 640;
+    profile.logo.y = 360;
+    profile.subtitle.position = 'manual';
+    profile.subtitle.x = 640;
+    profile.subtitle.y = 360;
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) return { profiles: [{ id: 'crop-main', name: 'Crop Main', enabled: true, config: profile }] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      return {};
+    });
+
+    renderWithRouter(<RenderStudioEditorPage profileId="crop-main" />);
+
+    await waitFor(() => expect(screen.getByText('Crop preview: 720×1280 @ 120,40')).toBeTruthy());
+    expect(screen.getAllByText('Logo')[1].parentElement?.style.left).toBe('50%');
+    expect(screen.getByText('Đây là dòng phụ đề mẫu — kiểm tra độ dài và độ tương phản trên nền video.').style.left).toBe('50%');
+  });
+
+  it('offers a shortfilm subtitle outline preset', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) {
+        return { profiles: [{ id: 'shorts', name: 'Shorts', enabled: true, config: createEmptyRenderProfile() }] };
+      }
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      return {};
+    });
+
+    renderWithRouter(<RenderStudioEditorPage profileId="shorts" />);
+
+    await waitFor(() => expect(screen.getByText('Subtitle')).toBeTruthy());
+    expect(screen.getByText('Shortfilm bold outline')).toBeTruthy();
+    fireEvent.click(screen.getByText('Shortfilm bold outline'));
+    expect(screen.getByDisplayValue('56')).toBeTruthy();
+    expect(screen.getByDisplayValue('5')).toBeTruthy();
+  });
+
+  it('defaults new render profiles to the TTS dubbed workflow', () => {
+    expect(createEmptyRenderProfile().workflow.mode).toBe('tts_dubbed');
+  });
+
+  it('explains subtitle-only render workflow and disables TTS controls', async () => {
+    const profile = createEmptyRenderProfile();
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/render-profiles')) return { profiles: [{ id: 'subtitle-only', name: 'Subtitle Only', enabled: true, config: profile }] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      return {};
+    });
+
+    renderWithRouter(<RenderStudioEditorPage profileId="subtitle-only" />);
+
+    await waitFor(() => expect(screen.getByText('Audio & Sync')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Workflow'), { target: { value: 'subtitle_only' } });
+
+    expect(screen.getByText('Workflow Chỉ phụ đề sẽ bỏ qua TTS/QC, giữ âm thanh gốc của clip và chỉ burn phụ đề dịch vào video.')).toBeTruthy();
+    expect(screen.getByLabelText('TTS Engine')).toHaveProperty('disabled', true);
+    expect(screen.getByLabelText('Default Voice')).toHaveProperty('disabled', true);
+    expect(screen.getByLabelText('Rate')).toHaveProperty('disabled', true);
+    expect(screen.getByLabelText('Volume')).toHaveProperty('disabled', true);
   });
 
   it('saves existing render profiles through the active settings API contract', async () => {
@@ -372,7 +602,43 @@ describe('approved UX cleanup copy', () => {
     expect(screen.getByText('Không có upload task phù hợp filter hiện tại.')).toBeTruthy();
   });
 
-  it('creates a browser identity without requiring a name', async () => {
+  it('deletes upload queue videos from the execution list', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mockedApiRequest.mockImplementation(async (path, options) => {
+      const url = String(path);
+      if (url.includes('/api/upload-queue/entries')) {
+        return {
+          entries: [
+            {
+              job_id: 'job-1',
+              channel_id: 'yt-main',
+              channel_name: 'YT Main',
+              queue_status: 'failed',
+              title: 'Queued video',
+            },
+          ],
+        };
+      }
+      if (url.includes('/api/upload-queue/stats')) return { totals: { pending: 0, uploading: 0, done: 0, failed: 1 } };
+      if (url.includes('/api/v2/jobs')) return { items: [] };
+      if (url.includes('/api/profiles/browser')) return { upload_profiles: [] };
+      if (url.includes('/api/upload-queue/delete/yt-main/job-1') && options?.method === 'DELETE') return {};
+      return {};
+    });
+
+    renderWithRouter(<UploadQueuePage />);
+
+    await waitFor(() => expect(screen.getByText('Queued video')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /delete upload video/i }));
+
+    await waitFor(() => {
+      expect(mockedApiRequest).toHaveBeenCalledWith('/api/upload-queue/delete/yt-main/job-1', { method: 'DELETE' });
+    });
+    expect(confirmSpy).toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it('creates a browser identity without requiring a name or system type', async () => {
     mockedApiRequest.mockImplementation(async (path, options) => {
       const url = String(path);
       if (url.includes('/api/profiles/browser') && options?.method === 'POST') {
@@ -388,6 +654,7 @@ describe('approved UX cleanup copy', () => {
     renderWithRouter(<BrowserIdentitiesPage />, '/browser-identities');
 
     await waitFor(() => expect(screen.getByText('New Browser Identity')).toBeTruthy());
+    expect(screen.queryByLabelText('Type')).not.toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Create Identity/i }));
 
     await waitFor(() => {
@@ -403,6 +670,37 @@ describe('approved UX cleanup copy', () => {
       );
     });
     expect(screen.queryByLabelText('Name')).not.toBeTruthy();
+  });
+
+  it('shows upload profiles in separate platform cards and hides system profiles', async () => {
+    mockedApiRequest.mockImplementation(async (path) => {
+      const url = String(path);
+      if (url.includes('/api/profiles/browser')) {
+        return {
+          upload_profiles: [
+            { id: 'yt-main', name: 'YT Main', platform: 'youtube', type: 'upload', health: 'healthy' },
+            { id: 'tt-main', name: 'TT Main', platform: 'tiktok', type: 'upload', health: 'healthy' },
+          ],
+          system_profiles: [
+            { id: 'system-main', name: 'System Main', platform: 'youtube', type: 'system', cookies_valid: true },
+          ],
+        };
+      }
+      if (url.includes('/api/v2/workers')) return { workers: [] };
+      if (url.includes('/api/render-profiles')) return { profiles: [] };
+      if (url.includes('/api/profiles/voices')) return { voices: [] };
+      return {};
+    });
+
+    renderWithRouter(<BrowserIdentitiesPage />, '/browser-identities');
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'YouTube' })).toBeTruthy());
+    expect(screen.getByRole('heading', { name: 'TikTok' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /YT Main/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /TT Main/i })).toBeTruthy();
+    expect(screen.queryByText('System Profiles')).not.toBeTruthy();
+    expect(screen.queryByText('System Main')).not.toBeTruthy();
+    expect(screen.queryByText('System')).not.toBeTruthy();
   });
 
   it('creates a TikTok browser identity without requiring sessionid', async () => {
@@ -500,11 +798,14 @@ describe('approved UX cleanup copy', () => {
     expect(screen.getByText('Channel A')).toBeTruthy();
   });
 
-  it('renames Redis logs to runtime logs and explains empty filters', async () => {
+  it('shows analytics page with metrics from backend', async () => {
     renderWithRouter(<LogsPage />);
 
-    expect(screen.getByText('Runtime Logs')).toBeTruthy();
-    await waitFor(() => expect(screen.getByText('Chưa có log phù hợp filter này.')).toBeTruthy());
+    expect(screen.getByText('Analytics')).toBeTruthy();
+    expect(screen.getByText('Total Jobs')).toBeTruthy();
+    expect(screen.getByText('Completed')).toBeTruthy();
+    expect(screen.getByText('Running')).toBeTruthy();
+    expect(screen.getByText('Failed')).toBeTruthy();
   });
 
   it('separates Facebook account identities from Facebook page upload targets in Browser Identities', async () => {
@@ -541,10 +842,11 @@ describe('approved UX cleanup copy', () => {
 
     renderWithRouter(<BrowserIdentitiesPage />, '/browser-identities');
 
-    await waitFor(() => expect(screen.getByText('Facebook Accounts')).toBeTruthy());
-    expect(screen.getByText('Login identity, not an upload target')).toBeTruthy();
-    expect(screen.getByText('Facebook Pages')).toBeTruthy();
-    expect(screen.getByText('Upload targets')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Facebook' })).toBeTruthy());
+    expect(screen.getByText('Accounts đăng nhập và Page upload targets')).toBeTruthy();
+    expect(screen.getByText('facebook • login')).toBeTruthy();
+    expect(screen.getByText('facebook • page upload')).toBeTruthy();
+    expect(screen.getByText('login identity')).toBeTruthy();
     expect(screen.getByRole('button', { name: /FB Login Account/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /News Page/i })).toBeTruthy();
   });

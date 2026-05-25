@@ -6,7 +6,9 @@ import json
 from datetime import datetime, timezone
 
 import pytest
+import redis.asyncio as aioredis
 
+from sever.core.event_emitter import EventEmitter
 from sever.core.events import AuditTrailRecord, PipelineEvent
 
 
@@ -70,9 +72,9 @@ class TestPipelineEvent:
     def test_round_trip_none_fields(self) -> None:
         original = PipelineEvent(
             job_id="job-4",
-            stage="merge",
+            stage="overlay_chunk",
             status="done",
-            actor="merge_worker",
+            actor="overlay_chunk_worker",
             ts="2024-06-15T12:30:00+00:00",
         )
         restored = PipelineEvent.from_dict(original.to_dict())
@@ -81,6 +83,35 @@ class TestPipelineEvent:
         assert restored.error_code is None
         assert restored.error_message is None
         assert restored.retry_count == 0
+
+
+class FakeStreamRedis:
+    def __init__(self) -> None:
+        self.created_groups: list[tuple[str, str, str, bool]] = []
+        self.reads = 0
+
+    async def xreadgroup(self, group: str, consumer: str, streams: dict[str, str], count: int = 10):
+        self.reads += 1
+        if self.reads == 1:
+            raise aioredis.ResponseError(
+                "NOGROUP No such key 'events:pipeline' or consumer group 'observer-group' in XREADGROUP with GROUP option"
+            )
+        return []
+
+    async def xgroup_create(self, stream: str, group: str, id: str = "0", mkstream: bool = False) -> None:
+        self.created_groups.append((stream, group, id, mkstream))
+
+
+@pytest.mark.asyncio
+async def test_event_consume_recreates_missing_consumer_group() -> None:
+    redis = FakeStreamRedis()
+    emitter = EventEmitter(redis)  # type: ignore[arg-type]
+
+    events = await emitter.consume("observer-group", "observer-1")
+
+    assert events == []
+    assert redis.created_groups == [("events:pipeline", "observer-group", "0", True)]
+    assert redis.reads == 2
 
 
 class TestAuditTrailRecord:

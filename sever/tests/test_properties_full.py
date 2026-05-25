@@ -17,7 +17,6 @@ from hypothesis import strategies as st
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus, StageState, WorkerRuntimeStatus
 from sever.core.events import AuditTrailRecord, PipelineEvent
-from sever.core.legacy_mapper import LEGACY_STATE_MAP, map_legacy_state
 from sever.core.transitions import (
     InvalidTransitionError,
     validate_job_transition,
@@ -35,7 +34,7 @@ worker_status_strategy = st.sampled_from(list(WorkerRuntimeStatus))
 
 stage_name_strategy = st.sampled_from([
     "job_init", "metadata", "download", "audio_chunk", "stt",
-    "translate", "tts", "qc", "video_clip", "segment_render", "merge", "publish"
+    "translate", "tts", "video_clip", "segment_render", "merge", "publish"
 ])
 
 job_id_strategy = st.text(min_size=1, max_size=50, alphabet=st.characters(
@@ -378,7 +377,6 @@ def test_property_12_audit_trail_completeness(
         "startup_resume",
         "translate_worker",
         "tts_worker",
-        "qc_worker",
     ]
     assert record.ts is not None
     
@@ -389,35 +387,7 @@ def test_property_12_audit_trail_completeness(
 
 
 # ============================================================================
-# Property 15: Legacy State Compatibility Mapping
-# ============================================================================
 
-# Feature: sever-v2-rewrite, Property 15: Legacy State Compatibility Mapping
-@settings(max_examples=100)
-@given(
-    legacy_value=st.sampled_from(list(LEGACY_STATE_MAP.keys())),
-)
-def test_property_15_legacy_mapper_correctness(
-    legacy_value: str,
-) -> None:
-    """Property 15: Legacy state values must map correctly to new enums.
-    
-    Validates: Requirements 12.1, 12.2, 12.4
-    
-    The compatibility mapper SHALL return the correct new enum value
-    and log a warning.
-    """
-    expected_mapping = LEGACY_STATE_MAP[legacy_value]
-    
-    # Map legacy value
-    result = map_legacy_state(legacy_value, context="test")
-    
-    # Assert correct mapping
-    if expected_mapping is None:
-        # Field-specific mappings (STT_DONE, VIDEO_CLIPS_DONE)
-        assert result is None
-    else:
-        assert result == expected_mapping
 
 
 # ============================================================================

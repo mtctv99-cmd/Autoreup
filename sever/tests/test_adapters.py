@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from types import ModuleType
 from typing import Callable
@@ -11,18 +12,11 @@ import pytest
 from sever.adapters import (
     AudioChunkAdapter,
     DownloadAdapter,
-    DynamicConfigAdapter,
     INTENDED_ADAPTER_EXPORTS,
-    LegacyWatcherAdapter,
-    QCAdapter,
     TEMPORARY_BRIDGE_EXPORTS,
-    VideoClipAdapter,
-    SegmentRenderAdapter,
     STTAdapter,
     TEMPORARY_COMPATIBILITY_EXCEPTIONS,
     MetadataAdapter,
-    MergeAdapter,
-    MergeConcatResult,
     TTSAdapter,
     TranslateAdapter,
 )
@@ -40,29 +34,11 @@ def _public_methods(cls: type) -> set[str]:
     }
 
 
-def _worker_source(relative_path: str) -> str:
-    root = Path(__file__).resolve().parents[1]
-    return (root / relative_path).read_text()
+def test_adapters_module_has_no_legacy_watcher_bridge() -> None:
+    import sever.adapters as adapters
 
-
-def test_dynamic_config_adapter_public_surface_stays_read_only() -> None:
-    assert _public_methods(DynamicConfigAdapter) == {
-        "get_render_profile_config",
-        "get_shared_translate_tiers",
-    }
-
-
-def test_dynamic_config_adapter_lives_in_focused_module() -> None:
-    assert DynamicConfigAdapter.__module__ == "sever.adapters_dynamic_config"
-
-
-def test_adapters_module_only_exposes_intended_adapters_plus_legacy_watcher_bridge() -> None:
-    assert _public_methods(LegacyWatcherAdapter) == {
-        "drip_feed_queues",
-        "periodic_scan_for_new_videos",
-        "scan_all_sources",
-        "scan_single_source",
-    }
+    assert not hasattr(adapters, "LegacyWatcherAdapter")
+    assert not hasattr(adapters, "build_legacy_watcher_adapter")
 
 
 def test_publish_bridge_module_public_surface_stays_narrow() -> None:
@@ -106,6 +82,45 @@ async def test_publish_bridge_resolves_upload_target_from_runtime_settings(monke
     assert publish_bridge.get_upload_target("missing") is None
 
 
+def test_publish_bridge_resolves_upload_target_from_browser_upload_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.data.db import BrowserProfilesDB
+    from sever.workers import publish_bridge
+
+    async def fake_runtime_settings() -> dict:
+        return {}
+
+    monkeypatch.setattr(publish_bridge, "get_runtime_settings", fake_runtime_settings)
+    monkeypatch.setattr(
+        BrowserProfilesDB,
+        "get",
+        staticmethod(
+            lambda profile_id: {
+                "id": profile_id,
+                "name": "TikTok Main",
+                "platform": "tiktok",
+                "type": "upload",
+                "config": {
+                    "profile_path": "data/browser_profiles/tiktok-main",
+                    "privacy": "public",
+                    "upload_window": {"mode": "weekly", "times": ["10:00"], "max_per_day": 2},
+                    "tiktok_mode": "browser",
+                },
+            }
+        ),
+    )
+
+    assert publish_bridge.get_upload_target("tiktok-main") == {
+        "enabled": True,
+        "platform": "tiktok",
+        "channel_name": "TikTok Main",
+        "profile_path": "data/browser_profiles/tiktok-main",
+        "upload_window": {"mode": "weekly", "times": ["10:00"], "max_per_day": 2},
+        "privacy": "public",
+        "tiktok_mode": "browser",
+        "facebook_mode": "placeholder",
+    }
+
+
 def test_publish_bridge_module_temporary_exception_stays_explicit_and_narrow() -> None:
     assert PUBLISH_TEMPORARY_COMPATIBILITY_EXCEPTIONS == {
         "PublishBridgeAdapter": {
@@ -136,37 +151,6 @@ def test_metadata_adapter_public_surface_stays_single_purpose() -> None:
 def test_metadata_adapter_lives_in_focused_module() -> None:
     assert MetadataAdapter.__module__ == "sever.adapters_metadata"
 
-
-def test_qc_adapter_public_surface_stays_single_purpose() -> None:
-    assert _public_methods(QCAdapter) == {"evaluate_audio"}
-
-
-def test_qc_adapter_lives_in_focused_module() -> None:
-    assert QCAdapter.__module__ == "sever.adapters_qc"
-
-
-def test_merge_adapter_public_surface_stays_single_purpose() -> None:
-    assert _public_methods(MergeAdapter) == {"final_video_path", "merge_videos"}
-
-
-def test_merge_adapter_lives_in_focused_module() -> None:
-    assert MergeAdapter.__module__ == "sever.adapters_merge"
-
-
-def test_video_clip_adapter_public_surface_stays_single_purpose() -> None:
-    assert _public_methods(VideoClipAdapter) == {"create_clips"}
-
-
-def test_video_clip_adapter_lives_in_focused_module() -> None:
-    assert VideoClipAdapter.__module__ == "sever.adapters_video_clip"
-
-
-def test_segment_render_adapter_public_surface_stays_single_purpose() -> None:
-    assert _public_methods(SegmentRenderAdapter) == {"render_segment"}
-
-
-def test_segment_render_adapter_lives_in_focused_module() -> None:
-    assert SegmentRenderAdapter.__module__ == "sever.adapters_segment_render"
 
 
 def test_stt_adapter_public_surface_stays_single_purpose() -> None:
@@ -201,14 +185,54 @@ def test_download_adapter_lives_in_focused_module() -> None:
     assert DownloadAdapter.__module__ == "sever.adapters_download"
 
 
+def test_browser_download_strategy_imports_without_external_shared_package() -> None:
+    from sever.workers.downloader.strategies.browser import DrissionPageNetworkStrategy
+
+    assert DrissionPageNetworkStrategy.__name__ == "DrissionPageNetworkStrategy"
+
+
+@pytest.mark.asyncio
+async def test_download_browser_fallback_uses_network_strategy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from sever import adapters_download
+
+    calls: list[tuple[str, str]] = []
+
+    class FakeNetworkStrategy:
+        def __init__(self, project_root: str, share_dir: str, logger=None) -> None:
+            calls.append((project_root, share_dir))
+
+        async def download(self, video_url: str, output_dir: str, **kwargs) -> str:
+            path = tmp_path / "video_drission.mp4"
+            path.write_bytes(b"fake video content")
+            return str(path)
+
+    monkeypatch.setattr(
+        adapters_download,
+        "DrissionPageNetworkStrategy",
+        FakeNetworkStrategy,
+        raising=False,
+    )
+
+    adapter = adapters_download.DownloadAdapter()
+    failures: list[str] = []
+
+    result = await adapter._download_browser(
+        video_url="https://www.bilibili.com/video/BV123",
+        output_dir=str(tmp_path),
+        download_type="video",
+        cookie_path=None,
+        profile_id=None,
+        estimated_duration=120,
+        failures=failures,
+    )
+
+    assert result == str(tmp_path / "video_drission.mp4")
+    assert calls
+    assert failures == []
+
+
 def test_adapters_module_temporary_compatibility_exceptions_stay_explicit_and_narrow() -> None:
-    assert TEMPORARY_COMPATIBILITY_EXCEPTIONS == {
-        "LegacyWatcherAdapter": {
-            "scope": "legacy watcher backend",
-            "why": "Preserves current watcher backend behavior during migration.",
-            "limit": "Watcher-backend delegation only; not target long-term watcher architecture.",
-        },
-    }
+    assert TEMPORARY_COMPATIBILITY_EXCEPTIONS == {}
 
 
 def test_adapter_exports_stay_partitioned_by_intended_vs_temporary_surface() -> None:
@@ -217,99 +241,26 @@ def test_adapter_exports_stay_partitioned_by_intended_vs_temporary_surface() -> 
         "AudioChunkResult",
         "DownloadAdapter",
         "DownloadResult",
-        "DynamicConfigAdapter",
         "MetadataAdapter",
         "MetadataResult",
-        "MergeAdapter",
-        "MergeConcatResult",
-        "QCAdapter",
-        "QCResult",
-        "SegmentRenderAdapter",
-        "SegmentRenderResult",
         "STTAdapter",
         "STTResult",
         "TranslateAdapter",
         "TTSAdapter",
-        "VideoClipAdapter",
-        "VideoClipResult",
         "generate_tts_audio",
         "get_render_profile_config",
         "get_shared_translate_tiers",
     )
     assert TEMPORARY_BRIDGE_EXPORTS == (
-        "LegacyWatcherAdapter",
         "TEMPORARY_COMPATIBILITY_EXCEPTIONS",
-        "build_legacy_watcher_adapter",
     )
 
-
-
-def test_merge_adapter_escapes_single_quotes_in_concat_list(monkeypatch, tmp_path) -> None:
-    captured: dict[str, str] = {}
-
-    class _Process:
-        returncode = 0
-
-        async def communicate(self):
-            return b"", b""
-
-    async def _create_subprocess_exec(*args, **kwargs):
-        list_file = args[args.index("-i") + 1]
-        captured["concat_list"] = Path(list_file).read_text()
-        Path(args[-1]).write_bytes(b"merged")
-        return _Process()
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", _create_subprocess_exec)
-
-    input_path = tmp_path / "clip's.mp4"
-    output_path = tmp_path / "out.mp4"
-    input_path.write_bytes(b"clip")
-
-    result = asyncio.run(
-        MergeAdapter().merge_videos([str(input_path), str(input_path)], str(output_path), timeout=1)
-    )
-
-    assert result == MergeConcatResult(video_path=str(output_path))
-    assert captured["concat_list"] == (
-        f"file '{str(input_path).replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'\n"
-        f"file '{str(input_path).replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'\n"
-    )
-
-
-def test_temporary_bridge_entrypoints_stay_confined_to_publish_bridge_and_watcher_paths() -> None:
-    publish_source = _worker_source("workers/publish_worker.py")
-    publish_bridge_source = _worker_source("workers/publish_bridge.py")
-    watcher_source = _worker_source("workers/watcher_worker.py")
-    translate_source = _worker_source("workers/translate_worker.py")
-    render_source = _worker_source("workers/segment_render_worker.py")
-    tts_source = _worker_source("workers/tts_worker.py")
-    adapters_source = _worker_source("adapters.py")
-
-    assert "from sever.workers.publish_bridge import" in publish_source
-    assert "create_publish_manifest" in publish_bridge_source
-    assert "get_upload_target" in publish_bridge_source
-    assert "write_publish_manifest" in publish_bridge_source
-    assert "build_legacy_watcher_adapter" in watcher_source
-    assert "create_publish_manifest" not in adapters_source
-    assert "get_upload_target" not in adapters_source
-    assert "write_publish_manifest" not in adapters_source
-
-    other_sources = (translate_source, render_source, tts_source)
-    for temporary_export in (
-        "build_legacy_watcher_adapter",
-        "create_publish_manifest",
-        "get_upload_target",
-        "write_publish_manifest",
-    ):
-        assert all(temporary_export not in source for source in other_sources)
 
 
 @pytest.mark.parametrize(
     ("cls", "forbidden_terms"),
     [
-        (DynamicConfigAdapter, {"set", "update", "write", "delete", "retry", "reconcile"}),
         (PublishBridgeAdapter, {"retry", "reconcile", "policy", "config", "settings"}),
-        (LegacyWatcherAdapter, {"retry", "reconcile", "policy", "config", "settings"}),
         (TTSAdapter, {"retry", "reconcile", "policy", "config", "settings"}),
     ],
 )
@@ -400,6 +351,164 @@ def test_download_adapter_playlist_flag_table_stays_explicit_and_narrow() -> Non
     }
 
 
+@pytest.mark.asyncio
+async def test_download_adapter_stdout_activity_prevents_stall_kill(monkeypatch, tmp_path: Path) -> None:
+    adapter = DownloadAdapter()
+    output_file = tmp_path / "video.mp4"
+    output_file.write_bytes(b"video")
+
+    class FakeStream:
+        def __init__(self, chunks: list[bytes]) -> None:
+            self.chunks = chunks
+
+        async def read(self, size: int) -> bytes:
+            await asyncio.sleep(0.01)
+            if self.chunks:
+                return self.chunks.pop(0)
+            return b""
+
+    class FakeProcess:
+        def __init__(self) -> None:
+            self.stdout = FakeStream([b"[download] 50% ETA 00:01\n"])
+            self.stderr = FakeStream([])
+            self.returncode = None
+            self.killed = False
+            self.waits = 0
+
+        def kill(self) -> None:
+            self.killed = True
+            self.returncode = -9
+
+        async def wait(self) -> int:
+            self.waits += 1
+            await asyncio.sleep(0.02)
+            if self.waits >= 3:
+                self.returncode = 0
+            return self.returncode or 0
+
+    fake_process = FakeProcess()
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return fake_process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+
+    result = await adapter._run_ytdlp_with_monitoring(["yt-dlp"], str(tmp_path), timeout=5, stall_timeout=0.03)
+
+    assert result == str(output_file)
+    assert fake_process.killed is False
+
+@pytest.mark.asyncio
+async def test_download_adapter_duration_falls_back_to_ffmpeg_stderr(monkeypatch) -> None:
+    adapter = DownloadAdapter()
+    calls: list[tuple[str, ...]] = []
+
+    class FakeProcess:
+        returncode = 0
+
+        async def communicate(self):
+            return b"", b"Duration: 00:05:25.91, start: 0.000000, bitrate: 123 kb/s"
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        calls.append(tuple(args))
+        if str(args[0]).endswith("ffprobe"):
+            raise FileNotFoundError("missing ffprobe")
+        return FakeProcess()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+
+    assert await adapter._get_video_duration("/tmp/video.mp4") == pytest.approx(325.91)
+    assert calls[0][0].endswith("ffprobe")
+    assert calls[1][0].endswith("ffmpeg")
+
+def test_download_adapter_prefers_local_tools_ytdlp(monkeypatch, tmp_path: Path) -> None:
+    adapter = DownloadAdapter()
+    local_tools = tmp_path / "tools"
+    local_tools.mkdir()
+    local_ytdlp = local_tools / "yt-dlp"
+    local_ytdlp.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    monkeypatch.setattr("sever.config.static.get_tools_dir", lambda: local_tools)
+
+    assert adapter._ytdlp_command() == [str(local_ytdlp)]
+
+
+def test_download_adapter_resolves_local_ffmpeg_tools(monkeypatch, tmp_path: Path) -> None:
+    adapter = DownloadAdapter()
+    local_tools = tmp_path / "tools"
+    local_tools.mkdir()
+    ffprobe = local_tools / "ffprobe"
+    ffmpeg = local_tools / "ffmpeg"
+    ffprobe.write_text("#!/bin/sh\n", encoding="utf-8")
+    ffmpeg.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr("sever.config.static.get_tools_dir", lambda: local_tools)
+
+    assert adapter._tool_command("ffprobe") == str(ffprobe)
+    assert adapter._tool_command("ffmpeg") == str(ffmpeg)
+
+
+def test_download_adapter_prepends_local_tools_to_subprocess_path(monkeypatch, tmp_path: Path) -> None:
+    adapter = DownloadAdapter()
+    local_tools = tmp_path / "tools"
+    local_tools.mkdir()
+    monkeypatch.setattr("sever.config.static.get_tools_dir", lambda: local_tools)
+    monkeypatch.setenv("PATH", "/usr/bin")
+
+    env = adapter._download_tool_env()
+
+    assert env["PATH"].split(os.pathsep)[:2] == [str(local_tools), "/usr/bin"]
+
+
+@pytest.mark.asyncio
+async def test_download_adapter_records_ytdlp_failure_detail(monkeypatch, tmp_path: Path) -> None:
+    adapter = DownloadAdapter()
+    failures: list[str] = []
+
+    async def fake_run_ytdlp_with_monitoring(*args, **kwargs):
+        raise RuntimeError("remote end closed connection")
+
+    monkeypatch.setattr(adapter, "_run_ytdlp_with_monitoring", fake_run_ytdlp_with_monitoring)
+
+    result = await adapter._download_ytdlp(
+        job_id="job-1",
+        video_url="https://www.bilibili.com/video/BV1s1421o7a1/",
+        output_dir=str(tmp_path),
+        download_type="video",
+        cookie_path=None,
+        profile_id="1",
+        estimated_duration=326,
+        failures=failures,
+    )
+
+    assert result is None
+    assert failures == ["yt-dlp: remote end closed connection"]
+
+
+@pytest.mark.asyncio
+async def test_download_adapter_browser_fallback_missing_dependency_returns_none(monkeypatch) -> None:
+    adapter = DownloadAdapter()
+
+    def fake_import(name, *args, **kwargs):
+        if name == "sever.workers.downloader.strategies.browser":
+            raise ImportError("missing browser strategy")
+        return original_import(name, *args, **kwargs)
+
+    original_import = __import__
+    monkeypatch.setattr("builtins.__import__", fake_import)
+
+    result = await adapter._download_browser(
+        video_url="https://www.bilibili.com/video/BV1s1421o7a1/",
+        output_dir="/tmp/out",
+        download_type="video",
+        cookie_path=None,
+        profile_id=None,
+        estimated_duration=326,
+        failures=[],
+    )
+
+    assert result is None
+
+
 def test_tts_adapter_unknown_engine_raises_value_error() -> None:
     adapter = TTSAdapter()
 
@@ -407,17 +516,10 @@ def test_tts_adapter_unknown_engine_raises_value_error() -> None:
         adapter._resolve_generator("unknown", "voice-1")
 
 
-def test_tts_adapter_f5_missing_dependency_raises_runtime_error(monkeypatch) -> None:
+def test_tts_adapter_f5_uses_in_repo_service_engine() -> None:
     adapter = TTSAdapter()
 
-    original_import = __import__
+    generator, resolved_voice = adapter._resolve_generator("f5", "ngoc_huyen")
 
-    def fake_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if name == "workers.tts.f5_tts_vietnamese":
-            raise ImportError("missing f5")
-        return original_import(name, globals, locals, fromlist, level)
-
-    monkeypatch.setattr("builtins.__import__", fake_import)
-
-    with pytest.raises(RuntimeError, match="F5-TTS not available for voice 'voice-1'"):
-        adapter._resolve_generator("f5", "voice-1")
+    assert resolved_voice == "ngoc_huyen"
+    assert generator is not None

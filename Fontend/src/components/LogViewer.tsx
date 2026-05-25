@@ -3,7 +3,7 @@ import {
   Search, Filter, Trash2, RefreshCw, ChevronDown, ChevronUp,
   AlertCircle, AlertTriangle, Info, Bug
 } from 'lucide-react';
-import { getLogs, getJobLogs, searchLogs, clearLogs } from '../lib/api';
+import { getLogs, getJobLogs, searchLogs, clearLogs, logLevelColor, logLevelLabel } from '../lib/api';
 import type { LogEntry, LogQueryParams } from '../lib/api';
 import { openRealtimeChannel } from '../lib/realtime';
 import ConfirmDialog from './ConfirmDialog';
@@ -366,48 +366,4 @@ function truncate(str: string, maxLength: number): string {
   return str.substring(0, maxLength) + '...';
 }
 
-export function logLevelColor(level?: string): string {
-  switch ((level || '').toUpperCase()) {
-    case 'E':
-    case 'ERROR':
-      return 'text-red-600 bg-red-50';
-    case 'W':
-    case 'WARNING':
-    case 'WARN':
-      return 'text-amber-600 bg-amber-50';
-    case 'I':
-    case 'INFO':
-      return 'text-blue-600 bg-blue-50';
-    case 'D':
-    case 'DEBUG':
-      return 'text-slate-600 bg-slate-50';
-    case 'C':
-    case 'CRITICAL':
-      return 'text-purple-600 bg-purple-50';
-    default:
-      return 'text-slate-600 bg-slate-50';
-  }
-}
 
-export function logLevelLabel(level?: string): string {
-  switch ((level || '').toUpperCase()) {
-    case 'E':
-    case 'ERROR':
-      return 'ERROR';
-    case 'W':
-    case 'WARNING':
-    case 'WARN':
-      return 'WARN';
-    case 'I':
-    case 'INFO':
-      return 'INFO';
-    case 'D':
-    case 'DEBUG':
-      return 'DEBUG';
-    case 'C':
-    case 'CRITICAL':
-      return 'CRITICAL';
-    default:
-      return 'LOG';
-  }
-}

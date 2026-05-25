@@ -49,7 +49,7 @@ That startup behavior is controlled by:
 ### Pipeline layout
 
 The ordered pipeline stages appear repeatedly across the codebase and are load-bearing:
-`job_init -> metadata -> download -> audio_chunk -> stt -> translate -> tts -> qc -> video_clip -> segment_render -> merge -> publish`
+`job_init -> metadata -> download -> audio_chunk -> stt -> translate -> tts -> overlay_chunk -> final_concat -> publish`
 
 Worker types are registered centrally in `control/registry.py`. In addition to pipeline stages, there are control-plane workers:
 - `watcher`
@@ -76,18 +76,24 @@ When changing queue payloads, stage names, or stage-state transitions, update th
 
 There are two API generations mounted in `api/app.py`:
 - legacy routes in `api/routes/jobs.py` and `api/routes/workers.py`
-- newer control/inspection routes in `api/routes/v2.py`
+- newer control/inspection routes in `api/routes/api.py`, mounted under `/api/v2`
 
 Important route groups:
 - `/jobs` creates jobs and reads job/audit state from Redis
 - `/workers` exposes raw worker runtime hashes
-- `/api/v2` adds richer job listing/detail, worker control, metrics, and system status endpoints
+- `/api/v2` adds richer job listing/detail, worker control, metrics, logs, settings, playlists, and system status endpoints
 
-`api/routes/v2.py` is the main control-plane surface: it reads and writes worker desired state through `WorkerControlReconciler`, inspects worker heartbeats, and surfaces queue/metrics snapshots.
+`api/routes/api.py` is the main v2 control-plane surface: it delegates business logic to `api/services/*`, reads and writes worker desired state through `WorkerControlReconciler`, inspects worker heartbeats, and surfaces queue/metrics snapshots.
+
+### Watcher flow
+
+`WatcherStateClient.send_command()` writes JSON command envelopes to the watcher queue. Existing sources are rescanned with `SCAN`; discovered videos are stored as JSON records in per-source queues so order, identity, URL, title, render profile, voice, and upload target metadata survive reorder/remove operations. A user-supplied URL is stored as `anchor_url`, while `source_url` is the canonical source/list URL used for future scans; drip feed creates pipeline jobs from queued videos in source order. The legacy watcher backend bridge has been removed from the production watcher path.
+
+Publish readiness requires a final video and a non-empty `target_channels` list. Watcher-created jobs must carry render/upload config before they enter the publish stage.
 
 ### Recovery and observability
 
-Recovery logic lives in `recovery/`. `recovery/recovery_worker.py` contains the retry/rollback policy for failed stages, including special handling for stages like `tts` and `qc`.
+Recovery logic lives in `recovery/`. `recovery/recovery_worker.py` contains the retry/rollback policy for failed stages, including special handling for stages like `tts`.
 
 Operational behavior is strongly test-driven in this repository. The tests are the fastest way to understand intended semantics:
 - `tests/test_runtime_entrypoint.py` covers supervisor reconciliation defaults
@@ -96,3 +102,12 @@ Operational behavior is strongly test-driven in this repository. The tests are t
 - `tests/test_resume_recovery_runtime.py` and `tests/test_recovery_runtime.py` cover restart and recovery-specific runtime behavior
 
 Many tests use fake/in-memory Redis doubles rather than a live Redis server, so `pytest` is the primary validation command for most changes.
+
+### Worker test conventions
+
+Worker tests that use `__new__` to bypass `__init__` must manually set `_heartbeat` and `queue_name` attributes, or `_process_item()` will fail with `AttributeError`. See `test_audio_chunk_worker.py:_worker()` for the correct pattern:
+
+```python
+worker._heartbeat = AsyncMock()
+worker.queue_name = "queue:<stage>"
+```

@@ -6,11 +6,29 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from sever.core.blackboard import BlackboardClient
-from sever.core.enums import StageState
+from sever.core.enums import JobStatus, StageState
 from sever.core.keys import chunk_key, job_key, segment_key
+from sever.recovery.classifier import ClassifierDecisionType, classify
 from sever.recovery.models import QueueState, RecoveryAction, RecoveryCandidate, RuntimeState
 from sever.recovery.recovery_worker import RecoveryWorker
 from sever.tests.test_blackboard import _FakeRedis
+
+
+class _MediaProbe:
+    def __init__(self, *, video: bool = True, audio: bool = True) -> None:
+        self.video = video
+        self.audio = audio
+
+    async def has_video_stream(self, path: str) -> bool:
+        return self.video
+
+    async def has_audio_stream(self, path: str) -> bool:
+        return self.audio
+
+
+async def _register_job(redis: _FakeRedis, job_id: str = "job-1") -> None:
+    await redis.sadd("jobs:all", job_id)
+    await redis.sadd("jobs:active", job_id)
 
 
 def _worker(redis: _FakeRedis) -> RecoveryWorker:
@@ -20,15 +38,126 @@ def _worker(redis: _FakeRedis) -> RecoveryWorker:
     concrete_blackboard = BlackboardClient(redis)
     worker._blackboard.is_inflight_valid = AsyncMock(return_value=False)
     worker._blackboard.enqueue_stage_item = AsyncMock(side_effect=concrete_blackboard.enqueue_stage_item)
+    worker._blackboard.get_job_status = AsyncMock(side_effect=concrete_blackboard.get_job_status)
+    worker._blackboard.get_job_fields = AsyncMock(side_effect=concrete_blackboard.get_job_fields)
+    worker._blackboard.job_is_active = AsyncMock(side_effect=concrete_blackboard.job_is_active)
+    worker._blackboard.job_is_authoritative = AsyncMock(side_effect=concrete_blackboard.job_is_authoritative)
+    worker._blackboard.get_chunk_fields = AsyncMock(side_effect=concrete_blackboard.get_chunk_fields)
+    worker._blackboard.get_segment_fields = AsyncMock(side_effect=concrete_blackboard.get_segment_fields)
+    worker._blackboard.set_job_status = AsyncMock(side_effect=concrete_blackboard.set_job_status)
     worker._blackboard.set_job_fields = AsyncMock(side_effect=concrete_blackboard.set_job_fields)
     worker._blackboard.set_chunk_fields = AsyncMock(side_effect=concrete_blackboard.set_chunk_fields)
     worker._blackboard.set_segment_fields = AsyncMock(side_effect=concrete_blackboard.set_segment_fields)
+    worker._blackboard.clear_job_fields = AsyncMock(side_effect=concrete_blackboard.clear_job_fields)
+    worker._blackboard.clear_chunk_fields = AsyncMock(side_effect=concrete_blackboard.clear_chunk_fields)
+    worker._blackboard.clear_segment_fields = AsyncMock(side_effect=concrete_blackboard.clear_segment_fields)
     worker._blackboard.get_stage_state = AsyncMock(side_effect=concrete_blackboard.get_stage_state)
     worker._blackboard.set_stage_state = AsyncMock(side_effect=concrete_blackboard.set_stage_state)
+    worker._blackboard.reset_stage_state_for_recovery = AsyncMock(side_effect=concrete_blackboard.reset_stage_state_for_recovery)
     worker._event_emitter = None
     worker._scan_interval = 30
     worker._running = False
+    worker._ffmpeg = _MediaProbe()
     return worker
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_skips_orphan_candidates() -> None:
+    redis = _FakeRedis()
+    await redis.hset(
+        chunk_key("orphan-1", 0),
+        mapping={"runtime_state": "failed", "current_stage": "stt", "stt_state": "failed"},
+    )
+    await redis.hset(
+        segment_key("orphan-1", 0, 1),
+        mapping={"runtime_state": "failed", "current_stage": "tts", "tts_state": "failed"},
+    )
+    worker = _worker(redis)
+
+    assert await worker.scan_blackboard() == []
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_recovers_active_job_in_jobs_all() -> None:
+    redis = _FakeRedis()
+    await redis.sadd("jobs:all", "job-1")
+    await redis.sadd("jobs:active", "job-1")
+    key = chunk_key("job-1", 0)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        key,
+        mapping={
+            "translate_state": StageState.FAILED.value,
+            "error_code": "RuntimeError",
+            "error_message": "translation_failed",
+        },
+    )
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].item_id == key
+    assert candidates[0].stage == "translate"
+    assert await redis.sismember("jobs:all", "job-1")
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_recovers_nonterminal_jobs_all_job_missing_from_active() -> None:
+    redis = _FakeRedis()
+    await redis.sadd("jobs:all", "job-1")
+    key = chunk_key("job-1", 0)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        key,
+        mapping={
+            "translate_state": StageState.FAILED.value,
+            "error_code": "RuntimeError",
+            "error_message": "translation_failed",
+        },
+    )
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].item_id == key
+    assert candidates[0].stage == "translate"
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_promotes_segment_missing_translation_to_chunk_translate(tmp_path) -> None:
+    redis = _FakeRedis()
+    await redis.sadd("jobs:all", "job-1")
+    await redis.sadd("jobs:active", "job-1")
+    clip_path = tmp_path / "seg_100.mp4"
+    clip_path.write_bytes(b"clip")
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        chunk_key("job-1", 18),
+        mapping={
+            "stt_state": StageState.DONE.value,
+            "translate_state": StageState.FAILED.value,
+            "segments": json.dumps([{"text": "src", "start": 0, "end": 1}]),
+        },
+    )
+    await redis.hset(
+        segment_key("job-1", 18, 100),
+        mapping={
+            "video_clip_state": StageState.DONE.value,
+            "video_clip_path": str(clip_path),
+        },
+    )
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.item_id == chunk_key("job-1", 18)
+    assert candidate.stage == "translate"
+    assert candidate.chunk_index == 18
+    assert candidate.segment_index is None
 
 
 @pytest.mark.asyncio
@@ -43,6 +172,7 @@ async def test_scan_blackboard_includes_job_scope_candidate() -> None:
             "metadata_state": "failed",
         },
     )
+    await _register_job(redis)
     worker = _worker(redis)
 
     candidates = await worker.scan_blackboard()
@@ -53,6 +183,26 @@ async def test_scan_blackboard_includes_job_scope_candidate() -> None:
     assert candidate.chunk_index is None
     assert candidate.segment_index is None
     assert candidate.stage == "metadata"
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_skips_job_scope_candidate_with_live_inflight() -> None:
+    redis = _FakeRedis()
+    key = job_key("job-1")
+    await redis.hset(
+        key,
+        mapping={
+            "runtime_state": RuntimeState.PROCESSING.value,
+            "current_stage": "metadata",
+            "metadata_state": StageState.RUNNING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    worker._blackboard.is_inflight_valid = AsyncMock(return_value=True)
+
+    assert await worker.scan_blackboard() == []
+    worker._blackboard.is_inflight_valid.assert_awaited_with("metadata", "job-1")
 
 
 @pytest.mark.asyncio
@@ -67,6 +217,7 @@ async def test_scan_blackboard_includes_chunk_scope_candidate() -> None:
             "stt_state": "failed",
         },
     )
+    await _register_job(redis)
     worker = _worker(redis)
 
     candidates = await worker.scan_blackboard()
@@ -91,6 +242,7 @@ async def test_scan_blackboard_includes_segment_scope_candidate() -> None:
             "tts_state": "failed",
         },
     )
+    await _register_job(redis)
     worker = _worker(redis)
 
     candidates = await worker.scan_blackboard()
@@ -101,6 +253,391 @@ async def test_scan_blackboard_includes_segment_scope_candidate() -> None:
     assert candidate.chunk_index == 2
     assert candidate.segment_index == 3
     assert candidate.stage == "tts"
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_redoes_done_tts_when_audio_file_missing(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        key,
+        mapping={
+            "tts_state": StageState.DONE.value,
+            "audio_path": str(tmp_path / "missing.mp3"),
+            "translated": "hello",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].item_id == key
+    assert candidates[0].stage == "tts"
+    assert candidates[0].runtime_state == RuntimeState.FAILED
+    assert candidates[0].error_code == "ArtifactMissing"
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_suppresses_downstream_artifacts_when_download_missing(tmp_path) -> None:
+    redis = _FakeRedis()
+    source_path = tmp_path / "missing-source.mp4"
+    audio_path = tmp_path / "missing-audio.mp3"
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "download_state": StageState.DONE.value,
+            "video_path": str(source_path),
+        },
+    )
+    await redis.hset(
+        segment_key("job-1", 0, 1),
+        mapping={
+            "tts_state": StageState.DONE.value,
+            "audio_path": str(audio_path),
+            "translated": "hello",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].item_id == "job-1"
+    assert candidates[0].stage == "download"
+    assert candidates[0].error_code == "ArtifactMissing"
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_redoes_final_concat_when_done_final_file_missing(tmp_path) -> None:
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "final_concat_state": StageState.DONE.value,
+            "final_video_path": str(tmp_path / "missing.mp4"),
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].item_id == "job-1"
+    assert candidates[0].stage == "final_concat"
+    assert candidates[0].error_code == "ArtifactMissing"
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_redoes_final_concat_when_done_final_has_no_video_stream(tmp_path) -> None:
+    redis = _FakeRedis()
+    final_path = tmp_path / "final.mp4"
+    final_path.write_bytes(b"audio-only")
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "final_concat_state": StageState.DONE.value,
+            "final_video_path": str(final_path),
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    worker._ffmpeg = _MediaProbe(video=False)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].item_id == "job-1"
+    assert candidates[0].stage == "final_concat"
+    assert candidates[0].runtime_state == RuntimeState.FAILED
+    assert candidates[0].error_code == "ArtifactMissing"
+    assert "no video stream" in candidates[0].error_message
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_requeues_failed_final_concat_when_final_file_exists(tmp_path) -> None:
+    redis = _FakeRedis()
+    final_path = tmp_path / "final.mp4"
+    final_path.write_bytes(b"rendered")
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "final_concat_state": StageState.FAILED.value,
+            "final_video_path": str(final_path),
+            "error_code": "RuntimeError",
+            "error_message": "Render failed",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].stage == "final_concat"
+    assert candidates[0].error_code == "ArtifactPresentOnFailed"
+
+
+@pytest.mark.asyncio
+async def test_recovery_failed_download_with_existing_video_targets_audio_chunk(tmp_path) -> None:
+    redis = _FakeRedis()
+    video_path = tmp_path / "source.mp4"
+    video_path.write_bytes(b"video")
+    await redis.hset(job_key("job-1"), mapping={"download_state": StageState.FAILED.value, "video_path": str(video_path)})
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id="job-1",
+        stage="download",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+    )
+
+    action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
+
+    assert action.target_stage == "audio_chunk"
+    assert action.action_type == "retry_same_stage"
+
+
+@pytest.mark.asyncio
+async def test_recovery_failed_download_missing_video_keeps_download_target(tmp_path) -> None:
+    redis = _FakeRedis()
+    await redis.hset(job_key("job-1"), mapping={"download_state": StageState.FAILED.value, "video_path": str(tmp_path / "missing.mp4")})
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id="job-1",
+        stage="download",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+    )
+
+    action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
+
+    assert action.target_stage == "download"
+
+
+@pytest.mark.asyncio
+async def test_recovery_final_concat_retries_same_stage_first() -> None:
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id="job-1",
+        stage="final_concat",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "retry_same_stage"
+    assert action.target_stage == "final_concat"
+
+
+@pytest.mark.asyncio
+async def test_recovery_final_concat_rolls_back_after_retry_budget() -> None:
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id="job-1",
+        stage="final_concat",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "rollback"
+    assert action.target_stage == "audio_chunk"
+
+
+@pytest.mark.asyncio
+async def test_recovery_final_concat_existing_final_video_targets_publish() -> None:
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id="job-1",
+        stage="final_concat",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=5,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+        error_message="Final video already exists after overlay cleanup",
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "retry_same_stage"
+    assert action.target_stage == "publish"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry_count", [0, 1, 2])
+async def test_recovery_translate_retries_same_stage_before_rollback(tmp_path, retry_count) -> None:
+    redis = _FakeRedis()
+    video_path = tmp_path / "source.mp4"
+    video_path.write_bytes(b"video")
+    await redis.hset(job_key("job-1"), mapping={"video_path": str(video_path)})
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=chunk_key("job-1", 0),
+        stage="translate",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=retry_count,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+    )
+
+    action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
+
+    assert action.target_stage == "translate"
+    assert action.action_type == "retry_same_stage"
+
+
+@pytest.mark.asyncio
+async def test_recovery_translate_rolls_back_after_same_stage_budget(tmp_path) -> None:
+    redis = _FakeRedis()
+    video_path = tmp_path / "source.mp4"
+    video_path.write_bytes(b"video")
+    await redis.hset(job_key("job-1"), mapping={"video_path": str(video_path)})
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=chunk_key("job-1", 0),
+        stage="translate",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+    )
+
+    action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
+
+    assert action.target_stage == "stt"
+    assert action.action_type == "rollback"
+
+
+@pytest.mark.asyncio
+async def test_recovery_chunk_failure_with_existing_video_targets_audio_chunk(tmp_path) -> None:
+    redis = _FakeRedis()
+    video_path = tmp_path / "source.mp4"
+    audio_path = tmp_path / "chunk.wav"
+    video_path.write_bytes(b"video")
+    audio_path.write_bytes(b"audio")
+    await redis.hset(job_key("job-1"), mapping={"video_path": str(video_path)})
+    await redis.hset(chunk_key("job-1", 0), mapping={"stt_state": StageState.FAILED.value, "audio_segment_path": str(audio_path)})
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=chunk_key("job-1", 0),
+        stage="stt",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+        error_message="Audio file not found",
+    )
+
+    action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
+
+    assert action.target_stage == "audio_chunk"
+
+
+@pytest.mark.asyncio
+async def test_recovery_chunk_failure_missing_video_targets_download(tmp_path) -> None:
+    redis = _FakeRedis()
+    await redis.hset(job_key("job-1"), mapping={"video_path": str(tmp_path / "missing.mp4")})
+    await redis.hset(chunk_key("job-1", 0), mapping={"stt_state": StageState.FAILED.value})
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=chunk_key("job-1", 0),
+        stage="stt",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+        error_message="Audio file not found",
+    )
+
+    action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
+
+    assert action.target_stage == "download"
+
+
+@pytest.mark.asyncio
+async def test_recovery_segment_same_stage_retry_keeps_target_with_existing_video(tmp_path) -> None:
+    redis = _FakeRedis()
+    video_path = tmp_path / "source.mp4"
+    clip_path = tmp_path / "clip.mp4"
+    video_path.write_bytes(b"video")
+    clip_path.write_bytes(b"clip")
+    await redis.hset(job_key("job-1"), mapping={"video_path": str(video_path)})
+    await redis.hset(segment_key("job-1", 0, 1), mapping={"video_clip_state": StageState.FAILED.value, "video_clip_path": str(clip_path)})
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=segment_key("job-1", 0, 1),
+        stage="video_clip",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=1,
+    )
+
+    action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
+
+    assert action.target_stage == "video_clip"
 
 
 @pytest.mark.asyncio
@@ -116,6 +653,7 @@ async def test_scan_blackboard_uses_declared_recovery_state_enums() -> None:
             "stt_state": "failed",
         },
     )
+    await _register_job(redis)
     worker = _worker(redis)
 
     candidates = await worker.scan_blackboard()
@@ -138,6 +676,7 @@ async def test_scan_blackboard_logs_and_skips_invalid_recovery_state_values() ->
             "stt_state": StageState.FAILED.value,
         },
     )
+    await _register_job(redis)
     worker = _worker(redis)
 
     with patch("sever.recovery.recovery_worker.logger") as mock_logger:
@@ -160,6 +699,7 @@ async def test_scan_blackboard_skips_processing_item_with_live_inflight() -> Non
             "video_clip_state": "running",
         },
     )
+    await _register_job(redis)
     worker = _worker(redis)
     worker._blackboard.is_inflight_valid = AsyncMock(return_value=True)
 
@@ -169,10 +709,446 @@ async def test_scan_blackboard_skips_processing_item_with_live_inflight() -> Non
 
 
 @pytest.mark.asyncio
-async def test_execute_recovery_enqueues_json_payload_matching_scope() -> None:
+async def test_scan_blackboard_skips_job_scope_running_stage_with_worker_inflight_key() -> None:
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": "running",
+            "current_stage": "download",
+            "download_state": StageState.RUNNING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    worker._blackboard.is_inflight_valid = AsyncMock(side_effect=lambda stage, item_id: item_id == "job-1")
+
+    candidates = await worker.scan_blackboard()
+
+    assert candidates == []
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_recovers_queued_item_missing_from_queue() -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "tts_state": StageState.FAILED.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].item_id == key
+    assert candidates[0].stage == "tts"
+    assert candidates[0].queue_state == QueueState.NONE
+    assert candidates[0].runtime_state == RuntimeState.FAILED
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_does_not_infer_segment_render_from_video_clip_only(tmp_path) -> None:
+    redis = _FakeRedis()
+    clip_path = tmp_path / "seg_1.mp4"
+    clip_path.write_bytes(b"clip")
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(job_key("job-1"), mapping={"status": "interrupted"})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "video_clip_state": StageState.DONE.value,
+            "video_clip_path": str(clip_path),
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert candidates == []
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_recovers_pending_ready_segment_missing_from_queue(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
+    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "translated": "xin chao",
+            "tts_state": StageState.PENDING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].item_id == key
+    assert candidates[0].stage == "tts"
+    assert candidates[0].queue_state == QueueState.NONE
+    assert candidates[0].runtime_state == RuntimeState.FAILED
+
+
+@pytest.mark.asyncio
+async def test_pending_queue_gap_retries_same_stage_despite_existing_retry_count(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
+    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "retry_count": "3",
+            "translated": "xin chao",
+            "tts_state": StageState.PENDING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    [candidate] = await worker.scan_blackboard()
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "retry_same_stage"
+    assert action.target_stage == "tts"
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_skips_recent_pending_queue_gap_to_avoid_spam(tmp_path) -> None:
+    redis = _FakeRedis()
+    audio_path = tmp_path / "seg_1.mp3"
+    clip_path = tmp_path / "seg_1.mp4"
+    audio_path.write_bytes(b"audio")
+    clip_path.write_bytes(b"clip")
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
+    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(
+        segment_key("job-1", 0, 1),
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "translated": "xin chao",
+            "tts_state": StageState.DONE.value,
+            "audio_path": str(audio_path),
+            "video_clip_state": StageState.DONE.value,
+            "video_clip_path": str(clip_path),
+            "segment_render_state": StageState.PENDING.value,
+            "queue_gap_recovered_at": "9999999999",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    assert await worker.scan_blackboard() == []
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_recovers_retry_scheduled_item_missing_from_queue() -> None:
+    redis = _FakeRedis()
+    key = job_key("job-1")
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "current_stage": "publish",
+            "publish_state": StageState.RETRY_SCHEDULED.value,
+            "final_video_path": "/tmp/final.mp4",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].item_id == "job-1"
+    assert candidates[0].stage == "publish"
+    assert candidates[0].queue_state == QueueState.NONE
+    assert candidates[0].runtime_state == RuntimeState.FAILED
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_skips_queued_item_still_in_queue() -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "tts_state": StageState.FAILED.value,
+        },
+    )
+    await redis.rpush("queue:tts", json.dumps({"job_id": "job-1", "item_id": key, "chunk_index": 0, "segment_index": 1}))
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert candidates == []
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_marks_interrupted_job_running_when_work_is_already_queued() -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.INTERRUPTED.value})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "tts_state": StageState.FAILED.value,
+        },
+    )
+    await redis.rpush(
+        "queue:tts",
+        json.dumps({"job_id": "job-1", "item_id": key, "chunk_index": 0, "segment_index": 1}),
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert candidates == []
+    assert (await redis.hget(job_key("job-1"), "status")).decode() == JobStatus.RUNNING.value
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_recovers_queued_stt_chunk_missing_audio_artifact(tmp_path) -> None:
     redis = _FakeRedis()
     key = chunk_key("job-1", 0)
-    await redis.hset(key, mapping={"queue_state": "none", "stt_state": StageState.FAILED.value})
+    missing_audio = tmp_path / "audio_chunk_0.wav"
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "stt_state": StageState.PENDING.value,
+            "audio_segment_path": str(missing_audio),
+        },
+    )
+    await redis.rpush(
+        "queue:stt",
+        json.dumps({"job_id": "job-1", "item_id": "job-1:chunk:0", "chunk_index": 0}),
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.item_id == "job-1"
+    assert candidate.stage == "audio_chunk"
+    assert candidate.runtime_state == RuntimeState.FAILED
+    assert await redis.lrange("queue:stt", 0, -1) == []
+    assert (await redis.hget(key, "queue_state")).decode() == QueueState.NONE.value
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_recovers_running_chunk_stage_without_runtime_state() -> None:
+    redis = _FakeRedis()
+    key = chunk_key("job-1", 0)
+    await redis.hset(
+        key,
+        mapping={
+            "translate_state": StageState.RUNNING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.item_id == key
+    assert candidate.job_id == "job-1"
+    assert candidate.chunk_index == 0
+    assert candidate.stage == "translate"
+    assert candidate.runtime_state == RuntimeState.PROCESSING
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["ready_for_upload", "uploading", "uploaded", "upload_failed"])
+async def test_scan_blackboard_skips_child_failures_for_upload_lifecycle_job(status: str) -> None:
+    redis = _FakeRedis()
+    await redis.hset(job_key("job-1"), mapping={"status": status})
+    await redis.hset(
+        segment_key("job-1", 0, 1),
+        mapping={
+            "runtime_state": RuntimeState.FAILED.value,
+            "current_stage": "segment_render",
+            "segment_render_state": StageState.FAILED.value,
+            "error_message": "Video clip file not found: /tmp/output/video_clips/chunk_0/seg_1.mp4",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert candidates == []
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_skips_recovery_terminal_candidate_for_same_stage() -> None:
+    redis = _FakeRedis()
+    key = chunk_key("job-1", 0)
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "runtime_state": RuntimeState.FAILED.value,
+            "current_stage": "stt",
+            "stt_state": StageState.FAILED.value,
+            "recovery_terminal": "true",
+            "recovery_terminal_stage": "stt",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert candidates == []
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_terminal_failure_marks_candidate_non_recoverable() -> None:
+    redis = _FakeRedis()
+    key = chunk_key("job-1", 0)
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "runtime_state": RuntimeState.FAILED.value,
+            "current_stage": "stt",
+            "stt_state": StageState.FAILED.value,
+            "retry_count": "3",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=key,
+        stage="stt",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+    )
+    action = RecoveryAction(
+        candidate=candidate,
+        action_type="terminal_failure",
+        target_stage="stt",
+        reason="stt retry budget exhausted",
+    )
+
+    await worker.execute_recovery(action)
+
+    assert (await redis.hget(key, "stt_state")).decode() == StageState.FAILED.value
+    assert (await redis.hget(key, "runtime_state")).decode() == RuntimeState.FAILED.value
+    assert (await redis.hget(key, "queue_state")).decode() == QueueState.NONE.value
+    assert (await redis.hget(key, "recovery_terminal")).decode() == "true"
+    assert (await redis.hget(key, "recovery_terminal_stage")).decode() == "stt"
+    assert (await redis.hget(key, "recovery_terminal_reason")).decode() == "stt retry budget exhausted"
+    assert await worker.scan_blackboard() == []
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_clears_stale_queued_state_when_queue_item_missing(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    audio_path = tmp_path / "seg_1.mp3"
+    clip_path = tmp_path / "seg_1.mp4"
+    audio_path.write_bytes(b"audio")
+    clip_path.write_bytes(b"clip")
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
+    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "runtime_state": RuntimeState.FAILED.value,
+            "segment_render_state": StageState.PENDING.value,
+            "tts_state": StageState.DONE.value,
+            "audio_path": str(audio_path),
+            "video_clip_state": StageState.DONE.value,
+            "video_clip_path": str(clip_path),
+            "translated": "hello",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert candidates == []
+    assert (await redis.hget(key, "queue_state")).decode() == QueueState.NONE.value
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_requeues_retry_scheduled_item_missing_from_queue(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = job_key("job-1")
+    final_video = tmp_path / "final.mp4"
+    final_video.write_bytes(b"video")
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "current_stage": "publish",
+            "publish_state": StageState.RETRY_SCHEDULED.value,
+            "final_concat_state": StageState.DONE.value,
+            "final_video_path": str(final_video),
+            "target_channels": json.dumps(["youtube"]),
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+    assert len(candidates) == 1
+
+    action = RecoveryAction(
+        candidate=candidates[0],
+        action_type="retry_same_stage",
+        target_stage="publish",
+        reason="missing queue item",
+    )
+
+    await worker.execute_recovery(action)
+
+    queued = [item.decode() for item in await redis.lrange("queue:publish", 0, -1)]
+    assert len(queued) == 1
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1"}
+    assert (await redis.hget(key, "publish_state")).decode() == StageState.RETRY_SCHEDULED.value
+    assert (await redis.hget(key, "queue_state")).decode() == QueueState.QUEUED.value
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_enqueues_json_payload_matching_scope(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = chunk_key("job-1", 0)
+    audio_path = tmp_path / "chunk.wav"
+    audio_path.write_bytes(b"audio")
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(key, mapping={"queue_state": "none", "stt_state": StageState.FAILED.value, "audio_segment_path": str(audio_path)})
+    await _register_job(redis)
     worker = _worker(redis)
 
     candidate = RecoveryCandidate(
@@ -208,10 +1184,499 @@ async def test_execute_recovery_enqueues_json_payload_matching_scope() -> None:
 
 
 @pytest.mark.asyncio
-async def test_execute_recovery_updates_chunk_queue_state_on_scope_key() -> None:
+async def test_execute_recovery_marks_interrupted_job_running_when_requeued(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = chunk_key("job-1", 0)
+    audio_path = tmp_path / "chunk.wav"
+    audio_path.write_bytes(b"audio")
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.INTERRUPTED.value})
+    await redis.hset(key, mapping={"queue_state": "none", "stt_state": StageState.FAILED.value, "audio_segment_path": str(audio_path)})
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=key,
+        stage="stt",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+    )
+    action = RecoveryAction(
+        candidate=candidate,
+        action_type="retry_same_stage",
+        target_stage="stt",
+        reason="test",
+    )
+
+    await worker.execute_recovery(action)
+
+    assert (await redis.hget(job_key("job-1"), "status")).decode() == JobStatus.RUNNING.value
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_promotes_missing_audio_artifact_to_audio_chunk(tmp_path) -> None:
+    redis = _FakeRedis()
+    missing_audio = tmp_path / "missing.wav"
+    key = chunk_key("job-1", 2)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        key,
+        mapping={
+            "stt_state": StageState.FAILED.value,
+            "audio_segment_path": str(missing_audio),
+            "error_message": f"Audio file not found: {missing_audio}",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.stage == "audio_chunk"
+    assert candidate.item_id == "job-1"
+    assert candidate.chunk_index is None
+    assert candidate.segment_index is None
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_refuses_profile_expired_without_replacement(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = job_key("job-1")
+    await redis.hset(
+        key,
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "metadata_state": StageState.FAILED.value,
+            "video_url": "https://example.test/video",
+            "profile_id": "123",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id="job-1",
+        stage="metadata",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+        error_code="BilibiliProfileExpiredError",
+    )
+    action = RecoveryAction(candidate=candidate, action_type="retry_same_stage", target_stage="metadata", reason="expired profile")
+
+    with patch("sever.services.bilibili_service.BilibiliService") as service_cls:
+        service_cls.return_value.mark_failed = AsyncMock()
+        service_cls.return_value.get_account_for_task = AsyncMock(return_value=None)
+        with pytest.raises(RuntimeError, match="no healthy Bilibili profile"):
+            await worker.execute_recovery(action)
+
+    assert await redis.lrange("queue:metadata", 0, -1) == []
+    assert (await redis.hget(key, "queue_state") or b"none").decode() == QueueState.NONE.value
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_skips_stale_done_state_without_requeue(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    audio = tmp_path / "audio.mp3"
+    audio.write_bytes(b"audio")
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
+    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "runtime_state": RuntimeState.FAILED.value,
+            "tts_state": StageState.DONE.value,
+            "audio_path": str(audio),
+            "translated": "hello",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=key,
+        stage="tts",
+        queue_state=QueueState.QUEUED,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=1,
+    )
+    action = RecoveryAction(candidate=candidate, action_type="retry_same_stage", target_stage="tts", reason="stale candidate")
+
+    await worker.execute_recovery(action)
+
+    assert await redis.lrange("queue:tts", 0, -1) == []
+    assert (await redis.hget(key, "queue_state")).decode() == QueueState.NONE.value
+    assert await redis.hget(key, "runtime_state") is None
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_rolls_missing_audio_back_to_job_audio_chunk_scope(tmp_path) -> None:
+    redis = _FakeRedis()
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    video = output_dir / "source.mp4"
+    video.write_bytes(b"video")
+    chunk_scope_key = chunk_key("job-1", 2)
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "download_state": StageState.DONE.value,
+            "audio_chunk_state": StageState.DONE.value,
+            "video_path": str(video),
+            "output_dir": str(output_dir),
+        },
+    )
+    await redis.hset(
+        chunk_scope_key,
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "runtime_state": RuntimeState.FAILED.value,
+            "stt_state": StageState.FAILED.value,
+            "audio_segment_path": str(output_dir / "audio_chunk_2.wav"),
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id="job-1",
+        stage="audio_chunk",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=1,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+    )
+    action = RecoveryAction(
+        candidate=candidate,
+        action_type="rollback",
+        target_stage="audio_chunk",
+        reason="STT audio artifact missing; regenerate audio chunks",
+    )
+
+    await worker.execute_recovery(action)
+
+    queued = [item.decode() for item in await redis.lrange("queue:audio_chunk", 0, -1)]
+    assert len(queued) == 1
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1"}
+    assert (await redis.hget(job_key("job-1"), "audio_chunk_state")).decode() == StageState.PENDING.value
+    assert (await redis.hget(job_key("job-1"), "queue_state")).decode() == QueueState.QUEUED.value
+    assert (await redis.hget(chunk_scope_key, "queue_state")).decode() == QueueState.NONE.value
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_removes_terminal_queued_item_without_failed_stage() -> None:
+    redis = _FakeRedis()
+    key = chunk_key("job-1", 0)
+    payload = {"job_id": "job-1", "item_id": key, "chunk_index": 0}
+    await redis.rpush("queue:stt", json.dumps(payload, sort_keys=True))
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "runtime_state": RuntimeState.FAILED.value,
+            "stt_state": StageState.PENDING.value,
+            "recovery_terminal": "true",
+            "recovery_terminal_stage": "stt",
+            "recovery_terminal_reason": "stt exhausted",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    assert await worker.scan_blackboard() == []
+
+    assert await redis.lrange("queue:stt", 0, -1) == []
+    assert (await redis.hget(key, "queue_state")).decode() == QueueState.NONE.value
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_removes_terminal_item_from_queue() -> None:
+    redis = _FakeRedis()
+    key = chunk_key("job-1", 0)
+    payload = {"job_id": "job-1", "item_id": key, "chunk_index": 0}
+    await redis.rpush("queue:stt", json.dumps(payload, sort_keys=True))
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.QUEUED.value,
+            "runtime_state": RuntimeState.FAILED.value,
+            "stt_state": StageState.FAILED.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=key,
+        stage="stt",
+        queue_state=QueueState.QUEUED,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=4,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+    )
+
+    await worker._mark_candidate_terminal_failure(candidate, "stt exhausted")
+
+    assert await redis.lrange("queue:stt", 0, -1) == []
+    assert (await redis.hget(key, "queue_state")).decode() == QueueState.NONE.value
+    assert (await redis.hget(key, "recovery_terminal")).decode() == "true"
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_resets_rollback_target_stage_to_pending(tmp_path) -> None:
+    redis = _FakeRedis()
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "queue_state": "none",
+            "download_state": StageState.DONE.value,
+            "video_url": "https://example.test/video",
+            "output_dir": str(output_dir),
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=job_key("job-1"),
+        stage="audio_chunk",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+        error_message="Error opening input file /tmp/output/video.mp4. Error opening input files: No such file or directory",
+    )
+    action = RecoveryAction(
+        candidate=candidate,
+        action_type="rollback",
+        target_stage="download",
+        reason="test",
+    )
+
+    await worker.execute_recovery(action)
+
+    queued = [item.decode() for item in await redis.lrange("queue:download", 0, -1)]
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1"}
+    assert (await redis.hget(job_key("job-1"), "download_state")).decode() == StageState.PENDING.value
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_marks_queue_gap_cooldown_on_requeue(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
+    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "translated": "xin chao",
+            "tts_state": StageState.PENDING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=key,
+        stage="tts",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=1,
+    )
+
+    await worker.execute_recovery(RecoveryAction(candidate, "retry_same_stage", "tts", "queue gap"))
+
+    queued = [item.decode() for item in await redis.lrange("queue:tts", 0, -1)]
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": key, "chunk_index": 0, "segment_index": 1}
+    assert (await redis.hget(key, "queue_state")).decode() == QueueState.QUEUED.value
+    assert float((await redis.hget(key, "queue_gap_recovered_at")).decode()) > 0
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_increments_retry_count_on_scope_key(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = chunk_key("job-1", 0)
+    audio_path = tmp_path / "chunk.wav"
+    audio_path.write_bytes(b"audio")
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(key, mapping={"queue_state": "none", "stt_state": StageState.FAILED.value, "audio_segment_path": str(audio_path)})
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=key,
+        stage="stt",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+    )
+    action = RecoveryAction(
+        candidate=candidate,
+        action_type="retry_same_stage",
+        target_stage="stt",
+        reason="test",
+    )
+
+    await worker.execute_recovery(action)
+
+    assert (await redis.hget(key, "retry_count")).decode() == "1"
+    assert (await redis.hget(key, "retry_count_current_stage")).decode() == "1"
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_can_rollback_segment_failure_to_chunk_stage() -> None:
+    redis = _FakeRedis()
+    chunk_scope_key = chunk_key("job-1", 0)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        chunk_scope_key,
+        mapping={
+            "queue_state": "none",
+            "stt_state": StageState.DONE.value,
+            "segments": json.dumps([{"index": 3, "text": "hello", "start": 0, "end": 1}]),
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=segment_key("job-1", 0, 3),
+        stage="tts",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=3,
+        error_message="Empty translated text for job job-1 segment 0:3",
+    )
+    action = RecoveryAction(
+        candidate=candidate,
+        action_type="rollback",
+        target_stage="translate",
+        reason="test",
+    )
+
+    await worker.execute_recovery(action)
+
+    queued = [item.decode() for item in await redis.lrange("queue:translate", 0, -1)]
+    assert json.loads(queued[0]) == {
+        "job_id": "job-1",
+        "item_id": "job:job-1:chunk:0",
+        "chunk_index": 0,
+    }
+    assert (await redis.hget(chunk_scope_key, "translate_state")).decode() == StageState.PENDING.value
+    assert (await redis.hget(chunk_scope_key, "queue_state")).decode() == QueueState.QUEUED.value
+    assert (await redis.hget(chunk_scope_key, "retry_count")).decode() == "4"
+    assert await redis.hget(segment_key("job-1", 0, 3), "queue_state") is None
+
+
+@pytest.mark.asyncio
+async def test_classifier_snapshot_rolls_tts_missing_text_back_to_translate(tmp_path) -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await redis.hset(
+        job_key("job-1"),
+        mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)},
+    )
+    await redis.hset(
+        chunk_key("job-1", 0),
+        mapping={
+            "stt_state": StageState.DONE.value,
+            "translate_state": StageState.DONE.value,
+            "segments": json.dumps([{"index": 3, "text": "hello", "start": 0, "end": 1}]),
+        },
+    )
+    scope_key = segment_key("job-1", 0, 3)
+    await redis.hset(
+        scope_key,
+        mapping={
+            "tts_state": StageState.FAILED.value,
+            "error_code": "ValueError",
+            "error_message": "Empty translated text for job job-1 segment 0:3",
+        },
+    )
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=scope_key,
+        stage="tts",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=3,
+    )
+
+    clf_input = await worker._build_classifier_input(candidate)
+    decision = classify(clf_input)
+
+    assert clf_input.readiness_missing == ("translated",)
+    assert decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
+    assert decision.rollback_target == "translate"
+
+    await worker._execute_decision(decision, candidate)
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:translate", 0, -1)]
+    assert queued == [{"chunk_index": 0, "item_id": "job:job-1:chunk:0", "job_id": "job-1"}]
+    assert (await redis.hget(chunk_key("job-1", 0), "translate_state")).decode() == StageState.PENDING.value
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_updates_chunk_queue_state_on_scope_key(tmp_path) -> None:
     redis = _FakeRedis()
     scope_key = chunk_key("job-1", 2)
-    await redis.hset(scope_key, mapping={"queue_state": "none"})
+    audio_path = tmp_path / "chunk.wav"
+    audio_path.write_bytes(b"audio")
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(scope_key, mapping={"queue_state": "none", "stt_state": StageState.FAILED.value, "audio_segment_path": str(audio_path)})
+    await _register_job(redis)
     worker = _worker(redis)
 
     candidate = RecoveryCandidate(
@@ -241,10 +1706,391 @@ async def test_execute_recovery_updates_chunk_queue_state_on_scope_key() -> None
 
 
 @pytest.mark.asyncio
-async def test_execute_recovery_updates_segment_queue_state_on_scope_key() -> None:
+async def test_execute_recovery_defers_final_concat_until_fully_ready(tmp_path) -> None:
+    redis = _FakeRedis()
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"video")
+    key = segment_key("job-1", 0, 0)
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "output_dir": str(tmp_path),
+            "video_path": str(video),
+            "total_chunks": "1",
+            "final_concat_state": StageState.FAILED.value,
+        },
+    )
+    await redis.hset(chunk_key("job-1", 0), mapping={"overlay_chunk_state": StageState.DONE.value, "overlay_chunk_path": str(tmp_path / "missing.mp4")})
+    await redis.hset(key, mapping={"tts_state": StageState.DONE.value, "audio_path": str(tmp_path / "missing.mp3")})
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id="job-1",
+        stage="final_concat",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+    )
+    action = RecoveryAction(candidate=candidate, action_type="retry_same_stage", target_stage="final_concat", reason="test")
+
+    await worker.execute_recovery(action)
+
+    assert await redis.lrange("queue:final_concat", 0, -1) == []
+    assert (await redis.hget(job_key("job-1"), "queue_state")).decode() == QueueState.NONE.value
+    assert (await redis.hget(job_key("job-1"), "recovery_deferred")).decode() == "true"
+    assert (await redis.hget(job_key("job-1"), "recovery_deferred_stage")).decode() == "final_concat"
+    assert "overlay_chunk_path" in (await redis.hget(job_key("job-1"), "recovery_deferred_reason")).decode()
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_enqueues_final_concat_when_ready(tmp_path) -> None:
+    redis = _FakeRedis()
+    video = tmp_path / "source.mp4"
+    audio = tmp_path / "seg.mp3"
+    video.write_bytes(b"video")
+    audio.write_bytes(b"audio")
+    key = segment_key("job-1", 0, 0)
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "output_dir": str(tmp_path),
+            "video_path": str(video),
+            "total_chunks": "1",
+            "queue_state": QueueState.NONE.value,
+            "recovery_deferred": "true",
+            "recovery_deferred_stage": "final_concat",
+            "recovery_deferred_reason": "audio_path",
+            "final_concat_state": StageState.FAILED.value,
+        },
+    )
+    await redis.hset(chunk_key("job-1", 0), mapping={"overlay_chunk_state": StageState.DONE.value, "overlay_chunk_path": str(video)})
+    await redis.hset(key, mapping={"tts_state": StageState.DONE.value, "audio_path": str(audio), "tts_duration_ms": "1000"})
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id="job-1",
+        stage="final_concat",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+    )
+    action = RecoveryAction(candidate=candidate, action_type="retry_same_stage", target_stage="final_concat", reason="test")
+
+    await worker.execute_recovery(action)
+
+    queued = [item.decode() for item in await redis.lrange("queue:final_concat", 0, -1)]
+    assert len(queued) == 1
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1"}
+    assert (await redis.hget(job_key("job-1"), "queue_state")).decode() == QueueState.QUEUED.value
+    assert await redis.hget(job_key("job-1"), "recovery_deferred") is None
+    assert await redis.hget(job_key("job-1"), "recovery_deferred_stage") is None
+    assert await redis.hget(job_key("job-1"), "recovery_deferred_reason") is None
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_redoes_done_missing_tts_artifact(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
+    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(
+        key,
+        mapping={
+            "tts_state": StageState.DONE.value,
+            "segment_render_state": StageState.PENDING.value,
+            "audio_path": str(tmp_path / "missing.mp3"),
+            "translated": "hello",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=key,
+        stage="tts",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=1,
+        error_code="ArtifactMissing",
+        error_message="tts_state=done but audio_path missing",
+    )
+
+    action = RecoveryAction(candidate, "rollback", "tts", "redo missing tts artifact")
+    await worker.execute_recovery(action)
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
+    assert queued == [{"job_id": "job-1", "item_id": key, "chunk_index": 0, "segment_index": 1}]
+    assert (await redis.hget(key, "tts_state")).decode() == StageState.PENDING.value
+    assert await redis.hget(key, "audio_path") is None
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_resets_done_audio_chunk_for_job_level_resume(tmp_path) -> None:
+    redis = _FakeRedis()
+    video_path = tmp_path / "source.mp4"
+    video_path.write_bytes(b"video")
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "video_path": str(video_path),
+            "output_dir": str(tmp_path),
+            "audio_chunk_state": StageState.DONE.value,
+            "merge_state": StageState.PENDING.value,
+            "publish_state": StageState.PENDING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=chunk_key("job-1", 0),
+        stage="translate",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+    )
+    action = RecoveryAction(
+        candidate=candidate,
+        action_type="retry_same_stage",
+        target_stage="audio_chunk",
+        reason="artifact-aware job resume",
+    )
+
+    await worker.execute_recovery(action)
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:audio_chunk", 0, -1)]
+    assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
+    assert (await redis.hget(job_key("job-1"), "audio_chunk_state")).decode() == StageState.PENDING.value
+
+
+def test_chunk_scope_recovery_does_not_rollback_to_segment_stage() -> None:
+    worker = RecoveryWorker.__new__(RecoveryWorker)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=chunk_key("job-1", 0),
+        stage="translate",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "rollback"
+    assert action.target_stage == "stt"
+
+
+def test_publish_order_wait_retries_publish_without_rollback() -> None:
+    worker = RecoveryWorker.__new__(RecoveryWorker)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=job_key("job-1"),
+        stage="publish",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+        error_message="Earlier series episode is not ready for upload",
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "retry_same_stage"
+    assert action.target_stage == "publish"
+
+
+def test_existing_final_video_retries_publish_without_rebuilding_temp_segments() -> None:
+    worker = RecoveryWorker.__new__(RecoveryWorker)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=job_key("job-1"),
+        stage="final_concat",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=4,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+        error_message="Final video already exists after overlay cleanup",
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "retry_same_stage"
+    assert action.target_stage == "publish"
+
+
+
+def test_tts_empty_translated_text_rolls_back_to_translate() -> None:
+    worker = RecoveryWorker.__new__(RecoveryWorker)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=segment_key("job-1", 0, 3),
+        stage="tts",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=3,
+        error_message="Empty translated text for job job-1 segment 0:3",
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "rollback"
+    assert action.target_stage == "translate"
+
+
+def test_audio_chunk_missing_source_video_rolls_back_to_download() -> None:
+    worker = RecoveryWorker.__new__(RecoveryWorker)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=job_key("job-1"),
+        stage="audio_chunk",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+        error_message="Error opening input file /tmp/output/video.mp4. Error opening input files: No such file or directory",
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "rollback"
+    assert action.target_stage == "download"
+
+
+def test_stt_missing_audio_artifact_rolls_back_to_audio_chunk() -> None:
+    worker = RecoveryWorker.__new__(RecoveryWorker)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=chunk_key("job-1", 0),
+        stage="stt",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+        error_message="Audio file not found: /tmp/output/audio_chunk_0.wav",
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "rollback"
+    assert action.target_stage == "audio_chunk"
+
+
+def test_stt_runtime_failure_retries_same_stage_within_budget() -> None:
+    worker = RecoveryWorker.__new__(RecoveryWorker)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=chunk_key("job-1", 0),
+        stage="stt",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=1,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+        error_message="No module named 'torchaudio'",
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "retry_same_stage"
+    assert action.target_stage == "stt"
+
+
+def test_translate_runtime_failure_rolls_back_after_same_stage_budget() -> None:
+    worker = RecoveryWorker.__new__(RecoveryWorker)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=chunk_key("job-1", 0),
+        stage="translate",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+        error_code="RuntimeError",
+        error_message="translation_failed",
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "rollback"
+    assert action.target_stage == "stt"
+
+
+def test_stt_runtime_failure_terminals_after_same_stage_budget() -> None:
+    worker = RecoveryWorker.__new__(RecoveryWorker)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=chunk_key("job-1", 0),
+        stage="stt",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=None,
+        error_message="No module named 'torchaudio'",
+    )
+
+    action = worker.decide_recovery_action(candidate)
+
+    assert action.action_type == "terminal_failure"
+    assert action.target_stage == "stt"
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_updates_segment_queue_state_on_scope_key(tmp_path) -> None:
     redis = _FakeRedis()
     scope_key = segment_key("job-1", 1, 3)
-    await redis.hset(scope_key, mapping={"queue_state": "none"})
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
+    await redis.hset(chunk_key("job-1", 1), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(scope_key, mapping={"queue_state": "none", "tts_state": StageState.FAILED.value, "translated": "hello"})
+    await _register_job(redis)
     worker = _worker(redis)
 
     candidate = RecoveryCandidate(
@@ -277,7 +2123,8 @@ async def test_execute_recovery_updates_segment_queue_state_on_scope_key() -> No
 async def test_execute_recovery_updates_job_queue_state_on_scope_key() -> None:
     redis = _FakeRedis()
     scope_key = job_key("job-1")
-    await redis.hset(scope_key, mapping={"queue_state": "none"})
+    await redis.hset(scope_key, mapping={"queue_state": "none", "metadata_state": StageState.FAILED.value, "video_url": "https://example.test/video"})
+    await _register_job(redis)
     worker = _worker(redis)
 
     candidate = RecoveryCandidate(

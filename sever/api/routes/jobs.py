@@ -36,6 +36,7 @@ router = APIRouter(tags=["jobs"])
 class CreateJobRequest(BaseModel):
     source_url: str
     title: Optional[str] = None
+    remove_vocals: Optional[bool] = None
 
 
 class JobResponse(BaseModel):
@@ -94,6 +95,7 @@ async def create_job(
         redis,
         source_url=body.source_url,
         title=body.title,
+        remove_vocals=body.remove_vocals,
     )
 
     logger.info("job created: job_id=%s source_url=%s", payload["job_id"], body.source_url)

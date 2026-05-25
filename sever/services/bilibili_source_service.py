@@ -196,14 +196,13 @@ class BilibiliSourceService:
         - Tier 1: pagelist API (chỉ multi-part đơn thuần)
         - Tier 2: Browser Scraper fallback
         """
+        ctx = await self.resolve_source_context(url)
+
         # --- TIER 0: HTML INITIAL_STATE (Nhanh nhất, không bị block) ---
         videos = await self.get_videos_from_html(url)
         if videos:
             return videos
 
-        # --- TIER 1: API Fallbacks ---
-        ctx = await self.resolve_source_context(url)
-        
         # 1. Fallback cho Multi-part
         if ctx["is_multi_part"] and ctx["bvid"]:
             videos = await self.get_multi_part_videos(ctx["bvid"])
@@ -217,3 +216,15 @@ class BilibiliSourceService:
             if "identity" not in v:
                 v["identity"] = v.get("bvid")
         return raw_videos
+
+    def _url_requests_series(self, url: str) -> bool:
+        return bool(re.search(r"(?:[?&]sid=|/lists/|/series/)", url))
+
+    def _single_bv_video(self, videos: List[Dict], bvid: str) -> List[Dict]:
+        for video in videos:
+            if video.get("bvid") == bvid:
+                selected = dict(video)
+                selected["episode"] = 1
+                selected["identity"] = selected.get("identity") or bvid
+                return [selected]
+        return [{"bvid": bvid, "title": "", "url": f"https://www.bilibili.com/video/{bvid}", "episode": 1, "identity": bvid}]

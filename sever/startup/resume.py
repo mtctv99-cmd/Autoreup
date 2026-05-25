@@ -17,20 +17,22 @@ import redis.asyncio as aioredis
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, SEGMENT_STAGES
-from sever.core.enums import JobStatus, StageState
+from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.event_emitter import EventEmitter
 from sever.core.events import PipelineEvent
 from sever.core.keys import chunk_key, inflight_key, job_key
+from sever.core.stage_readiness import build_queue_payload_for_stage, choose_artifact_resume_target
 from sever.core.transitions import InvalidTransitionError
-from sever.recovery.models import QueueState
+from sever.recovery.classifier import (
+    ClassifierDecisionType,
+    ClassifierInput,
+    classify,
+)
+from sever.recovery.models import QueueState, RecoveryCandidate, RuntimeState
+from sever.recovery.snapshot import RecoverySnapshotBuilder
 
 logger = logging.getLogger(__name__)
 
-_TERMINAL_JOB_STATUSES = {
-    JobStatus.COMPLETED,
-    JobStatus.FAILED,
-    JobStatus.CANCELLED,
-}
 _JOB_KEY_RE = re.compile(r"^job:(?P<job_id>[^:]+)$")
 _CHUNK_KEY_RE = re.compile(r"^job:(?P<job_id>[^:]+):chunk:(?P<chunk_index>\d+)$")
 _SEGMENT_KEY_RE = re.compile(
@@ -38,10 +40,54 @@ _SEGMENT_KEY_RE = re.compile(
 )
 
 
+def _parse_int(value: str | None) -> int:
+    try:
+        return int(value or "0")
+    except ValueError:
+        return 0
+
+
+def _runtime_state_for_stage(stage_state: str | None) -> RuntimeState:
+    if stage_state == StageState.RUNNING.value:
+        return RuntimeState.PROCESSING
+    if stage_state in {StageState.FAILED.value, StageState.RETRY_SCHEDULED.value}:
+        return RuntimeState.FAILED
+    return RuntimeState.IDLE
+
+
+async def _build_startup_classifier_input(
+    redis: aioredis.Redis,
+    *,
+    job_id: str,
+    item_id: str,
+    stage: str,
+    fields: dict[str, str],
+    chunk_index: int | None = None,
+    segment_index: int | None = None,
+) -> ClassifierInput:
+    blackboard = BlackboardClient(redis)
+    candidate = RecoveryCandidate(
+        job_id=job_id,
+        item_id=item_id,
+        stage=stage,
+        queue_state=QueueState(fields.get("queue_state", QueueState.NONE.value)),
+        runtime_state=_runtime_state_for_stage(fields.get(f"{stage}_state")),
+        retry_count=_parse_int(fields.get("retry_count") or fields.get("retry_count_current_stage")),
+        recovery_level=_parse_int(fields.get("recovery_level")),
+        last_success_stage=fields.get("last_success_stage") or None,
+        chunk_index=chunk_index,
+        segment_index=segment_index,
+        error_code=fields.get("error_code"),
+        error_message=fields.get("error_message"),
+    )
+    snapshot = await RecoverySnapshotBuilder(redis, blackboard).build_for_candidate(candidate)
+    return snapshot.to_classifier_input()
+
+
 async def _mark_job_interrupted(redis: aioredis.Redis, job_id: str) -> None:
     blackboard = BlackboardClient(redis)
     current_status = await blackboard.get_job_status(job_id)
-    if current_status is None or current_status in _TERMINAL_JOB_STATUSES:
+    if current_status is None or current_status in TERMINAL_JOB_STATUSES:
         return
     if current_status != JobStatus.RUNNING:
         logger.debug(
@@ -63,7 +109,7 @@ async def _mark_job_interrupted(redis: aioredis.Redis, job_id: str) -> None:
 async def _mark_resumed_stage(redis: aioredis.Redis, stage: str, *, job_id: str) -> None:
     blackboard = BlackboardClient(redis)
     current_state = await blackboard.get_stage_state(job_id, stage)
-    if current_state is None:
+    if current_state is None or current_state == StageState.RETRY_SCHEDULED:
         return
     await blackboard.set_stage_state(job_id, stage, current_state, StageState.RETRY_SCHEDULED)
 
@@ -71,15 +117,14 @@ async def _mark_resumed_stage(redis: aioredis.Redis, stage: str, *, job_id: str)
 async def _mark_resumed_chunk(redis: aioredis.Redis, stage: str, *, job_id: str, chunk_index: int) -> None:
     blackboard = BlackboardClient(redis)
     current_state = await blackboard.get_stage_state(job_id, stage, chunk_index=chunk_index)
-    if current_state is None:
-        return
-    await blackboard.set_stage_state(
-        job_id,
-        stage,
-        current_state,
-        StageState.RETRY_SCHEDULED,
-        chunk_index=chunk_index,
-    )
+    if current_state is not None and current_state != StageState.RETRY_SCHEDULED:
+        await blackboard.set_stage_state(
+            job_id,
+            stage,
+            current_state,
+            StageState.RETRY_SCHEDULED,
+            chunk_index=chunk_index,
+        )
     await blackboard.set_chunk_fields(
         job_id,
         chunk_index,
@@ -102,16 +147,15 @@ async def _mark_resumed_segment(
         chunk_index=chunk_index,
         segment_index=segment_index,
     )
-    if current_state is None:
-        return
-    await blackboard.set_stage_state(
-        job_id,
-        stage,
-        current_state,
-        StageState.RETRY_SCHEDULED,
-        chunk_index=chunk_index,
-        segment_index=segment_index,
-    )
+    if current_state is not None and current_state != StageState.RETRY_SCHEDULED:
+        await blackboard.set_stage_state(
+            job_id,
+            stage,
+            current_state,
+            StageState.RETRY_SCHEDULED,
+            chunk_index=chunk_index,
+            segment_index=segment_index,
+        )
     await blackboard.set_segment_fields(
         job_id,
         chunk_index,
@@ -143,21 +187,6 @@ async def _emit_resume_event(
     await event_emitter.emit(event)
 
 
-def _build_resume_payload(
-    job_id: str,
-    *,
-    item_id: str,
-    chunk_index: Optional[int] = None,
-    segment_index: Optional[int] = None,
-) -> dict[str, object]:
-    payload: dict[str, object] = {"job_id": job_id, "item_id": item_id}
-    if chunk_index is not None:
-        payload["chunk_index"] = chunk_index
-    if segment_index is not None:
-        payload["segment_index"] = segment_index
-    return payload
-
-
 async def _resume_job(
     redis: aioredis.Redis,
     key: str,
@@ -165,12 +194,92 @@ async def _resume_job(
     job_id: str,
     item_id: str,
     event_emitter: Optional[EventEmitter],
-) -> None:
+    *,
+    fields: dict[str, str] | None = None,
+) -> bool:
+    blackboard = BlackboardClient(redis)
+
+    # Build classifier input for non-trivial cases (deferred, retry_scheduled, failed)
+    if fields is not None:
+        clf_input = await _build_startup_classifier_input(
+            redis,
+            job_id=job_id,
+            item_id=item_id,
+            stage=stage,
+            fields=fields,
+        )
+        decision = classify(clf_input)
+
+        if decision.decision_type in {
+            ClassifierDecisionType.SKIP,
+            ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
+        }:
+            if decision.decision_type == ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE:
+                from sever.core.keys import queue_key
+                queue_name = queue_key(stage)
+                raw_items = await redis.lrange(queue_name, 0, -1)
+                for raw_item in raw_items:
+                    item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
+                    try:
+                        payload_data = json.loads(item_str)
+                        if payload_data.get("item_id") == item_id:
+                            await redis.lrem(queue_name, 0, item_str)
+                    except json.JSONDecodeError:
+                        pass
+                await blackboard.set_job_fields(job_id, {"queue_state": QueueState.NONE.value})
+            return False
+
+        if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
+            # Remove stale queue item so worker won't pick it up while deferred.
+            queue_name = f"queue:{stage}"
+            raw_items = await redis.lrange(queue_name, 0, -1)
+            for raw_item in raw_items:
+                item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
+                try:
+                    payload_data = json.loads(item_str)
+                    if payload_data.get("item_id") == item_id:
+                        await redis.lrem(queue_name, 0, raw_item)
+                except json.JSONDecodeError:
+                    pass
+            await blackboard.set_job_fields(job_id, {
+                "queue_state": QueueState.NONE.value,
+                "recovery_deferred": "true",
+                "recovery_deferred_stage": stage,
+                "recovery_deferred_reason": decision.reason,
+            })
+            return False
+
+        if decision.decision_type == ClassifierDecisionType.TERMINAL_FAILURE:
+            updates = {
+                "queue_state": QueueState.NONE.value,
+                "runtime_state": "failed",
+                "recovery_terminal": "true",
+                "recovery_terminal_stage": stage,
+                "recovery_terminal_reason": decision.reason,
+            }
+            await blackboard.set_job_fields(job_id, updates)
+            return False
+
+        if decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE:
+            rollback = decision.rollback_target or stage
+            await blackboard.set_job_fields(job_id, {f"{stage}_state": StageState.PENDING.value})
+            stage = rollback
+
     await _mark_resumed_stage(redis, stage, job_id=job_id)
-    payload = _build_resume_payload(job_id, item_id=item_id)
-    await BlackboardClient(redis).enqueue_stage_item(stage, payload)
+    target = await choose_artifact_resume_target(redis, job_id=job_id, current_stage=stage)
+    payload = build_queue_payload_for_stage(target.stage, job_id=job_id)
+    await blackboard.enqueue_stage_item(target.stage, payload)
     await _mark_job_interrupted(redis, job_id)
-    await _emit_resume_event(event_emitter, job_id, stage)
+    if target.stage != stage:
+        logger.info(
+            "startup_resume: artifact-aware target job=%s source_stage=%s target_stage=%s reason=%s",
+            job_id,
+            stage,
+            target.stage,
+            target.reason,
+        )
+    await _emit_resume_event(event_emitter, job_id, target.stage)
+    return True
 
 
 async def _resume_chunk(
@@ -181,12 +290,92 @@ async def _resume_chunk(
     chunk_index: int,
     item_id: str,
     event_emitter: Optional[EventEmitter],
-) -> None:
+    *,
+    fields: dict[str, str] | None = None,
+) -> bool:
+    blackboard = BlackboardClient(redis)
+
+    if fields is not None:
+        clf_input = await _build_startup_classifier_input(
+            redis,
+            job_id=job_id,
+            item_id=item_id,
+            stage=stage,
+            fields=fields,
+            chunk_index=chunk_index,
+        )
+        decision = classify(clf_input)
+
+        if decision.decision_type in {
+            ClassifierDecisionType.SKIP,
+            ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
+        }:
+            return False
+
+        if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
+            queue_name = f"queue:{stage}"
+            raw_items = await redis.lrange(queue_name, 0, -1)
+            for raw_item in raw_items:
+                item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
+                try:
+                    payload_data = json.loads(item_str)
+                    if payload_data.get("item_id") == item_id:
+                        await redis.lrem(queue_name, 0, raw_item)
+                except json.JSONDecodeError:
+                    pass
+            await blackboard.set_chunk_fields(job_id, chunk_index, {
+                "queue_state": QueueState.NONE.value,
+                "recovery_deferred": "true",
+                "recovery_deferred_stage": stage,
+                "recovery_deferred_reason": decision.reason,
+            })
+            return False
+
+        if decision.decision_type == ClassifierDecisionType.TERMINAL_FAILURE:
+            updates = {
+                "queue_state": QueueState.NONE.value,
+                "runtime_state": "failed",
+                "recovery_terminal": "true",
+                "recovery_terminal_stage": stage,
+                "recovery_terminal_reason": decision.reason,
+            }
+            await blackboard.set_chunk_fields(job_id, chunk_index, updates)
+            return False
+
+        if decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE:
+            rollback = decision.rollback_target or stage
+            await blackboard.set_chunk_fields(job_id, chunk_index, {f"{stage}_state": StageState.PENDING.value})
+            stage = rollback
+
     await _mark_resumed_chunk(redis, stage, job_id=job_id, chunk_index=chunk_index)
-    payload = _build_resume_payload(job_id, item_id=item_id, chunk_index=chunk_index)
-    await BlackboardClient(redis).enqueue_stage_item(stage, payload)
+    target = await choose_artifact_resume_target(
+        redis,
+        job_id=job_id,
+        current_stage=stage,
+        chunk_index=chunk_index,
+    )
+    payload = build_queue_payload_for_stage(
+        target.stage,
+        job_id=job_id,
+        chunk_index=chunk_index if target.scope != "job" else None,
+    )
+    await blackboard.enqueue_stage_item(target.stage, payload)
     await _mark_job_interrupted(redis, job_id)
-    await _emit_resume_event(event_emitter, job_id, stage, chunk_index=chunk_index)
+    if target.stage != stage:
+        logger.info(
+            "startup_resume: artifact-aware target chunk=%s source_stage=%s target_stage=%s reason=%s",
+            key,
+            stage,
+            target.stage,
+            target.reason,
+        )
+    await _emit_resume_event(
+        event_emitter,
+        job_id,
+        target.stage,
+        chunk_index=chunk_index if target.scope != "job" else None,
+    )
+    return True
 
 
 async def _resume_segment(
@@ -198,7 +387,67 @@ async def _resume_segment(
     segment_index: int,
     item_id: str,
     event_emitter: Optional[EventEmitter],
-) -> None:
+    *,
+    fields: dict[str, str] | None = None,
+) -> bool:
+    blackboard = BlackboardClient(redis)
+
+    if fields is not None:
+        clf_input = await _build_startup_classifier_input(
+            redis,
+            job_id=job_id,
+            item_id=item_id,
+            stage=stage,
+            fields=fields,
+            chunk_index=chunk_index,
+            segment_index=segment_index,
+        )
+        decision = classify(clf_input)
+
+        if decision.decision_type in {
+            ClassifierDecisionType.SKIP,
+            ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
+        }:
+            return False
+
+        if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
+            queue_name = f"queue:{stage}"
+            raw_items = await redis.lrange(queue_name, 0, -1)
+            for raw_item in raw_items:
+                item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
+                try:
+                    payload_data = json.loads(item_str)
+                    if payload_data.get("item_id") == item_id:
+                        await redis.lrem(queue_name, 0, raw_item)
+                except json.JSONDecodeError:
+                    pass
+            await blackboard.set_segment_fields(job_id, chunk_index, segment_index, {
+                "queue_state": QueueState.NONE.value,
+                "recovery_deferred": "true",
+                "recovery_deferred_stage": stage,
+                "recovery_deferred_reason": decision.reason,
+            })
+            return False
+
+        if decision.decision_type == ClassifierDecisionType.TERMINAL_FAILURE:
+            updates = {
+                "queue_state": QueueState.NONE.value,
+                "runtime_state": "failed",
+                "recovery_terminal": "true",
+                "recovery_terminal_stage": stage,
+                "recovery_terminal_reason": decision.reason,
+            }
+            await blackboard.set_segment_fields(job_id, chunk_index, segment_index, updates)
+            return False
+
+        if decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE:
+            rollback = decision.rollback_target or stage
+            await blackboard.set_segment_fields(
+                job_id, chunk_index, segment_index,
+                {f"{stage}_state": StageState.PENDING.value}
+            )
+            stage = rollback
+
     await _mark_resumed_segment(
         redis,
         stage,
@@ -206,21 +455,72 @@ async def _resume_segment(
         chunk_index=chunk_index,
         segment_index=segment_index,
     )
-    payload = _build_resume_payload(
-        job_id,
-        item_id=item_id,
+    target = await choose_artifact_resume_target(
+        redis,
+        job_id=job_id,
+        current_stage=stage,
         chunk_index=chunk_index,
         segment_index=segment_index,
     )
-    await BlackboardClient(redis).enqueue_stage_item(stage, payload)
+    payload = build_queue_payload_for_stage(
+        target.stage,
+        job_id=job_id,
+        chunk_index=chunk_index if target.scope != "job" else None,
+        segment_index=segment_index if target.scope == "segment" else None,
+    )
+    await blackboard.enqueue_stage_item(target.stage, payload)
     await _mark_job_interrupted(redis, job_id)
+    if target.stage != stage:
+        logger.info(
+            "startup_resume: artifact-aware target segment=%s source_stage=%s target_stage=%s reason=%s",
+            key,
+            stage,
+            target.stage,
+            target.reason,
+        )
     await _emit_resume_event(
         event_emitter,
         job_id,
-        stage,
-        chunk_index=chunk_index,
-        segment_index=segment_index,
+        target.stage,
+        chunk_index=chunk_index if target.scope != "job" else None,
+        segment_index=segment_index if target.scope == "segment" else None,
     )
+    return True
+
+
+def _job_id_from_scanned_key(key: str) -> str | None:
+    for matcher in (_SEGMENT_KEY_RE, _CHUNK_KEY_RE, _JOB_KEY_RE):
+        match = matcher.match(key)
+        if match is not None:
+            return match.group("job_id")
+    return None
+
+
+def _matches_scan_scope(pattern: str, key: str) -> bool:
+    if pattern == "job:*":
+        return _JOB_KEY_RE.match(key) is not None
+    if pattern == "job:*:chunk:*":
+        return _CHUNK_KEY_RE.match(key) is not None
+    if pattern == "job:*:chunk:*:segment:*":
+        return _SEGMENT_KEY_RE.match(key) is not None
+    return True
+
+
+async def _job_is_resumable_authority(redis: aioredis.Redis, job_id: str) -> bool:
+    blackboard = BlackboardClient(redis)
+    if await blackboard.job_is_active(job_id):
+        return True
+    if not await blackboard.job_is_authoritative(job_id):
+        return False
+    fields = await blackboard.get_job_fields(job_id)
+    status = fields.get("status", "")
+    if status in TERMINAL_JOB_STATUSES:
+        return False
+    logger.warning(
+        "startup_resume: including non-terminal job missing from jobs:active job_id=%s",
+        job_id,
+    )
+    return True
 
 
 async def _scan_scope(
@@ -230,9 +530,10 @@ async def _scan_scope(
     stages: Sequence[str],
     handler,
     event_emitter: Optional[EventEmitter],
-) -> tuple[int, int]:
+) -> tuple[int, int, int]:
     resumed_items = 0
     failed_items = 0
+    skipped_orphan_items = 0
     cursor = 0
 
     while True:
@@ -240,6 +541,21 @@ async def _scan_scope(
 
         for raw_key in keys:
             key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+            if not _matches_scan_scope(pattern, key):
+                continue
+            if hasattr(redis, "type"):
+                key_type = await redis.type(key)
+                if isinstance(key_type, bytes):
+                    key_type = key_type.decode()
+                if key_type != "hash":
+                    continue
+            job_id = _job_id_from_scanned_key(key)
+            if job_id is None:
+                continue
+            if not await _job_is_resumable_authority(redis, job_id):
+                skipped_orphan_items += 1
+                continue
+
             raw_fields: dict = await redis.hgetall(key)
             if not raw_fields:
                 continue
@@ -252,7 +568,29 @@ async def _scan_scope(
             }
 
             for stage in stages:
-                if fields.get(f"{stage}_state") != StageState.RUNNING.value:
+                stage_state = fields.get(f"{stage}_state", "")
+                if stage_state not in {
+                    StageState.RUNNING.value,
+                    StageState.RETRY_SCHEDULED.value,
+                    StageState.FAILED.value,
+                }:
+                    continue
+
+                # Check for deferred marker — if deferred, run through classifier
+                if fields.get("recovery_deferred") == "true":
+                    if stage_state == StageState.FAILED.value or fields.get("recovery_deferred_stage") == stage:
+                        try:
+                            await handler(redis, key, stage, fields, event_emitter)
+                            resumed_items += 1
+                        except Exception as exc:
+                            logger.error(
+                                "startup_resume: error resuming deferred %s stage=%s — %s",
+                                key,
+                                stage,
+                                exc,
+                                exc_info=True,
+                            )
+                            failed_items += 1
                     continue
 
                 inflight_item_id = key if pattern != "job:*" else fields.get("item_id", key.removeprefix("job:"))
@@ -260,8 +598,9 @@ async def _scan_scope(
                     continue
 
                 try:
-                    await handler(redis, key, stage, fields, event_emitter)
-                    resumed_items += 1
+                    did_resume = await handler(redis, key, stage, fields, event_emitter)
+                    if did_resume:
+                        resumed_items += 1
                 except Exception as exc:
                     logger.error(
                         "startup_resume: error resuming %s stage=%s — %s",
@@ -275,7 +614,7 @@ async def _scan_scope(
         if cursor == 0:
             break
 
-    return resumed_items, failed_items
+    return resumed_items, failed_items, skipped_orphan_items
 
 
 async def _handle_job(
@@ -284,13 +623,13 @@ async def _handle_job(
     stage: str,
     fields: dict[str, str],
     event_emitter: Optional[EventEmitter],
-) -> None:
+) -> bool:
     match = _JOB_KEY_RE.match(key)
     if match is None:
-        return
+        return False
     job_id = match.group("job_id")
     item_id = fields.get("item_id", job_id)
-    await _resume_job(redis, key, stage, job_id, item_id, event_emitter)
+    return await _resume_job(redis, key, stage, job_id, item_id, event_emitter, fields=fields)
 
 
 async def _handle_chunk(
@@ -299,14 +638,14 @@ async def _handle_chunk(
     stage: str,
     fields: dict[str, str],
     event_emitter: Optional[EventEmitter],
-) -> None:
+) -> bool:
     match = _CHUNK_KEY_RE.match(key)
     if match is None:
-        return
+        return False
     job_id = match.group("job_id")
     chunk_index = int(match.group("chunk_index"))
     item_id = fields.get("item_id", key)
-    await _resume_chunk(
+    return await _resume_chunk(
         redis,
         key,
         stage,
@@ -314,6 +653,7 @@ async def _handle_chunk(
         chunk_index,
         item_id,
         event_emitter,
+        fields=fields,
     )
 
 
@@ -323,15 +663,15 @@ async def _handle_segment(
     stage: str,
     fields: dict[str, str],
     event_emitter: Optional[EventEmitter],
-) -> None:
+) -> bool:
     match = _SEGMENT_KEY_RE.match(key)
     if match is None:
-        return
+        return False
     job_id = match.group("job_id")
     chunk_index = int(match.group("chunk_index"))
     segment_index = int(match.group("segment_index"))
     item_id = fields.get("item_id", key)
-    await _resume_segment(
+    return await _resume_segment(
         redis,
         key,
         stage,
@@ -340,6 +680,7 @@ async def _handle_segment(
         segment_index,
         item_id,
         event_emitter,
+        fields=fields,
     )
 
 
@@ -354,6 +695,7 @@ async def startup_resume(
     """
     resumed_items = 0
     failed_items = 0
+    skipped_orphan_items = 0
 
     scans = (
         ("job:*", JOB_STAGES, _handle_job),
@@ -362,7 +704,7 @@ async def startup_resume(
     )
 
     for pattern, stages, handler in scans:
-        resumed, failed = await _scan_scope(
+        resumed, failed, skipped_orphan = await _scan_scope(
             redis,
             pattern=pattern,
             stages=stages,
@@ -371,8 +713,16 @@ async def startup_resume(
         )
         resumed_items += resumed
         failed_items += failed
+        skipped_orphan_items += skipped_orphan
 
     logger.info(
-        "startup_resume: complete — resumed=%d failed=%d", resumed_items, failed_items
+        "startup_resume: complete — resumed=%d failed=%d skipped_orphan=%d",
+        resumed_items,
+        failed_items,
+        skipped_orphan_items,
     )
-    return {"resumed_items": resumed_items, "failed_items": failed_items}
+    return {
+        "resumed_items": resumed_items,
+        "failed_items": failed_items,
+        "skipped_orphan_items": skipped_orphan_items,
+    }

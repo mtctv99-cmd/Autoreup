@@ -3,16 +3,21 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+from sever.config.static import ensure_tools_on_path, resolve_ffmpeg_path
+
+ensure_tools_on_path()
 
 logger = logging.getLogger(__name__)
 
 class QCService:
     """Quality Control service for TTS audio validation and post-processing."""
 
-    def __init__(self, ffmpeg_path: str = "ffmpeg"):
-        self.ffmpeg_path = ffmpeg_path
+    def __init__(self, ffmpeg_path: str | None = None):
+        self.ffmpeg_path = ffmpeg_path or resolve_ffmpeg_path()
 
     async def validate_audio(self, audio_path: str) -> Tuple[bool, str]:
         """Check if audio file is valid (exists, size, duration)."""
@@ -35,9 +40,32 @@ class QCService:
                 return False, "duration_too_short"
                 
             return True, "ok"
+        except FileNotFoundError as e:
+            if "ffprobe" not in str(e):
+                logger.error("qc_service: validation error for %s: %s", audio_path, e)
+                return False, "corrupt_file"
+            duration = await self._duration_with_ffmpeg(audio_path)
+            if duration < 0.1:
+                return False, "duration_too_short"
+            return True, "ok"
         except Exception as e:
             logger.error("qc_service: validation error for %s: %s", audio_path, e)
             return False, "corrupt_file"
+
+    async def _duration_with_ffmpeg(self, audio_path: str) -> float:
+        proc = await asyncio.create_subprocess_exec(
+            self.ffmpeg_path,
+            "-i",
+            audio_path,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
+        match = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", stderr.decode(errors="replace"))
+        if not match:
+            raise RuntimeError(f"Could not read duration for audio {audio_path}")
+        hours, minutes, seconds = match.groups()
+        return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
     async def detect_silence(self, audio_path: str, threshold: int = -30, min_silence_len: int = 200) -> Tuple[float, float]:
         """Detect silence at start and end of audio file."""
@@ -47,18 +75,24 @@ class QCService:
             audio_segment = self._audio_segment()
             audio = audio_segment.from_file(audio_path)
             ranges = detect_silence(audio, min_silence_len=min_silence_len, silence_thresh=threshold)
-            
+
             start_silence = 0.0
             if ranges and ranges[0][0] == 0:
                 start_silence = ranges[0][1] / 1000.0
-                
+
             end_silence = 0.0
             if ranges and ranges[-1][1] >= len(audio) - 50:
                 end_silence = (len(audio) - ranges[-1][0]) / 1000.0
-                
+
             return start_silence, end_silence
-            
-        return await asyncio.to_thread(_process)
+
+        try:
+            return await asyncio.to_thread(_process)
+        except FileNotFoundError as e:
+            if "ffprobe" not in str(e):
+                raise
+            logger.warning("qc_service: ffprobe missing; skipping silence detection for %s", audio_path)
+            return 0.0, 0.0
 
     async def trim_silence(self, input_path: str, output_path: str, start: float, end: float) -> bool:
         """Trim silence using FFmpeg for better performance/quality."""

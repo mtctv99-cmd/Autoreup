@@ -4,9 +4,9 @@ import logging
 from typing import Any, Dict, List, Optional
 
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Depends, Query, status, HTTPException
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status, HTTPException
 from fastapi.params import Depends as DependsParam
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from sever.api.schemas import ApiResponse, ok
@@ -28,6 +28,7 @@ from sever.api.services.jobs import (
     read_job_detail_payload_or_error,
     update_job_payload,
     delete_job_payload,
+    prune_orphan_job_payload,
 )
 from sever.api.services.metrics import (
     metrics_snapshot_response_from_payload,
@@ -72,6 +73,7 @@ from sever.api.services.watcher import (
     WatcherService,
 )
 from sever.control.runtime import WorkerRuntimeManager
+from sever.telemetry.client import track
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,7 @@ class CreateJobRequest(BaseModel):
     target_channels: Optional[List[str]] = None
     upload_immediately: Optional[bool] = None
     series_title_reuse: Optional[bool] = None
+    remove_vocals: Optional[bool] = None
 
 
 class JobSummary(BaseModel):
@@ -271,6 +274,7 @@ async def create_job(
         target_channels=body.target_channels,
         upload_immediately=body.upload_immediately,
         series_title_reuse=body.series_title_reuse,
+        remove_vocals=body.remove_vocals,
     )
     return ok(job_summary_response_from_payload(payload, JobSummary))
 
@@ -348,6 +352,15 @@ async def delete_job(
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, str]]:
     return ok(await delete_job_payload(redis, job_id))
+
+
+@router.post("/jobs/{job_id}/prune-orphan", response_model=ApiResponse[dict[str, Any]])
+async def prune_orphan_job(
+    job_id: str,
+    dry_run: bool = Query(default=True),
+    redis: aioredis.Redis = Depends(_get_redis),
+) -> ApiResponse[dict[str, Any]]:
+    return ok(await prune_orphan_job_payload(redis, job_id, dry_run=dry_run))
 
 
 @router.patch("/jobs/{job_id}", response_model=ApiResponse[JobDetail])
@@ -554,6 +567,14 @@ async def create_playlist(
     """Thêm một playlist mới vào hệ thống theo dõi."""
     service = WatcherService(redis)
     result = await service.add_playlist(request)
+
+    # Track playlist.created
+    await track("playlist.created", {
+        "playlist_id": result.get("playlist_id", ""),
+        "source_url": request.url,
+        "auto_process": request.active,
+    })
+
     return ok(result)
 
 
@@ -604,7 +625,7 @@ async def update_playlist_video_config(
 ):
     """Cập nhật cấu hình reup cho một video cụ thể trong queue."""
     service = WatcherService(redis)
-    success = await service.update_video_config(video_id, updates)
+    success = await service.update_video_config(playlist_id, video_id, updates)
     if not success:
         return ApiResponse(status="error", error="Video not found", code=404)
     return ok({"message": "Video config updated"})
@@ -648,6 +669,14 @@ async def activate_reup_job(
     success = await service.create_reup_job(playlist_id, video_id, target_channels)
     if not success:
         return ApiResponse(status="error", error="Video or playlist not found", code=404)
+
+    # Track reup.created
+    await track("reup.created", {
+        "playlist_id": playlist_id,
+        "video_id": video_id,
+        "target_platforms": target_channels,
+    })
+
     return ok({"message": "Reup job activated"})
 
 
@@ -673,7 +702,10 @@ async def get_browser_profiles(
 ):
     service = ProfileService(redis)
     profiles = await service.list_browser_profiles(type_filter=type)
-    return ok({"profiles": profiles})
+    payload: dict[str, Any] = {"profiles": profiles}
+    if type == "upload":
+        payload["upload_profiles"] = profiles
+    return ok(payload)
 
 
 @router.get("/profiles/voices", response_model=ApiResponse)
@@ -683,6 +715,69 @@ async def get_voices(
     service = ProfileService(redis)
     voices = await service.list_voices()
     return ok(voices)
+
+
+@router.post("/voices/create", response_model=ApiResponse)
+async def create_voice(
+    name: str = Form(...),
+    audio: UploadFile = File(...),
+    text: Optional[str] = Form(None),
+    engine: str = Form("f5"),
+    language: Optional[str] = Form(None),
+    redis: aioredis.Redis = Depends(_get_redis),
+):
+    service = ProfileService(redis)
+    audio_data = await audio.read()
+    result = await service.create_voice(name, audio_data, text=text, engine=engine, language=language)
+    return ok(result)
+
+
+@router.delete("/voices/{voice_id}", response_model=ApiResponse)
+async def delete_voice(
+    voice_id: str,
+    redis: aioredis.Redis = Depends(_get_redis),
+):
+    service = ProfileService(redis)
+    await service.delete_voice(voice_id)
+    return ok({"deleted": voice_id})
+
+
+class VoiceTestRequest(BaseModel):
+    voice_id: str
+    text: str
+    engine: Optional[str] = "f5"
+    language: Optional[str] = None
+
+
+@router.post("/voices/test")
+async def test_voice(
+    body: VoiceTestRequest,
+    redis: aioredis.Redis = Depends(_get_redis),
+):
+    import tempfile
+    from pathlib import Path
+    from sever.adapters_tts import TTSAdapter
+
+    tmp = tempfile.NamedTemporaryFile(suffix=".mp3", delete=False)
+    tmp.close()
+    tmp_path = Path(tmp.name)
+
+    try:
+        adapter = TTSAdapter(redis=redis)
+        ok = await adapter.generate_audio(
+            text=body.text,
+            voice_id=body.voice_id,
+            output_path=str(tmp_path),
+            engine=body.engine or "f5",
+            language=body.language,
+        )
+        if not ok or not tmp_path.exists():
+            return Response(status_code=500, content="TTS generation failed")
+
+        audio_bytes = tmp_path.read_bytes()
+        return Response(content=audio_bytes, media_type="audio/mpeg")
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------

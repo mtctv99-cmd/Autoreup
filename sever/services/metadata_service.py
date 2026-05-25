@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import re
+import urllib.parse
 from pathlib import Path
 from typing import Any, Optional
 
@@ -78,37 +79,53 @@ async def fetch_metadata(
 
 
 async def _try_bilibili_api(video_url: str) -> Optional[MetadataResult]:
-    """Thử Bilibili API."""
+    """Thử Bilibili public API."""
+    bvid = _extract_bvid(video_url)
+    if not bvid:
+        return None
+
+    api_url = "https://api.bilibili.com/x/web-interface/view?" + urllib.parse.urlencode({"bvid": bvid})
     try:
-        from workers.watcher.bilibili_client import BilibiliAPIService
+        import aiohttp
 
-        bvid = None
-        if "bilibili.com/video/" in video_url:
-            bvid = video_url.split("/video/")[-1].split("/")[0].split("?")[0]
-        else:
-            match = re.search(r"BV[\w]+", video_url)
-            if match:
-                bvid = match.group(0)
-
-        if not bvid:
-            return None
-
-        api_service = BilibiliAPIService(logger=logger)
-        info = await api_service.get_video_info(bvid)
-        if info:
-            logger.info("metadata: Bilibili API success bvid=%s", bvid)
-            return MetadataResult(
-                title=info.get("title", ""),
-                video_id=bvid,
-                webpage_url=video_url,
-                duration=info.get("duration", 0),
-                description=info.get("desc", ""),
-                uploader=info.get("owner", {}).get("name", ""),
-                thumbnail=info.get("pic", ""),
-            )
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Referer": "https://www.bilibili.com/",
+        }
+        async with aiohttp.ClientSession(headers=headers) as session:
+            async with session.get(api_url, timeout=15) as resp:
+                if resp.status != 200:
+                    logger.warning("metadata: Bilibili API HTTP %s for bvid=%s", resp.status, bvid)
+                    return None
+                payload = await resp.json(content_type=None)
     except Exception as exc:
         logger.warning("metadata: Bilibili API failed: %s", exc)
-    return None
+        return None
+
+    if payload.get("code") != 0 or not isinstance(payload.get("data"), dict):
+        logger.warning("metadata: Bilibili API returned code=%s message=%s", payload.get("code"), payload.get("message"))
+        return None
+
+    info = payload["data"]
+    logger.info("metadata: Bilibili API success bvid=%s", bvid)
+    return MetadataResult(
+        title=info.get("title", ""),
+        video_id=bvid,
+        webpage_url=video_url,
+        duration=int(info.get("duration") or 0),
+        description=info.get("desc", ""),
+        uploader=(info.get("owner") or {}).get("name", ""),
+        thumbnail=info.get("pic", ""),
+    )
+
+
+def _extract_bvid(video_url: str) -> str | None:
+    if "bilibili.com/video/" in video_url:
+        candidate = video_url.split("/video/", 1)[1].split("/", 1)[0].split("?", 1)[0]
+        if candidate.startswith("BV"):
+            return candidate
+    match = re.search(r"BV[0-9A-Za-z]+", video_url)
+    return match.group(0) if match else None
 
 
 async def _try_ytdlp(

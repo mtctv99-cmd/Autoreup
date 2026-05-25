@@ -17,6 +17,7 @@ from sever.core.events import PipelineEvent
 logger = logging.getLogger(__name__)
 
 _BUSYGROUP_PREFIX = "BUSYGROUP"
+_NOGROUP_PREFIX = "NOGROUP"
 
 
 class EventEmitter:
@@ -57,12 +58,23 @@ class EventEmitter:
         Returns:
             List of ``(message_id, PipelineEvent)`` tuples.
         """
-        results = await self._redis.xreadgroup(
-            consumer_group,
-            consumer_name,
-            {self._stream_key: ">"},
-            count=count,
-        )
+        try:
+            results = await self._redis.xreadgroup(
+                consumer_group,
+                consumer_name,
+                {self._stream_key: ">"},
+                count=count,
+            )
+        except aioredis.ResponseError as exc:
+            if _NOGROUP_PREFIX not in str(exc):
+                raise
+            await self.create_consumer_group(consumer_group)
+            results = await self._redis.xreadgroup(
+                consumer_group,
+                consumer_name,
+                {self._stream_key: ">"},
+                count=count,
+            )
 
         events: List[Tuple[str, PipelineEvent]] = []
         if not results:

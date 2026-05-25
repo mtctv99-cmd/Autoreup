@@ -1,12 +1,55 @@
 import asyncio
 import json
 import os
+import re
 import shutil
 import tempfile
+from urllib.parse import parse_qs, urlparse
 from typing import Dict, Optional
 
 from sever.workers.downloader.utils import calculate_tier_timeouts, find_video_file, monitor_process, sanitize_filename
 from sever.workers.downloader.strategies.base import BaseDownloadStrategy
+
+
+def _normalize_bilibili_url(video_url: str) -> tuple[str, str | None]:
+    parsed = urlparse(video_url)
+    query = parse_qs(parsed.query)
+    bvid = None
+    for key in ("bvid", "BV"):
+        vals = query.get(key, [])
+        if vals:
+            bvid = vals[0]
+            break
+    if not bvid:
+        m = re.search(r"\b(BV[0-9A-Za-z]+)", video_url)
+        if m:
+            bvid = m.group(1)
+    if bvid and not re.search(r"/video/BV", video_url):
+        page = "1"
+        for key in ("p", "page"):
+            if key in query and query[key][0].strip().isdigit():
+                page = query[key][0].strip()
+                break
+        oid = query.get("oid", [None])[0]
+        fragment = f"?p={page}"
+        if oid:
+            fragment += f"&oid={oid}"
+        normalized = f"https://www.bilibili.com/video/{bvid}{fragment}"
+        return normalized, None
+    return video_url, None
+
+
+def _select_page_for_direct_video(video_url: str) -> str | None:
+    if not re.search(r"/video/BV|\bBV[0-9A-Za-z]+", video_url):
+        return None
+    query = parse_qs(urlparse(video_url).query)
+    page_values = query.get("p") or query.get("page")
+    if page_values:
+        page = page_values[0].strip()
+        if page.isdigit() and int(page) > 0:
+            return page
+    return "1"
+
 
 
 def _to_cookie_header(cookie_path: str) -> str:
@@ -67,6 +110,11 @@ class BBDownStrategy(BaseDownloadStrategy):
         estimated_duration = kwargs.get("estimated_duration")
         total_timeout, stall_timeout = calculate_tier_timeouts("bbdown", estimated_duration)
 
+        normalized_url, _ = _normalize_bilibili_url(video_url)
+        if normalized_url != video_url:
+            self.logger.info(f"  🔄 Normalized /list/ URL → {normalized_url}")
+            video_url = normalized_url
+
         self.logger.info(
             f"Attempting download with BBDown: {video_url} "
             f"(Timeout total={total_timeout}s, stall={stall_timeout}s)..."
@@ -92,6 +140,9 @@ class BBDownStrategy(BaseDownloadStrategy):
                 "--file-pattern", "video",
                 "--skip-ai"
             ]
+            selected_page = _select_page_for_direct_video(video_url)
+            if selected_page:
+                cmd.extend(["--select-page", selected_page])
 
             # Add cookies if exist (BBDown -c expects cookie string, not file path)
             if os.path.exists(cookies_path):

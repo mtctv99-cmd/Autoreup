@@ -14,6 +14,7 @@ _FALSE_ENV_VALUES = {"false", "0", "no", "off"}
 
 _DEFAULT_REDIS_HOST = "localhost"
 _DEFAULT_REDIS_PORT = 6379
+_DEFAULT_REDIS_DB = 0
 _DEFAULT_RENDER_TIMEOUT = 600
 _DEFAULT_MERGE_TIMEOUT = 1800
 _ALLOWED_STT_DEVICES = {"auto", "cpu", "cuda"}
@@ -41,6 +42,21 @@ def _get_str_env(name: str, default: str) -> str:
     value = raw.strip()
     if not value:
         logger.warning("blank %s; falling back to %r", name, default)
+        return default
+    return value
+
+
+def _get_non_negative_int_env(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("invalid %s=%r; falling back to %d", name, raw, default)
+        return default
+    if value < 0:
+        logger.warning("negative %s=%r; falling back to %d", name, raw, default)
         return default
     return value
 
@@ -118,12 +134,13 @@ def get_redis_url() -> str:
         "REDIS_PORT",
         int(getattr(settings, "REDIS_PORT", _DEFAULT_REDIS_PORT)),
     )
+    db = _get_non_negative_int_env("REDIS_DB", _DEFAULT_REDIS_DB)
     password = os.getenv("REDIS_PASSWORD", getattr(settings, "REDIS_PASSWORD", None))
     if password is not None:
         password = password.strip()
     if password:
-        return f"redis://:{password}@{host}:{port}"
-    return f"redis://{host}:{port}"
+        return f"redis://:{password}@{host}:{port}/{db}"
+    return f"redis://{host}:{port}/{db}"
 
 
 def get_ffmpeg_path() -> str:
@@ -196,3 +213,92 @@ def get_runtime_log_level() -> str:
 
 def get_merge_timeout() -> int:
     return _get_positive_int_env("R2_MERGE_TIMEOUT", _DEFAULT_MERGE_TIMEOUT)
+
+
+# --- Worker signal handling (env override for stack/supervisor mode) ---
+
+def get_worker_signal_handlers_raw() -> str | None:
+    """Read raw SEVER_WORKER_INSTALL_SIGNAL_HANDLERS value (or None if unset)."""
+    return os.getenv("SEVER_WORKER_INSTALL_SIGNAL_HANDLERS")
+
+
+def worker_should_install_signal_handlers() -> bool:
+    """Workers install their own signal handlers unless explicitly disabled."""
+    return get_bool_env("SEVER_WORKER_INSTALL_SIGNAL_HANDLERS", True)
+
+
+# --- Thumbnail font ---
+
+def get_thumbnail_font_path() -> str:
+    return _get_str_env("SEVER_THUMBNAIL_FONT", "")
+
+
+# --- F5-TTS config ---
+
+def get_f5_tts_root() -> str:
+    return _get_str_env("SEVER_F5_TTS_ROOT", "data/tools/f5-vivoice")
+
+
+def get_f5_tts_model() -> str:
+    return _get_str_env("SEVER_F5_TTS_MODEL", "F5TTS_v1_Base")
+
+
+def get_f5_tts_device() -> str | None:
+    raw = os.getenv("SEVER_F5_TTS_DEVICE")
+    return raw.strip() if raw else None
+
+
+def get_f5_tts_nfe_step() -> int:
+    return _get_positive_int_env("SEVER_F5_TTS_NFE_STEP", 32)
+
+
+def get_f5_tts_voice() -> str:
+    return _get_str_env("SEVER_F5_TTS_VOICE", "ngoc_huyen")
+
+
+def get_omnivoice_root() -> str:
+    return _get_str_env("SEVER_OMNIVOICE_ROOT", "data/tools/OmniVoice-Studio")
+
+
+def get_omnivoice_model() -> str:
+    return _get_str_env("SEVER_OMNIVOICE_MODEL", "k2-fsa/OmniVoice")
+
+
+def get_omnivoice_device() -> str:
+    return _get_str_env("SEVER_OMNIVOICE_DEVICE", "auto")
+
+
+def get_omnivoice_timeout_seconds() -> int:
+    return _get_positive_int_env("SEVER_OMNIVOICE_TIMEOUT_SECONDS", 900)
+
+
+def get_sever_ffmpeg_path() -> str:
+    return _get_str_env("SEVER_FFMPEG_PATH", "ffmpeg")
+
+
+def resolve_ffmpeg_path() -> str:
+    env_path = _get_str_env("SEVER_FFMPEG_PATH", "")
+    if env_path:
+        return env_path
+    local = get_data_dir() / "tools" / "ffmpeg"
+    if local.exists():
+        return str(local)
+    return "ffmpeg"
+
+
+def resolve_ffprobe_path() -> str:
+    env_path = _get_str_env("SEVER_FFPROBE_PATH", "")
+    if env_path:
+        return env_path
+    local = get_data_dir() / "tools" / "ffprobe"
+    if local.exists():
+        return str(local)
+    return "ffprobe"
+
+
+def ensure_tools_on_path() -> None:
+    _ffprobe = resolve_ffprobe_path()
+    _tools_dir = str(Path(_ffprobe).resolve().parent)
+    _current = os.environ.get("PATH", "")
+    if _tools_dir not in _current:
+        os.environ["PATH"] = f"{_tools_dir}:{_current}"

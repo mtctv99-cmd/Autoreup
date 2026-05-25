@@ -22,8 +22,8 @@ async def get_shared_tier_configs() -> list[dict]:
     try:
         from sever.data.db import SettingsDB
 
-        configs = SettingsDB.get("shared_tier_configs")
-        if isinstance(configs, list):
+        configs = SettingsDB.hydrated_shared_tier_configs()
+        if isinstance(configs, list) and configs:
             return configs
     except Exception as exc:
         logger.warning("dynamic config: failed to get sqlite tier configs: %s", exc)
@@ -55,6 +55,37 @@ async def get_render_config(profile_id: str = "0") -> dict[str, Any]:
         )
         return get_default_render_profile()
 
+
+
+async def get_worker_bilibili_profile_override(worker_type: str) -> str | None:
+    """Get worker-specific Bilibili profile override from SettingsDB.
+
+    Args:
+        worker_type: One of "metadata", "download", "watcher"
+    """
+    try:
+        from sever.data.db import SettingsDB
+
+        overrides = SettingsDB.get("worker_profile_overrides") or {}
+        key = f"{worker_type}_bilibili_profile"
+        value = overrides.get(key)
+        if value and isinstance(value, str) and value.strip():
+            return value.strip()
+    except Exception as exc:
+        logger.debug("dynamic config: failed to get worker profile override: %s", exc)
+    return None
+
+
+async def get_keep_job_output_artifacts() -> bool:
+    """Check if job output artifacts should be kept after render/publish."""
+    try:
+        from sever.data.db import SettingsDB
+
+        pipeline_output = SettingsDB.get("pipeline_output") or {}
+        return bool(pipeline_output.get("keep_job_output_artifacts", False))
+    except Exception as exc:
+        logger.debug("dynamic config: failed to check keep_job_output_artifacts: %s", exc)
+    return False
 
 
 async def get_target_channels_for_job(job_id: str) -> list[str]:

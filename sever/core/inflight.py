@@ -84,7 +84,7 @@ class InflightService:
             extra=payload,
         )
         if result:
-            logger.info(
+            logger.debug(
                 "inflight claimed: stage=%s item_id=%s worker=%s ttl=%ds",
                 stage, item_id, worker_id, ttl,
             )
@@ -129,7 +129,7 @@ class InflightService:
             item_id: Item identifier.
         """
         await self._blackboard.delete_inflight(stage=stage, item_id=item_id)
-        logger.info("inflight released: stage=%s item_id=%s", stage, item_id)
+        logger.debug("inflight released: stage=%s item_id=%s", stage, item_id)
 
     async def is_valid(self, stage: str, item_id: str) -> bool:
         """Return ``True`` when a non-expired inflight key exists for *(stage, item_id)*.

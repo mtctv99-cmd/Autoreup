@@ -2,16 +2,40 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import logging
+import os
 import random
+import subprocess
+import sys
+import tempfile
 import threading
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Callable
 from typing import Any, Optional
 
+from sever.config.static import (
+    get_f5_tts_device,
+    get_f5_tts_model,
+    get_f5_tts_nfe_step,
+    get_f5_tts_root,
+    get_f5_tts_voice,
+    get_omnivoice_device,
+    get_omnivoice_model,
+    get_omnivoice_root,
+    get_omnivoice_timeout_seconds,
+    get_project_root,
+    resolve_ffmpeg_path,
+)
+
 import aiohttp
-from sever.data.db import TikTokAccountDB
+from sever.data.db import BrowserProfilesDB, TikTokAccountDB
+from sever.services.browser_profile_sessions import (
+    browser_profile_devtools_port,
+    read_tiktok_session_from_browser_profile,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,10 +58,13 @@ class TikTokSessionPool:
         self._local_counter = 0
 
     def lease_key(self, session_id: str) -> str:
-        return f"{self.LEASE_KEY_PREFIX}{session_id}"
+        return f"{self.LEASE_KEY_PREFIX}{self._session_key_id(session_id)}"
 
     def cooldown_key(self, session_id: str) -> str:
-        return f"{self.COOLDOWN_KEY_PREFIX}{session_id}"
+        return f"{self.COOLDOWN_KEY_PREFIX}{self._session_key_id(session_id)}"
+
+    def _session_key_id(self, session_id: str) -> str:
+        return hashlib.sha256(session_id.encode("utf-8")).hexdigest()
 
     async def acquire(self, session_ids: list[str]) -> TikTokSessionLease | None:
         candidates = [session_id for session_id in session_ids if session_id]
@@ -134,6 +161,8 @@ class TikTokRateLimitedError(RuntimeError):
 class TikTokTTSEngine:
     """TikTok TTS engine with request-level session leasing and retry logic."""
 
+    MAX_TEXT_CHARS = 700
+    MAX_TEXT_BYTES = 300
     API_ENDPOINTS = [
         "https://api16-normal-c-useast1a.tiktokv.com/media/api/text/speech/invoke/",
         "https://api16-normal-useast5.us.tiktokv.com/media/api/text/speech/invoke/",
@@ -145,11 +174,30 @@ class TikTokTTSEngine:
         self._session_pool = TikTokSessionPool(redis=redis)
 
     async def generate(self, text: str, voice_id: str, output_path: str) -> bool:
+        parts = self._split_text(text)
+        if len(parts) == 1:
+            return await self._generate_part(parts[0], voice_id, output_path)
+
+        temp_paths = [str(Path(tempfile.gettempdir()) / f"sever-tts-{uuid.uuid4().hex}.mp3") for _ in parts]
+        try:
+            for part, temp_path in zip(parts, temp_paths):
+                if not await self._generate_part(part, voice_id, temp_path):
+                    return False
+            with open(output_path, "wb") as out_file:
+                for temp_path in temp_paths:
+                    out_file.write(Path(temp_path).read_bytes())
+            return Path(output_path).exists()
+        finally:
+            for temp_path in temp_paths:
+                path = Path(temp_path)
+                if path.exists():
+                    path.unlink()
+
+    async def _generate_part(self, text: str, voice_id: str, output_path: str) -> bool:
         session_ids = self._session_ids()
         if not session_ids:
             logger.warning("tiktok_tts: no alive sessions in pool; using guest request")
 
-        voice_candidates = [voice_id, "BV074_streaming", "BV075_streaming", "en_us_001"]
         max_attempts = max(len(session_ids), 3)
 
         attempt = 0
@@ -160,7 +208,7 @@ class TikTokTTSEngine:
                 await asyncio.sleep(1)
                 continue
 
-            current_voice = voice_candidates[attempt % len(voice_candidates)]
+            current_voice = voice_id
             endpoint = self.API_ENDPOINTS[attempt % len(self.API_ENDPOINTS)]
             session_label = lease.session_id[:8] if lease.session_id else "guest"
             logger.info(
@@ -186,15 +234,80 @@ class TikTokTTSEngine:
 
         return False
 
+    def _split_text(self, text: str) -> list[str]:
+        words = text.split()
+        if not words:
+            return [text]
+        parts: list[str] = []
+        current = ""
+        for word in words:
+            candidate = f"{current} {word}".strip()
+            if self._within_text_limit(candidate):
+                current = candidate
+                continue
+            if current:
+                parts.append(current)
+                current = ""
+            if self._within_text_limit(word):
+                current = word
+            else:
+                parts.extend(self._split_oversized_token(word))
+        if current:
+            parts.append(current)
+        return parts
+
+    def _split_oversized_token(self, text: str) -> list[str]:
+        parts: list[str] = []
+        current = ""
+        for char in text:
+            candidate = f"{current}{char}"
+            if self._within_text_limit(candidate):
+                current = candidate
+                continue
+            if current:
+                parts.append(current)
+            current = char
+        if current:
+            parts.append(current)
+        return parts
+
+    def _within_text_limit(self, text: str) -> bool:
+        return len(text) <= self.MAX_TEXT_CHARS and len(text.encode("utf-8")) <= self.MAX_TEXT_BYTES
+
     def _session_ids(self) -> list[str]:
         sessions = TikTokAccountDB.list(group_name="tts_pool")
         alive_sessions = [s for s in sessions if s["status"] == "alive"]
         session_ids = []
         for session in alive_sessions:
-            session_id = session["data"].get("sessionid") or session["data"].get("session_id")
+            data = dict(session.get("data") or {})
+            session_id = data.get("sessionid") or data.get("session_id")
+            if not session_id:
+                session_id = self._sync_browser_profile_session(session, data)
             if session_id:
                 session_ids.append(session_id)
         return list(dict.fromkeys(session_ids))
+
+    def _sync_browser_profile_session(self, session: dict[str, Any], data: dict[str, Any]) -> str | None:
+        profile_id = data.get("browser_profile_id")
+        if not profile_id:
+            return None
+        profile = BrowserProfilesDB.get(str(profile_id))
+        if profile is None:
+            return None
+        config = profile.get("config") if isinstance(profile.get("config"), dict) else {}
+        profile_path = config.get("profile_path") or config.get("path")
+        if not profile_path:
+            return None
+        session_id = read_tiktok_session_from_browser_profile(
+            str(profile_path),
+            devtools_port=browser_profile_devtools_port(str(profile_id)),
+        )
+        if not session_id:
+            return None
+        updated = dict(data)
+        updated["sessionid"] = session_id
+        TikTokAccountDB.update_data(int(session["id"]), updated)
+        return session_id
 
     async def _run_request(self, text: str, voice_id: str, session_id: str, endpoint: str, output_path: str) -> bool:
         headers = {
@@ -288,9 +401,122 @@ class GTTSEngine:
 
 # --- F5 TTS Engine ------------------------------------------------------------
 
+def _import_f5_tts_class() -> Any:
+    from f5_tts.api import F5TTS
+
+    return F5TTS
+
+
 class F5TTSEngine:
+    LOCK_KEY = "tts:f5:gpu_lock"
+    LOCK_TTL_SECONDS = 900
+
+    def __init__(self, *, redis: Any | None = None) -> None:
+        self._redis = redis
+        self._model: Any | None = None
+        self._local_lock = asyncio.Lock()
+
     async def generate(self, text: str, voice_id: str, output_path: str) -> bool:
-        raise RuntimeError("f5_tts_not_implemented")
+        async with self._local_lock:
+            token = await self._acquire_redis_lock()
+            try:
+                return await asyncio.to_thread(self._generate_sync, text, voice_id or "ngoc_huyen", output_path)
+            finally:
+                if token is not None:
+                    await self._release_redis_lock(token)
+
+    def _generate_sync(self, text: str, voice_id: str, output_path: str) -> bool:
+        paths = self._resolve_paths(voice_id)
+        model = self._get_model(paths)
+        output = Path(output_path)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temp_file:
+            wav_path = Path(temp_file.name)
+        try:
+            model.infer(
+                ref_file=str(paths["ref_wav"]),
+                ref_text=paths["ref_txt"].read_text(encoding="utf-8").strip(),
+                gen_text=text,
+                file_wave=str(wav_path),
+                seed=None,
+                nfe_step=get_f5_tts_nfe_step(),
+                remove_silence=False,
+            )
+            self._convert_wav_to_output(wav_path, output)
+            return output.exists()
+        finally:
+            wav_path.unlink(missing_ok=True)
+
+    @staticmethod
+    def _convert_wav_to_output(wav_path: Path, output_path: Path) -> None:
+        from sever.config.static import resolve_ffmpeg_path
+        subprocess.run(
+            [
+                resolve_ffmpeg_path(),
+                "-y",
+                "-i",
+                str(wav_path),
+                "-codec:a",
+                "libmp3lame",
+                "-q:a",
+                "2",
+                str(output_path),
+            ],
+            check=True,
+            capture_output=True,
+        )
+
+    def _get_model(self, paths: dict[str, Path]) -> Any:
+        if self._model is not None:
+            return self._model
+        try:
+            f5_tts_class = _import_f5_tts_class()
+        except ModuleNotFoundError as exc:
+            raise RuntimeError(
+                "F5-TTS dependency is not installed. Install f5-tts, torch, torchaudio, and vocos in the backend environment."
+            ) from exc
+        self._model = f5_tts_class(
+            model=get_f5_tts_model(),
+            ckpt_file=str(paths["ckpt"]),
+            vocab_file=str(paths["vocab"]),
+            vocoder_local_path=str(paths["vocos"]),
+            device=get_f5_tts_device(),
+        )
+        return self._model
+
+    def _resolve_paths(self, voice_id: str) -> dict[str, Path]:
+        root = Path(get_f5_tts_root())
+        voice = get_f5_tts_voice() or voice_id or "ngoc_huyen"
+        paths = {
+            "ckpt": root / "model" / "model_last.pt",
+            "vocab": root / "model" / "vocab.txt",
+            "vocos": root / "vocos-mel-24khz",
+            "ref_wav": root / "f5_voice_refs" / voice / "ref.wav",
+            "ref_txt": root / "f5_voice_refs" / voice / "ref.txt",
+        }
+        missing = [str(path) for path in paths.values() if not path.exists()]
+        if missing:
+            raise RuntimeError(f"F5-TTS assets missing: {', '.join(missing)}")
+        return paths
+
+    async def _acquire_redis_lock(self) -> str | None:
+        if self._redis is None:
+            return None
+        token = uuid.uuid4().hex
+        while True:
+            acquired = await self._redis.set(self.LOCK_KEY, token, nx=True, ex=self.LOCK_TTL_SECONDS)
+            if acquired:
+                return token
+            await asyncio.sleep(1)
+
+    async def _release_redis_lock(self, token: str) -> None:
+        if self._redis is None:
+            return
+        current = await self._redis.get(self.LOCK_KEY)
+        if isinstance(current, bytes):
+            current = current.decode()
+        if current == token:
+            await self._redis.delete(self.LOCK_KEY)
 
 # --- TTSService Orchestrator --------------------------------------------------
 
@@ -301,7 +527,8 @@ class TTSService:
         self._tiktok = TikTokTTSEngine(redis=redis)
         self._edge = EdgeTTSEngine()
         self._gtts = GTTSEngine()
-        self._f5 = F5TTSEngine()
+        self._f5 = F5TTSEngine(redis=redis)
+        self._omnivoice = OmniVoiceTTSEngine()
 
     async def generate(self, text: str, voice_id: str, engine: str, output_path: str) -> bool:
         logger.info("tts_service: generating speech using engine [%s], voice [%s]", engine, voice_id)
@@ -317,7 +544,79 @@ class TTSService:
             "edge": self._edge.generate,
             "gtts": self._gtts.generate,
             "f5": self._f5.generate,
+            "omnivoice": self._omnivoice.generate,
         }
+
+
+class OmniVoiceTTSEngine:
+    """OmniVoice Studio subprocess adapter for zero-shot voice cloning."""
+
+    async def generate(self, text: str, voice_id: str, output_path: str, language: str | None = None) -> bool:
+        root = Path(get_omnivoice_root()).resolve()
+        ref_dir = root / "voice_refs" / voice_id
+        ref_audio = ref_dir / "ref.wav"
+        ref_text = ref_dir / "ref.txt"
+        if not root.exists():
+            raise RuntimeError(f"OmniVoice Studio root not found: {root}")
+        if not ref_audio.exists():
+            raise RuntimeError(f"OmniVoice reference audio missing: {ref_audio}")
+        if not ref_text.exists():
+            raise RuntimeError(f"OmniVoice reference text missing: {ref_text}")
+
+        tmp_wav = Path(output_path).with_suffix(".omnivoice.wav")
+        tmp_wav.parent.mkdir(parents=True, exist_ok=True)
+        command = [
+            sys.executable,
+            "-m",
+            "sever.tools.omnivoice_infer",
+            "--model",
+            get_omnivoice_model(),
+            "--text",
+            text,
+            "--ref_audio",
+            str(ref_audio),
+            "--ref_text",
+            ref_text.read_text(encoding="utf-8").strip(),
+            "--output",
+            str(tmp_wav),
+        ]
+        device = get_omnivoice_device().strip().lower()
+        if device and device != "auto":
+            command.extend(["--device", device])
+        if language and language.strip():
+            command.extend(["--language", language.strip().lower()])
+
+        env = dict(os.environ)
+        python_paths = [str(root), str(get_project_root())]
+        if env.get("PYTHONPATH"):
+            python_paths.append(env["PYTHONPATH"])
+        env["PYTHONPATH"] = os.pathsep.join(python_paths)
+        ffmpeg_dir = str(Path(resolve_ffmpeg_path()).resolve().parent)
+        env["PATH"] = f"{ffmpeg_dir}:{env.get('PATH', '')}" if env.get("PATH") else ffmpeg_dir
+        proc = await asyncio.create_subprocess_exec(
+            *command,
+            cwd=str(root),
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=get_omnivoice_timeout_seconds())
+        except asyncio.TimeoutError as exc:
+            proc.kill()
+            await proc.communicate()
+            raise RuntimeError("OmniVoice generation timed out") from exc
+
+        if proc.returncode != 0:
+            message = stderr.decode("utf-8", errors="replace") or stdout.decode("utf-8", errors="replace")
+            raise RuntimeError(f"OmniVoice generation failed: {message.strip()}")
+        if not tmp_wav.exists():
+            raise RuntimeError("OmniVoice generation finished without output audio")
+        try:
+            F5TTSEngine._convert_wav_to_output(tmp_wav, Path(output_path))
+            return Path(output_path).exists()
+        finally:
+            tmp_wav.unlink(missing_ok=True)
 
 # Singleton
 _TTS_SERVICE: Optional[TTSService] = None

@@ -6,14 +6,18 @@ import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
+import re
 
 logger = logging.getLogger(__name__)
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+try:
+    from sever.workers.downloader.strategies.browser import DrissionPageNetworkStrategy
+except ImportError:  # pragma: no cover - exercised through _download_browser error path
+    DrissionPageNetworkStrategy = None  # type: ignore[assignment]
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _COOKIES_DIR = _PROJECT_ROOT / "data" / "cookies"
-_MIN_VIDEO_DURATION = 60
-_MIN_DURATION_RATIO = 0.50
-_MIN_DURATION_GAP = 180
+_MIN_VIDEO_DURATION = 40
 
 
 @dataclass(frozen=True)
@@ -65,62 +69,117 @@ class DownloadAdapter:
     ) -> DownloadResult:
         os.makedirs(output_dir, exist_ok=True)
 
-        if not cookie_path and profile_id:
-            from sever.services.bilibili_service import BilibiliService
-            from sever.data.db import BilibiliAccountDB
-            
-            account = BilibiliAccountDB.get(int(profile_id))
-            if account:
-                cookie_path = BilibiliService().get_cookie_path(account)
+        _TIER_PRIORITY = {"master": 4, "vip": 3, "member": 2, "guest": 1}
+        resolved_cookie = cookie_path
+        resolved_profile = profile_id
+        tried_ids: set[int] = set()
 
-        failures: list[str] = []
-        video_path = None
-        if "bilibili.com" in video_url or "BV" in video_url:
-            video_path = await self._download_bbdown(
-                video_url=video_url,
-                output_dir=output_dir,
-                cookie_path=cookie_path,
-                profile_id=profile_id,
-                estimated_duration=estimated_duration,
-                failures=failures,
-            )
-            if video_path:
-                logger.info("download: BBDown success job_id=%s", job_id)
+        from sever.services.bilibili_service import BilibiliService
+        from sever.data.db import BilibiliAccountDB
 
-        if not video_path:
-            video_path = await self._download_ytdlp(
-                job_id=job_id,
-                video_url=video_url,
-                output_dir=output_dir,
-                download_type=download_type,
-                cookie_path=cookie_path,
-                profile_id=profile_id,
-                estimated_duration=estimated_duration,
-                failures=failures,
-            )
-            if video_path:
-                logger.info("download: yt-dlp success job_id=%s", job_id)
+        if resolved_profile:
+            acc = BilibiliAccountDB.get(int(resolved_profile))
+            if acc:
+                resolved_cookie = BilibiliService().get_cookie_path(acc, format="netscape")
 
-        if not video_path:
-            video_path = await self._download_browser(
-                video_url=video_url,
-                output_dir=output_dir,
-                download_type=download_type,
-                cookie_path=cookie_path,
-                profile_id=profile_id,
-                estimated_duration=estimated_duration,
-            )
-            if video_path:
-                logger.info("download: Browser strategy success job_id=%s", job_id)
+        alive_accounts = [
+            a for a in BilibiliAccountDB.list() if a.get("status") == "alive"
+        ]
+        alive_accounts.sort(
+            key=lambda a: _TIER_PRIORITY.get(a.get("tier", "guest"), 0), reverse=True,
+        )
+        account_failures: list[str] = []
 
-        if not video_path:
-            detail = "; ".join(failures) if failures else "no strategy produced a video file"
-            raise RuntimeError(f"All download strategies failed for job {job_id}: {detail}")
+        def _pick_account() -> bool:
+            nonlocal resolved_cookie, resolved_profile
+            for a in alive_accounts:
+                if int(a["id"]) not in tried_ids:
+                    resolved_profile = str(a["id"])
+                    resolved_cookie = BilibiliService().get_cookie_path(a, format="netscape")
+                    tried_ids.add(int(a["id"]))
+                    logger.info(
+                        "download: account %s (id=%s tier=%s)",
+                        a.get("name"), a["id"], a.get("tier", "?"),
+                    )
+                    return True
+            return False
 
-        duration = await self._get_video_duration(video_path)
-        logger.info("download: job_id=%s duration=%.1fs video=%s", job_id, duration, video_path)
-        self._validate_duration(job_id, duration, estimated_duration)
-        return DownloadResult(video_path=video_path, duration=duration)
+        async def _try(label: str, cookie: str | None, profile: str | None) -> DownloadResult | None:
+            for retry in range(2):
+                if retry > 0:
+                    delay = 30 * (2 ** (retry - 1))
+                    logger.info("download: retry %d/2 %s in %ds", retry + 1, label, delay)
+                    await asyncio.sleep(delay)
+                    self._clean_output_dir(output_dir)
+
+                failures: list[str] = []
+                result: str | None = None
+
+                if "bilibili.com" in video_url or "BV" in video_url:
+                    result = await self._download_bbdown(
+                        video_url=video_url, output_dir=output_dir,
+                        cookie_path=cookie, profile_id=profile,
+                        estimated_duration=estimated_duration, failures=failures,
+                    )
+
+                if not result:
+                    result = await self._download_ytdlp(
+                        job_id=job_id, video_url=video_url, output_dir=output_dir,
+                        download_type=download_type, cookie_path=cookie,
+                        profile_id=profile, estimated_duration=estimated_duration,
+                        failures=failures,
+                    )
+
+                if not result:
+                    result = await self._download_browser(
+                        video_url=video_url, output_dir=output_dir,
+                        download_type=download_type, cookie_path=cookie,
+                        profile_id=profile, estimated_duration=estimated_duration,
+                        failures=failures,
+                    )
+
+                if not result:
+                    continue
+
+                duration = await self._get_video_duration(result)
+                logger.info("download: job_id=%s duration=%.1fs video=%s", job_id, duration, result)
+                try:
+                    self._validate_duration(job_id, duration, estimated_duration)
+                except RuntimeError:
+                    account_failures.append(f"{label} video too short ({duration:.1f}s)")
+                    break
+                return DownloadResult(video_path=result, duration=duration)
+
+            account_failures.append(f"{label} failed")
+            return None
+
+        # 1. Try with account pool (auth)
+        if alive_accounts:
+            while _pick_account():
+                result = await _try(f"account {resolved_profile}", resolved_cookie, resolved_profile)
+                if result:
+                    return result
+
+        # 2. Fallback: try unauth (like old system — BBDown/yt-dlp without cookies)
+        logger.info("download: trying unauth fallback for job %s", job_id)
+        result = await _try("unauth", None, None)
+        if result:
+            return result
+
+        detail = "; ".join(account_failures) if account_failures else "no alive accounts"
+        raise RuntimeError(f"Download failed for job {job_id}: {detail}")
+
+    @staticmethod
+    def _clean_output_dir(output_dir: str) -> None:
+        root = Path(output_dir)
+        if not root.exists():
+            return
+        for child in root.iterdir():
+            if child.is_file():
+                child.unlink()
+            elif child.is_dir():
+                import shutil
+                shutil.rmtree(child)
 
     async def _download_bbdown(
         self,
@@ -164,9 +223,10 @@ class DownloadAdapter:
                 video_url, output_dir, exc, exc_info=True,
             )
             return None
-        except Exception:
-            logger.exception("download: unexpected BBDown error url=%s output_dir=%s", video_url, output_dir)
-            raise
+        except Exception as exc:
+            logger.warning("download: BBDown error url=%s output_dir=%s: %s", video_url, output_dir, exc)
+            failures.append(f"BBDown: {exc}")
+            return None
 
     async def _download_ytdlp(
         self,
@@ -187,7 +247,7 @@ class DownloadAdapter:
         output_template = os.path.join(output_dir, "%(title).50s.%(ext)s")
         timeout, stall_timeout = self._calculate_timeouts(estimated_duration)
 
-        cmd = ["yt-dlp"]
+        cmd = self._ytdlp_command()
         if cookie_path:
             cmd.extend(["--cookies", cookie_path])
         cmd.extend([
@@ -204,15 +264,22 @@ class DownloadAdapter:
 
         cmd.append(video_url)
 
+        last_error: Exception | None = None
         for attempt in range(2):
             if attempt > 0:
                 logger.info("download: yt-dlp retry attempt %d for job %s", attempt + 1, job_id)
 
-            video_path = await self._run_ytdlp_with_monitoring(
-                cmd, output_dir, timeout, stall_timeout
-            )
+            try:
+                video_path = await self._run_ytdlp_with_monitoring(
+                    cmd, output_dir, timeout, stall_timeout
+                )
+            except RuntimeError as exc:
+                last_error = exc
+                continue
             if video_path:
                 return video_path
+        if last_error:
+            failures.append(f"yt-dlp: {last_error}")
         return None
 
     def _playlist_flags(self) -> dict[str, str]:
@@ -221,6 +288,31 @@ class DownloadAdapter:
             "short_film": "--no-playlist",
             "playlist": "--yes-playlist",
         }
+
+    def _ytdlp_command(self) -> list[str]:
+        from sever.config.static import get_tools_dir
+
+        local_ytdlp = get_tools_dir() / "yt-dlp"
+        if local_ytdlp.exists():
+            return [str(local_ytdlp)]
+        return ["yt-dlp"]
+
+    def _download_tool_env(self) -> dict[str, str]:
+        from sever.config.static import get_tools_dir
+
+        env = os.environ.copy()
+        tools_dir = str(get_tools_dir())
+        current_path = env.get("PATH", "")
+        env["PATH"] = os.pathsep.join([tools_dir, current_path]) if current_path else tools_dir
+        return env
+
+    def _tool_command(self, name: str) -> str:
+        from sever.config.static import get_tools_dir
+
+        local_tool = get_tools_dir() / name
+        if local_tool.exists():
+            return str(local_tool)
+        return name
 
     async def _download_browser(
         self,
@@ -231,25 +323,30 @@ class DownloadAdapter:
         cookie_path: str | None,
         profile_id: str | None,
         estimated_duration: float | None,
+        failures: list[str],
     ) -> str | None:
         try:
-            from sever.workers.downloader.strategies.browser import DrissionPageStrategy
+            if DrissionPageNetworkStrategy is None:
+                raise ImportError("DrissionPageNetworkStrategy import failed")
 
-            strategy = DrissionPageStrategy(
+            strategy = DrissionPageNetworkStrategy(
                 project_root=str(_PROJECT_ROOT),
                 share_dir=str(_PROJECT_ROOT / "data"),
                 logger=logger,
             )
-            return await strategy.download(
+            result = await strategy.download(
                 video_url=video_url,
                 output_dir=output_dir,
                 cookie_path=cookie_path,
                 estimated_duration=estimated_duration,
                 download_type=download_type,
             )
-        except ImportError:
-            failures.append("Browser: DrissionPage strategy not available")
-            logger.debug("download: DrissionPage strategy not available")
+            if not result:
+                failures.append("Browser: no downloadable media stream captured")
+            return result
+        except ImportError as exc:
+            failures.append(f"Browser: DrissionPage network strategy not available: {exc}")
+            logger.debug("download: DrissionPage network strategy not available", exc_info=True)
             return None
         except (FileNotFoundError, TimeoutError, OSError) as exc:
             failures.append(f"Browser: {exc}")
@@ -276,6 +373,7 @@ class DownloadAdapter:
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                env=self._download_tool_env(),
             )
 
             last_activity = time.monotonic()
@@ -299,11 +397,18 @@ class DownloadAdapter:
                         last_activity = time.monotonic()
 
             async def read_stdout() -> None:
+                nonlocal last_activity, progress_seen
                 assert process.stdout is not None
                 while True:
                     chunk = await process.stdout.read(1024)
                     if not chunk:
                         break
+                    decoded = chunk.decode("utf-8", errors="replace")
+                    if decoded.strip():
+                        last_activity = time.monotonic()
+                    if "%" in decoded and "ETA" in decoded:
+                        progress_seen = True
+                        last_activity = time.monotonic()
 
             stderr_task = asyncio.create_task(read_stderr())
             stdout_task = asyncio.create_task(read_stdout())
@@ -380,7 +485,7 @@ class DownloadAdapter:
     async def _get_video_duration(self, video_path: str) -> float:
         try:
             cmd = [
-                "ffprobe", "-v", "error",
+                self._tool_command("ffprobe"), "-v", "error",
                 "-show_entries", "format=duration",
                 "-of", "default=noprint_wrappers=1:nokey=1",
                 video_path,
@@ -389,6 +494,7 @@ class DownloadAdapter:
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                env=self._download_tool_env(),
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
             if proc.returncode != 0:
@@ -396,10 +502,32 @@ class DownloadAdapter:
                     f"ffprobe failed for {video_path}: {stderr.decode(errors='replace')[:300]}"
                 )
             return float(stdout.decode().strip())
-        except FileNotFoundError as exc:
-            raise RuntimeError("ffprobe is required to validate downloaded video duration") from exc
+        except FileNotFoundError:
+            return await self._get_video_duration_with_ffmpeg(video_path)
         except (asyncio.TimeoutError, ValueError) as exc:
             raise RuntimeError(f"Could not read duration for downloaded video {video_path}") from exc
+
+    async def _get_video_duration_with_ffmpeg(self, video_path: str) -> float:
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                self._tool_command("ffmpeg"),
+                "-i",
+                video_path,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=self._download_tool_env(),
+            )
+            _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
+        except FileNotFoundError as exc:
+            raise RuntimeError("ffprobe or ffmpeg is required to validate downloaded video duration") from exc
+        except asyncio.TimeoutError as exc:
+            raise RuntimeError(f"Could not read duration for downloaded video {video_path}") from exc
+
+        match = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", stderr.decode(errors="replace"))
+        if not match:
+            raise RuntimeError(f"Could not read duration for downloaded video {video_path}")
+        hours, minutes, seconds = match.groups()
+        return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
     def _validate_duration(
         self,
@@ -412,16 +540,6 @@ class DownloadAdapter:
                 f"Downloaded video too short ({duration:.1f}s < {_MIN_VIDEO_DURATION}s) "
                 f"for job {job_id} — possibly a trailer or corrupted download"
             )
-
-        if estimated_duration and estimated_duration > 0:
-            ratio = duration / estimated_duration
-            gap = estimated_duration - duration
-            if ratio < _MIN_DURATION_RATIO and gap > _MIN_DURATION_GAP:
-                raise RuntimeError(
-                    f"Downloaded video suspiciously short: {duration:.1f}s vs "
-                    f"expected {estimated_duration:.1f}s (ratio={ratio:.2f}) "
-                    f"for job {job_id}"
-                )
 
     def _calculate_timeouts(self, estimated_duration: float | None) -> tuple[int, int]:
         if not estimated_duration or estimated_duration <= 0:

@@ -15,19 +15,15 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from sever.core.enums import JobStatus, StageState
+from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.core.url_utils import SourceType
 from sever.services.bilibili_source_service import BilibiliSourceService
 from sever.services.bilibili_service import BilibiliService
+from sever.telemetry.client import track
 
 logger = logging.getLogger(__name__)
 
-_TERMINAL_OR_BLOCKED_JOB_STATUSES = {
-    JobStatus.FAILED,
-    JobStatus.CANCELLED,
-    JobStatus.COMPLETED,
-}
 _LEGACY_BLOCKED_JOB_STATUSES = {"stopped", "error"}
 _SUPPORTED_DOWNLOAD_TYPES = frozenset({"", "video", "playlist", "short_film"})
 
@@ -45,7 +41,7 @@ def _parse_job_status(raw_status: str) -> JobStatus | None:
 def _is_blocked_job_status(raw_status: str) -> bool:
     parsed = _parse_job_status(raw_status)
     if parsed is not None:
-        return parsed in _TERMINAL_OR_BLOCKED_JOB_STATUSES
+        return parsed in TERMINAL_JOB_STATUSES
     return raw_status.strip().lower() in _LEGACY_BLOCKED_JOB_STATUSES
 
 
@@ -72,18 +68,9 @@ class JobInitWorker(StageWorkerBase):
     def supported_download_types() -> frozenset[str]:
         return _SUPPORTED_DOWNLOAD_TYPES
 
-    @staticmethod
-    def _decode_hash(raw_hash: dict) -> dict[str, str]:
-        return {
-            (key.decode() if isinstance(key, bytes) else key): (
-                value.decode() if isinstance(value, bytes) else value
-            )
-            for key, value in raw_hash.items()
-        }
-
     async def _read_job_fields(self, job_id: str) -> dict[str, str]:
-        raw_job = await self._blackboard._redis.hgetall(f"job:{job_id}")
-        return self._decode_hash(raw_job)
+        """Load job fields qua BlackboardClient (tuân thủ State Authority)."""
+        return await self._blackboard.get_job_fields(job_id)
 
     async def load_input(self, item: dict) -> JobInitInput:
         """Parse job_id từ queue item và load job data từ Redis."""
@@ -158,64 +145,99 @@ class JobInitWorker(StageWorkerBase):
         # --- ROUTING ---
         if detected_type == SourceType.VIDEO:
             # Luồng Video đơn: Đi thẳng sang metadata
-            now = datetime.now(tz=timezone.utc).isoformat()
+            # KHÔNG set job_init_state ở đây vì base class _mark_stage_running() đã xử lý
             current_status = _parse_job_status(stage_input.job_data.get("status", "")) or JobStatus.PENDING
-            
-            await self._blackboard.set_job_status(job_id, current_status, JobStatus.RUNNING)
-            await self._blackboard.set_job_fields(
-                job_id,
-                {
-                    "job_init_state": StageState.RUNNING.value,
-                    "updated_at": now,
-                    "source_kind": "direct",
-                    "profile_id": profile_id
-                },
-            )
+            if current_status != JobStatus.RUNNING:
+                await self._blackboard.set_job_status(job_id, current_status, JobStatus.RUNNING)
+            fields = {
+                "updated_at": datetime.now(tz=timezone.utc).isoformat(),
+                "source_kind": "direct",
+            }
+            if profile_id is not None:
+                fields["profile_id"] = profile_id
+            await self._blackboard.set_job_fields(job_id, fields)
             return JobInitOutput(job_id=job_id, source_type=SourceType.VIDEO)
         
         else:
             # Luồng Playlist / Short Film: Đăng ký vào Watcher
             logger.info("job_init: job_id=%s (%s) delegating to Watcher", job_id, detected_type.upper())
-            await self._delegate_to_watcher(job_id, source_url)
+            await self._delegate_to_watcher(job_id, source_url, stage_input.job_data, detected_type.value)
             
             # Kết thúc Job điều hướng
             await self._blackboard.set_job_fields(
                 job_id,
                 {
                     "status": JobStatus.COMPLETED.value,
-                    "notes": f"Delegated to Watcher as {detected_type}",
+                    "notes": f"Delegated to Watcher as {detected_type.value}",
                     "updated_at": datetime.now(tz=timezone.utc).isoformat(),
                 },
             )
             return JobInitOutput(job_id=job_id, source_type=detected_type)
 
-    async def _delegate_to_watcher(self, job_id: str, url: str) -> None:
-        """Đăng ký nguồn vào Watcher và kích hoạt quét."""
+    async def _delegate_to_watcher(self, job_id: str, url: str, job_data: dict[str, str] | None = None, source_type: str = "") -> None:
+        """Đăng ký nguồn vào Watcher và kích hoạt quét.
+
+        Truyền render_profile_id, target_channels, voice_id, series_title_reuse
+        từ job gốc vào source để WatcherWorker dùng khi tạo child jobs.
+        """
+        import json
         from sever.services.watcher import WatcherService, PlaylistCreateRequest
+        
+        job_data = job_data or {}
+        render_profile_id = job_data.get("render_profile_id", "")
+        voice_id = job_data.get("voice_id", "")
+        
+        raw_target = job_data.get("target_channels", "")
+        try:
+            target_channels = json.loads(raw_target) if raw_target else []
+        except (json.JSONDecodeError, TypeError):
+            target_channels = [raw_target] if raw_target else []
+        
+        options: dict[str, Any] = {}
+        raw_series_reuse = job_data.get("series_title_reuse", "")
+        if raw_series_reuse.lower() in {"1", "true", "yes", "on"}:
+            options["series_title_reuse"] = True
         
         service = WatcherService(self._blackboard._redis)
         
         request = PlaylistCreateRequest(
             url=url,
             name=f"Auto-Source-{job_id[:8]}",
-            active=True
+            active=True,
+            profile_id=render_profile_id,
+            target_channels=target_channels,
+            options=options,
+            source_type=source_type or str(job_data.get("download_type") or ""),
         )
         
-        # add_playlist() tự detect type chuẩn (short_film/playlist) và gửi lệnh SCAN cho WatcherWorker
-        await service.add_playlist(request)
+        source_data = await service.add_playlist(request)
+        
+        # Ghi đè voice_id nếu user chọn khác default của render profile
+        if voice_id:
+            from sever.core.keys import playlist_source_key
+            source_id = source_data.get("id", "")
+            if source_id:
+                await self._blackboard._redis.hset(playlist_source_key(source_id), "voice_id", voice_id)
 
     async def persist_done(self, output: JobInitOutput) -> None:
-        """Ghi job_init_state = done lên Redis."""
-        await self._blackboard.set_job_stage_state(
-            output.job_id,
-            "job_init",
-            StageState.RUNNING,
-            StageState.DONE,
-        )
+        """Ghi updated_at — base class tự chuyển job_init_state sang DONE."""
         await self._blackboard.set_job_fields(
             output.job_id,
             {"updated_at": datetime.now(tz=timezone.utc).isoformat()},
         )
+
+        # Track job.created event (only for VIDEO type, not playlist/short_film delegation)
+        if output.source_type == SourceType.VIDEO:
+            job_fields = await self._blackboard.get_job_fields(output.job_id)
+            await track("job.created", {
+                "job_id": output.job_id,
+                "source": "manual",  # TODO: detect from job metadata (playlist/reup/drip_feed)
+                "source_url": job_fields.get("source_url", ""),
+                "target_platforms": job_fields.get("target_channels", ""),
+                "profile_id": job_fields.get("render_profile_id"),
+                "voice_id": job_fields.get("voice_id"),
+                "voice_provider": job_fields.get("voice_provider"),
+            })
 
     async def persist_failed(self, error: Exception) -> None:
         """Ghi job_init_state = failed — được gọi bởi handle_controlled_error."""

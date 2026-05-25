@@ -8,6 +8,66 @@ import { toVietnamTime, statusTone, statusClassName, getApiKey, setApiKey, norma
 import { ensureRenderProfile } from '../lib/renderStudio';
 
 describe('render profile normalization', () => {
+  it('preserves crop, blur zones, and subtitle shadow fields', () => {
+    const profile = ensureRenderProfile({
+      name: 'Shortfilm',
+      final_speed: 1,
+      workflow: { mode: 'tts_dubbed' },
+      video: {
+        output_scale: 1080,
+        orientation: 'vertical',
+        zoom: 1,
+        crop_w: 720,
+        crop_h: 1280,
+        crop_x: 120,
+        crop_y: 0,
+        flip: false,
+        crop_offset_x: 0,
+        crop_offset_y: 0,
+        background_blur: true,
+        blur_regions: [{ x: 10, y: 20, w: 30, h: 12, sigma: 18 }],
+      },
+      subtitle: {
+        enabled: true,
+        font_family: 'Arial',
+        font_size: 56,
+        font_color: '#FFFFFF',
+        outline_width: 5,
+        outline_color: '#000000',
+        shadow: 2,
+        position: 'bottom',
+        margin_v: 90,
+        margin_l: 30,
+        margin_r: 30,
+        bold: true,
+        alignment: 'center',
+      },
+      sync: {
+        pre_slow_ratio: 0.9,
+        silence_threshold_db: -30,
+        safe_margin_seconds: 0.1,
+        max_additional_speed: 1.15,
+        min_additional_speed: 0.85,
+      },
+      logo: {
+        enabled: false,
+        path: 'data/assets/logo.png',
+        scale: 0.4,
+        opacity: 0.6,
+        position: 'top-right',
+        margin_h: 20,
+        margin_v: 20,
+      },
+      lip_sync: { enabled: false, model: 'wav2lip_gan', resize_factor: 1 },
+      tts: { voice_id: 'auto', engine: 'tiktok', rate: '+0%', volume: '+0%' },
+      translation: { target_lang: 'vi', tiers: [], tier_configs: [] },
+    } as any);
+
+    expect(profile.video.crop_w).toBe(720);
+    expect(profile.video.blur_regions[0].sigma).toBe(18);
+    expect(profile.subtitle.shadow).toBe(2);
+  });
+
   it('flattens persisted config fields for the editor', () => {
     const profile = ensureRenderProfile({
       id: 'shorts',
@@ -36,6 +96,7 @@ describe('render profile normalization', () => {
         },
         tts: {
           voice_id: 'vi_female',
+          engine: 'f5',
         },
         translation: {
           target_lang: 'vi',
@@ -51,6 +112,7 @@ describe('render profile normalization', () => {
     expect(profile.video.flip).toBe(true);
     expect(profile.sync.max_additional_speed).toBe(1.3);
     expect(profile.tts.voice_id).toBe('vi_female');
+    expect(profile.tts.engine).toBe('f5');
   });
 });
 

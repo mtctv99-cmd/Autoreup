@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import shutil
 import threading
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
+from sever.api.services.profiles import upload_target_from_browser_profile
 from sever.config.runtime_settings import get_runtime_settings
+from sever.data.db import BrowserProfilesDB
 
 logger = logging.getLogger(__name__)
 
@@ -42,22 +48,60 @@ class PublishBridgeAdapter:
         target = _runtime_upload_target(channel_id)
         if target:
             return target
+
+        target = _browser_profile_upload_target(channel_id)
+        if target:
+            return target
         return None
 
     def write_publish_manifest(self, *, manifest: dict[str, Any], channel_id: str) -> bool:
         try:
-            from workers.publisher.drop_folder import write_to_drop_folder  # type: ignore
-
-            write_to_drop_folder(manifest, channel_id)
+            _write_to_drop_folder(manifest, channel_id)
             return True
         except Exception as exc:
             logger.warning("sever publish adapter failed for %s: %s", channel_id, exc)
             return False
 
     def create_publish_manifest(self, **kwargs: Any) -> dict[str, Any]:
-        from workers.publisher.drop_folder import create_manifest  # type: ignore
+        return _create_manifest(**kwargs)
 
-        return create_manifest(**kwargs)
+
+def _create_manifest(**kwargs: Any) -> dict[str, Any]:
+    manifest = dict(kwargs)
+    manifest.setdefault("created_at", datetime.now(tz=timezone.utc).isoformat())
+    manifest.setdefault("status", "pending")
+    return manifest
+
+
+def _write_to_drop_folder(manifest: dict[str, Any], channel_id: str) -> str:
+    base_dir = Path(str(manifest.get("upload_queue_base") or "data/upload_queue"))
+    job_id = str(manifest.get("job_id") or "")
+    artifact_kind = str(manifest.get("artifact_kind") or "")
+    if not job_id:
+        raise ValueError("publish manifest requires job_id")
+
+    source_video = Path(str(manifest.get("video_path") or ""))
+    if not source_video.exists():
+        raise FileNotFoundError(f"Publish video file not found: {source_video}")
+
+    job_dir_name = f"{job_id}_{artifact_kind}" if artifact_kind else job_id
+    job_dir = base_dir / channel_id / "pending" / job_dir_name
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    video_ext = source_video.suffix or ".mp4"
+    dest_video = job_dir / f"video{video_ext}"
+    shutil.copy2(source_video, dest_video)
+
+    payload = dict(manifest)
+    payload["channel_id"] = channel_id
+    payload["video_path"] = str(dest_video.absolute())
+    payload.setdefault("created_at", datetime.now(tz=timezone.utc).isoformat())
+    payload.setdefault("status", "pending")
+    payload.pop("upload_queue_base", None)
+
+    with (job_dir / "manifest.json").open("w", encoding="utf-8") as file:
+        json.dump(payload, file, ensure_ascii=False, indent=2)
+    return str(job_dir)
 
 
 def _run_coro_sync(coro):
@@ -93,6 +137,16 @@ def _runtime_upload_target(channel_id: str) -> dict[str, Any] | None:
     if target.get("enabled") is False:
         return None
     return dict(target)
+
+
+def _browser_profile_upload_target(channel_id: str) -> dict[str, Any] | None:
+    profile = BrowserProfilesDB.get(channel_id)
+    if not profile or profile.get("type") != "upload":
+        return None
+    target = upload_target_from_browser_profile(profile)
+    if not target.get("platform"):
+        return None
+    return target
 
 
 _PUBLISH_BRIDGE = PublishBridgeAdapter()

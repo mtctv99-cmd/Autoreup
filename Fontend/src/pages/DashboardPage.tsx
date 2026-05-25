@@ -83,6 +83,7 @@ type JobFormState = {
   target_channels: string[];
   upload_immediately: boolean;
   series_title_reuse: boolean;
+  remove_vocals: boolean;
 };
 
 const initialForm: JobFormState = {
@@ -93,6 +94,7 @@ const initialForm: JobFormState = {
   target_channels: [],
   upload_immediately: false,
   series_title_reuse: false,
+  remove_vocals: true,
 };
 
 const platformOrder = ['youtube', 'tiktok', 'facebook', 'bilibili', 'other'];
@@ -127,6 +129,7 @@ export function createJobPayload(form: JobFormState, sourceUrl: string, renderPr
     target_channels: form.target_channels,
     upload_immediately: form.upload_immediately,
     series_title_reuse: form.series_title_reuse,
+    remove_vocals: form.remove_vocals,
   };
 }
 
@@ -182,16 +185,6 @@ export const DashboardPage: React.FC = () => {
     setError(null);
     setSuccessMessage(null);
 
-    const invalidFanpageSelections = form.target_channels.filter((id) => {
-      const profile = uploadProfiles.find((item) => item.id === id);
-      return profile?.platform === 'facebook' && !profile.fanpage_ready;
-    });
-
-    if (invalidFanpageSelections.length > 0) {
-      setError('Có profile Facebook chưa cấu hình page_target. Vui lòng cập nhật trong Browser Identities.');
-      setSubmitting(false);
-      return;
-    }
 
     const trimmedUrl = form.url.trim();
     if (!trimmedUrl) {
@@ -457,6 +450,24 @@ export const DashboardPage: React.FC = () => {
             </div>
           ) : null}
 
+          <div className="flex items-start gap-2 rounded-md border border-purple-100 bg-purple-50/50 p-2">
+            <input
+              type="checkbox"
+              id="remove-vocals"
+              checked={form.remove_vocals}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, remove_vocals: event.target.checked }))
+              }
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-purple-600 focus:ring-2 focus:ring-purple-500/20"
+            />
+            <label htmlFor="remove-vocals" className="min-w-0 flex-1 cursor-pointer text-[13px] leading-snug text-slate-700">
+              <span className="font-semibold">Bỏ giọng gốc, giữ âm nền</span>
+              <span className="block text-[11px] font-normal text-slate-500">
+                Giảm vocal trong audio gốc trước khi overlay TTS (Demucs).
+              </span>
+            </label>
+          </div>
+
               <WorkerProgress workers={workers} />
             </div>
 
@@ -485,8 +496,7 @@ export const DashboardPage: React.FC = () => {
                       <div className="flex flex-col gap-1">
                         {profiles.map((profile) => {
                           const selected = form.target_channels.includes(profile.id);
-                          const disabled =
-                            profile.platform === 'facebook' && profile.fanpage_ready === false;
+                          const disabled = false;
                           const displayName = (profile.name || '').trim() || profile.id;
                           const metaBits: string[] = [];
                           if (profile.group_name) metaBits.push(`Nhóm: ${profile.group_name}`);

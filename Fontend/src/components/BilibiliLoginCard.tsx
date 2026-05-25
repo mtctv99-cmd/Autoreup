@@ -62,7 +62,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
   const [loading, setLoading] = useState(false);
 
   const [qrUrl, setQrUrl] = useState('');
-  const [_qrcodeKey, setQrcodeKey] = useState<string>('');
+  const [, setQrcodeKey] = useState<string>('');
   const [qrStatus, setQrStatus] = useState(-1);
   const [qrLoading, setQrLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
@@ -106,13 +106,14 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
       } else if (data.profile_name !== undefined) {
         setProfiles([data as unknown as BilibiliProfile]);
       }
-    } catch (err) {
+    } catch {
       setProfiles([]);
     }
     setLoading(false);
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshStatus();
   }, [refreshStatus]);
 

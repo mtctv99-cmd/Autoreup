@@ -41,6 +41,7 @@ Usage::
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sys
 import time
@@ -52,7 +53,7 @@ import redis.asyncio as aioredis
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import validate_queue_item
-from sever.core.enums import StageState
+from sever.core.enums import TERMINAL_JOB_STATUSES, StageState
 from sever.core.event_emitter import EventEmitter
 from sever.core.events import PipelineEvent
 from sever.core.heartbeat import HeartbeatService
@@ -68,6 +69,15 @@ _DEFAULT_INFLIGHT_TTL: int = 60
 
 # Default heartbeat interval (seconds).
 _DEFAULT_HEARTBEAT_INTERVAL: int = 10
+_STAGE_INFLIGHT_TTL_OVERRIDES = {"download": 300}
+
+# Safety cap for auto-requeue in handle_controlled_error.
+# If retry_count exceeds this after increment, the item is marked FAILED
+# instead of RETRY_SCHEDULED and is NOT requeued.  The RecoveryWorker
+# should have already intervened by this point, but this prevents runaway
+# infinite retry loops (e.g. merge worker requeuing faster than recovery
+# can scan).
+_MAX_CONTROLLED_RETRY: int = 50
 
 
 class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
@@ -119,7 +129,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         self.stage = stage
         self.queue_name = queue_name
         self.worker_id = worker_id
-        self._inflight_ttl = inflight_ttl
+        self._inflight_ttl = _STAGE_INFLIGHT_TTL_OVERRIDES.get(stage, inflight_ttl)
         self._heartbeat_interval = heartbeat_interval
 
     # ------------------------------------------------------------------
@@ -193,21 +203,24 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
     # ------------------------------------------------------------------
 
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:
-        """Execute the 5-step controlled error reporting protocol.
+        """Execute the controlled error protocol: RETRY_SCHEDULED + requeue.
 
-        This method is called whenever a controlled exception is raised during
-        item processing.  It ensures the inflight key is released, the stage
-        state is set to ``failed``, error fields are written, a ``stage_failed``
-        event is emitted, and the error is logged to stderr.
+        Sets stage state to ``retry_scheduled`` (instead of ``failed``), writes
+        error fields, increments retry_count, and re-enqueues the item so the
+        stage worker retries automatically — even without the RecoveryWorker.
 
-        The item is NOT requeued — that is the RecoveryWorker's responsibility.
+        The RecoveryWorker can still override the retry (e.g. terminal failure
+        when retry_count exceeds the budget, or rollback when artifacts are
+        missing).
 
         Steps:
             1. Release the inflight key.
-            2. Set ``<stage>_state=failed`` via BlackboardClient.
-            3. Write ``error_code`` and ``error_message`` to the segment fields.
-            4. Emit ``stage_failed`` event (stub — wired in Task 5).
-            5. Log to stderr.
+            2. Set ``<stage>_state=retry_scheduled``.
+            3. Write ``error_code`` and ``error_message``.
+            4. Increment ``retry_count`` on the owning hash.
+            5. Re-enqueue item to this stage queue.
+            6. Emit ``stage_failed`` event.
+            7. Log to stderr.
 
         Args:
             item: The raw queue item dict that failed.
@@ -215,6 +228,16 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         """
         item_id: str = item.get("item_id", "unknown")
         job_id: str = item.get("job_id", "unknown")
+        chunk_index: int | None = (
+            int(item["chunk_index"]) if item.get("chunk_index") is not None else None
+        )
+        segment_index: int | None = (
+            int(item["segment_index"]) if item.get("segment_index") is not None else (
+                int(item.get("no_transcript_index") or item.get("gap_index"))
+                if item.get("no_transcript_index") is not None or item.get("gap_index") is not None
+                else None
+            )
+        )
 
         # Step 1: Release inflight key.
         try:
@@ -225,27 +248,16 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 self.stage, item_id,
             )
 
-        # Step 2: Set stage state to FAILED.
+        # Step 2: Set stage state to RETRY_SCHEDULED.
         try:
-            chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
-            segment_index = (
-                int(item["segment_index"]) if item.get("segment_index") is not None else None
-            )
-            current_state = await self._blackboard.get_stage_state(
-                job_id,
-                self.stage,
-                chunk_index=chunk_index,
-                segment_index=segment_index,
-            )
-            if current_state is not None and current_state == StageState.RUNNING:
-                await self._mark_stage_failed(item)
+            await self._mark_stage_retry_scheduled(item)
         except Exception:
             logger.exception(
-                "handle_controlled_error: failed to set stage state for job %s stage %s",
+                "handle_controlled_error: failed to set RETRY_SCHEDULED for job %s stage %s",
                 job_id, self.stage,
             )
 
-        # Step 3: Write error_code and error_message to segment fields.
+        # Step 3: Write error_code and error_message.
         try:
             await self._write_error_fields(item, error)
         except Exception:
@@ -254,7 +266,64 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 job_id, self.stage,
             )
 
-        # Step 4: Emit stage_failed event.
+        # Step 4: Increment retry_count on the owning hash.
+        retry_exceeded = False
+        try:
+            gap_index: int | None = (
+                int(item.get("no_transcript_index", item["gap_index"]))
+                if item.get("no_transcript_index") is not None or item.get("gap_index") is not None
+                else None
+            )
+            if gap_index is not None:
+                new_retry = await self._increment_retry_count(
+                    job_id,
+                    chunk_index=chunk_index,
+                    segment_index=segment_index,
+                    gap_index=gap_index,
+                )
+            else:
+                new_retry = await self._increment_retry_count(
+                    job_id,
+                    chunk_index=chunk_index,
+                    segment_index=segment_index,
+                )
+            item["retry_count"] = str(new_retry)
+            if new_retry > _MAX_CONTROLLED_RETRY:
+                retry_exceeded = True
+        except Exception:
+            logger.exception(
+                "handle_controlled_error: failed to increment retry_count for job %s",
+                job_id,
+            )
+
+        # Step 5: Re-enqueue or terminal-fail when retry budget is exhausted.
+        if retry_exceeded:
+            try:
+                await self._mark_stage_failed(item)
+            except Exception:
+                logger.exception(
+                    "handle_controlled_error: failed to mark FAILED for job %s",
+                    job_id,
+                )
+            logger.warning(
+                "retry budget exhausted for stage=%s item_id=%s retry_count=%s — "
+                "marking FAILED instead of requeueing",
+                self.stage, item_id, item.get("retry_count", "?"),
+            )
+        else:
+            try:
+                await self._queue_consumer.enqueue(self.queue_name, item)
+                logger.info(
+                    "requeued item for retry: stage=%s item_id=%s retry_count=%s",
+                    self.stage, item_id, item.get("retry_count", "?"),
+                )
+            except Exception:
+                logger.exception(
+                    "handle_controlled_error: failed to requeue item %s for stage %s",
+                    item_id, self.stage,
+                )
+
+        # Step 6: Emit stage_failed event.
         await self._emit_event(
             event_type="stage_failed",
             item=item,
@@ -262,9 +331,9 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             error_message=str(error),
         )
 
-        # Step 5: Log error.
+        # Step 7: Log error.
         logger.error(
-            "stage %s failed for item %s (job %s): %s: %s",
+            "stage %s failed for item %s (job %s): %s: %s — requeued for retry",
             self.stage, item_id, job_id, type(error).__name__, error,
         )
 
@@ -278,23 +347,38 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
     # Main processing loop
     # ------------------------------------------------------------------
 
+    async def on_start(self) -> None:
+        """Hook called once after heartbeat starts, before the main loop.
+
+        Subclasses can override this for warm-up (model preload, connection
+        pool seed, etc.) without changing the main loop.
+        """
+
     async def run(self) -> None:
         """Main processing loop.
 
         1. Start the heartbeat service.
-        2. Loop while ``_running``:
+        2. Call :meth:`on_start` hook (override for warm-up logic).
+        3. Loop while ``_running``:
            a. Dequeue an item from ``queue_name``.
            b. If an item is available, process it via the abstract methods.
            c. Handle any errors via :meth:`handle_controlled_error`.
-        3. Stop the heartbeat service on exit.
+        4. Stop the heartbeat service on exit.
         """
-        await self._heartbeat.start(self.worker_id, interval=self._heartbeat_interval)
+        await self._heartbeat.start(
+            self.worker_id,
+            interval=self._heartbeat_interval,
+            stage=self.stage,
+            queue=self.queue_name,
+            name=self.stage,
+        )
         logger.info(
             "StageWorkerBase.run started: stage=%s queue=%s worker=%s",
             self.stage, self.queue_name, self.worker_id,
         )
 
         try:
+            await self.on_start()
             while self._running:
                 item: Optional[dict] = await self._queue_consumer.dequeue(self.queue_name)
                 if item is None:
@@ -327,7 +411,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         job_id: str = item.get("job_id", "unknown")
         start_ts = time.monotonic()
 
-        logger.info(
+        logger.debug(
             "processing item: stage=%s item_id=%s job_id=%s",
             self.stage, item_id, job_id,
         )
@@ -349,13 +433,39 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         )
         if not claimed:
             logger.warning(
-                "item already claimed by another worker — skipping: stage=%s item_id=%s",
-                self.stage, item_id,
+                "inflight claim rejected — dropping duplicate queue item: stage=%s item_id=%s worker=%s",
+                self.stage, item_id, self.worker_id,
             )
+            await asyncio.sleep(0.5)
             return
 
+        await self._heartbeat.mark_busy(
+            stage=self.stage,
+            queue=self.queue_name,
+            item=item,
+            claimed_at=claimed_at,
+        )
+        await self._inflight.renew(self.stage, item_id, self._inflight_ttl)
+        renewal_task = asyncio.create_task(self._renew_inflight_until_done(item_id))
+
         try:
-            await self._mark_stage_running(item)
+            await self._clear_queue_state(item)
+            if await self._job_is_terminal(job_id):
+                logger.info(
+                    "skipping terminal job item: stage=%s item_id=%s job_id=%s",
+                    self.stage,
+                    item_id,
+                    job_id,
+                )
+                await self._inflight.release(self.stage, item_id)
+                await self._heartbeat.mark_idle()
+                return
+
+            if not await self._mark_stage_running(item):
+                await self._inflight.release(self.stage, item_id)
+                await self._heartbeat.mark_idle()
+                return
+            await self._clear_error_fields(item)
             stage_input = await self.load_input(item)
             await self.validate_preconditions(stage_input)
             output = await self.execute_stage(stage_input)
@@ -368,6 +478,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
 
             # Release inflight key on success.
             await self._inflight.release(self.stage, item_id)
+            await self._heartbeat.mark_idle(processed=True)
 
             logger.info(
                 "item done: stage=%s item_id=%s job_id=%s duration_ms=%.1f",
@@ -376,37 +487,133 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
 
         except Exception as exc:
             await self.handle_controlled_error(item, exc)
+            await self._heartbeat.mark_idle()
+        finally:
+            renewal_task.cancel()
+            try:
+                await renewal_task
+            except asyncio.CancelledError:
+                pass
 
-    async def _mark_stage_running(self, item: dict) -> None:
+    async def _renew_inflight_until_done(self, item_id: str) -> None:
+        while True:
+            await asyncio.sleep(max(1, self._inflight_ttl // 3))
+            await self._inflight.renew(self.stage, item_id, self._inflight_ttl)
+
+    async def _job_is_terminal(self, job_id: str) -> bool:
+        fields = await self._blackboard.get_job_fields(job_id)
+        return fields.get("status") in TERMINAL_JOB_STATUSES
+
+    async def _mark_stage_running(self, item: dict) -> bool:
         job_id = item["job_id"]
-        if item.get("segment_index") is not None and item.get("chunk_index") is not None:
+        chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
+        segment_index = int(item["segment_index"]) if item.get("segment_index") is not None else (
+            int(item["no_transcript_index"]) if item.get("no_transcript_index") is not None else (
+                int(item["gap_index"]) if item.get("gap_index") is not None else None
+            )
+        )
+        current = await self._blackboard.get_stage_state(
+            job_id,
+            self.stage,
+            chunk_index=chunk_index,
+            segment_index=segment_index,
+        )
+        if current not in {StageState.PENDING, StageState.RETRY_SCHEDULED}:
+            logger.info(
+                "skipping stale queue item: stage=%s item_id=%s current_state=%s",
+                self.stage,
+                item.get("item_id", "unknown"),
+                current.value if isinstance(current, StageState) else current,
+            )
+            return False
+
+        if item.get("no_transcript_index") is not None and chunk_index is not None:
+            await self._blackboard.set_stage_state(
+                job_id,
+                self.stage,
+                current,
+                StageState.RUNNING,
+                chunk_index=chunk_index,
+                segment_index=segment_index,
+            )
+            return True
+        if segment_index is not None and chunk_index is not None:
             await self._blackboard.set_segment_stage_state(
                 job_id,
-                int(item["chunk_index"]),
-                int(item["segment_index"]),
+                chunk_index,
+                segment_index,
                 self.stage,
-                StageState.PENDING,
+                current,
                 StageState.RUNNING,
             )
-            return
-        if item.get("chunk_index") is not None:
+            return True
+        if chunk_index is not None:
             await self._blackboard.set_chunk_stage_state(
                 job_id,
-                int(item["chunk_index"]),
+                chunk_index,
                 self.stage,
-                StageState.PENDING,
+                current,
                 StageState.RUNNING,
             )
-            return
+            return True
         await self._blackboard.set_job_stage_state(
             job_id,
             self.stage,
-            StageState.PENDING,
+            current,
             StageState.RUNNING,
         )
+        return True
+
+    async def _clear_error_fields(self, item: dict) -> None:
+        job_id = item["job_id"]
+        fields = ("error_code", "error_message")
+        if item.get("segment_index") is not None and item.get("chunk_index") is not None:
+            await self._blackboard.clear_segment_fields(
+                job_id,
+                int(item["chunk_index"]),
+                int(item["segment_index"]),
+                fields,
+            )
+            return
+        if item.get("chunk_index") is not None:
+            await self._blackboard.clear_chunk_fields(job_id, int(item["chunk_index"]), fields)
+            return
+        await self._blackboard.clear_job_fields(job_id, fields)
+
+    async def _clear_queue_state(self, item: dict) -> None:
+        job_id = item["job_id"]
+        fields = {"queue_state": "none"}
+        if item.get("segment_index") is not None and item.get("chunk_index") is not None:
+            await self._blackboard.set_segment_fields(
+                job_id,
+                int(item["chunk_index"]),
+                int(item["segment_index"]),
+                fields,
+            )
+            return
+        if item.get("chunk_index") is not None:
+            await self._blackboard.set_chunk_fields(job_id, int(item["chunk_index"]), fields)
+            return
+        await self._blackboard.set_job_fields(job_id, fields)
 
     async def _mark_stage_done(self, item: dict) -> None:
         job_id = item["job_id"]
+        if item.get("no_transcript_index") is not None and item.get("chunk_index") is not None:
+            await self._blackboard.set_no_transcript_fields(
+                job_id,
+                int(item["chunk_index"]),
+                int(item["no_transcript_index"]),
+                {f"{self.stage}_state": StageState.DONE.value},
+            )
+            return
+        if item.get("gap_index") is not None and item.get("chunk_index") is not None:
+            await self._blackboard.set_gap_fields(
+                job_id,
+                int(item["chunk_index"]),
+                int(item["gap_index"]),
+                {f"{self.stage}_state": StageState.DONE.value},
+            )
+            return
         if item.get("segment_index") is not None and item.get("chunk_index") is not None:
             await self._blackboard.set_segment_stage_state(
                 job_id,
@@ -435,6 +642,22 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
 
     async def _mark_stage_failed(self, item: dict) -> None:
         job_id = item["job_id"]
+        if item.get("no_transcript_index") is not None and item.get("chunk_index") is not None:
+            await self._blackboard.set_no_transcript_fields(
+                job_id,
+                int(item["chunk_index"]),
+                int(item["no_transcript_index"]),
+                {f"{self.stage}_state": StageState.FAILED.value},
+            )
+            return
+        if item.get("gap_index") is not None and item.get("chunk_index") is not None:
+            await self._blackboard.set_gap_fields(
+                job_id,
+                int(item["chunk_index"]),
+                int(item["gap_index"]),
+                {f"{self.stage}_state": StageState.FAILED.value},
+            )
+            return
         if item.get("segment_index") is not None and item.get("chunk_index") is not None:
             await self._blackboard.set_segment_stage_state(
                 job_id,
@@ -461,12 +684,72 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             StageState.FAILED,
         )
 
+    async def _mark_stage_retry_scheduled(self, item: dict) -> None:
+        """Transition RUNNING/FAILED → RETRY_SCHEDULED for this stage."""
+        job_id = item["job_id"]
+        chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
+        segment_index = int(item["segment_index"]) if item.get("segment_index") is not None else (
+            int(item.get("no_transcript_index") or item.get("gap_index")) if item.get("no_transcript_index") is not None or item.get("gap_index") is not None else None
+        )
+        current = await self._blackboard.get_stage_state(
+            job_id, self.stage, chunk_index=chunk_index, segment_index=segment_index,
+        )
+        if current not in {StageState.RUNNING, StageState.FAILED}:
+            return
+        await self._blackboard.set_stage_state(
+            job_id, self.stage, current, StageState.RETRY_SCHEDULED,
+            chunk_index=chunk_index, segment_index=segment_index,
+        )
+
+    async def _increment_retry_count(
+        self,
+        job_id: str,
+        *,
+        chunk_index: int | None = None,
+        segment_index: int | None = None,
+        gap_index: int | None = None,
+    ) -> int:
+        """Read current retry_count, increment by 1, write back, return new value."""
+        if gap_index is not None and chunk_index is not None:
+            fields = await self._blackboard.get_gap_fields(job_id, chunk_index, gap_index)
+            current = int(fields.get("retry_count", "0"))
+            await self._blackboard.set_gap_fields(
+                job_id, chunk_index, gap_index, {"retry_count": str(current + 1)},
+            )
+        elif segment_index is not None and chunk_index is not None:
+            fields = await self._blackboard.get_segment_fields(job_id, chunk_index, segment_index)
+            current = int(fields.get("retry_count", "0"))
+            await self._blackboard.set_segment_fields(
+                job_id, chunk_index, segment_index, {"retry_count": str(current + 1)},
+            )
+        elif chunk_index is not None:
+            fields = await self._blackboard.get_chunk_fields(job_id, chunk_index)
+            current = int(fields.get("retry_count", "0"))
+            await self._blackboard.set_chunk_fields(
+                job_id, chunk_index, {"retry_count": str(current + 1)},
+            )
+        else:
+            fields = await self._blackboard.get_job_fields(job_id)
+            current = int(fields.get("retry_count", "0"))
+            await self._blackboard.set_job_fields(
+                job_id, {"retry_count": str(current + 1)},
+            )
+        return current + 1
+
     async def _write_error_fields(self, item: dict, error: Exception) -> None:
         job_id = item["job_id"]
         error_fields = {
             "error_code": type(error).__name__,
             "error_message": str(error),
         }
+        if item.get("no_transcript_index") is not None and item.get("chunk_index") is not None:
+            await self._blackboard.set_no_transcript_fields(
+                job_id,
+                int(item["chunk_index"]),
+                int(item["no_transcript_index"]),
+                error_fields,
+            )
+            return
         if item.get("segment_index") is not None and item.get("chunk_index") is not None:
             await self._blackboard.set_segment_fields(
                 job_id,
@@ -503,7 +786,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         """
         job_id: str = item.get("job_id", "unknown")
         chunk_raw: Optional[str] = item.get("chunk_index")
-        segment_raw: Optional[str] = item.get("segment_index")
+        segment_raw: Optional[str] = item.get("segment_index") or item.get("no_transcript_index") or item.get("gap_index")
         retry_raw: Optional[str] = item.get("retry_count")
 
         if self._event_emitter is not None:

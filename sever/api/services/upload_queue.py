@@ -62,3 +62,11 @@ def move_upload_queue_entry(channel_id: str, job_id: str, target_status: str, ba
         shutil.rmtree(target_dir)
     shutil.move(str(source_dir), str(target_dir))
     return {**entry, "queue_status": target_status, "queue_dir": str(target_dir)}
+
+
+def delete_upload_queue_entry(channel_id: str, job_id: str, base_dir: str | Path = "data/upload_queue") -> dict[str, Any]:
+    entry = find_upload_queue_entry(channel_id, job_id, base_dir)
+    if entry is None:
+        raise FileNotFoundError(f"Upload queue entry not found: {channel_id}/{job_id}")
+    shutil.rmtree(Path(str(entry["queue_dir"])))
+    return entry

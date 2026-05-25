@@ -32,6 +32,7 @@ async def test_create_job_payload_enqueues_job_init() -> None:
     job_id = str(payload["job_id"])
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
     assert queued == [{"job_id": job_id, "item_id": job_id}]
+    assert await redis.sismember("jobs:all", job_id)
 
 
 @pytest.mark.asyncio
@@ -48,6 +49,7 @@ async def test_create_job_payload_preserves_pipeline_config_fields() -> None:
         target_channels=["yt-main", "tt-main"],
         upload_immediately=True,
         series_title_reuse=True,
+        remove_vocals=True,
     )
 
     job = await redis.hgetall(f"job:{payload['job_id']}")
@@ -57,3 +59,4 @@ async def test_create_job_payload_preserves_pipeline_config_fields() -> None:
     assert json.loads(job[b"target_channels"].decode()) == ["yt-main", "tt-main"]
     assert job[b"upload_immediately"] == b"true"
     assert job[b"series_title_reuse"] == b"true"
+    assert job[b"remove_vocals"] == b"true"

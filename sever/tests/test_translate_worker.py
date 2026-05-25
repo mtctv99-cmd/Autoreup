@@ -7,16 +7,35 @@ import pytest
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import StageState
-from sever.core.keys import chunk_key, segment_key
-from sever.services.translation_service import TranslatedSegment, TranslationBatch, TranslationSegment, TranslationService
+from sever.core.keys import chunk_key, job_key, segment_key
+from sever.services.translation_service import TranslatedSegment, TranslationBatch, TranslationSegment, TranslationService, translate_title
 from sever.tests.test_blackboard import _FakeRedis
-from sever.workers.translate_worker import TranslateOutput, TranslateWorker
+from sever.workers.translate_worker import TranslateInput, TranslateOutput, TranslateWorker
 
 
 def _worker(redis: _FakeRedis) -> TranslateWorker:
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._blackboard = BlackboardClient(redis)
+    worker._heartbeat = AsyncMock()
+    worker.queue_name = "queue:translate"
     return worker
+
+
+@pytest.mark.asyncio
+async def test_translate_preconditions_accept_empty_segments_for_speechless_chunks() -> None:
+    """Empty segments are valid — speechless chunks produce no STT output."""
+    worker = TranslateWorker.__new__(TranslateWorker)
+
+    # Should not raise; empty segment list is allowed (speechless chunk path)
+    await worker.validate_preconditions(
+        TranslateInput(
+            job_id="job-1",
+            chunk_index=0,
+            segments=[],
+            history=[],
+            context="",
+        )
+    )
 
 
 @pytest.mark.asyncio
@@ -59,14 +78,18 @@ async def test_translate_persist_done_creates_segment_records_for_downstream_wor
     assert first_segment[b"end"] == b"1.2"
     assert first_segment[b"tier"] == b"gpt"
     assert first_segment[b"tts_state"] == StageState.PENDING.value.encode()
-    assert first_segment[b"qc_state"] == StageState.PENDING.value.encode()
-    assert first_segment[b"segment_render_state"] == StageState.PENDING.value.encode()
+    assert b"segment_render_state" not in first_segment
 
 
 @pytest.mark.asyncio
-async def test_translate_worker_only_emits_tts_items_after_translation() -> None:
+async def test_translate_worker_only_emits_tts_items_after_translation(monkeypatch) -> None:
+    async def fake_get_render_profile(profile_id: str):
+        return {"workflow": {"mode": "tts_dubbed"}}
+
+    monkeypatch.setattr("sever.workers.translate_worker.get_render_profile", fake_get_render_profile)
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
+    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"render_profile_id": "0"})})()
     output = TranslateOutput(
         job_id="job-1",
         chunk_index=0,
@@ -87,6 +110,16 @@ async def test_translate_worker_only_emits_tts_items_after_translation() -> None
         {"job_id": "job-1", "chunk_index": 0, "segment_index": 1, "item_id": "job-1:chunk:0:segment:1"},
     )
     assert worker._queue_consumer.enqueue.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_translate_title_returns_original_when_no_tiers(monkeypatch) -> None:
+    async def no_tiers():
+        return []
+
+    monkeypatch.setattr("sever.adapters.get_shared_translate_tiers", no_tiers)
+
+    assert await translate_title("原始标题") == "原始标题"
 
 
 def test_translation_service_records_web_provider_key_from_shared_tier_config() -> None:
@@ -133,7 +166,7 @@ async def test_translation_service_retries_invalid_output_before_falling_back_to
             super().__init__(tier_configs=[{"provider": "gpt"}, {"provider": "ollama"}])
             self.calls: list[str] = []
 
-        async def _request_translation(self, tier, sub, history, context):
+        async def _request_translation(self, tier, sub, history, context, title_mode=False):
             self.calls.append(tier["provider"])
             if tier["provider"] == "gpt":
                 return '[{"index": 0, "translated": "还是中文"}]'
@@ -152,7 +185,7 @@ async def test_translation_service_retries_invalid_output_before_falling_back_to
 @pytest.mark.asyncio
 async def test_translation_service_reports_failure_when_all_tiers_return_invalid_text() -> None:
     class InvalidTranslationService(TranslationService):
-        async def _request_translation(self, tier, segments, history, context):
+        async def _request_translation(self, tier, segments, history, context, title_mode=False):
             return '[{"index": 0, "translated": "还是中文"}]'
 
     service = InvalidTranslationService(tier_configs=[{"provider": "gpt"}])
@@ -163,6 +196,33 @@ async def test_translation_service_reports_failure_when_all_tiers_return_invalid
     assert result.success is False
     assert result.error == "translation_failed"
     assert result.segments == []
+
+
+@pytest.mark.asyncio
+async def test_translation_service_supports_google_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeGoogleTranslator:
+        def __init__(self, source: str, target: str) -> None:
+            assert source == "auto"
+            assert target == "vi"
+
+        def translate(self, text: str) -> str:
+            return {"你好": "xin chào", "世界": "thế giới"}[text]
+
+    monkeypatch.setattr("deep_translator.GoogleTranslator", FakeGoogleTranslator)
+    service = TranslationService(tier_configs=[{"provider": "google"}])
+
+    result = await service.translate_batch(
+        TranslationBatch(
+            segments=[
+                TranslationSegment(index=0, text="你好", start=0.0, end=1.0),
+                TranslationSegment(index=1, text="世界", start=1.0, end=2.0),
+            ]
+        )
+    )
+
+    assert result.success is True
+    assert [segment.translated for segment in result.segments] == ["xin chào", "thế giới"]
+    assert {segment.tier_used for segment in result.segments} == {"google"}
 
 
 @pytest.mark.asyncio
@@ -206,20 +266,169 @@ async def test_translation_service_requests_ollama_generate_endpoint(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_translation_service_requests_openai_compatible_chat_completions_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeResponse:
+        status = 200
+
+        async def json(self) -> dict:
+            return {"choices": [{"message": {"content": '[{"index": 0, "translated": "xin chào"}]'}}]}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+        def post(self, url: str, json: dict, headers: dict, timeout: int):
+            assert url == "http://localhost:20128/v1/chat/completions"
+            assert json["model"] == "cx/gpt-5.5"
+            assert json["messages"][0]["role"] == "user"
+            assert json["stream"] is False
+            assert headers == {"Authorization": "Bearer secret"}
+            return FakeResponse()
+
+    monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
+    service = TranslationService(
+        tier_configs=[
+            {
+                "provider": "custom",
+                "base_url": "http://localhost:20128/v1",
+                "api_key": "secret",
+                "model": "cx/gpt-5.5",
+            }
+        ]
+    )
+
+    result = await service.translate_batch(
+        TranslationBatch(segments=[TranslationSegment(index=0, text="你好", start=0.0, end=1.0)])
+    )
+
+    assert result.success is True
+    assert result.segments[0].translated == "xin chào"
+    assert result.segments[0].tier_used == "custom"
+
+
+@pytest.mark.asyncio
+async def test_translation_service_requests_copilot_with_default_endpoint_and_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeResponse:
+        status = 200
+
+        async def json(self) -> dict:
+            return {"choices": [{"message": {"content": '[{"index": 0, "translated": "xin chào"}]'}}]}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+        def post(self, url: str, json: dict, headers: dict, timeout: int):
+            assert url == "http://localhost:8002/v1/chat/completions"
+            assert json["model"] == "copilot"
+            assert json["messages"][0]["role"] == "user"
+            assert json["stream"] is False
+            assert headers == {}
+            return FakeResponse()
+
+    monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
+    service = TranslationService(tier_configs=[{"provider": "copilot"}])
+
+    result = await service.translate_batch(
+        TranslationBatch(segments=[TranslationSegment(index=0, text="你好", start=0.0, end=1.0)])
+    )
+
+    assert result.success is True
+    assert result.segments[0].translated == "xin chào"
+    assert result.segments[0].tier_used == "copilot"
+
+
+@pytest.mark.asyncio
+async def test_translation_service_accepts_event_stream_content_type_from_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeResponse:
+        status = 200
+
+        async def json(self) -> dict:
+            raise Exception("unexpected mimetype: text/event-stream")
+
+        async def text(self) -> str:
+            return """data: {"choices":[{"delta":{"role":"assistant","content":"```"},"finish_reason":null}]}
+
+data: {"choices":[{"delta":{"content":"json\\n["},"finish_reason":null}]}
+
+data: {"choices":[{"delta":{"content":"{\\"index\\":0,\\"translated\\":\\""},"finish_reason":null}]}
+
+data: {"choices":[{"delta":{"content":"Xin chào\\"}]\\n```"},"finish_reason":null}]}
+
+data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+"""
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+        def post(self, url: str, json: dict, headers: dict, timeout: int):
+            return FakeResponse()
+
+    monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
+    service = TranslationService(
+        tier_configs=[
+            {
+                "provider": "proxyapi",
+                "base_url": "http://localhost:20128/v1",
+                "api_key": "secret",
+                "model": "gh/oswe-vscode-prime",
+            }
+        ]
+    )
+
+    result = await service.translate_batch(
+        TranslationBatch(segments=[TranslationSegment(index=0, text="你好", start=0.0, end=1.0)])
+    )
+
+    assert result.success is True
+    assert result.segments[0].translated == "Xin chào"
+
+
+@pytest.mark.asyncio
 async def test_translate_worker_fails_stage_when_translation_service_reports_failure() -> None:
     class _FailingService:
-        async def translate_batch(self, batch):
+        async def translate_batch(self, batch, on_partial_success=None):
             return type("Result", (), {"segments": [], "success": False, "error": "translation_failed"})()
-
     class _Adapter:
-        async def get_service(self):
+        async def get_translator(self):
             return _FailingService()
 
-        def build_batch(self, segments, history, context):
+        def to_translation_batch(self, segments, history, context):
             return object()
 
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._adapter = _Adapter()
+    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={})})()
 
     with pytest.raises(RuntimeError, match="translation_failed"):
         await worker.execute_stage(

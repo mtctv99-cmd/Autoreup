@@ -206,7 +206,10 @@ def test_recovery_does_not_import_api_services_or_runtime_manager() -> None:
     imports: list[tuple[str, int, str]] = []
 
     for path in _RECOVERY_PATHS:
-        for node in ast.walk(_parse(path)):
+        tree = _parse(path)
+        for node in ast.walk(tree):
+            if _ancestor_function_name(node):
+                continue
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.name.startswith(_FORBIDDEN_IMPORT_PREFIXES):

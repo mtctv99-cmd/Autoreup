@@ -1,0 +1,1107 @@
+"""Overlay-based render service for TTS-video synchronization.
+
+Replaces the cut-per-segment + concat model with a single-pass overlay render.
+The video source is kept at original duration; TTS audio is positioned at absolute
+timestamps; original audio is muted in speech regions.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import tempfile
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from sever.core.ffmpeg import FFmpegRunner
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class OverlayPlanEntry:
+    """A single entry in the overlay plan representing one TTS segment."""
+
+    segment_index: int
+    abs_start_ms: float
+    abs_end_ms: float
+    tts_path: str
+    tts_duration_ms: float
+    translated_text: str
+    plan_start_ms: float = 0.0  # actual start position for TTS in final video
+    plan_duration_ms: float = 0.0  # effective duration (after atempo)
+    atempo: float = 1.0  # 1.0 = no change, >1.0 = speed up TTS
+    borrow_left_ms: float = 0.0
+    borrow_right_ms: float = 0.0
+
+
+@dataclass
+class OverlayPlan:
+    """Complete overlay plan for all TTS segments."""
+
+    entries: List[OverlayPlanEntry] = field(default_factory=list)
+    total_duration_ms: float = 0.0
+
+
+class OverlayRenderService:
+    """Service for overlay-based video rendering with TTS audio positioning.
+
+    Instead of cutting video into segments and stretching each one, this service
+    keeps the original video intact and overlays TTS audio at absolute timestamps,
+    muting the original audio in speech regions.
+    """
+
+    def __init__(self, ffmpeg_runner: Optional[FFmpegRunner] = None):
+        self._ffmpeg = ffmpeg_runner or FFmpegRunner()
+
+    # ─── 5.1: Build Overlay Plan ───────────────────────────────────────────
+
+    def _build_overlay_plan(
+        self,
+        segments: List[Dict[str, Any]],
+        total_duration_ms: float,
+        config: Dict[str, Any],
+    ) -> OverlayPlan:
+        """Build an overlay plan positioning each TTS segment on the timeline.
+
+        For each segment, determines the optimal start position and atempo factor:
+        - If TTS fits within the segment window: center it, atempo=1.0
+        - If TTS overflows: borrow from adjacent gaps, then apply atempo ≤ max_atempo
+
+        Args:
+            segments: List of segment dicts with abs_start_ms, abs_end_ms,
+                      tts_path, tts_duration_ms, translated_text.
+            total_duration_ms: Total duration of the source video in milliseconds.
+            config: Render config dict containing overlay settings.
+
+        Returns:
+            OverlayPlan with positioned entries.
+        """
+        overlay_config = config.get("overlay", {})
+        max_atempo = float(overlay_config.get("max_atempo", 1.15))
+        min_gap_keep_ms = float(overlay_config.get("min_gap_keep_ms", 200))
+
+        entries: List[OverlayPlanEntry] = []
+
+        for i, seg in enumerate(segments):
+            abs_start = float(seg["abs_start_ms"])
+            abs_end = float(seg["abs_end_ms"])
+            tts_duration = float(seg["tts_duration_ms"])
+            tts_path = str(seg["tts_path"])
+            translated_text = str(seg.get("translated_text", seg.get("translated", "")))
+
+            window = abs_end - abs_start
+
+            entry = OverlayPlanEntry(
+                segment_index=i,
+                abs_start_ms=abs_start,
+                abs_end_ms=abs_end,
+                tts_path=tts_path,
+                tts_duration_ms=tts_duration,
+                translated_text=translated_text,
+            )
+
+            if tts_duration <= window:
+                # TTS fits within the segment window — center it
+                offset = (window - tts_duration) / 2.0
+                entry.plan_start_ms = abs_start + offset
+                entry.plan_duration_ms = tts_duration
+                entry.atempo = 1.0
+                entry.borrow_left_ms = 0.0
+                entry.borrow_right_ms = 0.0
+            else:
+                # TTS overflows — try to borrow from adjacent gaps
+                overflow = tts_duration - window
+
+                # Calculate available gap on the left
+                if i > 0:
+                    prev_end = float(segments[i - 1]["abs_end_ms"])
+                    left_gap = abs_start - prev_end
+                else:
+                    left_gap = abs_start  # gap from video start
+
+                available_left = max(0.0, left_gap - min_gap_keep_ms)
+
+                # Calculate available gap on the right
+                if i < len(segments) - 1:
+                    next_start = float(segments[i + 1]["abs_start_ms"])
+                    right_gap = next_start - abs_end
+                else:
+                    right_gap = total_duration_ms - abs_end  # gap to video end
+
+                available_right = max(0.0, right_gap - min_gap_keep_ms)
+
+                # Distribute borrow: split overflow evenly, capped by available
+                half_overflow = overflow / 2.0
+                borrow_left = min(half_overflow, available_left)
+                remaining = overflow - borrow_left
+                borrow_right = min(remaining, available_right)
+
+                # If right couldn't cover remaining, try to take more from left
+                if borrow_right < remaining:
+                    extra_needed = remaining - borrow_right
+                    extra_left = min(extra_needed, available_left - borrow_left)
+                    borrow_left += extra_left
+
+                effective_window = window + borrow_left + borrow_right
+
+                if tts_duration <= effective_window:
+                    # Fits with borrowing — no atempo needed
+                    entry.plan_start_ms = abs_start - borrow_left
+                    entry.plan_duration_ms = tts_duration
+                    entry.atempo = 1.0
+                elif effective_window > 0:
+                    # Still overflows — apply atempo to speed up TTS
+                    entry.atempo = min(tts_duration / effective_window, max_atempo)
+                    entry.plan_start_ms = abs_start - borrow_left
+                    entry.plan_duration_ms = tts_duration / entry.atempo
+                else:
+                    # Zero-width window with no gap to borrow — cap at max atempo
+                    entry.atempo = max_atempo
+                    entry.plan_start_ms = abs_start
+                    entry.plan_duration_ms = tts_duration / max_atempo
+
+                entry.borrow_left_ms = borrow_left
+                entry.borrow_right_ms = borrow_right
+
+            entries.append(entry)
+
+        return OverlayPlan(entries=entries, total_duration_ms=total_duration_ms)
+
+    # ─── 5.2: Build TTS Track ──────────────────────────────────────────────
+
+    async def _build_tts_track(
+        self,
+        plan: OverlayPlan,
+        total_duration_ms: float,
+        output_path: str,
+    ) -> bool:
+        """Build a single WAV file with all TTS segments positioned at plan_start_ms.
+
+        Uses FFmpeg filter_complex with adelay and atempo filters to position each
+        TTS segment at its absolute timeline position, then mixes all into one track.
+
+        For efficiency with many segments (>50), batches into groups and mixes in stages.
+
+        Args:
+            plan: The overlay plan with positioned entries.
+            total_duration_ms: Total duration of the source video in ms.
+            output_path: Path to write the output WAV file.
+
+        Returns:
+            True on success, False on failure.
+        """
+        if not plan.entries:
+            logger.warning("overlay_render: no entries in plan, generating silence track")
+            return await self._generate_silence(total_duration_ms, output_path)
+
+        batch_size = 50
+        entries = plan.entries
+
+        if len(entries) <= batch_size:
+            return await self._build_tts_track_batch(entries, total_duration_ms, output_path)
+
+        # Multi-stage mixing for large segment counts
+        temp_dir = Path(tempfile.gettempdir()) / f"sever-tts-mix-{uuid.uuid4().hex}"
+        temp_dir.mkdir(parents=True, exist_ok=True)
+
+        try:
+            stage_outputs: List[str] = []
+            for batch_idx in range(0, len(entries), batch_size):
+                batch = entries[batch_idx : batch_idx + batch_size]
+                batch_output = str(temp_dir / f"batch_{batch_idx}.wav")
+                success = await self._build_tts_track_batch(
+                    batch, total_duration_ms, batch_output
+                )
+                if not success:
+                    logger.error("overlay_render: batch %d failed", batch_idx)
+                    return False
+                stage_outputs.append(batch_output)
+
+            # Final mix of all batches
+            return await self._mix_audio_files(stage_outputs, total_duration_ms, output_path)
+        finally:
+            # Cleanup temp batch files
+            for f in temp_dir.glob("*.wav"):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+            try:
+                temp_dir.rmdir()
+            except OSError:
+                pass
+
+    async def _build_tts_track_batch(
+        self,
+        entries: List[OverlayPlanEntry],
+        total_duration_ms: float,
+        output_path: str,
+    ) -> bool:
+        """Build a TTS track for a batch of entries using FFmpeg filter_complex.
+
+        Each entry gets: [i:a]atempo=X,adelay=Y|Y[ai]
+        Then all are mixed: [a0][a1]...[aN]amix=inputs=N:duration=longest[out]
+        """
+        if not entries:
+            return await self._generate_silence(total_duration_ms, output_path)
+
+        inputs: List[str] = []
+        filter_parts: List[str] = []
+        mix_labels: List[str] = []
+
+        for idx, entry in enumerate(entries):
+            inputs.extend(["-i", entry.tts_path])
+            label = f"a{idx}"
+
+            # Build per-input filter chain
+            filters: List[str] = []
+            if entry.atempo != 1.0:
+                filters.append(f"atempo={entry.atempo:.6f}")
+
+            delay_ms = int(entry.plan_start_ms)
+            filters.append(f"adelay={delay_ms}|{delay_ms}")
+
+            # Pad to total duration to ensure consistent length for amix
+            pad_samples = int(total_duration_ms * 48)  # 48kHz sample rate
+            filters.append(f"apad=whole_len={pad_samples}")
+
+            filter_chain = ",".join(filters)
+            filter_parts.append(f"[{idx}:a]{filter_chain}[{label}]")
+            mix_labels.append(f"[{label}]")
+
+        # Mix all streams
+        mix_input = "".join(mix_labels)
+        n_inputs = len(entries)
+        filter_parts.append(
+            f"{mix_input}amix=inputs={n_inputs}:duration=longest:normalize=0[out]"
+        )
+
+        filter_complex = ";".join(filter_parts)
+
+        # Build total duration in seconds for output trimming
+        total_seconds = total_duration_ms / 1000.0
+
+        cmd = [
+            self._ffmpeg.ffmpeg_path,
+            "-hide_banner",
+            "-y",
+        ]
+        cmd.extend(inputs)
+        cmd.extend([
+            "-filter_complex", filter_complex,
+            "-map", "[out]",
+            "-t", f"{total_seconds:.3f}",
+            "-ar", "48000",
+            "-ac", "1",
+            output_path,
+        ])
+
+        try:
+            await self._ffmpeg._run_command(cmd, timeout=300)
+            return True
+        except Exception as e:
+            logger.error("overlay_render: _build_tts_track_batch failed: %s", e)
+            return False
+
+    async def _mix_audio_files(
+        self,
+        paths: List[str],
+        total_duration_ms: float,
+        output_path: str,
+    ) -> bool:
+        """Mix multiple audio files into one using amix."""
+        if not paths:
+            return await self._generate_silence(total_duration_ms, output_path)
+
+        if len(paths) == 1:
+            # Just copy the single file
+            import shutil
+            try:
+                shutil.copy2(paths[0], output_path)
+                return True
+            except OSError as e:
+                logger.error("overlay_render: copy failed: %s", e)
+                return False
+
+        inputs: List[str] = []
+        labels: List[str] = []
+        filter_parts: List[str] = []
+
+        for idx, path in enumerate(paths):
+            inputs.extend(["-i", path])
+            label = f"s{idx}"
+            filter_parts.append(f"[{idx}:a]anull[{label}]")
+            labels.append(f"[{label}]")
+
+        mix_input = "".join(labels)
+        filter_parts.append(
+            f"{mix_input}amix=inputs={len(paths)}:duration=longest:normalize=0[out]"
+        )
+
+        total_seconds = total_duration_ms / 1000.0
+        filter_complex = ";".join(filter_parts)
+
+        cmd = [
+            self._ffmpeg.ffmpeg_path,
+            "-hide_banner",
+            "-y",
+        ]
+        cmd.extend(inputs)
+        cmd.extend([
+            "-filter_complex", filter_complex,
+            "-map", "[out]",
+            "-t", f"{total_seconds:.3f}",
+            "-ar", "48000",
+            "-ac", "1",
+            output_path,
+        ])
+
+        try:
+            await self._ffmpeg._run_command(cmd, timeout=300)
+            return True
+        except Exception as e:
+            logger.error("overlay_render: _mix_audio_files failed: %s", e)
+            return False
+
+    async def _generate_silence(self, duration_ms: float, output_path: str) -> bool:
+        """Generate a silent WAV file of the specified duration."""
+        duration_s = duration_ms / 1000.0
+        cmd = [
+            self._ffmpeg.ffmpeg_path,
+            "-hide_banner",
+            "-y",
+            "-f", "lavfi",
+            "-i", f"anullsrc=r=48000:cl=mono",
+            "-t", f"{duration_s:.3f}",
+            output_path,
+        ]
+        try:
+            await self._ffmpeg._run_command(cmd, timeout=60)
+            return True
+        except Exception as e:
+            logger.error("overlay_render: _generate_silence failed: %s", e)
+            return False
+
+    # ─── 5.3: Build Mute Mask ──────────────────────────────────────────────
+
+    def _build_mute_mask(self, plan: OverlayPlan, volume: float = 0.0316227766) -> str:
+        """Generate FFmpeg volume filter to duck original audio in speech regions.
+
+        Adds 100ms padding around each speech region with 50ms smooth linear
+        fade at both edges to avoid audible pops/clicks.
+        """
+        if not plan.entries:
+            return "anull"
+
+        PAD = 0.1  # 100ms padding on each side
+        FADE = 0.05  # 50ms fade transition
+
+        # Collect raw speech regions (seconds)
+        regions: List[tuple[float, float]] = []
+        for entry in plan.entries:
+            start_s = entry.plan_start_ms / 1000.0
+            end_s = (entry.plan_start_ms + entry.plan_duration_ms) / 1000.0
+            regions.append((start_s, end_s))
+
+        # Merge overlapping original regions
+        regions.sort(key=lambda r: r[0])
+        merged: List[tuple[float, float]] = []
+        for start, end in regions:
+            if merged and start <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+
+        # Add padding, re-merge (padding may create new overlaps)
+        padded = [(max(0.0, s - PAD), e + PAD) for s, e in merged]
+        padded.sort(key=lambda r: r[0])
+        merged_padded: List[tuple[float, float]] = []
+        for start, end in padded:
+            if merged_padded and start <= merged_padded[-1][1]:
+                merged_padded[-1] = (merged_padded[-1][0], max(merged_padded[-1][1], end))
+            else:
+                merged_padded.append((start, end))
+
+        if not merged_padded:
+            return "anull"
+
+        # Build volume expression for one padded region
+        def _region_expr(s: float, e: float, fade: float, X: float) -> str:
+            if e - s <= 2 * fade:
+                mid = (s + e) * 0.5
+                half = (e - s) * 0.5
+                return (
+                    f"if(lt(t,{mid:.3f}),"
+                    f"1-(1-{X:.10f})*(t-{s:.3f})/{half:.3f},"
+                    f"{X:.10f}+(1-{X:.10f})*(t-{mid:.3f})/{half:.3f})"
+                )
+            s_fe = s + fade
+            e_fs = e - fade
+            return (
+                f"if(lt(t,{s_fe:.3f}),"
+                f"1-(1-{X:.10f})*(t-{s:.3f})/{fade:.3f},"
+                f"if(lt(t,{e_fs:.3f}),"
+                f"{X:.10f},"
+                f"{X:.10f}+(1-{X:.10f})*(t-{e_fs:.3f})/{fade:.3f}))"
+            )
+
+        # Nest regions into a single volume filter expression.
+        # Evaluate per frame so t tracks exact audio position.
+        # For t outside any region the expression returns 1 (pass-through).
+        MAX_REGIONS = 30
+        if len(merged_padded) <= MAX_REGIONS:
+            expr = "1"
+            for s, e in reversed(merged_padded):
+                fade = min(FADE, (e - s) / 3.0)
+                r_expr = _region_expr(s, e, fade, volume) if fade >= 0.001 else f"{volume:.10f}"
+                expr = f"if(between(t,{s:.3f},{e:.3f}),{r_expr},{expr})"
+            return f"volume=evaluate=frame:volume='{expr}'"
+        else:
+            # Chain multiple volume filters for large region counts
+            chunk_size = 25
+            filters: List[str] = []
+            for chunk_start in range(0, len(merged_padded), chunk_size):
+                chunk = merged_padded[chunk_start : chunk_start + chunk_size]
+                expr = "1"
+                for s, e in reversed(chunk):
+                    fade = min(FADE, (e - s) / 3.0)
+                    r_expr = _region_expr(s, e, fade, volume) if fade >= 0.001 else f"{volume:.10f}"
+                    expr = f"if(between(t,{s:.3f},{e:.3f}),{r_expr},{expr})"
+                filters.append(f"volume=evaluate=frame:volume='{expr}'")
+            return ",".join(filters)
+
+    # ─── 5.4: Build ASS Subtitle ────────────────────────────────────────────
+
+    def _build_ass_subtitle(
+        self,
+        plan: OverlayPlan,
+        render_config: Dict[str, Any],
+        output_path: str,
+    ) -> bool:
+        """Generate a single ASS subtitle file with absolute timestamps.
+
+        Creates one Dialogue line per entry using plan_start_ms/plan_duration_ms
+        for Start/End times. Style is derived from render_config subtitle settings.
+
+        Args:
+            plan: The overlay plan with positioned entries.
+            render_config: Render configuration dict with subtitle settings.
+            output_path: Path to write the .ass file.
+
+        Returns:
+            True on success, False on failure.
+        """
+        try:
+            subtitle_config = render_config.get("subtitle", {}) if isinstance(
+                render_config.get("subtitle"), dict
+            ) else {}
+
+            font_family = str(subtitle_config.get("font_family", "Arial")).replace(",", "\\,")
+            font_size = int(subtitle_config.get("font_size") or 24)
+            font_color = self._html_to_ass(str(subtitle_config.get("font_color") or "#FFFFFF"))
+            secondary_color = self._html_to_ass(str(subtitle_config.get("secondary_color") or "#000000"))
+            outline_color = self._html_to_ass(str(subtitle_config.get("outline_color") or "#000000"))
+            back_color = self._html_to_ass(str(subtitle_config.get("back_color") or "#80000000"))
+            outline_width = int(subtitle_config.get("outline_width") or 2)
+            shadow = int(subtitle_config.get("shadow") or 0)
+            margin_l = int(subtitle_config.get("margin_l") or 20)
+            margin_r = int(subtitle_config.get("margin_r") or 20)
+            margin_v = int(subtitle_config.get("margin_v") or 50)
+            bold = -1 if subtitle_config.get("bold", True) else 0
+            italic = -1 if subtitle_config.get("italic", False) else 0
+            underline = -1 if subtitle_config.get("underline", False) else 0
+            strikeout = -1 if subtitle_config.get("strikeout", False) else 0
+            scale_x = int(subtitle_config.get("scale_x") or 100)
+            scale_y = int(subtitle_config.get("scale_y") or 100)
+            spacing = int(subtitle_config.get("spacing") or 0)
+            angle = int(subtitle_config.get("angle") or 0)
+            border_style = int(subtitle_config.get("border_style") or 1)
+            encoding = int(subtitle_config.get("encoding") or 1)
+            position = str(subtitle_config.get("position", "bottom"))
+            alignment_str = str(subtitle_config.get("alignment", "center"))
+            alignment = self._ass_alignment(position, alignment_str)
+
+            content = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Main,{font_family},{font_size},{font_color},{secondary_color},{outline_color},{back_color},{bold},{italic},{underline},{strikeout},{scale_x},{scale_y},{spacing},{angle},{border_style},{outline_width},{shadow},{alignment},{margin_l},{margin_r},{margin_v},{encoding}
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+
+            for entry in plan.entries:
+                translated_text = entry.translated_text or ""
+                if not translated_text.strip():
+                    continue
+
+                start_time = self._ms_to_ass_time(entry.plan_start_ms)
+                end_time = self._ms_to_ass_time(
+                    entry.plan_start_ms + entry.plan_duration_ms
+                )
+                dialogue_text = self._escape_ass_dialogue(translated_text)
+
+                # Apply manual position override if configured
+                if position == "manual":
+                    x_raw = subtitle_config.get("x")
+                    y_raw = subtitle_config.get("y")
+                    x = int(x_raw) if x_raw is not None else 960
+                    y = int(y_raw) if y_raw is not None else 900
+                    dialogue_text = f"{{\\pos({x},{y})}}{dialogue_text}"
+
+                content += (
+                    f"Dialogue: 0,{start_time},{end_time},Main,,0,0,0,,{dialogue_text}\n"
+                )
+
+            with open(output_path, "w", encoding="utf-8") as f:
+                f.write(content)
+
+            return True
+        except Exception as e:
+            logger.error("overlay_render: _build_ass_subtitle failed: %s", e)
+            return False
+
+    # ─── 5.5: Single-Pass FFmpeg Render ─────────────────────────────────────
+
+    async def render_job(
+        self,
+        source_video: str,
+        segments: List[Dict[str, Any]],
+        output_path: str,
+        render_config: Dict[str, Any],
+    ) -> bool:
+        """Main entry point — single-pass FFmpeg render with overlay approach.
+
+        Keeps the source video at original duration, positions TTS audio at absolute
+        timestamps, mutes original audio in speech regions, and burns in subtitles.
+
+        For long videos (>100 segments), splits into chunk-level renders then
+        lossless concat.
+
+        Args:
+            source_video: Path to the source video file.
+            segments: List of segment dicts with abs_start_ms, abs_end_ms,
+                      tts_path, tts_duration_ms, translated_text.
+            output_path: Path to write the final output video.
+            render_config: Render configuration dict.
+
+        Returns:
+            True on success, False on failure.
+        """
+        if not os.path.isfile(source_video):
+            logger.error("overlay_render: source video not found: %s", source_video)
+            return False
+
+        if not segments:
+            logger.warning("overlay_render: no segments provided, copying source")
+            import shutil
+            try:
+                shutil.copy2(source_video, output_path)
+                return True
+            except OSError as e:
+                logger.error("overlay_render: copy failed: %s", e)
+                return False
+
+        # Get total duration of source video
+        try:
+            total_duration_s = await self._ffmpeg.get_duration(source_video)
+            if total_duration_s <= 0:
+                logger.error("overlay_render: invalid source duration")
+                return False
+            total_duration_ms = total_duration_s * 1000.0
+        except Exception as e:
+            logger.error("overlay_render: failed to get source duration: %s", e)
+            return False
+
+        # For long videos with many segments, use chunk-level rendering
+        chunk_threshold = 100
+        if len(segments) > chunk_threshold:
+            return await self._render_chunked(
+                source_video, segments, output_path, render_config, total_duration_ms
+            )
+
+        return await self._render_single_pass(
+            source_video, segments, output_path, render_config, total_duration_ms
+        )
+
+    @staticmethod
+    def _target_dimensions(config: dict[str, Any]) -> tuple[int, int]:
+        output_scale = int(config.get("output_scale", 480))
+        orientation = str(config.get("orientation", "horizontal"))
+        if orientation == "vertical":
+            target_w, target_h = output_scale, int(output_scale * 16 / 9)
+        else:
+            target_w, target_h = int(output_scale * 16 / 9), output_scale
+        return target_w - target_w % 2, target_h - target_h % 2
+
+    @staticmethod
+    def _manual_crop_filter(config: dict[str, Any]) -> str:
+        crop_w = config.get("crop_w")
+        crop_h = config.get("crop_h")
+        if crop_w in (None, "") or crop_h in (None, ""):
+            return ""
+        width = int(crop_w)
+        height = int(crop_h)
+        if width <= 0 or height <= 0:
+            return ""
+        crop_x = int(config.get("crop_x") or 0)
+        crop_y = int(config.get("crop_y") or 0)
+        target_w, target_h = OverlayRenderService._target_dimensions(config)
+        return f"crop={width}:{height}:{crop_x}:{crop_y},scale={target_w}:{target_h}"
+
+    @staticmethod
+    def _logo_filter_chain(config: dict[str, Any], video_label: str = "[vbase]") -> tuple[str, str]:
+        logo_config = config.get("logo", {})
+        if not isinstance(logo_config, dict) or not logo_config.get("enabled", False):
+            return "", ""
+        logo_path = str(logo_config.get("path") or "data/assets/logo.png")
+        if not os.path.isabs(logo_path):
+            logo_path = str(Path.cwd() / logo_path)
+        if not os.path.exists(logo_path):
+            return "", ""
+
+        scale = float(logo_config.get("scale", 0.4))
+        opacity = float(logo_config.get("opacity", 0.6))
+        margin_h = int(logo_config.get("margin_h", 20))
+        margin_v = int(logo_config.get("margin_v", 20))
+        position = str(logo_config.get("position", "top-right"))
+        if position == "top-left":
+            overlay_pos = f"{margin_h}:{margin_v}"
+        elif position == "bottom-right":
+            overlay_pos = f"W-w-{margin_h}:H-h-{margin_v}"
+        elif position == "bottom-left":
+            overlay_pos = f"{margin_h}:H-h-{margin_v}"
+        elif position == "manual":
+            overlay_pos = f"{int(logo_config.get('x', margin_h) or margin_h)}:{int(logo_config.get('y', margin_v) or margin_v)}"
+        else:
+            overlay_pos = f"W-w-{margin_h}:{margin_v}"
+
+        escaped = logo_path.replace("\\", "/").replace("'", "\\'").replace(":", "\\:")
+        logo_filter = (
+            f"movie='{escaped}',scale=iw*{scale}:ih*{scale},format=rgba,"
+            f"colorchannelmixer=aa={opacity}[logo]"
+        )
+        return logo_filter, f"{video_label}[logo]overlay={overlay_pos}[vlogo]"
+
+    async def _render_single_pass(
+        self,
+        source_video: str,
+        segments: List[Dict[str, Any]],
+        output_path: str,
+        render_config: Dict[str, Any],
+        total_duration_ms: float,
+    ) -> bool:
+        """Execute a single-pass overlay render for the entire video."""
+        temp_dir = Path(tempfile.gettempdir()) / f"sever-overlay-{uuid.uuid4().hex}"
+        temp_dir.mkdir(parents=True, exist_ok=True)
+
+        tts_track_path = str(temp_dir / "tts_track.wav")
+        ass_path = str(temp_dir / "subtitles.ass")
+
+        try:
+            # Step 1: Build overlay plan
+            plan = self._build_overlay_plan(segments, total_duration_ms, render_config)
+
+            # Step 2: Build TTS audio track
+            tts_success = await self._build_tts_track(plan, total_duration_ms, tts_track_path)
+            if not tts_success:
+                logger.error("overlay_render: failed to build TTS track")
+                return False
+
+            # Step 3: Build ASS subtitle file
+            ass_success = self._build_ass_subtitle(plan, render_config, ass_path)
+            if not ass_success:
+                logger.error("overlay_render: failed to build ASS subtitle")
+                return False
+
+            # Step 4: Build mute mask filter
+            overlay_config = render_config.get("overlay", {})
+            mute_original = bool(overlay_config.get("mute_original_in_speech", True))
+
+            if mute_original:
+                duck_db = float(overlay_config.get("original_audio_duck_db", -30.0))
+                duck_volume = 10 ** (duck_db / 20.0)
+                mute_filter = self._build_mute_mask(plan, duck_volume)
+            else:
+                mute_filter = "anull"
+
+            # Step 5: Build visual filter chain (zoom + flip + blur + crop + logo)
+            target_w, target_h = self._target_dimensions(render_config)
+            zoom = float(render_config.get("zoom", 1.0))
+            flip_enabled = bool(render_config.get("flip", False))
+            bg_blur = bool(render_config.get("background_blur", True))
+            blur_regions = render_config.get("blur_regions", [])
+
+            vis_filters: list[str] = []
+            vis_parts: list[str] = []
+            video_label_in = "[0:v]"
+            video_label_out = "[vbase]"
+
+            manual_crop = self._manual_crop_filter(render_config)
+
+            if manual_crop:
+                vis_filters.append(manual_crop)
+            else:
+                scale_w = int(max(target_w * zoom, 2))
+                scale_h = int(max(target_h * zoom, 2))
+                vis_filters.append(
+                    f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
+                    f"crop={target_w}:{target_h}"
+                )
+
+            if flip_enabled:
+                vis_filters.append("hflip")
+
+            # Background blur: fill frame then overlay main video centered
+            use_bg_blur = bg_blur and not manual_crop
+            if use_bg_blur:
+                main_filter = ",".join(vis_filters) if vis_filters else "null"
+                scale_label = f"{video_label_in}{main_filter}"
+                bg_label = f"{video_label_in}scale={target_w}:{target_h},boxblur=20:10"
+                if flip_enabled:
+                    bg_label += ",hflip"
+                vis_parts.append(f"{scale_label}[main_fill]")
+                vis_parts.append(f"{bg_label}[bg]")
+                vis_parts.append(f"[bg][main_fill]overlay=(W-w)/2:(H-h)/2{video_label_out}")
+            elif vis_filters:
+                chain = video_label_in + ",".join(vis_filters)
+                vis_parts.append(f"{chain}{video_label_out}")
+            else:
+                vis_parts.append(f"{video_label_in}null{video_label_out}")
+
+            # Blur regions overlay (burn-in box blur)
+            if isinstance(blur_regions, list):
+                for i, region in enumerate(blur_regions):
+                    rx = int(region.get("x", 0))
+                    ry = int(region.get("y", 0))
+                    rw = int(region.get("w", 100))
+                    rh = int(region.get("h", 100))
+                    sigma = int(region.get("sigma", 10))
+                    if rw < 2 or rh < 2:
+                        continue
+                    sigma = max(0, min(sigma, rw // 4, rh // 4))
+                    tag = f"blur{i}"
+                    base_label = f"[{tag}_base]"
+                    source_label = f"[{tag}_src]"
+                    vis_parts.append(f"{video_label_out}split=2{base_label}{source_label}")
+                    vis_parts.append(
+                        f"{source_label}drawbox=x={rx}:y={ry}:w={rw}:h={rh}:color=black@0:t=fill,"
+                        f"crop={rw}:{rh}:{rx}:{ry},boxblur={sigma}:{sigma}[{tag}_tmp];"
+                        f"[{tag}_tmp]scale={rw}:{rh}[{tag}_ov]"
+                    )
+                    next_video_label = f"[v_after_blur{i}]"
+                    vis_parts.append(f"{base_label}[{tag}_ov]overlay={rx}:{ry}{next_video_label}")
+                    video_label_out = next_video_label
+
+            logo_source, logo_overlay = self._logo_filter_chain(render_config, video_label_out)
+            escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
+            escaped_ass = escaped_ass.replace("'", "\\'")
+
+            audio_part = (
+                f"[0:a]{mute_filter}[muted_orig];"
+                f"[1:a]anull[tts];"
+                f"[muted_orig][tts]amix=inputs=2:duration=first:normalize=0[audio_out]"
+            )
+
+            if logo_source:
+                video_part = ";".join(vis_parts + [logo_source, logo_overlay])
+                video_part += f";[vlogo]ass='{escaped_ass}'[video_out]"
+            else:
+                video_part = ";".join(vis_parts)
+                video_part += f";{video_label_out}ass='{escaped_ass}'[video_out]"
+
+            filter_complex = audio_part + ";" + video_part
+
+            encoder_conf = render_config.get("encoder", {})
+            if not isinstance(encoder_conf, dict):
+                encoder_conf = {}
+            preset = str(encoder_conf.get("preset") or "medium")
+            crf = str(encoder_conf.get("crf") or "18")
+            audio_bitrate = str(encoder_conf.get("audio_bitrate") or "192k")
+            fps = encoder_conf.get("fps")
+
+            # Force CPU encoding — map NVENC presets to x264 equivalents
+            nvenc_to_x264 = {"p1": "ultrafast", "p2": "superfast", "p3": "veryfast", "p4": "veryfast", "p5": "medium", "p6": "slow", "p7": "slower"}
+            actual_encoder = "libx264"
+            actual_preset = nvenc_to_x264.get(preset, preset)
+
+            cmd = [
+                self._ffmpeg.ffmpeg_path,
+                "-hide_banner",
+                "-y",
+                "-i", source_video,
+                "-i", tts_track_path,
+                "-filter_complex", filter_complex,
+                "-map", "[video_out]",
+                "-map", "[audio_out]",
+                "-c:v", actual_encoder,
+                "-preset", actual_preset,
+                "-crf", crf,
+                "-c:a", "aac",
+                "-b:a", audio_bitrate,
+            ]
+            if fps:
+                cmd.extend(["-r", str(fps)])
+            cmd.extend([
+                "-t", f"{total_duration_ms / 1000.0:.3f}",
+                "-movflags", "+faststart",
+                output_path,
+            ])
+
+            await self._ffmpeg._run_command(cmd, timeout=600)
+            return True
+
+        except Exception as e:
+            logger.error("overlay_render: single-pass render failed: %s", e)
+            return False
+        finally:
+            # Cleanup temp files
+            self._cleanup_temp_dir(temp_dir)
+
+    async def _render_chunked(
+        self,
+        source_video: str,
+        segments: List[Dict[str, Any]],
+        output_path: str,
+        render_config: Dict[str, Any],
+        total_duration_ms: float,
+    ) -> bool:
+        """Render in chunks for videos with >100 segments, then lossless concat.
+
+        Splits segments into groups of ~50, renders each chunk covering its time
+        range from the source video, then concatenates losslessly.
+        """
+        chunk_size = 50
+        temp_dir = Path(tempfile.gettempdir()) / f"sever-overlay-chunked-{uuid.uuid4().hex}"
+        temp_dir.mkdir(parents=True, exist_ok=True)
+
+        try:
+            chunk_outputs: List[str] = []
+
+            for chunk_idx in range(0, len(segments), chunk_size):
+                chunk_segments = segments[chunk_idx : chunk_idx + chunk_size]
+
+                # Determine time range for this chunk
+                chunk_start_ms = float(chunk_segments[0]["abs_start_ms"])
+                chunk_end_ms = float(chunk_segments[-1]["abs_end_ms"])
+
+                # Extend to include gaps: start from previous segment end or 0
+                if chunk_idx > 0:
+                    prev_end = float(segments[chunk_idx - 1]["abs_end_ms"])
+                    chunk_start_ms = prev_end
+                else:
+                    chunk_start_ms = 0.0
+
+                # End at next segment start or total duration
+                if chunk_idx + chunk_size < len(segments):
+                    next_start = float(segments[chunk_idx + chunk_size]["abs_start_ms"])
+                    chunk_end_ms = next_start
+                else:
+                    chunk_end_ms = total_duration_ms
+
+                chunk_duration_ms = chunk_end_ms - chunk_start_ms
+
+                # Adjust segment timestamps relative to chunk start for rendering
+                adjusted_segments = []
+                for seg in chunk_segments:
+                    adjusted = dict(seg)
+                    adjusted["abs_start_ms"] = float(seg["abs_start_ms"]) - chunk_start_ms
+                    adjusted["abs_end_ms"] = float(seg["abs_end_ms"]) - chunk_start_ms
+                    adjusted_segments.append(adjusted)
+
+                # Extract chunk from source video
+                chunk_video = str(temp_dir / f"chunk_{chunk_idx}_src.mp4")
+                extract_success = await self._extract_chunk(
+                    source_video, chunk_start_ms, chunk_duration_ms, chunk_video
+                )
+                if not extract_success:
+                    logger.error("overlay_render: failed to extract chunk %d", chunk_idx)
+                    return False
+
+                # Render this chunk
+                chunk_output = str(temp_dir / f"chunk_{chunk_idx}_out.mp4")
+                render_success = await self._render_single_pass(
+                    chunk_video,
+                    adjusted_segments,
+                    chunk_output,
+                    render_config,
+                    chunk_duration_ms,
+                )
+                if not render_success:
+                    logger.error("overlay_render: failed to render chunk %d", chunk_idx)
+                    return False
+
+                chunk_outputs.append(chunk_output)
+
+            concat_output = str(temp_dir / "concat_overlay.mp4")
+            if not await self._ffmpeg.concat_videos(chunk_outputs, concat_output):
+                return False
+            return await self._trim_to_duration(concat_output, output_path, total_duration_ms)
+
+        except Exception as e:
+            logger.error("overlay_render: chunked render failed: %s", e)
+            return False
+        finally:
+            self._cleanup_temp_dir(temp_dir)
+
+    async def _trim_to_duration(self, input_path: str, output_path: str, duration_ms: float) -> bool:
+        duration_s = duration_ms / 1000.0
+        cmd = [
+            self._ffmpeg.ffmpeg_path,
+            "-hide_banner",
+            "-y",
+            "-i", input_path,
+            "-t", f"{duration_s:.3f}",
+            "-c", "copy",
+            "-movflags", "+faststart",
+            output_path,
+        ]
+        try:
+            await self._ffmpeg._run_command(cmd, timeout=120)
+            return True
+        except Exception as e:
+            logger.error("overlay_render: _trim_to_duration failed: %s", e)
+            return False
+
+    async def _extract_chunk(
+        self,
+        source_video: str,
+        start_ms: float,
+        duration_ms: float,
+        output_path: str,
+    ) -> bool:
+        """Extract a time-range chunk from the source video."""
+        start_s = start_ms / 1000.0
+        duration_s = duration_ms / 1000.0
+
+        cmd = [
+            self._ffmpeg.ffmpeg_path,
+            "-hide_banner",
+            "-y",
+            "-ss", f"{start_s:.3f}",
+            "-i", source_video,
+            "-t", f"{duration_s:.3f}",
+            "-c", "copy",
+            "-avoid_negative_ts", "make_zero",
+            output_path,
+        ]
+
+        try:
+            await self._ffmpeg._run_command(cmd, timeout=120)
+            return True
+        except Exception as e:
+            logger.error("overlay_render: _extract_chunk failed: %s", e)
+            return False
+
+    # ─── Helper Methods ─────────────────────────────────────────────────────
+
+    @staticmethod
+    def _ms_to_ass_time(ms: float) -> str:
+        """Convert milliseconds to ASS time format (H:MM:SS.CC).
+
+        Args:
+            ms: Time in milliseconds.
+
+        Returns:
+            ASS-formatted time string.
+        """
+        total_seconds = ms / 1000.0
+        hours = int(total_seconds // 3600)
+        minutes = int((total_seconds % 3600) // 60)
+        seconds = int(total_seconds % 60)
+        centiseconds = int((total_seconds % 1) * 100)
+        return f"{hours}:{minutes:02d}:{seconds:02d}.{centiseconds:02d}"
+
+    @staticmethod
+    def _html_to_ass(color: str) -> str:
+        normalized = color.lstrip("#")
+        if len(normalized) == 8:
+            alpha, red, green, blue = normalized[0:2], normalized[2:4], normalized[4:6], normalized[6:8]
+            return f"&H{alpha}{blue}{green}{red}"
+        if len(normalized) == 6:
+            red, green, blue = normalized[0:2], normalized[2:4], normalized[4:6]
+            return f"&H00{blue}{green}{red}"
+        return "&H00FFFFFF"
+
+    @staticmethod
+    def _ass_alignment(position: str, alignment: str) -> int:
+        """Map position + alignment to ASS alignment number.
+
+        Args:
+            position: Vertical position ('top', 'center', 'bottom').
+            alignment: Horizontal alignment ('left', 'center', 'right').
+
+        Returns:
+            ASS alignment integer (1-9).
+        """
+        mapping = {
+            ("bottom", "left"): 1,
+            ("bottom", "center"): 2,
+            ("bottom", "right"): 3,
+            ("center", "left"): 4,
+            ("center", "center"): 5,
+            ("center", "right"): 6,
+            ("top", "left"): 7,
+            ("top", "center"): 8,
+            ("top", "right"): 9,
+        }
+        return mapping.get((position, alignment), 2)
+
+    @staticmethod
+    def _escape_ass_dialogue(text: str) -> str:
+        """Escape special characters in ASS dialogue text.
+
+        Args:
+            text: Raw dialogue text.
+
+        Returns:
+            Escaped text safe for ASS format.
+        """
+        # Replace newlines with ASS line break
+        text = text.replace("\n", "\\N")
+        # Escape braces that aren't ASS override tags
+        # (ASS uses {} for override tags, but raw braces need escaping)
+        return text
+
+    @staticmethod
+    def _replace_encoder(cmd: List[str], encoder: str) -> List[str]:
+        """Replace libx264 with GPU encoder in command list.
+
+        Args:
+            cmd: FFmpeg command list.
+            encoder: GPU encoder name (e.g., 'h264_nvenc').
+
+        Returns:
+            Modified command list with GPU encoder.
+        """
+        result = list(cmd)
+        for i, arg in enumerate(result):
+            if arg == "libx264":
+                result[i] = encoder
+                break
+        return result
+
+    @staticmethod
+    def _cleanup_temp_dir(temp_dir: Path) -> None:
+        """Remove temporary directory and all its contents.
+
+        Args:
+            temp_dir: Path to the temporary directory.
+        """
+        try:
+            for f in temp_dir.iterdir():
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+            temp_dir.rmdir()
+        except OSError:
+            pass

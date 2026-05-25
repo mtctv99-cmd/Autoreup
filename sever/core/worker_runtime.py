@@ -21,6 +21,8 @@ import logging
 import signal
 from abc import ABC, abstractmethod
 
+from sever.config.static import worker_should_install_signal_handlers
+
 logger = logging.getLogger(__name__)
 
 
@@ -59,7 +61,8 @@ class WorkerRuntimeBase(ABC):
         This method returns only after :meth:`run` completes (i.e. after the
         worker has been stopped).
         """
-        self._install_signal_handlers()
+        if worker_should_install_signal_handlers():
+            self._install_signal_handlers()
         self._running = True
         logger.info("%s starting", self.__class__.__name__)
         try:

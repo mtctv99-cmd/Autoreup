@@ -1,0 +1,408 @@
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from typing import IO, Any
+
+import psutil
+
+from sever.control.registry import WORKER_TYPE_NAMES, get_worker_type_definition
+
+_HAS_XDOTOOL: bool = shutil.which("xdotool") is not None
+
+SEVER_SESSION_TAG = "sever_v2_worker"
+_HAS_WMCTRL: bool = shutil.which("wmctrl") is not None
+
+logger = logging.getLogger(__name__)
+
+_KILL_TIMEOUT = 5
+_MAX_TERMINATE_AGE = 15
+
+
+def _is_terminal_mode() -> bool:
+    return os.environ.get("SEVER_WORKER_CONSOLE", "").lower() in ("true", "1", "yes")
+
+
+@dataclass
+class ManagedProcess:
+    worker_name: str
+    instance_id: str
+    process: subprocess.Popen
+    log_file: IO[Any] | None
+    log_path: str
+    started_at: float = field(default_factory=time.monotonic)
+    terminating_since: float | None = None
+
+
+def adopt_orphan_workers() -> int:
+    """Kill any worker processes left over from a previous server run.
+
+    Uses ``SEVER_SESSION_TAG`` from each process's environment to identify
+    workers.  Called at startup **before** the supervisor spawns new workers,
+    so it safely targets ALL tagged processes (parent, siblings, children
+    from prior runs).  Returns the number of orphan processes that were
+    killed.
+    """
+    tagged: list[psutil.Process] = []
+    for proc in psutil.process_iter(["pid", "environ"]):
+        try:
+            env = proc.info.get("environ")
+            if env is None:
+                continue
+            if env.get("SEVER_SESSION_TAG") != SEVER_SESSION_TAG:
+                continue
+            tagged.append(proc)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+
+    if not tagged:
+        return 0
+
+    logger.warning("Adopting %d tagged process(es): %s", len(tagged), [p.pid for p in tagged])
+    for proc in tagged:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    time.sleep(1)
+    killed = 0
+    for proc in tagged:
+        try:
+            if proc.is_running():
+                os.killpg(proc.pid, signal.SIGKILL)
+            killed += 1
+        except (psutil.NoSuchProcess, ProcessLookupError, PermissionError, OSError):
+            killed += 1
+    return killed
+
+
+class ProcessWorkerManager:
+    """Spawn and manage worker processes as separate OS processes.
+
+    Each worker runs as ``python -m sever.runtime worker <name>`` in its own
+    process, giving true parallelism (no GIL contention between workers).
+    The supervisor reconciles desired vs actual scale on each tick, reaping
+    dead processes and spawning new ones as needed.
+
+    When ``SEVER_WORKER_CONSOLE=true`` is set, workers open in separate
+    terminal windows via ``gnome-terminal`` (or the detected terminal
+    emulator), similar to the legacy server behaviour.  In terminal mode the
+    tracked process is the **actual Python worker** (not the terminal
+    emulator), so liveness detection works correctly.
+    """
+
+    def __init__(self, *, redis_url: str | None = None) -> None:
+        self._redis_url = redis_url or os.environ.get("REDIS_URL", "")
+        self._workers: dict[str, list[ManagedProcess]] = {}
+        self._log_dir = os.path.join(os.getcwd(), "logs")
+        os.makedirs(self._log_dir, exist_ok=True)
+        self._instance_counter: dict[str, int] = {}
+        # Window title patterns for terminal viewers — closed via xdotool/wmctrl on shutdown
+        self._terminal_identifiers: set[str] = set()
+        # Terminal emulator Popen handles — killed directly when xdotool/wmctrl unavailable
+        self._terminal_processes: list[subprocess.Popen] = []
+
+    def list_managed(self, worker_name: str) -> list[ManagedProcess]:
+        return list(self._workers.get(worker_name, []))
+
+    def _build_env(self) -> dict[str, str]:
+        env = os.environ.copy()
+        if self._redis_url:
+            env["REDIS_URL"] = self._redis_url
+        project_root = str(os.getcwd())
+        existing_pythonpath = env.get("PYTHONPATH", "")
+        if project_root not in existing_pythonpath.split(os.pathsep):
+            env["PYTHONPATH"] = f"{project_root}{os.pathsep}{existing_pythonpath}" if existing_pythonpath else project_root
+        env.pop("SEVER_WORKER_CONSOLE", None)
+        env["SEVER_SESSION_TAG"] = SEVER_SESSION_TAG
+        return env
+
+    def _detect_terminal_emulator(self) -> str | None:
+        for candidate in ("gnome-terminal", "konsole", "xfce4-terminal", "mate-terminal", "lxterminal", "alacritty", "kitty"):
+            if shutil.which(candidate):
+                return candidate
+        return None
+
+    def start_worker(self, worker_name: str) -> ManagedProcess:
+        definition = get_worker_type_definition(worker_name)
+        if definition is None:
+            raise ValueError(f"Unknown worker type: {worker_name}")
+
+        count = self._instance_counter.get(worker_name, 0)
+        self._instance_counter[worker_name] = count + 1
+        instance_id = f"{worker_name}-{count}"
+        log_path = os.path.join(self._log_dir, f"worker_{worker_name}_{count}.log")
+
+        env = self._build_env()
+        cmd = [sys.executable, "-m", "sever.runtime", "worker", worker_name]
+
+        # 1. Spawn the ACTUAL worker as a tracked background process
+        log_file = open(log_path, "a")
+        worker_process = subprocess.Popen(cmd, stdout=log_file, stderr=log_file, env=env, preexec_fn=os.setsid)
+
+        managed = ManagedProcess(
+            worker_name=worker_name,
+            instance_id=instance_id,
+            process=worker_process,
+            log_file=log_file,
+            log_path=log_path,
+        )
+        self._workers.setdefault(worker_name, []).append(managed)
+
+        # 2. Optionally open a terminal window showing worker log
+        if _is_terminal_mode():
+            terminal = self._detect_terminal_emulator()
+            if terminal is not None:
+                self._open_terminal_viewer(terminal, worker_name, log_path, env)
+
+        logger.info(
+            "Started worker process %s (instance=%s, pid=%d, log=%s)",
+            worker_name, instance_id, worker_process.pid, log_path,
+        )
+        return managed
+
+    def _open_terminal_viewer(self, terminal: str, worker_name: str, log_path: str, env: dict[str, str]) -> None:
+        title = f"sever:{worker_name}"
+        # Set terminal title via OSC escape so xdotool/wmctrl can find the window on shutdown
+        # In Python, \\033 = literal \033, which bash -c passes through single quotes to echo -ne
+        bash_code = (
+            f"echo -ne '\\033]0;{title}\\007'; "
+            f"echo '=== {worker_name} worker ==='; "
+            f"tail -f -n 20 {log_path}; "
+            f"exec bash"
+        )
+
+        if terminal == "gnome-terminal":
+            term_cmd = [terminal, f"--title={title}", "--", "bash", "-c", bash_code]
+        elif terminal == "konsole":
+            term_cmd = [terminal, f"--title={title}", "-e", "bash", "-c", bash_code]
+        elif terminal in ("xfce4-terminal", "mate-terminal", "lxterminal"):
+            term_cmd = [terminal, "--title", title, "-e", f"bash -c '{bash_code}'"]
+        elif terminal == "alacritty":
+            term_cmd = [terminal, "-t", title, "-e", "bash", "-c", bash_code]
+        elif terminal == "kitty":
+            term_cmd = [terminal, "-T", title, "bash", "-c", bash_code]
+        else:
+            return
+
+        try:
+            term_proc = subprocess.Popen(term_cmd, env=env, preexec_fn=os.setsid,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._terminal_identifiers.add(title)
+            self._terminal_processes.append(term_proc)
+            logger.info("Opened terminal viewer for %s (title=%s)", worker_name, title)
+        except Exception:
+            logger.exception("Failed to open terminal viewer for %s", worker_name)
+
+    def stop_one(self, worker_name: str) -> bool:
+        managed_list = self._workers.get(worker_name, [])
+        if not managed_list:
+            return False
+        managed = managed_list[-1]
+        return self._terminate_and_remove(managed, worker_name)
+
+    def reconcile(self, worker_name: str, desired_scale: int) -> dict[str, int | str]:
+        if get_worker_type_definition(worker_name) is None:
+            raise ValueError(f"Unknown worker type: {worker_name}")
+
+        self._reap_dead(worker_name)
+        self._kill_terminating(worker_name)
+
+        current = len(self._workers.get(worker_name, []))
+        while current < desired_scale:
+            self.start_worker(worker_name)
+            current += 1
+        while current > desired_scale:
+            stopped = self.stop_one(worker_name)
+            if not stopped:
+                break
+            current -= 1
+        return {"worker_name": worker_name, "actual_scale": current, "desired_scale": desired_scale}
+
+    def reconcile_all(self, desired_map: dict[str, int]) -> list[dict[str, int | str]]:
+        results = []
+        for worker_name in WORKER_TYPE_NAMES:
+            desired_scale = desired_map.get(worker_name, 0)
+            results.append(self.reconcile(worker_name, desired_scale))
+        return results
+
+    def shutdown(self) -> None:
+        # Phase 1: close terminal viewers first (tail -f still running, title still set)
+        self._kill_all_terminals()
+
+        # Phase 2: batch SIGTERM all workers
+        all_managed: list[ManagedProcess] = []
+        for worker_name in list(self._workers.keys()):
+            all_managed.extend(self._workers.get(worker_name, []))
+
+        for managed in all_managed:
+            if managed.process.poll() is not None:
+                continue
+            logger.info("Shutdown: sending SIGTERM to %s (pgid=%d)", managed.worker_name, managed.process.pid)
+            self._kill_process_group(managed, signal.SIGTERM)
+            managed.terminating_since = time.monotonic()
+
+        # Phase 3: wait for graceful exit, SIGKILL stragglers
+        for managed in all_managed:
+            try:
+                managed.process.wait(timeout=_KILL_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                logger.warning(
+                    "Shutdown: %s (pgid=%d) still alive after %ds, sending SIGKILL",
+                    managed.worker_name, managed.process.pid, _KILL_TIMEOUT,
+                )
+                self._kill_process_group(managed, signal.SIGKILL)
+                try:
+                    managed.process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    pass
+            finally:
+                try:
+                    if managed.log_file is not None:
+                        managed.log_file.close()
+                except Exception:
+                    pass
+
+        self._workers.clear()
+
+    def _kill_all_terminals(self) -> None:
+        if self._terminal_identifiers:
+            for title in self._terminal_identifiers:
+                self._close_windows_by_title(title)
+            self._terminal_identifiers.clear()
+        # Fallback: kill terminal emulator processes directly when xdotool/wmctrl
+        # are unavailable or missed some windows
+        for proc in self._terminal_processes:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except (ProcessLookupError, PermissionError, OSError):
+                    pass
+        self._terminal_processes.clear()
+
+    @staticmethod
+    def _close_windows_by_title(title: str) -> None:
+        if _HAS_XDOTOOL:
+            try:
+                result = subprocess.run(
+                    ["xdotool", "search", "--name", title],
+                    capture_output=True, text=True, timeout=5,
+                )
+                if result.returncode == 0:
+                    for wid in result.stdout.strip().split():
+                        if wid:
+                            subprocess.run(
+                                ["xdotool", "windowclose", wid],
+                                capture_output=True, timeout=3,
+                            )
+                return
+            except (subprocess.TimeoutExpired, OSError):
+                pass
+
+        if _HAS_WMCTRL:
+            try:
+                result = subprocess.run(
+                    ["wmctrl", "-l"], capture_output=True, text=True, timeout=5,
+                )
+                if result.returncode == 0:
+                    for line in result.stdout.splitlines():
+                        if title in line:
+                            parts = line.split(maxsplit=3)
+                            if parts:
+                                subprocess.run(
+                                    ["wmctrl", "-ic", parts[0]],
+                                    capture_output=True, timeout=3,
+                                )
+            except (subprocess.TimeoutExpired, OSError):
+                pass
+
+    def count_alive(self, worker_name: str) -> int:
+        self._reap_dead(worker_name)
+        return len(self._workers.get(worker_name, []))
+
+    def _kill_process_group(self, managed: ManagedProcess, sig: signal.Signals) -> None:
+        pid = managed.process.pid
+        try:
+            os.killpg(pid, sig)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+
+    def _terminate_and_remove(self, managed: ManagedProcess, worker_name: str) -> bool:
+        process = managed.process
+        pid = process.pid
+
+        if process.poll() is not None:
+            logger.info(
+                "Worker %s (instance=%s, pid=%d) already exited with code %d",
+                worker_name, managed.instance_id, pid, process.returncode,
+            )
+            self._remove_managed(managed, worker_name)
+            return True
+
+        logger.info("Stopping worker %s (instance=%s, pid=%d)", worker_name, managed.instance_id, pid)
+        managed.terminating_since = time.monotonic()
+
+        self._kill_process_group(managed, signal.SIGTERM)
+
+        try:
+            process.wait(timeout=_KILL_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            logger.warning(
+                "Worker %s (pgid=%d) did not terminate within %ds, sending SIGKILL to group",
+                worker_name, pid, _KILL_TIMEOUT,
+            )
+            self._kill_process_group(managed, signal.SIGKILL)
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                logger.error("Worker %s (pgid=%d) did not die after SIGKILL", worker_name, pid)
+
+        self._remove_managed(managed, worker_name)
+        return True
+
+    def _remove_managed(self, managed: ManagedProcess, worker_name: str) -> None:
+        try:
+            if managed.log_file is not None:
+                managed.log_file.close()
+        except Exception:
+            pass
+        managed_list = self._workers.get(worker_name, [])
+        if managed in managed_list:
+            managed_list.remove(managed)
+
+    def _reap_dead(self, worker_name: str) -> None:
+        managed_list = self._workers.get(worker_name, [])
+        still_alive = []
+        for managed in managed_list:
+            if managed.process.poll() is None:
+                still_alive.append(managed)
+            else:
+                logger.warning(
+                    "Worker %s (instance=%s, pid=%d) exited with code %d, reaping",
+                    worker_name, managed.instance_id, managed.process.pid, managed.process.returncode,
+                )
+                try:
+                    if managed.log_file is not None:
+                        managed.log_file.close()
+                except Exception:
+                    pass
+        self._workers[worker_name] = still_alive
+
+    def _kill_terminating(self, worker_name: str) -> None:
+        now = time.monotonic()
+        managed_list = self._workers.get(worker_name, [])
+        for managed in managed_list:
+            if managed.terminating_since is not None:
+                age = now - managed.terminating_since
+                if age > _MAX_TERMINATE_AGE:
+                    logger.warning(
+                        "Worker %s (pgid=%d) still alive %0.1fs after SIGTERM, sending SIGKILL to group",
+                        worker_name, managed.process.pid, age,
+                    )
+                    self._kill_process_group(managed, signal.SIGKILL)

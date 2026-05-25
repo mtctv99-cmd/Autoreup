@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from sever.api.services import settings as settings_service
+from sever.data.db import ProvidersDB, SettingsDB
 from sever.services.admin_config import (
     BROWSER_PROFILES_ALL_KEY,
     RENDER_PROFILES_ALL_KEY,
@@ -82,7 +84,7 @@ async def test_admin_config_service_projects_sqlite_profiles_to_redis(monkeypatc
 
 
 def test_backfill_sqlite_from_active_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    from sever.data.db import RenderProfilesDB, SettingsDB
+    from sever.data.db import RenderProfilesDB
 
     render_upserts: list[tuple[str, str, dict, bool]] = []
     settings: dict[str, object] = {}
@@ -109,3 +111,89 @@ def test_backfill_sqlite_from_active_settings(monkeypatch: pytest.MonkeyPatch) -
         "shared_tier_configs": [{"name": "tier", "provider": "custom", "model": "m1"}],
         "publish_channels": {"youtube": {"enabled": True}},
     }
+
+
+def test_shared_tiers_hydrate_provider_connection_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        ProvidersDB,
+        "get",
+        staticmethod(
+            lambda provider_id: {
+                "id": provider_id,
+                "name": "9router",
+                "provider_type": "openai_compatible",
+                "base_url": "http://localhost:20128/v1",
+                "api_key": "secret",
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        SettingsDB,
+        "get",
+        staticmethod(
+            lambda key: [
+                {
+                    "name": "tier",
+                    "provider": "proxyapi",
+                    "provider_id": 1,
+                    "model": "cx/gpt-5.5",
+                }
+            ]
+            if key == "shared_tier_configs"
+            else None
+        ),
+    )
+
+    tiers = settings_service.hydrated_shared_tier_configs()
+
+    assert tiers == [
+        {
+            "name": "tier",
+            "provider": "proxyapi",
+            "provider_id": 1,
+            "provider_name": "9router",
+            "model": "cx/gpt-5.5",
+            "base_url": "http://localhost:20128/v1",
+            "api_key": "secret",
+        }
+    ]
+
+
+def test_shared_tiers_replace_masked_connection_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        ProvidersDB,
+        "get",
+        staticmethod(
+            lambda provider_id: {
+                "id": provider_id,
+                "name": "9router",
+                "provider_type": "openai_compatible",
+                "base_url": "http://localhost:20128/v1",
+                "api_key": "secret",
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        SettingsDB,
+        "get",
+        staticmethod(
+            lambda key: [
+                {
+                    "name": "tier",
+                    "provider": "proxyapi",
+                    "provider_id": 1,
+                    "provider_name": "9router",
+                    "model": "cx/gpt-5.5",
+                    "base_url": "",
+                    "api_key": "********",
+                }
+            ]
+            if key == "shared_tier_configs"
+            else None
+        ),
+    )
+
+    tiers = settings_service.hydrated_shared_tier_configs()
+
+    assert tiers[0]["base_url"] == "http://localhost:20128/v1"
+    assert tiers[0]["api_key"] == "secret"

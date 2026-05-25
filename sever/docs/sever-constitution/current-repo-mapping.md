@@ -49,7 +49,7 @@ This document maps the current codebase against the `sever` constitution.
 
 ### `adapters.py`
 - Rating: **đúng** (improved from cần siết)
-- Why: All intended adapters now live in focused modules (adapters_stt.py, adapters_qc.py, adapters_video_clip.py, adapters_segment_render.py, adapters_metadata.py, adapters_merge.py, adapters_tts.py, adapters_audio_chunk.py, adapters_download.py, adapters_dynamic_config.py). adapters.py is retained as an explicit compatibility re-export/temporary bridge surface rather than a hidden owner, publish_bridge.py moved out as a worker-scoped boundary, and adapter/worker architecture tests guard the allowed public surface. Future removal of compatibility re-exports remains a backcompat decision, not current architecture drift.
+- Why: All intended adapters now live in focused modules (adapters_stt.py, adapters_video_clip.py, adapters_segment_render.py, adapters_metadata.py, adapters_merge.py, adapters_tts.py, adapters_audio_chunk.py, adapters_download.py, adapters_dynamic_config.py). adapters.py is retained as an explicit compatibility re-export/temporary bridge surface rather than a hidden owner, publish_bridge.py moved out as a worker-scoped boundary, and adapter/worker architecture tests guard the allowed public surface. Future removal of compatibility re-exports remains a backcompat decision, not current architecture drift.
 - Current bridge classification:
   - intended adapters: all adapter modules above with explicit public methods guarded by test_adapters.py
   - temporary compatibility bridges: adapters.py re-export surface, PublishBridgeAdapter in workers/publish_bridge.py
@@ -62,7 +62,7 @@ This document maps the current codebase against the `sever` constitution.
 
 ### Stage worker implementations
 - Rating: **đúng** (improved from cần siết)
-- Why: Persist_done() paths flow through BlackboardClient owner helpers, hash decoders are centralized behind _read_job_fields(), _read_chunk_fields(), _read_segment_fields(), adapter delegation is explicit, worker/API imports are guarded with no exception, and current worker contracts/exceptions are documented by executable architecture tests. publish_worker and watcher_worker still contain compatibility bridges, but those bridges are explicit governed exceptions rather than hidden mixed-purpose worker drift.
+- Why: Persist_done() paths flow through BlackboardClient owner helpers, hash decoders are centralized behind _read_job_fields(), _read_chunk_fields(), _read_segment_fields(), adapter delegation is explicit, worker/API imports are guarded with no exception, and current worker contracts/exceptions are documented by executable architecture tests. publish_worker still contains a publish-scoped compatibility bridge; the watcher legacy backend bridge has been removed from production watcher flow and is guarded by absence tests rather than compatibility exceptions.
 
 ## Priority correction areas (post-audit status)
 
@@ -70,11 +70,11 @@ This document maps the current codebase against the `sever` constitution.
 2. ~~Narrow business workers back to business execution plus contract-compliant fact and state writes.~~ **DONE** - persist_done() paths flow through BlackboardClient, hash decoders centralized, adapter delegation explicit, and worker contract/exception evidence is guarded by test_worker_architecture.py plus focused watcher tests.
 3. ~~Keep API and routes from becoming runtime orchestrators.~~ **DONE** - 57+ refactor passes plus closure audits, routes now HTTP/model adapters.
 4. ~~Unify configuration authority across runtime, API, worker, and recovery code.~~ **DONE** - config/runtime_settings.py + config/static.py unified, durable activation evidence/history and structured activation audit logs exist, fallback behavior is explicitly classified, and direct env-read surfaces are guarded.
-5. ~~Contain legacy and external bridges behind narrower adapter boundaries.~~ **DONE** - adapters split into focused modules, publish_bridge.py moved out, v2_runtime.py is a guarded API compatibility surface, and watcher legacy backend is an explicit executable exception. Remaining removals are backcompat/migration decisions rather than silent architecture drift.
+5. ~~Contain legacy and external bridges behind narrower adapter boundaries.~~ **DONE** - adapters split into focused modules, publish_bridge.py moved out, v2_runtime.py is a guarded API compatibility surface, and the watcher legacy backend bridge has been removed from production watcher flow. Remaining removals are backcompat/migration decisions rather than silent architecture drift.
 
 ## Remaining future hardening work
 
 - Full config rollback payload restoration and external audit-service integration beyond the current structured activation evidence.
 - Deeper typed config/schema lifecycle work beyond the currently guarded nested-shape contracts.
-- Optional compatibility-surface removal/finalization for adapters.py, api/services/v2_runtime.py, workers/publish_bridge.py, and watcher legacy backend bridge after separate backcompat audits.
+- Optional compatibility-surface removal/finalization for adapters.py, api/services/v2_runtime.py, and workers/publish_bridge.py after separate backcompat audits.
 - Further runtime-state query facade consolidation if future changes justify hiding observer/recovery/startup Redis reads behind a single reader abstraction.

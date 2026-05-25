@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import shutil
+import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
@@ -11,6 +13,7 @@ from playwright.sync_api import sync_playwright, Page, Browser
 logger = logging.getLogger(__name__)
 
 CAPTION_LIMIT = 2200
+CDP_SELENIUM_UPLOAD_THRESHOLD_BYTES = 50 * 1024 * 1024
 
 BUSINESS_REELS_COMPOSER_URL = "https://business.facebook.com/latest/reels_composer/"
 
@@ -22,6 +25,7 @@ class FacebookManifestUploader:
         self._devtools_port = devtools_port
         self._playwright: Any = None
         self._browser: Browser | None = None
+        self._context: Any = None
         self._page: Page | None = None
 
     # ── public entrypoint ──────────────────────────────────────────────────
@@ -69,14 +73,21 @@ class FacebookManifestUploader:
                 self._screenshot("publish_button_not_found")
                 raise RuntimeError("Facebook share/publish button not found or not clickable")
 
+            # Step 6.1 — wait for publish to actually process before closing tab
+            # Facebook often shows a processing/success state after clicking publish
+            published_url = self._wait_publish_success(page_target, timeout_seconds=15)
+
             # Step 7 — dismiss post-publish notification popup
             self._dismiss_processing_notification()
+
+            # Extra safety delay before disconnecting to ensure FB backend has received the publish
+            time.sleep(3)
 
             return {
                 "ok": True,
                 "platform": "facebook",
                 "status": "published",
-                "url": self._upload_url(page_target),
+                "url": published_url or self._upload_url(page_target),
                 "page_target": page_target,
                 "timestamp": datetime.now().isoformat(),
             }
@@ -97,9 +108,17 @@ class FacebookManifestUploader:
     def _ensure_page(self) -> None:
         pw = sync_playwright().start()
         self._playwright = pw
+        if self._devtools_port is None:
+            self._context = pw.chromium.launch_persistent_context(
+                user_data_dir=str(self.profile_path),
+                channel="chrome",
+                headless=False,
+                args=["--disable-blink-features=AutomationControlled"],
+            )
+            self._page = self._context.new_page()
+            return
         cdp_url = f"http://127.0.0.1:{self._devtools_port}"
         self._browser = pw.chromium.connect_over_cdp(cdp_url)
-        # Reuse existing context if any, else fresh context
         contexts = self._browser.contexts
         context = contexts[0] if contexts else self._browser.new_context()
         self._page = context.new_page()
@@ -111,9 +130,17 @@ class FacebookManifestUploader:
             except Exception:
                 pass
             self._page = None
+        if self._context is not None:
+            try:
+                self._context.close()
+            except Exception:
+                pass
+            self._context = None
         if self._browser is not None:
             try:
-                self._browser.disconnect()
+                disconnect = getattr(self._browser, "disconnect", None)
+                if disconnect is not None:
+                    disconnect()
             except Exception:
                 pass
             self._browser = None
@@ -131,16 +158,16 @@ class FacebookManifestUploader:
         assert self._page is not None
         page = self._page
 
-        # Keep-alive: visit facebook.com first to refresh session
-        if not self._verify_fb_session():
-            self.logger.info("facebook_uploader: refreshing Facebook session...")
-            page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
-            self._wait_page_load()
-            time.sleep(3)
+        if self._devtools_port is not None:
             if not self._verify_fb_session():
-                self.logger.warning("facebook_uploader: Facebook session expired, cannot recover")
-                return False
-            self.logger.info("facebook_uploader: Facebook session refreshed")
+                self.logger.info("facebook_uploader: refreshing Facebook session...")
+                page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
+                self._wait_page_load()
+                time.sleep(3)
+                if not self._verify_fb_session():
+                    self.logger.warning("facebook_uploader: Facebook session expired, cannot recover")
+                    return False
+                self.logger.info("facebook_uploader: Facebook session refreshed")
 
         url = self._upload_url(page_target)
         page.goto(url, timeout=30000, wait_until="domcontentloaded")
@@ -177,8 +204,13 @@ class FacebookManifestUploader:
         return False
 
     def _verify_fb_session(self) -> bool:
-        """Check if Facebook session is alive via c_user cookie."""
         assert self._page is not None
+        try:
+            cookies = self._page.context.cookies(["https://www.facebook.com"])
+            if any(cookie.get("name") == "c_user" and cookie.get("value") for cookie in cookies):
+                return True
+        except Exception:
+            pass
         try:
             cookies_str = self._page.evaluate("() => document.cookie")
             return "c_user=" in cookies_str
@@ -206,34 +238,160 @@ class FacebookManifestUploader:
 
     # ── file upload ────────────────────────────────────────────────────────
 
-    _CDP_MAX_FILE_BYTES = 50 * 1024 * 1024  # 50 MB
-
     def _upload_file(self, video_path: str) -> bool:
-        """Upload video via Playwright standard file_chooser.set_files()."""
         assert self._page is not None
-        page = self._page
         btn = self._find_button("Thêm video", "Add video", "Upload video")
         if btn is None:
             return False
 
         file_path = Path(video_path)
         file_size = file_path.stat().st_size
-        if file_size > self._CDP_MAX_FILE_BYTES:
-            raise RuntimeError(
-                f"Video file too large for CDP: {file_size // (1024*1024)} MB "
-                f"(max {self._CDP_MAX_FILE_BYTES // (1024*1024)} MB). "
-                "Compress the video before uploading."
-            )
         self.logger.info("facebook_uploader: uploading file %s (%d MB)",
                          file_path.name, file_size // (1024 * 1024))
 
-        with page.expect_file_chooser(timeout=10000) as fc_info:
-            btn.click()
+        if self._devtools_port is not None and file_size > CDP_SELENIUM_UPLOAD_THRESHOLD_BYTES:
+            self.logger.info("facebook_uploader: using CDP file chooser for large CDP upload %s", file_path.name)
+            return self._select_file_with_cdp_file_chooser(str(file_path), btn.click)
 
-        file_chooser = fc_info.value
-        file_chooser.set_files(str(file_path))
-        self.logger.info("facebook_uploader: file set via file_chooser %s", file_path.name)
+        file_input = self._video_file_input()
+        if file_input is not None:
+            file_input.set_input_files(str(file_path))
+            self.logger.info("facebook_uploader: file set via file input %s", file_path.name)
+            return True
+
+        with self._page.expect_file_chooser(timeout=10000) as fc_info:
+            btn.click()
+        try:
+            fc_info.value.set_files(str(file_path))
+        except Exception as exc:
+            if "Cannot transfer files larger than 50Mb" not in str(exc):
+                raise
+            return self._upload_file_with_selenium(str(file_path))
+        self.logger.info("facebook_uploader: file set via file chooser %s", file_path.name)
         return True
+
+    def _video_file_input(self) -> Any | None:
+        assert self._page is not None
+        for frame in self._page.frames:
+            for file_input in frame.locator('input[type="file"]').all():
+                try:
+                    accept = (file_input.get_attribute("accept") or "").lower()
+                except Exception:
+                    accept = ""
+                if "video" in accept or not accept:
+                    return file_input
+        return None
+
+    def _select_file_with_cdp_file_chooser(self, video_path: str, click_upload: Any, timeout_seconds: int = 10) -> bool:
+        assert self._page is not None
+        cdp = self._page.context.new_cdp_session(self._page)
+        chooser: dict[str, Any] = {}
+
+        def on_file_chooser_opened(params: dict[str, Any]) -> None:
+            chooser.update(params)
+
+        cdp.send("Page.enable")
+        cdp.send("DOM.enable")
+        cdp.send("Page.setInterceptFileChooserDialog", {"enabled": True})
+        cdp.on("Page.fileChooserOpened", on_file_chooser_opened)
+        click_upload()
+        deadline = time.time() + timeout_seconds
+        while time.time() < deadline and not chooser:
+            self._page.wait_for_timeout(100)
+        if not chooser:
+            self.logger.warning("facebook_uploader: CDP file chooser not detected")
+            return False
+        backend_node_id = chooser.get("backendNodeId")
+        object_id = None
+        if backend_node_id:
+            resolved = cdp.send("DOM.resolveNode", {"backendNodeId": backend_node_id})
+            object_id = (resolved.get("object") or {}).get("objectId")
+        payload: dict[str, Any] = {"files": [video_path]}
+        if object_id:
+            payload["objectId"] = object_id
+        elif backend_node_id:
+            payload["backendNodeId"] = backend_node_id
+        else:
+            self.logger.warning("facebook_uploader: CDP file chooser missing node id")
+            return False
+        cdp.send("DOM.setFileInputFiles", payload)
+        self.logger.info("facebook_uploader: file selected via CDP chooser %s", Path(video_path).name)
+        return True
+
+    def _select_file_with_native_chooser(self, video_path: str, timeout_seconds: int = 10) -> bool:
+        xdotool = shutil.which("xdotool")
+        if xdotool is None:
+            raise RuntimeError("xdotool is required for Facebook native file chooser upload")
+        deadline = time.time() + timeout_seconds
+        window_id = ""
+        while time.time() < deadline:
+            result = subprocess.run(
+                [xdotool, "search", "--name", "Open|Upload|File|Chọn|Mở|Select"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+            window_id = next((line.strip() for line in result.stdout.splitlines() if line.strip()), "")
+            if window_id:
+                break
+            time.sleep(0.2)
+        if not window_id:
+            self.logger.warning("facebook_uploader: native file chooser not detected")
+            return False
+        subprocess.run([xdotool, "windowactivate", "--sync", window_id], check=True, timeout=5)
+        subprocess.run([xdotool, "type", "--delay", "0", video_path], check=True, timeout=10)
+        subprocess.run([xdotool, "key", "Return"], check=True, timeout=5)
+        self.logger.info("facebook_uploader: file selected via native chooser %s", Path(video_path).name)
+        return True
+
+    def _upload_file_with_selenium(self, video_path: str) -> bool:
+        if self._devtools_port is None:
+            raise RuntimeError("Facebook Selenium upload requires devtools port")
+        from selenium import webdriver
+        from selenium.webdriver.chrome.options import Options
+        from selenium.webdriver.common.by import By
+
+        options = Options()
+        options.debugger_address = f"127.0.0.1:{self._devtools_port}"
+        driver = webdriver.Chrome(options=options)
+        try:
+            selected_url = ""
+            for handle in driver.window_handles:
+                driver.switch_to.window(handle)
+                self.logger.info("facebook_uploader: selenium handle url=%s", driver.current_url)
+                if "business.facebook.com/latest/reels_composer" in driver.current_url:
+                    selected_url = driver.current_url
+                    break
+            self.logger.info("facebook_uploader: selenium selected url=%s", selected_url or driver.current_url)
+            buttons = driver.find_elements(By.XPATH, "//*[self::div or self::span or self::button][contains(., 'Thêm video') or contains(., 'Add video') or contains(., 'Upload video')]")
+            for button in buttons:
+                try:
+                    if button.is_displayed():
+                        button.click()
+                        self.logger.info("facebook_uploader: selenium clicked upload button")
+                        break
+                except Exception as exc:
+                    self.logger.debug("facebook_uploader: selenium upload button click failed: %s", exc)
+            deadline = time.time() + 15
+            while time.time() < deadline:
+                inputs = driver.find_elements(By.CSS_SELECTOR, 'input[type="file"]')
+                self.logger.info("facebook_uploader: selenium file inputs=%d", len(inputs))
+                for file_input in inputs:
+                    accept = (file_input.get_attribute("accept") or "").lower()
+                    self.logger.info("facebook_uploader: selenium file input accept=%s", accept)
+                    if "video" in accept or not accept:
+                        try:
+                            file_input.send_keys(video_path)
+                        except Exception as exc:
+                            self.logger.warning("facebook_uploader: selenium send_keys failed: %s", exc)
+                            continue
+                        self.logger.info("facebook_uploader: file set via selenium %s", Path(video_path).name)
+                        return True
+                time.sleep(0.5)
+        finally:
+            driver.quit()
+        return False
 
     def _wait_upload_ready(self, timeout_seconds: int = 10 * 60) -> None:
         assert self._page is not None
@@ -557,6 +715,92 @@ class FacebookManifestUploader:
                 btn.click(force=True)
             except Exception:
                 pass
+
+    def _wait_publish_success(self, page_target: str, timeout_seconds: int = 15) -> str | None:
+        """Wait for Facebook to confirm the publish action completed.
+        Returns the published post URL if detected, otherwise None.
+        """
+        page = self._page
+        if page is None:
+            return None
+        deadline = time.time() + timeout_seconds
+        logged_wait = False
+
+        while time.time() < deadline:
+            current_url = page.url.lower()
+
+            # Case 1: already left composer = likely on Page posts/success page
+            if "reels_composer" not in current_url and "business.facebook.com" in current_url:
+                if not logged_wait:
+                    self.logger.info("facebook_uploader: publish confirmed — left composer page")
+                    logged_wait = True
+                # Try to extract post_id or return current page URL
+                return self._extract_post_url(page_target) or current_url
+
+            # Case 2: look for success indicators on composer page
+            try:
+                body = page.locator("body").inner_text() or ""
+                lower_body = body.lower()
+                success_markers = [
+                    "đã đăng", "đã chia sẻ", "đang xử lý", "đang tải lên",
+                    "published", "shared", "processing", "uploaded successfully",
+                    "bản nháp đã được lưu", "draft saved",
+                ]
+                if any(marker in lower_body for marker in success_markers):
+                    if not logged_wait:
+                        self.logger.info("facebook_uploader: publish confirmed via body text marker")
+                        logged_wait = True
+                    return self._extract_post_url(page_target)
+            except Exception:
+                pass
+
+            # Case 3: look for dialog disappearance or navigation starting
+            try:
+                has_publish_btn = self._find_button("Đăng lên", "Đăng", "Chia sẻ ngay", "Publish", "Share now") is not None
+                if not has_publish_btn and "reels_composer" in current_url:
+                    # Publish button gone = clicked and processing
+                    if not logged_wait:
+                        self.logger.info("facebook_uploader: publish button disappeared — publish is processing")
+                        logged_wait = True
+            except Exception:
+                pass
+
+            time.sleep(1)
+
+        self.logger.warning("facebook_uploader: publish wait timeout (%ds) — proceeding anyway", timeout_seconds)
+        return None
+
+    def _extract_post_url(self, page_target: str) -> str | None:
+        """Try to extract the published post/reel URL from the page or from a known pattern."""
+        if self._page is None:
+            return None
+        try:
+            current_url = self._page.url
+            # If we're on a specific post URL already
+            if "/posts/" in current_url or "/reel/" in current_url or "/videos/" in current_url:
+                return current_url.split("?")[0] if "?" in current_url else current_url
+        except Exception:
+            pass
+
+        # Look for links in the page that match post/reel patterns
+        try:
+            page = self._page
+            anchors = page.locator("a").all()
+            for a in anchors:
+                try:
+                    href = a.get_attribute("href") or ""
+                    if href and ("/posts/" in href or "/reel/" in href or "/videos/" in href):
+                        if href.startswith("http"):
+                            return href.split("?")[0] if "?" in href else href
+                        # Relative path
+                        if href.startswith("/"):
+                            return f"https://www.facebook.com{href.split('?')[0] if '?' in href else href}"
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+        return None
 
     def _dismiss_processing_notification(self) -> None:
         self._dismiss_all_popups()

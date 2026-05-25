@@ -11,6 +11,8 @@ _ALLOWED_ENV_READ_PATHS = {
     CONFIG_DIR / "activation.py",
     CONFIG_DIR / "runtime_settings.py",
     CONFIG_DIR / "static.py",
+    REPO_ROOT / "workers" / "downloader" / "strategies" / "browser.py",
+    REPO_ROOT / "telemetry" / "client.py",
 }
 _ALLOWED_ENV_WRITE_PATHS = {
     REPO_ROOT / "workers" / "stt_worker.py",
@@ -34,6 +36,8 @@ _STATIC_CONFIG_DIRECT_ENV_NAMES = {
     "REDIS_HOST",
     "REDIS_PASSWORD",
     "REDIS_URL",
+    "SEVER_F5_TTS_DEVICE",
+    "SEVER_WORKER_INSTALL_SIGNAL_HANDLERS",
     "STT_DEVICE",
     "USE_DOCKER_BROWSERS",
 }
@@ -50,12 +54,14 @@ _RUNTIME_STATE_OWNER_PATHS = {
 _RUNTIME_STATE_READER_PATHS = {
     REPO_ROOT / "observer" / "observer_worker.py",
     REPO_ROOT / "recovery" / "recovery_worker.py",
+    REPO_ROOT / "api" / "services" / "jobs.py",
     REPO_ROOT / "api" / "services" / "workers.py",
     REPO_ROOT / "core" / "stage_worker_base.py",
     REPO_ROOT / "core" / "worker_runtime.py",
     REPO_ROOT / "startup" / "resume.py",
 }
 _RUNTIME_STATE_QUERY_FACADE_PATHS = {
+    REPO_ROOT / "api" / "services" / "jobs.py",
     REPO_ROOT / "api" / "services" / "workers.py",
 }
 _RUNTIME_STATE_ALLOWED_PATHS = _RUNTIME_STATE_OWNER_PATHS | _RUNTIME_STATE_READER_PATHS
@@ -246,6 +252,7 @@ def test_runtime_execution_state_inventory_closes_declared_writers_and_exception
         REPO_ROOT / "startup" / "sanitize.py",
     }
     assert _RUNTIME_STATE_READER_PATHS == {
+        REPO_ROOT / "api" / "services" / "jobs.py",
         REPO_ROOT / "api" / "services" / "workers.py",
         REPO_ROOT / "core" / "stage_worker_base.py",
         REPO_ROOT / "core" / "worker_runtime.py",
@@ -300,7 +307,8 @@ def test_runtime_settings_activation_flows_through_config_activation_authority()
     runtime_settings_imports = _imported_names_from_module(CONFIG_DIR / "runtime_settings.py", "sever.config.activation")
     activation_functions = _function_names(CONFIG_DIR / "activation.py")
 
-    assert "activate_config" in runtime_settings_imports
+    assert "get_active_config" in runtime_settings_imports
+    assert "activate_config" not in runtime_settings_imports
     assert {"activate_config", "rollback_config", "get_active_config", "get_config_history"} <= activation_functions
 
 
@@ -381,6 +389,8 @@ def test_dynamic_config_compatibility_surface_is_narrowed() -> None:
         "get_shared_tier_configs",
         "get_render_config",
         "get_target_channels_for_job",
+        "get_worker_bilibili_profile_override",
+        "get_keep_job_output_artifacts",
     }
 
 
@@ -390,7 +400,13 @@ def test_config_package_reexports_runtime_settings_helpers_directly() -> None:
     config_init_dynamic_imports = _imported_names_from_module(REPO_ROOT / "config" / "__init__.py", "sever.config.dynamic")
 
     assert {"get_worker_setting", "get_tts_voice_for_profile"} <= config_init_runtime_imports
-    assert {"get_shared_tier_configs", "get_render_config", "get_target_channels_for_job"} <= config_init_dynamic_imports
+    assert {
+        "get_shared_tier_configs",
+        "get_render_config",
+        "get_target_channels_for_job",
+        "get_worker_bilibili_profile_override",
+        "get_keep_job_output_artifacts",
+    } <= config_init_dynamic_imports
     assert "get_all_settings" not in config_init_dynamic_imports
 
 
@@ -427,14 +443,6 @@ def test_translation_service_compatibility_debt_stays_removed_from_current_clean
     translation_service_imports = _imported_names_from_module(REPO_ROOT / "services" / "translation_service.py", "app.services.settings_service")
 
     assert translation_service_imports == set()
-
-
-
-def test_settings_compatibility_cleanup_keeps_dynamic_helpers_needed_by_adapters() -> None:
-    dynamic_imports = _imported_names_from_module(REPO_ROOT / "adapters_dynamic_config.py", "sever.config.dynamic")
-
-    assert {"get_shared_tier_configs", "get_render_config"} <= dynamic_imports
-    assert "get_target_channels_for_job" not in dynamic_imports
 
 
 
@@ -532,13 +540,6 @@ def test_settings_compatibility_cleanup_translation_debt_is_removed() -> None:
 
 
 
-def test_settings_compatibility_cleanup_keeps_adapters_dynamic_imports_explicit() -> None:
-    adapters_imports = _imported_names_from_module(REPO_ROOT / "adapters_dynamic_config.py", "sever.config.dynamic")
-
-    assert adapters_imports == {"get_shared_tier_configs", "get_render_config"}
-
-
-
 def test_settings_compatibility_cleanup_preserves_target_channel_helper_for_future_callers() -> None:
     assert "get_target_channels_for_job" in _function_names(REPO_ROOT / "config" / "dynamic.py")
 
@@ -565,7 +566,7 @@ def test_settings_compatibility_cleanup_preserves_runtime_settings_import_path_f
 
 
 def test_settings_compatibility_cleanup_keeps_dynamic_scope_small() -> None:
-    assert len(_function_names(REPO_ROOT / "config" / "dynamic.py")) == 3
+    assert len(_function_names(REPO_ROOT / "config" / "dynamic.py")) == 5
 
 
 
@@ -657,11 +658,13 @@ def test_settings_compatibility_cleanup_preserves_runtime_helpers_visible_throug
 
 
 
-def test_settings_compatibility_cleanup_bounds_dynamic_live_surface_to_three_helpers() -> None:
+def test_settings_compatibility_cleanup_bounds_dynamic_live_surface_to_five_helpers() -> None:
     assert _function_names(CONFIG_DIR / "dynamic.py") == {
         "get_shared_tier_configs",
         "get_render_config",
         "get_target_channels_for_job",
+        "get_worker_bilibili_profile_override",
+        "get_keep_job_output_artifacts",
     }
 
 

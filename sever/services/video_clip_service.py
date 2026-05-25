@@ -7,14 +7,16 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from sever.config.static import resolve_ffmpeg_path, resolve_ffprobe_path
+
 logger = logging.getLogger(__name__)
 
 class VideoClipService:
     """Service for splitting videos into clips with GPU acceleration support."""
 
-    def __init__(self, ffmpeg_path: str = "ffmpeg", ffprobe_path: str = "ffprobe"):
-        self.ffmpeg_path = ffmpeg_path
-        self.ffprobe_path = ffprobe_path
+    def __init__(self, ffmpeg_path: str | None = None, ffprobe_path: str | None = None):
+        self.ffmpeg_path = ffmpeg_path or resolve_ffmpeg_path()
+        self.ffprobe_path = ffprobe_path or resolve_ffprobe_path()
         self.encoder, self.use_gpu = self._detect_gpu_encoder()
 
     def _detect_gpu_encoder(self) -> Tuple[str, bool]:
@@ -69,6 +71,42 @@ class VideoClipService:
             logger.warning("video_clip: failed to probe %s: %s", video_path, e)
         return 0, 0
 
+    async def get_video_duration(self, video_path: str) -> float:
+        """Get the duration of the first video stream, excluding audio-only tail."""
+        cmd = [
+            self.ffprobe_path,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            video_path,
+        ]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            )
+            stdout, _ = await proc.communicate()
+            if proc.returncode == 0:
+                value = stdout.decode(errors="replace").strip()
+                return float(value) if value else 0.0
+        except Exception as e:
+            logger.warning("video_clip: failed to probe video duration for %s: %s", video_path, e)
+        return 0.0
+
+    @staticmethod
+    def _clamp_to_video_duration(start: float, duration: float, video_duration: float) -> tuple[float, float]:
+        if video_duration <= 0 or duration <= 0:
+            return start, duration
+        if start + duration <= video_duration:
+            return start, duration
+        adjusted_start = max(0.0, video_duration - duration)
+        adjusted_duration = min(duration, video_duration - adjusted_start)
+        return adjusted_start, adjusted_duration
+
     async def split_clip(
         self, 
         video_path: str, 
@@ -76,12 +114,29 @@ class VideoClipService:
         duration: float, 
         output_path: str,
         target_w: int = 854,
-        target_h: int = 480
+        target_h: int = 480,
+        video_filter: str | None = None,
+        video_filter_complex: str | None = None,
     ) -> bool:
         """Split a clip from video with scaling and padding."""
+        video_duration = await self.get_video_duration(video_path)
+        adjusted_start, adjusted_duration = self._clamp_to_video_duration(start, duration, video_duration)
+        if (adjusted_start, adjusted_duration) != (start, duration):
+            logger.warning(
+                "video_clip: clamped split range %.3f+%.3f to %.3f+%.3f for video duration %.3f",
+                start,
+                duration,
+                adjusted_start,
+                adjusted_duration,
+                video_duration,
+            )
+            start, duration = adjusted_start, adjusted_duration
+        if duration <= 0:
+            logger.error("video_clip: invalid split duration %.3f for %s", duration, video_path)
+            return False
         
-        # Scaling logic: force aspect ratio and pad to target dimensions
-        vf = f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2"
+        # Scaling logic: use profile transform when provided, otherwise keep legacy pad behavior.
+        vf = video_filter or f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2"
         
         cmd = [self.ffmpeg_path, "-y", "-fflags", "+genpts"]
         
@@ -92,11 +147,17 @@ class VideoClipService:
             "-ss", str(start),
             "-i", video_path,
             "-t", str(duration),
+        ])
+        if video_filter_complex:
+            cmd.extend([
+                "-filter_complex", video_filter_complex,
+                "-map", "[v]", "-map", "0:a?",
+            ])
+        else:
+            cmd.extend(["-vf", vf])
+        cmd.extend([
             "-c:v", self.encoder,
-            "-c:a", "aac", "-b:a", "128k",
-            "-vf", vf,
-            "-avoid_negative_ts", "make_zero",
-            output_path
+            "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
         ])
         
         # Add GPU specific flags
@@ -105,6 +166,7 @@ class VideoClipService:
                 cmd.extend(["-preset", "p4", "-rc", "vbr", "-cq", "24"])
         else:
             cmd.extend(["-preset", "ultrafast", "-crf", "28"])
+        cmd.append(output_path)
 
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -113,10 +175,38 @@ class VideoClipService:
             stdout, stderr = await proc.communicate()
             
             if proc.returncode == 0:
-                return os.path.exists(output_path)
+                if not os.path.exists(output_path):
+                    return False
+                if not await self._has_video_stream(output_path):
+                    logger.error("video_clip: split output has no video stream: %s", output_path)
+                    return False
+                return True
             else:
                 logger.error("video_clip: ffmpeg split failed: %s", stderr.decode())
         except Exception as e:
             logger.error("video_clip: split error: %s", e)
             
         return False
+
+    async def _has_video_stream(self, path: str) -> bool:
+        cmd = [
+            self.ffprobe_path,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "csv=p=0",
+            path,
+        ]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            )
+            stdout, _ = await proc.communicate()
+            return proc.returncode == 0 and bool(stdout.decode(errors="replace").strip())
+        except Exception as e:
+            logger.warning("video_clip: failed to validate video stream for %s: %s", path, e)
+            return False

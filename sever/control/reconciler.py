@@ -158,7 +158,15 @@ class WorkerControlReconciler:
         desired_map: dict[str, int] = {}
         for worker_name in WORKER_TYPE_NAMES:
             state = await self.read_control_state(worker_name)
-            desired_map[worker_name] = 0 if state is None or state.desired_state == "stopped" else state.desired_scale
+            if state is None:
+                defn = get_worker_type_definition(worker_name)
+                desired_scale = defn.default_scale if defn else 1
+                state = await self.write_control_state(
+                    worker_name,
+                    desired_state="running" if desired_scale > 0 else "stopped",
+                    desired_scale=desired_scale,
+                )
+            desired_map[worker_name] = 0 if state.desired_state == "stopped" else state.desired_scale
         return desired_map
 
     async def reconcile_all_control_state(self) -> list[dict[str, int | str]]:
@@ -177,11 +185,12 @@ class WorkerControlReconciler:
                 "desired_state": state.desired_state,
                 "desired_scale": state.desired_scale,
             }
-        result = await self._runtime_manager.reconcile(worker_name, state.desired_scale)
+        target_scale = 0 if state.desired_state == "stopped" else state.desired_scale
+        result = await self._runtime_manager.reconcile(worker_name, target_scale)
         return {
             "worker_name": worker_name,
             "status": "reconciled",
             "desired_state": state.desired_state,
-            "desired_scale": state.desired_scale,
+            "desired_scale": target_scale,
             "actual_scale": result["actual_scale"],
         }

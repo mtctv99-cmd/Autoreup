@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import redis.asyncio as aioredis
 
+from sever.browser_controller.worker import BrowserControllerWorker
 from sever.control.registry import get_worker_type_definition
 from sever.core.blackboard import BlackboardClient
 from sever.core.event_emitter import EventEmitter
@@ -14,18 +15,18 @@ from sever.core.queue_consumer import QueueConsumerBase
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.observer.observer_worker import PipelineObserverWorker
 from sever.recovery.recovery_worker import RecoveryWorker
+from sever.telemetry.delivery_worker import TelemetryDeliveryWorker
+from sever.upload_queue.worker import UploadQueueWorker
 from sever.workers.audio_chunk_worker import AudioChunkWorker
 from sever.workers.download_worker import DownloadWorker
 from sever.workers.job_init_worker import JobInitWorker
-from sever.workers.merge_worker import MergeWorker
+from sever.workers.final_concat_worker import FinalConcatWorker
 from sever.workers.metadata_worker import MetadataWorker
+from sever.workers.overlay_chunk_worker import OverlayChunkWorker
 from sever.workers.publish_worker import PublishWorker
-from sever.workers.qc_worker import QCWorker
-from sever.workers.segment_render_worker import SegmentRenderWorker
 from sever.workers.stt_worker import STTWorker
 from sever.workers.translate_worker import TranslateWorker
 from sever.workers.tts_worker import TTSWorker
-from sever.workers.video_clip_worker import VideoClipWorker
 from sever.workers.watcher_worker import WatcherWorker
 
 
@@ -37,10 +38,8 @@ STAGE_WORKER_CLASSES = {
     "stt": STTWorker,
     "translate": TranslateWorker,
     "tts": TTSWorker,
-    "qc": QCWorker,
-    "video_clip": VideoClipWorker,
-    "segment_render": SegmentRenderWorker,
-    "merge": MergeWorker,
+    "overlay_chunk": OverlayChunkWorker,
+    "final_concat": FinalConcatWorker,
     "publish": PublishWorker,
 }
 
@@ -122,6 +121,27 @@ def build_worker_runtime(worker_name: str, redis: aioredis.Redis):
             worker_id=worker_id,
             redis=redis,
             wrapped=RecoveryWorker(redis=redis, blackboard=BlackboardClient(redis), event_emitter=EventEmitter(redis)),
+        )
+    if worker_name == "upload_queue":
+        return ControlWorkerRuntime(
+            worker_name=worker_name,
+            worker_id=worker_id,
+            redis=redis,
+            wrapped=UploadQueueWorker(redis=redis),
+        )
+    if worker_name == "browser_controller":
+        return ControlWorkerRuntime(
+            worker_name=worker_name,
+            worker_id=worker_id,
+            redis=redis,
+            wrapped=BrowserControllerWorker(redis=redis, worker_id=worker_id),
+        )
+    if worker_name == "telemetry_delivery":
+        return ControlWorkerRuntime(
+            worker_name=worker_name,
+            worker_id=worker_id,
+            redis=redis,
+            wrapped=TelemetryDeliveryWorker(redis=redis),
         )
 
     raise ValueError(f"Worker type {worker_name} is not buildable yet")

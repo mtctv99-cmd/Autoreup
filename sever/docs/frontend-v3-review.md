@@ -374,25 +374,35 @@ Purpose:
 
 Current sever connection:
 
-- Loads workers from `GET /workers`.
-- Initializes stats to zero because old `/api/jobs/stats/summary` is not available.
-- Initializes render profiles, voices, and upload profiles to empty arrays.
-- Create-job submit is intentionally disabled and shows:
+- Loads worker summaries from `GET /api/v2/workers`.
+- Loads render profiles from `GET /api/render-profiles/`, voices from `GET /api/profiles/voices`, and upload targets from `GET /api/profiles/browser?type=upload`.
+- Create-job submit posts to `POST /api/v2/jobs` with the current server payload: `source_url`, `download_type`, `render_profile_id`, optional `voice_id`, `target_channels`, `upload_immediately`, and `series_title_reuse`.
+- `download_type=video` is the direct-video path. For Bilibili URLs that include an episode parameter such as `p=2`, keeping the type as `video` prevents the job-init worker from delegating the URL to watcher short-film/playlist scan.
 
-```text
-Chức năng tạo job chưa được nối với API sever mới.
+Operational recipe: re-add Bilibili direct video job:
+
+```json
+{
+  "source_url": "https://www.bilibili.com/video/BV1nN4y1U7k4/?spm_id_from=333.788.videopod.episodes&p=2",
+  "download_type": "video",
+  "render_profile_id": "shorts",
+  "target_channels": [],
+  "upload_immediately": false,
+  "series_title_reuse": false
+}
 ```
 
-Reason:
+Frontend alignment:
 
-The old create form sends legacy payloads using render profiles, voices, target channels, playlists, and short-film routes. The new server job contract must be reviewed before enabling this.
+- The Dashboard type selector uses `video`, `playlist`, and `short_film`, matching `JobInitWorker.supported_download_types()`.
+- The render profile selector sends the selected profile id. The local short render profile id is `shorts` (`Shorts` in the UI), not `short`.
+- If no render profile is selected, the Dashboard falls back to the first profile returned by the API, so operators should explicitly choose `Shorts` for this recipe.
 
 Recommended next work:
 
-1. Switch Dashboard reads to `/api/v2/jobs` + `/api/v2/workers`.
-2. Build derived stats client-side from `/api/v2/jobs`, or add `/api/v2/jobs/stats` if the server should own aggregation.
-3. Define the new job creation form around the actual `sever` job payload.
-4. Remove legacy-only fields from the first version if they do not exist in backend state yet.
+1. Keep Dashboard job creation tests pinned to `/api/v2/jobs` and the exact payload fields above.
+2. Add a regression test for Bilibili `p=2` + `download_type=video` + `render_profile_id=shorts` if this recipe becomes a frequent operation.
+3. Consider a UI hint or default-profile preference if operators should always use `Shorts` for direct Bilibili episode jobs.
 
 ### 10.2 SettingsPage
 

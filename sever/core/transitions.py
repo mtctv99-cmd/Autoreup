@@ -30,7 +30,7 @@ class InvalidTransitionError(Exception):
 # ---------------------------------------------------------------------------
 
 VALID_STAGE_TRANSITIONS: Dict[StageState, Set[StageState]] = {
-    StageState.PENDING: {StageState.RUNNING, StageState.SKIPPED},
+    StageState.PENDING: {StageState.RUNNING, StageState.SKIPPED, StageState.RETRY_SCHEDULED},
     StageState.RUNNING: {StageState.DONE, StageState.FAILED, StageState.RETRY_SCHEDULED},
     StageState.FAILED: {StageState.RETRY_SCHEDULED, StageState.SKIPPED},
     StageState.RETRY_SCHEDULED: {StageState.RUNNING, StageState.FAILED, StageState.SKIPPED},
@@ -51,6 +51,7 @@ VALID_JOB_TRANSITIONS: Dict[JobStatus, Set[JobStatus]] = {
         JobStatus.FAILED,
         JobStatus.CANCELLED,
         JobStatus.INTERRUPTED,
+        JobStatus.READY_FOR_UPLOAD,
     },
     JobStatus.WAITING_RETRY: {JobStatus.RUNNING, JobStatus.FAILED, JobStatus.CANCELLED},
     JobStatus.INTERRUPTED: {
@@ -58,11 +59,17 @@ VALID_JOB_TRANSITIONS: Dict[JobStatus, Set[JobStatus]] = {
         JobStatus.WAITING_RETRY,
         JobStatus.FAILED,
         JobStatus.CANCELLED,
+        JobStatus.READY_FOR_UPLOAD,
     },
-    # Terminal states — no valid outgoing transitions.
+    # Upload lifecycle (post-pipeline).
+    JobStatus.READY_FOR_UPLOAD: {JobStatus.UPLOADING, JobStatus.CANCELLED},
+    JobStatus.UPLOADING: {JobStatus.UPLOADED, JobStatus.UPLOAD_FAILED},
+    # Terminal states — no valid outgoing transitions (except upload retry).
     JobStatus.COMPLETED: set(),
     JobStatus.FAILED: set(),
     JobStatus.CANCELLED: set(),
+    JobStatus.UPLOADED: set(),
+    JobStatus.UPLOAD_FAILED: {JobStatus.UPLOADING},
 }
 
 

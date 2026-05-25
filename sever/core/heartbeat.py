@@ -22,7 +22,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 import redis.asyncio as aioredis
 
@@ -47,12 +47,23 @@ class HeartbeatService:
         self._task: Optional[asyncio.Task] = None
         self._worker_id: Optional[str] = None
         self._interval: int = 10
+        self._runtime_status: WorkerRuntimeStatus = WorkerRuntimeStatus.IDLE
+        self._context: dict[str, str] = {}
+        self._processed_count: int = 0
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    async def start(self, worker_id: str, interval: int = 10) -> None:
+    async def start(
+        self,
+        worker_id: str,
+        interval: int = 10,
+        *,
+        stage: str | None = None,
+        queue: str | None = None,
+        name: str | None = None,
+    ) -> None:
         """Start the background heartbeat renewal loop.
 
         If a loop is already running it is stopped first before starting a new
@@ -71,6 +82,8 @@ class HeartbeatService:
 
         self._worker_id = worker_id
         self._interval = interval
+        self._runtime_status = WorkerRuntimeStatus.IDLE
+        self._context = self._base_context(stage=stage, queue=queue, name=name)
         self._task = asyncio.create_task(
             self._renew_loop(), name=f"heartbeat-{worker_id}"
         )
@@ -79,6 +92,51 @@ class HeartbeatService:
         )
 
     async def renew_once(self) -> None:
+        await self._renew_once()
+
+    async def mark_busy(
+        self,
+        *,
+        stage: str,
+        queue: str,
+        item: dict[str, Any],
+        claimed_at: str,
+    ) -> None:
+        self._runtime_status = WorkerRuntimeStatus.BUSY
+        self._context = self._base_context(stage=stage, queue=queue, name=stage)
+        self._context.update(
+            {
+                "current_job": str(item.get("job_id", "")),
+                "current_item": str(item.get("item_id", "")),
+                "item_id": str(item.get("item_id", "")),
+                "claimed_at": claimed_at,
+            }
+        )
+        if item.get("chunk_index") is not None:
+            self._context["chunk_index"] = str(item["chunk_index"])
+        if item.get("segment_index") is not None:
+            self._context["segment_index"] = str(item["segment_index"])
+        await self._renew_once()
+
+    async def mark_idle(self, *, processed: bool = False) -> None:
+        if processed:
+            self._processed_count += 1
+        self._runtime_status = WorkerRuntimeStatus.IDLE
+        self._context = {
+            key: value
+            for key, value in self._context.items()
+            if key in {"name", "stage", "queue"}
+        }
+        self._context.update(
+            {
+                "current_job": "",
+                "current_item": "",
+                "item_id": "",
+                "chunk_index": "",
+                "segment_index": "",
+                "claimed_at": "",
+            }
+        )
         await self._renew_once()
 
     async def stop(self) -> None:
@@ -115,16 +173,33 @@ class HeartbeatService:
 
         now_iso = datetime.now(tz=timezone.utc).isoformat()
         key = worker_key(self._worker_id)
+        mapping = {
+            "runtime_status": self._runtime_status.value,
+            "last_heartbeat_at": now_iso,
+            "processed_count": str(self._processed_count),
+            **self._context,
+        }
         try:
-            await self._redis.hset(
-                key,
-                mapping={
-                    "runtime_status": WorkerRuntimeStatus.BUSY.value,
-                    "last_heartbeat_at": now_iso,
-                },
-            )
+            await self._redis.hset(key, mapping=mapping)
+            await self._redis.expire(key, self._interval * 6)
             logger.debug("heartbeat renewed for worker %s at %s", self._worker_id, now_iso)
         except Exception:
             logger.exception(
                 "HeartbeatService: failed to renew heartbeat for worker %s", self._worker_id
             )
+
+    def _base_context(
+        self,
+        *,
+        stage: str | None = None,
+        queue: str | None = None,
+        name: str | None = None,
+    ) -> dict[str, str]:
+        context: dict[str, str] = {}
+        if name is not None:
+            context["name"] = name
+        if stage is not None:
+            context["stage"] = stage
+        if queue is not None:
+            context["queue"] = queue
+        return context

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from sever.core.contracts import (
@@ -16,15 +18,21 @@ def test_stage_fields_are_owned_by_exactly_one_scope() -> None:
 
     assert "metadata_state" in JOB_STAGE_FIELDS
     assert "stt_state" in CHUNK_STAGE_FIELDS
-    assert "segment_render_state" in SEGMENT_STAGE_FIELDS
+    assert "final_concat_state" in JOB_STAGE_FIELDS
+    assert "overlay_chunk_state" in CHUNK_STAGE_FIELDS
+    assert "tts_state" in SEGMENT_STAGE_FIELDS
+    assert "segment_render_state" not in SEGMENT_STAGE_FIELDS
+    assert "no_transcript_render_state" not in SEGMENT_STAGE_FIELDS
     assert len(owned) == len(JOB_STAGE_FIELDS) + len(CHUNK_STAGE_FIELDS) + len(SEGMENT_STAGE_FIELDS)
 
 
 def test_queue_item_schemas_are_declared_for_priority_stages() -> None:
     assert QUEUE_ITEM_SCHEMAS["audio_chunk"].scope is QueueItemScope.JOB
     assert QUEUE_ITEM_SCHEMAS["stt"].scope is QueueItemScope.CHUNK
-    assert QUEUE_ITEM_SCHEMAS["video_clip"].scope is QueueItemScope.CHUNK
-    assert QUEUE_ITEM_SCHEMAS["segment_render"].scope is QueueItemScope.SEGMENT
+    assert QUEUE_ITEM_SCHEMAS["translate"].scope is QueueItemScope.CHUNK
+    assert QUEUE_ITEM_SCHEMAS["tts"].scope is QueueItemScope.SEGMENT
+    assert QUEUE_ITEM_SCHEMAS["overlay_chunk"].scope is QueueItemScope.CHUNK
+    assert QUEUE_ITEM_SCHEMAS["final_concat"].scope is QueueItemScope.JOB
 
 
 def test_validate_queue_item_rejects_missing_required_fields() -> None:
@@ -65,3 +73,24 @@ async def test_queue_consumer_preserves_non_stage_queue_behavior() -> None:
 
     queued = await redis.lrange("custom:dead_letter", 0, -1)
     assert queued == [b'{"anything": "goes"}']
+
+
+@pytest.mark.asyncio
+async def test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity() -> None:
+    redis = _FakeRedis()
+    consumer = QueueConsumerBase(redis)
+
+    await consumer.enqueue(
+        "queue:stt",
+        {"job_id": "job-1", "chunk_index": 0, "item_id": "job-1:chunk:0"},
+    )
+    await consumer.enqueue(
+        "queue:stt",
+        {"job_id": "job-1", "chunk_index": 0, "item_id": "job:job-1:chunk:0"},
+    )
+
+    queued = await redis.lrange("queue:stt", 0, -1)
+    assert len(queued) == 1
+    assert [json.loads(item.decode()) for item in queued] == [
+        {"job_id": "job-1", "chunk_index": 0, "item_id": "job:job-1:chunk:0"}
+    ]

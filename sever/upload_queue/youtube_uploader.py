@@ -68,7 +68,10 @@ class YouTubeManifestUploader:
             self._close_page()
 
     def _open_page(self) -> None:
-        self.profile_path.mkdir(parents=True, exist_ok=True)
+        if not self.profile_path.is_dir():
+            raise FileNotFoundError(f"Browser profile path not found: {self.profile_path}")
+        if not (self.profile_path / "Default").is_dir():
+            raise FileNotFoundError(f"Browser profile Default directory not found: {self.profile_path}")
         options = ChromiumOptions(read_file=False)
         options.set_user_data_path(str(self.profile_path))
         options.set_argument("--disable-blink-features=AutomationControlled")

@@ -46,7 +46,14 @@ async def test_worker_summaries_group_runtime_instances_by_worker_type() -> None
             "runtime_status": "busy",
             "last_heartbeat_at": "2026-04-27T15:26:51+00:00",
             "queue": None,
+            "stage": None,
             "current_job": None,
+            "current_item": None,
+            "item_id": None,
+            "chunk_index": None,
+            "segment_index": None,
+            "claimed_at": None,
+            "processed_count": None,
         }
     ]
     assert "stt-228e905e" not in names

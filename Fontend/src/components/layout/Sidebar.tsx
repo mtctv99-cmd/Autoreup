@@ -4,7 +4,7 @@ import {
   Activity,
   LayoutDashboard,
   ListVideo,
-  ScrollText,
+  BarChart3,
   Settings,
   UploadCloud,
   X,
@@ -29,7 +29,7 @@ const navGroups = [
   {
     label: 'Observability',
     items: [
-      { name: 'Logs', href: '/logs', icon: ScrollText },
+      { name: 'Analytics', href: '/logs', icon: BarChart3 },
     ],
   },
 ];

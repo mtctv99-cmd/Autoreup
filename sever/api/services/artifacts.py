@@ -63,7 +63,9 @@ class ArtifactService:
         safe_path = os.path.normpath(relative_path).lstrip(os.sep)
         abs_path = (self.output_root / safe_path).resolve()
         
-        if not str(abs_path).startswith(str(self.output_root.resolve())):
-            raise ValueError("Insecure artifact path")
-            
+        try:
+            abs_path.relative_to(self.output_root.resolve())
+        except ValueError as exc:
+            raise ValueError("Insecure artifact path") from exc
+
         return abs_path

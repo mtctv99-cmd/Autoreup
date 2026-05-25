@@ -4,8 +4,11 @@ import asyncio
 import logging
 import os
 import platform
+import re
 import shutil
 import subprocess
+import tempfile
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -16,10 +19,17 @@ logger = logging.getLogger(__name__)
 class FFmpegRunner:
     """Core FFmpeg operations wrapper with GPU support."""
 
-    def __init__(self, ffmpeg_path: str = "ffmpeg", ffprobe_path: str = "ffprobe"):
-        self.ffmpeg_path = ffmpeg_path
-        self.ffprobe_path = ffprobe_path
+    def __init__(self, ffmpeg_path: str | None = None, ffprobe_path: str | None = None):
+        self.ffmpeg_path = ffmpeg_path or self._default_binary("ffmpeg")
+        self.ffprobe_path = ffprobe_path or self._default_binary("ffprobe")
         self.encoder, self.use_gpu = self._detect_gpu_encoder()
+
+    @staticmethod
+    def _default_binary(name: str) -> str:
+        local_path = Path("data/tools") / name
+        if local_path.exists():
+            return str(local_path.resolve())
+        return name
 
     def _detect_gpu_encoder(self) -> Tuple[str, bool]:
         """Detect available GPU encoder."""
@@ -76,8 +86,117 @@ class FFmpegRunner:
             stdout, _ = await self._run_command(cmd, timeout=30)
             return float(stdout.decode().strip())
         except Exception as e:
-            logger.warning("Failed to get duration for %s: %s", path, e)
+            logger.warning("Failed to get duration with ffprobe for %s: %s", path, e)
+            return await self._get_duration_with_ffmpeg(path)
+
+    async def get_video_stream_duration(self, path: str) -> float:
+        """Get video stream duration (excludes audio-only tail)."""
+        cmd = [
+            self.ffprobe_path, "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            path,
+        ]
+        try:
+            stdout, _ = await self._run_command(cmd, timeout=30)
+            value = stdout.decode(errors="replace").strip()
+            return float(value) if value else 0.0
+        except Exception as e:
+            logger.warning("Failed to get video stream duration for %s: %s", path, e)
+            return await self.get_duration(path)
+
+    async def _get_duration_with_ffmpeg(self, path: str) -> float:
+        try:
+            proc = await asyncio.wait_for(
+                asyncio.create_subprocess_exec(
+                    self.ffmpeg_path,
+                    "-i",
+                    path,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                ),
+                timeout=30,
+            )
+            _stdout, stderr = await proc.communicate()
+            match = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", stderr.decode(errors="replace"))
+            if not match:
+                return 0.0
+            hours, minutes, seconds = match.groups()
+            return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+        except Exception as e:
+            logger.warning("Failed to get duration with ffmpeg for %s: %s", path, e)
             return 0.0
+
+    async def has_stream(self, path: str, stream_selector: str) -> bool:
+        """Return whether a media file contains the requested stream."""
+        if not path or not Path(path).exists():
+            return False
+        cmd = [
+            self.ffprobe_path,
+            "-v",
+            "error",
+            "-select_streams",
+            stream_selector,
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "csv=p=0",
+            path,
+        ]
+        try:
+            stdout, _ = await self._run_command(cmd, timeout=30)
+            return bool(stdout.decode(errors="replace").strip())
+        except Exception as e:
+            logger.warning("Failed to probe stream %s for %s: %s", stream_selector, path, e)
+            return False
+
+    async def has_video_stream(self, path: str) -> bool:
+        return await self.has_stream(path, "v:0")
+
+    async def has_audio_stream(self, path: str) -> bool:
+        return await self.has_stream(path, "a:0")
+
+    async def detect_edge_silence(
+        self,
+        path: str,
+        *,
+        noise_threshold: int = -30,
+        min_duration: float = 0.2,
+    ) -> tuple[float, float]:
+        try:
+            from pydub import AudioSegment
+            from pydub.silence import detect_silence
+        except ImportError:
+            return 0.0, 0.0
+
+        temp_audio = ""
+        try:
+            source_path = path
+            if Path(path).suffix.lower() == ".mp4":
+                temp_audio = str(Path(tempfile.gettempdir()) / f"sever-silence-{uuid.uuid4().hex}.wav")
+                cmd = [self.ffmpeg_path, "-y", "-i", path, "-vn", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", temp_audio]
+                await self._run_command(cmd, timeout=60)
+                source_path = temp_audio
+
+            audio = AudioSegment.from_file(source_path)
+            silences = detect_silence(
+                audio,
+                min_silence_len=int(min_duration * 1000),
+                silence_thresh=noise_threshold,
+            )
+            if not silences:
+                return 0.0, 0.0
+
+            start = silences[0][1] / 1000.0 if silences[0][0] == 0 else 0.0
+            end = (silences[-1][1] - silences[-1][0]) / 1000.0 if silences[-1][1] >= len(audio) - 100 else 0.0
+            return start, end
+        except Exception as e:
+            logger.warning("Failed to detect edge silence for %s: %s", path, e)
+            return 0.0, 0.0
+        finally:
+            if temp_audio and Path(temp_audio).exists():
+                Path(temp_audio).unlink()
 
     async def convert_to_cfr(self, input_path: str, output_path: str, fps: int = 30) -> bool:
         """Convert variable frame rate to constant frame rate."""
@@ -97,10 +216,10 @@ class FFmpegRunner:
     async def apply_speed(self, input_path: str, speed: float, output_path: str) -> bool:
         """Apply speed factor to both video and audio."""
         cmd = [self.ffmpeg_path, "-y", "-i", input_path]
-        
+
         # Video filter
-        cmd.extend(["-filter:v", f"setpts={1/speed}*PTS"])
-        
+        cmd.extend(["-filter:v", f"setpts=(PTS-STARTPTS)*{1/speed}"])
+
         # Audio filter (handle nesting for speeds > 2.0 or < 0.5)
         # Standard atempo is [0.5, 2.0]
         a_filter = []
@@ -112,25 +231,72 @@ class FFmpegRunner:
             a_filter.append("atempo=0.5")
             curr_s /= 0.5
         a_filter.append(f"atempo={curr_s}")
-        
+
         cmd.extend(["-filter:a", ",".join(a_filter)])
-        cmd.extend(["-c:v", self.encoder, "-c:a", "aac", output_path])
-        
+        cmd.extend(["-c:v", self.encoder, "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", output_path])
+
         await self._run_command(cmd)
         return True
 
-    async def concat_videos(self, paths: List[str], output_path: str) -> bool:
-        """Concatenate videos using demuxer (requires same resolution/codec)."""
-        list_file = Path(output_path).with_suffix(".txt")
+    async def apply_video_speed(self, input_path: str, output_path: str, speed: float) -> bool:
+        """Apply speed factor to both video and audio (alias for apply_speed with different arg order)."""
+        return await self.apply_speed(input_path, speed, output_path)
+
+    async def concat_videos(self, paths: List[str], output_path: str, reencode: bool = False) -> bool:
+        if reencode:
+            cmd = [self.ffmpeg_path, "-y"]
+            for path in paths:
+                cmd.extend(["-i", path])
+
+            filter_parts = []
+            concat_inputs = []
+            for index in range(len(paths)):
+                filter_parts.append(f"[{index}:v]setpts=PTS-STARTPTS,fps=30[v{index}]")
+                filter_parts.append(f"[{index}:a]asetpts=PTS-STARTPTS[a{index}]")
+                concat_inputs.append(f"[v{index}][a{index}]")
+            filter_parts.append(f"{''.join(concat_inputs)}concat=n={len(paths)}:v=1:a=1[v][a]")
+
+            filter_parts.append("[a]loudnorm=I=-16:LRA=11:TP=-1.5[anorm]")
+
+            cmd.extend([
+                "-filter_complex", ";".join(filter_parts),
+                "-map", "[v]",
+                "-map", "[anorm]",
+                "-c:v", self.encoder,
+                "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
+                "-pix_fmt", "yuv420p",
+                "-force_key_frames", "expr:gte(t,n_forced*2)",
+                "-movflags", "+faststart",
+                "-max_muxing_queue_size", "9999",
+            ])
+            if self.use_gpu and "nvenc" in self.encoder:
+                cmd.extend(["-preset", "p4", "-cq", "26"])
+            else:
+                cmd.extend(["-preset", "veryfast", "-crf", "26"])
+            cmd.append(output_path)
+            await self._run_command(cmd)
+            return True
+
+        list_file = Path(tempfile.gettempdir()) / f"sever-concat-{uuid.uuid4().hex}.txt"
         with list_file.open("w") as f:
             for p in paths:
-                f.write(f"file '{Path(p).absolute()}'\n")
-        
+                f.write(f"file '{self._escape_concat_path(str(Path(p).resolve()))}'\n")
+
         try:
-            cmd = [self.ffmpeg_path, "-y", "-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", output_path]
+            cmd = [
+                self.ffmpeg_path, "-y", "-f", "concat", "-safe", "0",
+                "-i", str(list_file),
+                "-c:v", "copy",
+                "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
+                output_path,
+            ]
             await self._run_command(cmd)
         finally:
             if list_file.exists():
                 list_file.unlink()
-            
+
         return True
+
+    @staticmethod
+    def _escape_concat_path(path: str) -> str:
+        return path.replace("'", "'\\''")

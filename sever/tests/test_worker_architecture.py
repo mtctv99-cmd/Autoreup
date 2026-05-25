@@ -55,17 +55,24 @@ _WORKER_RESPONSIBILITY_MATRIX: dict[str, dict[str, str]] = {
         "config_resolution": "adapter/static helpers own tool and cookie lookup",
         "supervisory_recovery": "forbidden",
     },
+    "final_concat_worker.py": {
+        "business_logic": "job-scope overlay chunk concat, final video persistence, publish handoff",
+        "storage_query_glue": "job/chunk reader helpers plus BlackboardClient job writes",
+        "adapter_bridge": "FFmpegRunner owns video concat mechanics",
+        "config_resolution": "none in worker",
+        "supervisory_recovery": "forbidden",
+    },
+    "overlay_chunk_worker.py": {
+        "business_logic": "chunk-scope TTS readiness gate, overlay render coordination, final-concat handoff",
+        "storage_query_glue": "job/chunk/segment reader helpers plus BlackboardClient chunk writes",
+        "adapter_bridge": "OverlayRenderService owns single-pass FFmpeg overlay mechanics",
+        "config_resolution": "render profile config loaded as job input",
+        "supervisory_recovery": "forbidden",
+    },
     "job_init_worker.py": {
         "business_logic": "execution-job gate, root-status transition, metadata handoff",
         "storage_query_glue": "job reader helper plus BlackboardClient job status/stage writes",
         "adapter_bridge": "none",
-        "config_resolution": "none in worker",
-        "supervisory_recovery": "forbidden",
-    },
-    "merge_worker.py": {
-        "business_logic": "readiness/idempotency checks, chunk/final merge coordination, publish handoff",
-        "storage_query_glue": "job/chunk/segment reader helpers plus BlackboardClient chunk/job writes",
-        "adapter_bridge": "MergeAdapter owns ffmpeg concat and final path normalization",
         "config_resolution": "none in worker",
         "supervisory_recovery": "forbidden",
     },
@@ -83,20 +90,6 @@ _WORKER_RESPONSIBILITY_MATRIX: dict[str, dict[str, str]] = {
         "config_resolution": "publish bridge owns publish target lookup",
         "supervisory_recovery": "forbidden",
     },
-    "qc_worker.py": {
-        "business_logic": "audio-file preconditions, QC result persistence, segment-render handoff",
-        "storage_query_glue": "segment reader helper plus BlackboardClient segment writes",
-        "adapter_bridge": "QCAdapter owns audio quality and trim mechanics",
-        "config_resolution": "none in worker",
-        "supervisory_recovery": "forbidden",
-    },
-    "segment_render_worker.py": {
-        "business_logic": "media preconditions, render result persistence, merge handoff",
-        "storage_query_glue": "segment/job reader helpers plus BlackboardClient segment writes",
-        "adapter_bridge": "SegmentRenderAdapter owns render mechanics",
-        "config_resolution": "render profile config loaded through adapter boundary",
-        "supervisory_recovery": "forbidden",
-    },
     "stt_worker.py": {
         "business_logic": "audio precondition, STT result persistence, video_clip/translate fork",
         "storage_query_glue": "chunk/job reader helpers plus BlackboardClient chunk writes",
@@ -112,24 +105,17 @@ _WORKER_RESPONSIBILITY_MATRIX: dict[str, dict[str, str]] = {
         "supervisory_recovery": "forbidden",
     },
     "tts_worker.py": {
-        "business_logic": "translated-text/output preconditions, audio path persistence, QC handoff",
+        "business_logic": "translated-text/output preconditions, audio path persistence, segment-render handoff",
         "storage_query_glue": "segment/job reader helpers plus BlackboardClient segment writes",
         "adapter_bridge": "TTSAdapter owns engine dispatch bridge",
         "config_resolution": "voice/profile fields are loaded as job/segment input only",
         "supervisory_recovery": "forbidden",
     },
-    "video_clip_worker.py": {
-        "business_logic": "segment/video preconditions, clip persistence, segment readiness accounting",
-        "storage_query_glue": "chunk/job reader helpers plus BlackboardClient segment/chunk writes",
-        "adapter_bridge": "VideoClipAdapter owns clipping mechanics",
-        "config_resolution": "none in worker",
-        "supervisory_recovery": "forbidden",
-    },
     "watcher_worker.py": {
-        "business_logic": "watcher queue/periodic command handling and job creation trigger",
-        "storage_query_glue": "BlackboardClient job creation/enqueue for CREATE_JOB",
-        "adapter_bridge": "LegacyWatcherAdapter remains explicit compatibility bridge",
-        "config_resolution": "legacy watcher backend owns source config",
+        "business_logic": "watcher queue/periodic command handling, source scanning, drip feed, and job creation trigger",
+        "storage_query_glue": "BlackboardClient job creation/enqueue plus WatcherStateClient source queue writes",
+        "adapter_bridge": "none",
+        "config_resolution": "source/video/job fields resolve watcher render and upload config",
         "supervisory_recovery": "not a StageWorker; no recovery/control ownership",
     },
 }
@@ -277,24 +263,6 @@ def test_workers_do_not_import_api_route_or_query_service_layers() -> None:
     assert imports == []
 
 
-def test_video_clip_worker_reader_helpers_do_not_keep_local_redis_aliases() -> None:
-    tree = _parse(WORKERS_DIR / "video_clip_worker.py")
-    local_aliases: list[tuple[int, str]] = []
-
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.AsyncFunctionDef):
-            continue
-        if node.name not in {"_read_chunk_fields", "_read_job_fields"}:
-            continue
-        for child in ast.walk(node):
-            if not isinstance(child, ast.Assign):
-                continue
-            if any(isinstance(target, ast.Name) and target.id == "redis" for target in child.targets):
-                local_aliases.append((child.lineno, node.name))
-
-    assert local_aliases == []
-
-
 def test_watcher_worker_creates_pipeline_jobs_through_blackboard_owner() -> None:
     tree = _parse(WORKERS_DIR / "watcher_worker.py")
     forbidden_calls: list[tuple[int, str]] = []
@@ -326,24 +294,6 @@ def test_stt_worker_reader_helpers_do_not_keep_local_redis_aliases() -> None:
         if not isinstance(node, ast.AsyncFunctionDef):
             continue
         if node.name not in {"_read_chunk_fields", "_read_job_fields"}:
-            continue
-        for child in ast.walk(node):
-            if not isinstance(child, ast.Assign):
-                continue
-            if any(isinstance(target, ast.Name) and target.id == "redis" for target in child.targets):
-                local_aliases.append((child.lineno, node.name))
-
-    assert local_aliases == []
-
-
-def test_segment_render_worker_reader_helpers_do_not_keep_local_redis_aliases() -> None:
-    tree = _parse(WORKERS_DIR / "segment_render_worker.py")
-    local_aliases: list[tuple[int, str]] = []
-
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.AsyncFunctionDef):
-            continue
-        if node.name not in {"_read_segment_fields", "_read_job_fields"}:
             continue
         for child in ast.walk(node):
             if not isinstance(child, ast.Assign):

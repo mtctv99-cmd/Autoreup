@@ -40,6 +40,40 @@ def _queue_stage_name(queue_name: str) -> str | None:
     return stage if stage in QUEUE_ITEM_SCHEMAS else None
 
 
+def _canonical_queue_item(stage: str | None, item: dict) -> dict:
+    if stage in {"stt", "translate"}:
+        return {
+            **item,
+            "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}",
+        }
+    if stage == "tts":
+        return {
+            **item,
+            "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}:segment:{item['segment_index']}",
+        }
+    return item
+
+
+def _legacy_queue_item_variants(stage: str | None, item: dict) -> list[dict]:
+    if stage in {"stt", "translate"}:
+        return [
+            {**item, "item_id": f"{item['job_id']}:chunk:{item['chunk_index']}"},
+            {**item, "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}"},
+        ]
+    if stage == "tts":
+        return [
+            {
+                **item,
+                "item_id": f"{item['job_id']}:chunk:{item['chunk_index']}:segment:{item['segment_index']}",
+            },
+            {
+                **item,
+                "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}:segment:{item['segment_index']}",
+            },
+        ]
+    return [item]
+
+
 class QueueConsumerBase:
     """Redis List-backed queue consumer.
 
@@ -102,8 +136,13 @@ class QueueConsumerBase:
         stage = _queue_stage_name(queue_name)
         if stage is not None:
             validate_queue_item(stage, item)
-        serialised = json.dumps(item)
-        await self._redis.rpush(queue_name, serialised)
+        item = _canonical_queue_item(stage, item)
+        serialised = json.dumps(item, sort_keys=True)
+        async with self._redis.pipeline(transaction=True) as pipe:
+            for variant in _legacy_queue_item_variants(stage, item):
+                pipe.lrem(queue_name, 0, json.dumps(variant, sort_keys=True))
+            pipe.rpush(queue_name, serialised)
+            await pipe.execute()
         logger.debug("enqueued item to %s: %s", queue_name, item.get("item_id", "<unknown>"))
 
     async def ack(self, item: dict) -> None:  # noqa: ARG002

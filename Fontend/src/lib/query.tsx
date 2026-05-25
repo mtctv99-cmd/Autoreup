@@ -96,12 +96,9 @@ function createQueryStore(): QueryStore {
 }
 
 export const QueryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const storeRef = useRef<QueryStore | null>(null);
-  if (!storeRef.current) {
-    storeRef.current = createQueryStore();
-  }
+  const [store] = useState(createQueryStore);
 
-  return <QueryContext.Provider value={storeRef.current}>{children}</QueryContext.Provider>;
+  return <QueryContext.Provider value={store}>{children}</QueryContext.Provider>;
 };
 
 function useQueryStore(): QueryStore {
@@ -139,6 +136,7 @@ function toState<T>(entry?: CacheEntry, initialData?: T): QueryState<T> {
   };
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useQuery<T>(
   key: QueryKey,
   queryFn: () => Promise<T>,
@@ -151,7 +149,10 @@ export function useQuery<T>(
   );
 
   const queryFnRef = useRef(queryFn);
-  queryFnRef.current = queryFn;
+
+  useEffect(() => {
+    queryFnRef.current = queryFn;
+  }, [queryFn]);
 
   const inFlightRef = useRef<Promise<T | undefined> | null>(null);
 
@@ -233,6 +234,7 @@ export function useQuery<T>(
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useInvalidateQuery(): (key?: QueryKey) => void {
   const store = useQueryStore();
   return useCallback(

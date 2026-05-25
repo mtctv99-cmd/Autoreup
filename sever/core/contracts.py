@@ -23,20 +23,18 @@ JOB_STAGE_FIELDS = (
     "metadata_state",
     "download_state",
     "audio_chunk_state",
-    "merge_state",
+    "final_concat_state",
     "publish_state",
 )
 
 CHUNK_STAGE_FIELDS = (
     "stt_state",
     "translate_state",
-    "video_clip_state",
+    "overlay_chunk_state",
 )
 
 SEGMENT_STAGE_FIELDS = (
     "tts_state",
-    "qc_state",
-    "segment_render_state",
 )
 
 JOB_STAGES = tuple(field.removesuffix("_state") for field in JOB_STAGE_FIELDS)
@@ -66,20 +64,12 @@ QUEUE_ITEM_SCHEMAS = {
     "audio_chunk": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "stt": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id")),
     "translate": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id")),
-    "video_clip": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id")),
     "tts": QueueItemSchema(
         QueueItemScope.SEGMENT,
         ("job_id", "chunk_index", "segment_index", "item_id"),
     ),
-    "qc": QueueItemSchema(
-        QueueItemScope.SEGMENT,
-        ("job_id", "chunk_index", "segment_index", "item_id"),
-    ),
-    "segment_render": QueueItemSchema(
-        QueueItemScope.SEGMENT,
-        ("job_id", "chunk_index", "segment_index", "item_id"),
-    ),
-    "merge": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
+    "overlay_chunk": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id")),
+    "final_concat": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "publish": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
 }
 

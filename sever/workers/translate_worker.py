@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from sever.adapters_translate import TranslateAdapter
+from sever.config.runtime_settings import get_render_profile
 from sever.core.enums import StageState
+from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,13 @@ class TranslateWorker(StageWorkerBase):
     def __init__(self, *args, adapter: TranslateAdapter | None = None, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._adapter = adapter or TranslateAdapter()
+
+    async def _workflow_mode(self, job_id: str) -> str:
+        job_data = await self._blackboard.get_job_fields(job_id)
+        render_profile_id = str(job_data.get("render_profile_id") or "0")
+        render_profile = await get_render_profile(render_profile_id)
+        workflow = render_profile.get("workflow", {}) if isinstance(render_profile.get("workflow"), dict) else {}
+        return str(workflow.get("mode") or "tts_dubbed")
 
     async def load_input(self, item: dict) -> TranslateInput:
         job_id = item["job_id"]
@@ -68,18 +77,72 @@ class TranslateWorker(StageWorkerBase):
 
     async def validate_preconditions(self, stage_input: TranslateInput) -> None:
         if not stage_input.segments:
-            logger.warning("translate_worker: no segments to translate for job %s chunk %d", 
-                           stage_input.job_id, stage_input.chunk_index)
+            logger.info(
+                "translate_worker: no segments to translate for job %s "
+                "chunk %d (speechless chunk)",
+                stage_input.job_id,
+                stage_input.chunk_index,
+            )
 
     async def execute_stage(self, stage_input: TranslateInput) -> TranslateOutput:
-        service = await self._adapter.get_service()
-        batch = self._adapter.build_batch(
+        self._domino_done = False
+        if not stage_input.segments:
+            logger.info("translate_worker: skip batch translation because segments list is empty")
+            return TranslateOutput(
+                job_id=stage_input.job_id,
+                chunk_index=stage_input.chunk_index,
+                translated_segments=[]
+            )
+
+        workflow_mode = await self._workflow_mode(stage_input.job_id)
+        service = await self._adapter.get_translator()
+        batch = self._adapter.to_translation_batch(
             segments=stage_input.segments,
             history=stage_input.history,
             context=stage_input.context
         )
+
+        # Domino effect: persist and emit segments as they are translated
+        async def on_partial(translated_segments: List[Any]):
+            self._domino_done = True
+            for segment in translated_segments:
+                # Check if this segment was already emitted (e.g. after retry)
+                existing = await self._blackboard.get_segment_fields(
+                    stage_input.job_id, stage_input.chunk_index, segment.index,
+                )
+                already_emitted = bool(existing.get("tts_state"))
+
+                # Persist segment fields individually (idempotent)
+                await self._blackboard.set_segment_fields(
+                    stage_input.job_id,
+                    stage_input.chunk_index,
+                    segment.index,
+                    {
+                        "text": str(segment.text),
+                        "translated": str(segment.translated),
+                        "start": str(segment.start),
+                        "end": str(segment.end),
+                        "tier": str(segment.tier_used or ""),
+                        "tts_state": StageState.PENDING.value,
+                    },
+                )
+
+                if already_emitted:
+                    continue
+
+                if workflow_mode == "subtitle_only":
+                    continue
+                item = {
+                    "job_id": stage_input.job_id,
+                    "chunk_index": stage_input.chunk_index,
+                    "segment_index": segment.index,
+                    "item_id": f"{stage_input.job_id}:chunk:{stage_input.chunk_index}:segment:{segment.index}",
+                }
+                await self._queue_consumer.enqueue("queue:tts", item)
+                logger.info("translate_worker: domino emit segment %d:%d",
+                            stage_input.chunk_index, segment.index)
         
-        result = await service.translate_batch(batch)
+        result = await service.translate_batch(batch, on_partial_success=on_partial)
         if not result.success:
             raise RuntimeError(result.error or "translation_failed")
 
@@ -102,6 +165,7 @@ class TranslateWorker(StageWorkerBase):
         )
 
     async def persist_done(self, output: TranslateOutput) -> None:
+        # Final persistence for the chunk-level summary
         segments_json = json.dumps(output.translated_segments, ensure_ascii=False)
         await self._blackboard.set_chunk_fields(
             output.job_id,
@@ -111,38 +175,89 @@ class TranslateWorker(StageWorkerBase):
                 "translated_segments_count": str(len(output.translated_segments)),
             },
         )
+        
+        # Backward compatibility / Fallback: Persist segments if Domino was skipped (e.g. mock service in tests)
+        if not getattr(self, "_domino_done", False):
+            for index, segment in enumerate(output.translated_segments):
+                segment_index = int(segment.get("index", index))
+                await self._blackboard.set_segment_fields(
+                    output.job_id,
+                    output.chunk_index,
+                    segment_index,
+                    {
+                        "text": str(segment.get("text", "")),
+                        "translated": str(segment.get("translated", "")),
+                        "start": str(segment.get("start", 0.0)),
+                        "end": str(segment.get("end", 0.0)),
+                        "tier": str(segment.get("tier") or ""),
+                        "tts_state": StageState.PENDING.value,
+                    },
+                )
 
-        for index, segment in enumerate(output.translated_segments):
-            segment_index = int(segment.get("index", index))
-            await self._blackboard.set_segment_fields(
-                output.job_id,
-                output.chunk_index,
-                segment_index,
-                {
-                    "text": str(segment.get("text", "")),
-                    "translated": str(segment.get("translated", "")),
-                    "start": str(segment.get("start", 0.0)),
-                    "end": str(segment.get("end", 0.0)),
-                    "tier": str(segment.get("tier") or ""),
-                    "tts_state": StageState.PENDING.value,
-                    "qc_state": StageState.PENDING.value,
-                    "segment_render_state": StageState.PENDING.value,
-                },
-            )
-
-        logger.info("translate_worker: job %s chunk %d translation saved",
+        logger.info("translate_worker: job %s chunk %d translation finished",
                     output.job_id, output.chunk_index)
+
+    async def handle_controlled_error(self, item: dict, error: Exception) -> None:
+        job_id = item.get("job_id", "unknown")
+        chunk_index = int(item["chunk_index"])
+        
+        # 1. Get current retry count
+        chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
+        retry_count = int(chunk_data.get("retry_count", 0))
+
+        # 2. If retries exceeded, fallback to original segments
+        if retry_count >= 5:
+            logger.warning("translate_worker: retry limit (5) exceeded for job %s chunk %d. Falling back to source text.", job_id, chunk_index)
+            
+            # Use source segments as translated ones
+            segments_json = chunk_data.get("segments", "[]")
+            segments = json.loads(segments_json)
+            fallback_segments = []
+            for i, seg in enumerate(segments):
+                fallback_segments.append({
+                    "index": i,
+                    "text": seg.get("text", ""),
+                    "translated": seg.get("text", ""), # Fallback: translated = source text
+                    "start": seg.get("start", 0.0),
+                    "end": seg.get("end", 0.0),
+                    "tier": "fallback"
+                })
+            
+            output = TranslateOutput(
+                job_id=job_id,
+                chunk_index=chunk_index,
+                translated_segments=fallback_segments
+            )
+            await self.persist_done(output)
+            await self._mark_stage_done(item)
+            await self.emit_next(output)
+            
+            # Release inflight and heartbeat
+            item_id = item.get("item_id", "unknown")
+            await self._inflight.release(self.stage, item_id)
+            await self._heartbeat.mark_idle(processed=True)
+            return
+
+        # 3. Otherwise use base retry logic
+        await super().handle_controlled_error(item, error)
 
     async def persist_failed(self, error: Exception) -> None:
         pass
 
     async def emit_next(self, output: TranslateOutput) -> None:
-        # TTS is a SEGMENT stage, so we must push each segment individually
+        if getattr(self, "_domino_done", False):
+            return
+        workflow_mode = await self._workflow_mode(output.job_id)
+
+        # Fallback for when Domino was skipped (e.g. tests)
         for i, seg in enumerate(output.translated_segments):
+            segment_index = int(seg.get("index", i)) if isinstance(seg, dict) else i
+            if workflow_mode == "subtitle_only":
+                continue
             item = {
                 "job_id": output.job_id,
                 "chunk_index": output.chunk_index,
-                "segment_index": i,
-                "item_id": f"{output.job_id}:chunk:{output.chunk_index}:segment:{i}",
+                "segment_index": segment_index,
+                "item_id": f"{output.job_id}:chunk:{output.chunk_index}:segment:{segment_index}",
             }
             await self._queue_consumer.enqueue("queue:tts", item)

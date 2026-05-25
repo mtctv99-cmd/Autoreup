@@ -12,14 +12,16 @@ from sever.data.db import BilibiliAccountDB
 
 logger = logging.getLogger(__name__)
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
 class BilibiliService:
     """Service for managing Bilibili accounts, profiles and cookies.
     
     Consolidates logic for account pool rotation and cookie formatting.
     """
 
-    def __init__(self, cookie_dir: str = "data/cookies/bilibili"):
-        self.cookie_dir = Path(cookie_dir)
+    def __init__(self, cookie_dir: str | None = None):
+        self.cookie_dir = Path(cookie_dir) if cookie_dir else (_PROJECT_ROOT / "data" / "cookies" / "bilibili")
         self.cookie_dir.mkdir(parents=True, exist_ok=True)
 
     async def get_account_for_task(self, min_tier: str = "guest") -> Optional[Dict[str, Any]]:

@@ -80,7 +80,6 @@ type FacebookPageScanResponse = {
 type IdentityEditorTab = 'general' | 'schedule' | 'publishing' | 'health';
 
 const weekdayOptions = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const defaultScheduleTimes = ['10:00', '18:00'];
 
 const initialBrowserForm: BrowserProfilePayload = {
   platform: 'youtube',
@@ -92,12 +91,12 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function ensureSchedule(schedule?: ScheduleSettings | null): ScheduleSettings {
+function updateSchedule(schedule: ScheduleSettings | null | undefined, patch: Partial<ScheduleSettings>): ScheduleSettings {
   return {
-    mode: schedule?.mode || 'daily',
-    times: schedule?.times?.length ? schedule.times : defaultScheduleTimes,
-    days: schedule?.days?.length ? schedule.days : weekdayOptions,
-    max_per_day: schedule?.max_per_day || 2,
+    mode: patch.mode ?? schedule?.mode ?? 'weekly',
+    times: patch.times ?? schedule?.times ?? [],
+    days: patch.days ?? schedule?.days ?? [],
+    max_per_day: patch.max_per_day ?? schedule?.max_per_day ?? 1,
   };
 }
 
@@ -114,7 +113,6 @@ export const BrowserIdentityListPage: React.FC<{
 }> = ({ onSelectProfile }) => {
   const navigate = useNavigate();
   const [uploadProfiles, setUploadProfiles] = useState<BrowserProfile[]>([]);
-  const [systemProfiles, setSystemProfiles] = useState<BrowserProfile[]>([]);
   const [browserForm, setBrowserForm] = useState<BrowserProfilePayload>(initialBrowserForm);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -128,7 +126,6 @@ export const BrowserIdentityListPage: React.FC<{
     try {
       const browserData = await fetchBrowserProfiles();
       setUploadProfiles(browserData.upload_profiles);
-      setSystemProfiles(browserData.system_profiles);
     } catch (fetchError) {
       setError(fetchError instanceof Error ? fetchError.message : 'Failed to load browser identities');
     } finally {
@@ -148,37 +145,29 @@ export const BrowserIdentityListPage: React.FC<{
     return () => window.removeEventListener('browser-identities:refresh', handleRefresh);
   }, []);
 
-  const allProfiles = useMemo(
-    () => [...uploadProfiles, ...systemProfiles],
-    [uploadProfiles, systemProfiles]
-  );
-
   const identityStats = useMemo(
     () => ({
-      total: allProfiles.length,
-      upload: uploadProfiles.length,
-      system: systemProfiles.length,
-      healthy: allProfiles.filter((profile) => profile.cookies_valid || profile.health === 'healthy').length,
+      total: uploadProfiles.length,
+      healthy: uploadProfiles.filter((profile) => profile.cookies_valid || profile.health === 'healthy').length,
     }),
-    [allProfiles, systemProfiles, uploadProfiles]
+    [uploadProfiles]
   );
 
-  const facebookLoginProfiles = uploadProfiles.filter(
-    (profile) => profile.platform === 'facebook' && profile.facebook_role === 'login'
-  );
-  const facebookPageProfiles = uploadProfiles.filter(
-    (profile) => profile.platform === 'facebook' && profile.facebook_role === 'page'
-  );
-  const otherUploadProfiles = uploadProfiles.filter(
-    (profile) => !(profile.platform === 'facebook' && (profile.facebook_role === 'login' || profile.facebook_role === 'page'))
-  );
+  const platformGroups = useMemo(() => {
+    const labels: Record<string, string> = {
+      youtube: 'YouTube',
+      tiktok: 'TikTok',
+      facebook: 'Facebook',
+      bilibili: 'Bilibili',
+    };
 
-  const profileGroups: Array<{ key: string; title: string; subtitle?: string; profiles: BrowserProfile[]; type: 'upload' | 'system' }> = [
-    { key: 'facebook-accounts', title: 'Facebook Accounts', subtitle: 'Login identity, not an upload target', profiles: facebookLoginProfiles, type: 'upload' },
-    { key: 'facebook-pages', title: 'Facebook Pages', subtitle: 'Upload targets', profiles: facebookPageProfiles, type: 'upload' },
-    { key: 'upload', title: 'Upload Profiles', profiles: otherUploadProfiles, type: 'upload' },
-    { key: 'system', title: 'System Profiles', profiles: systemProfiles, type: 'system' },
-  ];
+    return Object.entries(labels).map(([platform, title]) => ({
+      platform,
+      title,
+      subtitle: platform === 'facebook' ? 'Accounts đăng nhập và Page upload targets' : undefined,
+      profiles: uploadProfiles.filter((profile) => profile.platform === platform),
+    }));
+  }, [uploadProfiles]);
 
   const createBrowserProfile = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -254,44 +243,26 @@ export const BrowserIdentityListPage: React.FC<{
           </div>
 
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="browser-profile-platform" className="mb-1.5 block text-[13px] font-medium text-slate-700">Platform</label>
-              <select
-                id="browser-profile-platform"
-                value={browserForm.platform}
-                onChange={(event) =>
-                  setBrowserForm((current) => ({
-                    ...current,
-                    platform: event.target.value,
-                    page_target: event.target.value === 'facebook' ? current.page_target : '',
-                  }))
-                }
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
-              >
-                <option value="youtube">YouTube</option>
-                <option value="tiktok">TikTok</option>
-                <option value="facebook">Facebook</option>
-                <option value="bilibili">Bilibili</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="browser-profile-type" className="mb-1.5 block text-[13px] font-medium text-slate-700">Type</label>
-              <select
-                id="browser-profile-type"
-                value={browserForm.type}
-                onChange={(event) =>
-                  setBrowserForm((current) => ({
-                    ...current,
-                    type: event.target.value as BrowserProfilePayload['type'],
-                  }))
-                }
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
-              >
-                <option value="upload">Upload</option>
-                <option value="system">System</option>
-              </select>
-            </div>
+          <div>
+            <label htmlFor="browser-profile-platform" className="mb-1.5 block text-[13px] font-medium text-slate-700">Platform</label>
+            <select
+              id="browser-profile-platform"
+              value={browserForm.platform}
+              onChange={(event) =>
+                setBrowserForm((current) => ({
+                  ...current,
+                  platform: event.target.value,
+                  type: 'upload',
+                  page_target: event.target.value === 'facebook' ? current.page_target : '',
+                }))
+              }
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+            >
+              <option value="youtube">YouTube</option>
+              <option value="tiktok">TikTok</option>
+              <option value="facebook">Facebook</option>
+              <option value="bilibili">Bilibili</option>
+            </select>
           </div>
 
           {browserForm.platform === 'facebook' ? (
@@ -323,8 +294,7 @@ export const BrowserIdentityListPage: React.FC<{
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {[
               ['Total', identityStats.total],
-              ['Upload', identityStats.upload],
-              ['System', identityStats.system],
+              ['Platforms', platformGroups.filter((group) => group.profiles.length > 0).length],
               ['Healthy', identityStats.healthy],
             ].map(([label, value]) => (
               <div key={label} className="card px-4 py-3">
@@ -336,8 +306,8 @@ export const BrowserIdentityListPage: React.FC<{
 
           <BilibiliLoginCard />
 
-          {profileGroups.map(({ key, title, subtitle, profiles, type }) => (
-            <div key={key} className="card p-0">
+          {platformGroups.map(({ platform, title, subtitle, profiles }) => (
+            <div key={platform} className="card p-0">
               <div className="border-b border-slate-100 px-4 py-3">
                 <div className="flex items-center justify-between">
                   <div>
@@ -355,6 +325,8 @@ export const BrowserIdentityListPage: React.FC<{
                   <LoaderCircle size={18} className="mr-2 animate-spin" />
                   Loading identities...
                 </div>
+              ) : profiles.length === 0 ? (
+                <div className="px-6 py-8 text-sm text-slate-500">Chưa có profile upload cho platform này.</div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 xl:grid-cols-3">
                   {profiles.map((profile) => (
@@ -372,23 +344,16 @@ export const BrowserIdentityListPage: React.FC<{
                         <div>
                           <p className="text-sm font-semibold text-slate-900">{profile.name || profile.id}</p>
                           <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-slate-500">
-                            {profile.platform} • {profile.facebook_role === 'login' ? 'login' : profile.facebook_role === 'page' ? 'page upload' : type}
+                            {profile.platform} • {profile.facebook_role === 'login' ? 'login' : profile.facebook_role === 'page' ? 'page upload' : 'upload'}
                           </p>
                         </div>
-                        {type === 'upload' ? (
-                          <span
-                            className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${statusClassName(
-                              profile.health
-                            )}`}
-                          >
-                            {profile.health || 'unknown'}
-                          </span>
-                        ) : (
-                          <CheckCircle2
-                            size={16}
-                            className={profile.cookies_valid ? 'text-emerald-500' : 'text-slate-300'}
-                          />
-                        )}
+                        <span
+                          className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${statusClassName(
+                            profile.health
+                          )}`}
+                        >
+                          {profile.health || 'unknown'}
+                        </span>
                       </div>
 
                       <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
@@ -474,10 +439,7 @@ export const BrowserIdentityEditorPage: React.FC<{
       return;
     }
 
-    setEditingProfile({
-      ...clone(selectedProfile),
-      schedule: ensureSchedule(selectedProfile.schedule),
-    });
+    setEditingProfile(clone(selectedProfile));
   }, [selectedProfile]);
 
   const saveBrowserProfile = async () => {
@@ -496,7 +458,7 @@ export const BrowserIdentityEditorPage: React.FC<{
           name: editingProfile.name,
           channel_name: editingProfile.channel_name || null,
           page_target: editingProfile.page_target || null,
-          schedule: ensureSchedule(editingProfile.schedule),
+          schedule: editingProfile.schedule || null,
         },
       });
       setMessage('Browser identity updated successfully.');
@@ -536,13 +498,15 @@ export const BrowserIdentityEditorPage: React.FC<{
   const checkBrowserHealth = async (currentProfileId: string) => {
     try {
       const result = await apiRequest<{
-        health: string;
-        has_cookies: boolean;
-        cookies_valid: boolean;
-      }>(`/api/profiles/browser/${currentProfileId}/health`);
+        status: string;
+        logged_in: boolean;
+        page_ready: boolean;
+        page_target_configured: boolean;
+        message: string;
+      }>(`/api/profiles/browser/${currentProfileId}/facebook-readiness`, { method: 'POST' });
       setMessage(
-        `Health: ${result.health} | cookies: ${
-          result.cookies_valid ? 'valid' : result.has_cookies ? 'present' : 'missing'
+        `Status: ${result.status} | logged in: ${result.logged_in ? 'yes' : 'no'} | page target: ${
+          result.page_target_configured ? 'configured' : 'missing'
         }`
       );
       await loadProfiles();
@@ -813,8 +777,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                           current
                             ? {
                                 ...current,
-                                schedule: ensureSchedule({
-                                  ...ensureSchedule(current.schedule),
+                                schedule: updateSchedule(current.schedule, {
                                   mode: event.target.value as ScheduleSettings['mode'],
                                 }),
                               }
@@ -839,9 +802,8 @@ export const BrowserIdentityEditorPage: React.FC<{
                           current
                             ? {
                                 ...current,
-                                schedule: ensureSchedule({
-                                  ...ensureSchedule(current.schedule),
-                                  max_per_day: Number(event.target.value) || 2,
+                                schedule: updateSchedule(current.schedule, {
+                                  max_per_day: Number(event.target.value) || 1,
                                 }),
                               }
                             : current
@@ -855,7 +817,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                 <div>
                   <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Times</label>
                   <div className="space-y-2">
-                    {(editingProfile.schedule?.times?.length ? editingProfile.schedule.times : defaultScheduleTimes).map(
+                    {(editingProfile.schedule?.times || []).map(
                       (t, idx) => (
                         <div key={idx} className="flex items-center gap-2">
                           <input
@@ -866,14 +828,11 @@ export const BrowserIdentityEditorPage: React.FC<{
                               if (!val) return;
                               setEditingProfile((current) => {
                                 if (!current) return current;
-                                const times = [...(current.schedule?.times?.length ? current.schedule.times : defaultScheduleTimes)];
+                                const times = [...(current.schedule?.times || [])];
                                 times[idx] = val;
                                 return {
                                   ...current,
-                                  schedule: ensureSchedule({
-                                    ...ensureSchedule(current.schedule),
-                                    times,
-                                  }),
+                                  schedule: updateSchedule(current.schedule, { times }),
                                 };
                               });
                             }}
@@ -887,10 +846,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                                 const times = (current.schedule?.times || []).filter((_, i) => i !== idx);
                                 return {
                                   ...current,
-                                  schedule: ensureSchedule({
-                                    ...ensureSchedule(current.schedule),
-                                    times: times.length ? times : defaultScheduleTimes,
-                                  }),
+                                  schedule: updateSchedule(current.schedule, { times }),
                                 };
                               })
                             }
@@ -906,13 +862,10 @@ export const BrowserIdentityEditorPage: React.FC<{
                       onClick={() =>
                         setEditingProfile((current) => {
                           if (!current) return current;
-                          const times = [...(current.schedule?.times?.length ? current.schedule.times : defaultScheduleTimes), '12:00'];
+                          const times = [...(current.schedule?.times || []), '12:00'];
                           return {
                             ...current,
-                            schedule: ensureSchedule({
-                              ...ensureSchedule(current.schedule),
-                              times,
-                            }),
+                            schedule: updateSchedule(current.schedule, { times }),
                           };
                         })
                       }
@@ -945,10 +898,7 @@ export const BrowserIdentityEditorPage: React.FC<{
 
                               return {
                                 ...current,
-                                schedule: ensureSchedule({
-                                  ...ensureSchedule(current.schedule),
-                                  days: nextDays,
-                                }),
+                                schedule: updateSchedule(current.schedule, { days: nextDays }),
                               };
                             })
                           }

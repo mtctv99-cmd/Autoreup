@@ -9,7 +9,7 @@ import json
 import logging
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Generator, Sequence
 
@@ -21,10 +21,11 @@ _DB_PATH = _PROJECT_ROOT / "data" / "sever.db"
 DEFAULT_TTS_VOICES = (
     ("vi-VN-NamMinhNeural", "Edge - Giọng nam Việt Nam", "vi-VN", "male", "edge"),
     ("vi-VN-HoaiMyNeural", "Edge - Giọng nữ Việt Nam", "vi-VN", "female", "edge"),
-    ("BV074_streaming", "TikTok - Giọng nam Việt Nam", "vi-VN", "male", "tiktok"),
-    ("BV075_streaming", "TikTok - Giọng nữ Việt Nam", "vi-VN", "female", "tiktok"),
+    ("BV074_streaming", "TikTok - Giọng nữ Việt Nam", "vi-VN", "female", "tiktok"),
+    ("BV075_streaming", "TikTok - Giọng nam Việt Nam", "vi-VN", "male", "tiktok"),
     ("gtts:vi", "gTTS - Giọng Việt mặc định", "vi", None, "gtts"),
     ("gtts:en", "gTTS - Giọng Anh mặc định", "en", None, "gtts"),
+    ("ngoc_huyen", "Ngọc Huyền", "vi-VN", "female", "f5"),
 )
 
 _INIT_SQL = """
@@ -178,7 +179,7 @@ def get_db() -> Generator[sqlite3.Connection, None, None]:
 
 
 def now_iso() -> str:
-    return datetime.utcnow().isoformat()
+    return datetime.now(timezone.utc).isoformat()
 
 
 def json_dumps(value: Any) -> str:
@@ -205,6 +206,27 @@ class SettingsDB:
             if row is None:
                 return None
             return json_loads(row["value"])
+
+    @staticmethod
+    def hydrated_shared_tier_configs() -> list[dict[str, Any]]:
+        configs = SettingsDB.get("shared_tier_configs") or []
+        hydrated: list[dict[str, Any]] = []
+        for raw_config in configs:
+            if not isinstance(raw_config, dict):
+                continue
+            config = dict(raw_config)
+            provider_id = config.get("provider_id")
+            if provider_id is not None:
+                try:
+                    provider = ProvidersDB.get(int(provider_id))
+                except (TypeError, ValueError):
+                    provider = None
+                if provider is not None:
+                    config["provider_name"] = provider.get("name")
+                    config["base_url"] = provider.get("base_url") or ""
+                    config["api_key"] = provider.get("api_key") or ""
+            hydrated.append(config)
+        return hydrated
 
     @staticmethod
     def get_all() -> dict:
@@ -676,6 +698,15 @@ class TikTokAccountDB:
             conn.execute(
                 "UPDATE tiktok_accounts SET status = ?, updated_at = ? WHERE id = ?",
                 (status, now_iso(), account_id),
+            )
+            conn.commit()
+
+    @staticmethod
+    def update_data(account_id: int, data: dict) -> None:
+        with get_db() as conn:
+            conn.execute(
+                "UPDATE tiktok_accounts SET data = ?, updated_at = ? WHERE id = ?",
+                (json_dumps(data), now_iso(), account_id),
             )
             conn.commit()
 

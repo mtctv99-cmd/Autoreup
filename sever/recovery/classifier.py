@@ -1,0 +1,462 @@
+"""Recovery Classifier — pure decision logic for recovery/startup resume.
+
+Produces a :class:`ClassifierDecision` for a given :class:`ClassifierInput`
+without performing any Redis mutation.  Execution functions consume the
+decision and perform the necessary writes.
+
+Design rule:
+    Recovery coordinates exceptional flow. Workers own business truth.
+    The classifier must NEVER recommend setting a business stage to ``done``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Optional
+
+from sever.core.contracts import QUEUE_ITEM_SCHEMAS, QueueItemScope
+from sever.core.enums import TERMINAL_JOB_STATUSES, StageState
+
+
+_SCOPE_RANK: dict[QueueItemScope, int] = {
+    QueueItemScope.JOB: 0,
+    QueueItemScope.CHUNK: 1,
+    QueueItemScope.SEGMENT: 2,
+}
+
+
+class ClassifierDecisionType(str, Enum):
+    """Decision produced by the recovery classifier."""
+
+    SKIP = "skip"
+    REQUEUE_SAME_STAGE = "requeue_same_stage"
+    ROLLBACK_TO_STAGE = "rollback_to_stage"
+    DEFER_WAITING_PREREQUISITE = "defer_waiting_prerequisite"
+    TERMINAL_FAILURE = "terminal_failure"
+    CLEANUP_STALE_QUEUE_STATE = "cleanup_stale_queue_state"
+
+
+@dataclass
+class ClassifierInput:
+    """All signals the classifier needs to produce a decision.
+
+    Attributes:
+        job_id: Unique job identifier.
+        item_id: Composite item identifier (e.g. ``"job:abc:chunk:0:segment:1"``).
+        stage: Current pipeline stage the item is stuck at.
+        scope: ``"job"``, ``"chunk"``, or ``"segment"``.
+        job_status: Raw job status string (e.g. ``"running"``, ``"pending"``).
+        stage_state: Raw stage state for *stage* (e.g. ``"pending"``, ``"failed"``).
+        queue_state: Raw queue_state field value (``"queued"`` / ``"none"``).
+        queue_contains_item: Whether the real Redis queue actually contains this item.
+        inflight_valid: Whether a non-expired inflight key exists.
+        readiness_ready: Whether the stage's prerequisites are satisfied.
+        retry_count: Current retry counter for the owning scope.
+        recovery_terminal: Whether ``recovery_terminal=true`` is set.
+        recovery_deferred: Whether ``recovery_deferred=true`` is set.
+        recovery_deferred_stage: The deferred stage name (if deferred).
+        chunk_index: Zero-based chunk index, or ``None`` for job-level.
+        segment_index: Zero-based segment index, or ``None``.
+        error_code: Exception class name, if any.
+        error_message: Exception message, if any.
+    """
+
+    job_id: str
+    item_id: str
+    stage: str
+    scope: str  # "job" | "chunk" | "segment"
+    job_status: str
+    stage_state: Optional[str] = None
+    queue_state: str = "none"
+    queue_contains_item: bool = False
+    inflight_valid: bool = False
+    readiness_ready: bool = False
+    readiness_missing: tuple[str, ...] = field(default_factory=tuple)
+    readiness_reason: str = ""
+    retry_count: int = 0
+    recovery_terminal: bool = False
+    recovery_deferred: bool = False
+    recovery_deferred_stage: Optional[str] = None
+    chunk_index: Optional[int] = None
+    segment_index: Optional[int] = None
+    error_code: Optional[str] = None
+    error_message: Optional[str] = None
+    # ── Job-level escalation counter (persists across chunk/segment rollbacks) ──
+    job_retry_count: int = 0
+    blocked_by_terminal_dependency: bool = False
+    terminal_dependency: Optional[str] = None
+
+
+@dataclass
+class ClassifierDecision:
+    """A pure decision produced by the classifier — no Redis mutation yet.
+
+    Attributes:
+        decision_type: The classification result.
+        stage: The target stage for the decision (may differ from input stage
+            on rollback).
+        reason: Human-readable explanation.
+        rollback_target: When decision is ROLLBACK_TO_STAGE, the upstream
+            stage to roll back to.
+    """
+
+    decision_type: ClassifierDecisionType
+    stage: str
+    reason: str
+    rollback_target: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Retry-budget constants (stage-specific, per the spec)
+# ---------------------------------------------------------------------------
+
+RETRY_BUDGETS: dict[str, int] = {
+    "download": 3,
+    "audio_chunk": 2,
+    "stt": 3,
+    "translate": 3,
+    "tts": 2,
+    "overlay_chunk": 3,
+    "final_concat": 3,
+    "publish": 999,
+    "job_init": 3,
+    "metadata": 3,
+}
+
+# Max times recovery can escalate (rollback) for a single job before
+# declaring terminal failure.  Prevents infinite rollback loops when
+# the root cause (e.g. corrupted source video) cannot be fixed by
+# re-running downstream stages.
+MAX_ESCALATION_COUNT = 5
+
+
+def get_stage_retry_budget(stage: str) -> int:
+    """Return the same-stage retry budget for *stage*."""
+    return RETRY_BUDGETS.get(stage, 3)
+
+
+# ---------------------------------------------------------------------------
+# Pipeline stage order (used for rollback target resolution)
+# ---------------------------------------------------------------------------
+
+PIPELINE_STAGES: list[str] = [
+    "job_init",
+    "metadata",
+    "download",
+    "audio_chunk",
+    "stt",
+    "translate",
+    "tts",
+    "overlay_chunk",
+    "final_concat",
+    "publish",
+]
+
+ROLLBACK_FLOOR = "audio_chunk"  # inclusive lower bound — cannot rollback past this
+
+
+def _rollback_target(stage: str) -> Optional[str]:
+    """Return the previous pipeline stage for *stage*, or None if at floor.
+
+    Scope hierarchy: JOB (widest) < CHUNK < SEGMENT (narrowest).
+    A candidate cannot target a narrower-scope stage because ``_target_candidate``
+    needs fields (e.g. ``segment_index``) the candidate does not possess.
+    We skip targets whose scope is narrower than *stage*'s scope.
+    """
+    if stage not in PIPELINE_STAGES:
+        return None
+    idx = PIPELINE_STAGES.index(stage)
+    floor_idx = PIPELINE_STAGES.index(ROLLBACK_FLOOR)
+    current_schema = QUEUE_ITEM_SCHEMAS.get(stage)
+    current_rank = _SCOPE_RANK.get(current_schema.scope) if current_schema else None
+    for target_idx in range(idx - 1, floor_idx - 1, -1):
+        target_stage = PIPELINE_STAGES[target_idx]
+        target_schema = QUEUE_ITEM_SCHEMAS.get(target_stage)
+        if target_schema is None or current_rank is None:
+            return target_stage
+        target_rank = _SCOPE_RANK.get(target_schema.scope, 0)
+        if target_rank <= current_rank:
+            return target_stage
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Classifier entry point
+# ---------------------------------------------------------------------------
+
+
+def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
+    """Determine the recovery action for a job/chunk/segment item.
+
+    Pure function — no I/O, no Redis access, no side effects.
+    Consumed by both ``RecoveryWorker`` and ``startup_resume``.
+
+    Args:
+        input: A :class:`ClassifierInput` populated by the caller.
+
+    Returns:
+        A :class:`ClassifierDecision` describing what to do.
+    """
+    # ── Recovery-terminal marker ──────────────────────────────────────
+    if input.recovery_terminal:
+        return ClassifierDecision(
+            ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
+            input.stage,
+            f"recovery_terminal=true for stage {input.stage} — removing stale queue item and skipping",
+        )
+
+    # ── Terminal job ──────────────────────────────────────────────────
+    if input.job_status in TERMINAL_JOB_STATUSES:
+        return ClassifierDecision(
+            ClassifierDecisionType.SKIP,
+            input.stage,
+            f"job status {input.job_status!r} is terminal — skipping",
+        )
+
+    # ── Artifact reconciliation ────────────────────────────────────────
+    if input.error_code == "ArtifactMissing":
+        return ClassifierDecision(
+            ClassifierDecisionType.ROLLBACK_TO_STAGE,
+            input.stage,
+            input.error_message or f"stage {input.stage} marked done but required artifact is missing — redoing stage",
+            rollback_target=input.stage,
+        )
+
+    if input.error_code == "ArtifactPresentOnFailed":
+        return ClassifierDecision(
+            ClassifierDecisionType.REQUEUE_SAME_STAGE,
+            input.stage,
+            input.error_message or f"stage {input.stage} failed but output artifact exists — requeue for worker verification",
+        )
+
+    # ── Running with valid inflight ────────────────────────────────────
+    if input.stage_state == StageState.RUNNING.value and input.inflight_valid:
+        return ClassifierDecision(
+            ClassifierDecisionType.SKIP,
+            input.stage,
+            f"stage {input.stage} is running with valid inflight — skipping",
+        )
+
+    # ── Running without valid inflight (stale/interrupted) ─────────────
+    if input.stage_state == StageState.RUNNING.value and not input.inflight_valid:
+        return ClassifierDecision(
+            ClassifierDecisionType.REQUEUE_SAME_STAGE,
+            input.stage,
+            f"stage {input.stage} is running without valid inflight — requeue same stage",
+        )
+
+    # ── retry_scheduled with queue item present ────────────────────────
+    if input.stage_state == StageState.RETRY_SCHEDULED.value and input.queue_contains_item:
+        return ClassifierDecision(
+            ClassifierDecisionType.SKIP,
+            input.stage,
+            f"stage {input.stage} is retry_scheduled and item exists in queue — skipping",
+        )
+
+    # ── retry_scheduled but prerequisites missing ───────────────────────
+    if input.stage_state == StageState.RETRY_SCHEDULED.value and not input.readiness_ready:
+        upstream_target = _upstream_target_for_missing_prerequisite(input)
+        if upstream_target:
+            return ClassifierDecision(
+                ClassifierDecisionType.ROLLBACK_TO_STAGE,
+                upstream_target,
+                _missing_prerequisite_reason(input, upstream_target),
+                rollback_target=upstream_target,
+            )
+
+    # ── retry_scheduled with item missing from queue ───────────────────
+    if input.stage_state == StageState.RETRY_SCHEDULED.value and not input.queue_contains_item:
+        if input.readiness_ready:
+            return _classify_failed_ready(input)
+        return ClassifierDecision(
+            ClassifierDecisionType.REQUEUE_SAME_STAGE,
+            input.stage,
+            f"stage {input.stage} is retry_scheduled but item missing from queue — requeue",
+        )
+
+    # ── queue_state=queued and item exists in queue ────────────────────
+    if input.queue_state == "queued" and input.queue_contains_item:
+        return ClassifierDecision(
+            ClassifierDecisionType.SKIP,
+            input.stage,
+            f"queue_state=queued and item exists in queue:{input.stage} — skipping",
+        )
+
+    # ── queue_state=queued and item missing from queue ─────────────────
+    if input.queue_state == "queued" and not input.queue_contains_item:
+        return ClassifierDecision(
+            ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
+            input.stage,
+            f"queue_state=queued but item missing from queue:{input.stage} — cleaning up stale queue state",
+        )
+
+    # ── Downstream stage is blocked by an upstream terminal item ─────────
+    if input.blocked_by_terminal_dependency:
+        dependency = input.terminal_dependency or "unknown dependency"
+        return ClassifierDecision(
+            ClassifierDecisionType.TERMINAL_FAILURE,
+            input.stage,
+            f"stage {input.stage} blocked by terminal dependency {dependency} — terminal failure",
+        )
+
+    # ── Deferred item becoming ready ───────────────────────────────────
+    if input.recovery_deferred and input.readiness_ready:
+        return ClassifierDecision(
+            ClassifierDecisionType.REQUEUE_SAME_STAGE,
+            input.stage,
+            f"deferred item for stage {input.stage} now ready — requeue",
+        )
+
+    # ── Deferred item still not ready ──────────────────────────────────
+    if input.recovery_deferred and not input.readiness_ready:
+        return ClassifierDecision(
+            ClassifierDecisionType.DEFER_WAITING_PREREQUISITE,
+            input.stage,
+            f"deferred item for stage {input.stage} still not ready — defer",
+        )
+
+    # ── Failed and target ready ────────────────────────────────────────
+    if input.stage_state in {StageState.FAILED.value, StageState.RETRY_SCHEDULED.value} and input.readiness_ready:
+        return _classify_failed_ready(input)
+
+    # ── Failed and target not ready ─────────────────────────────────────
+    if input.stage_state == StageState.FAILED.value and not input.readiness_ready:
+        upstream_target = _upstream_target_for_missing_prerequisite(input)
+        if upstream_target:
+            return ClassifierDecision(
+                ClassifierDecisionType.ROLLBACK_TO_STAGE,
+                upstream_target,
+                _missing_prerequisite_reason(input, upstream_target),
+                rollback_target=upstream_target,
+            )
+        return ClassifierDecision(
+            ClassifierDecisionType.DEFER_WAITING_PREREQUISITE,
+            input.stage,
+            f"stage {input.stage} is failed but prerequisites not ready — defer",
+        )
+
+    # ── Pending + readiness ready + no queue item → queue-gap ──────────
+    if input.stage_state == StageState.PENDING.value and input.readiness_ready and not input.queue_contains_item:
+        return ClassifierDecision(
+            ClassifierDecisionType.REQUEUE_SAME_STAGE,
+            input.stage,
+            f"stage {input.stage} is pending and ready but missing from queue:{input.stage} — queue-gap requeue",
+        )
+
+    # ── Pending + missing prerequisites ────────────────────────────────
+    if input.stage_state == StageState.PENDING.value and not input.readiness_ready:
+        if input.recovery_deferred:
+            return ClassifierDecision(
+                ClassifierDecisionType.DEFER_WAITING_PREREQUISITE,
+                input.stage,
+                f"stage {input.stage} is pending with missing prerequisites and deferred marker — defer",
+            )
+        return ClassifierDecision(
+            ClassifierDecisionType.SKIP,
+            input.stage,
+            f"stage {input.stage} is pending with missing prerequisites — skip for now",
+        )
+
+    # Fallback: skip unknown / unclassified state
+    return ClassifierDecision(
+        ClassifierDecisionType.SKIP,
+        input.stage,
+        f"unclassified state for stage {input.stage} (stage_state={input.stage_state}) — skipping",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Failed-and-ready classification (retry budget + rollback logic)
+# ---------------------------------------------------------------------------
+
+
+def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
+    """Classify a failed item whose prerequisites are ready."""
+    budget = get_stage_retry_budget(input.stage)
+
+    if input.retry_count <= budget:
+        return ClassifierDecision(
+            ClassifierDecisionType.REQUEUE_SAME_STAGE,
+            input.stage,
+            f"stage {input.stage} is failed and ready (retry_count={input.retry_count}, budget={budget}) — redoing same stage",
+        )
+
+    # Exhausted retry budget — look for a rollback target or fail terminal
+    if input.job_retry_count > MAX_ESCALATION_COUNT:
+        return ClassifierDecision(
+            ClassifierDecisionType.TERMINAL_FAILURE,
+            input.stage,
+            f"job_retry_count={input.job_retry_count} exceeded escalation budget {MAX_ESCALATION_COUNT} — terminal failure",
+        )
+
+    rollback_target = _rollback_target(input.stage)
+    if rollback_target is not None:
+        return ClassifierDecision(
+            ClassifierDecisionType.ROLLBACK_TO_STAGE,
+            rollback_target,
+            f"stage {input.stage} exhausted retry budget ({input.retry_count}>={budget}) — rolling back to {rollback_target}",
+            rollback_target=rollback_target,
+        )
+
+    return ClassifierDecision(
+        ClassifierDecisionType.TERMINAL_FAILURE,
+        input.stage,
+        f"stage {input.stage} exhausted retry budget ({input.retry_count}>={budget}) with no rollback target — terminal failure",
+    )
+
+
+def _upstream_target_for_missing_prerequisite(input: ClassifierInput) -> Optional[str]:
+    """Map missing prerequisite signals to the worker stage that owns them."""
+    missing = set(input.readiness_missing)
+    message = input.error_message or ""
+
+    if input.stage == "audio_chunk":
+        if "audio_source" in missing:
+            return "download"
+        if "output_dir" in missing:
+            return "metadata"
+
+    if input.stage == "stt":
+        if "audio_segment_path" in missing or "Audio file not found" in message:
+            return "audio_chunk"
+
+    if input.stage == "translate":
+        if {"stt_state", "segments"} & missing:
+            return "stt"
+
+    if input.stage == "tts":
+        if {"translated", "translate_state"} & missing:
+            return "translate"
+        if "Empty translated text" in message or "No translated segment found" in message:
+            return "translate"
+        if "output_dir" in missing:
+            return "metadata"
+
+    if input.stage == "overlay_chunk":
+        if any(item.endswith(":video_chunk_path") for item in missing):
+            return "audio_chunk"
+        if any(item.endswith(":tts_state") or item.endswith(":audio_path") or item.endswith(":tts_duration_ms") for item in missing):
+            return "translate"
+        if any(item.endswith(":segments") for item in missing):
+            return "stt"
+
+    if input.stage == "final_concat":
+        if {"total_chunks"} & missing:
+            return "audio_chunk"
+        if any(item.endswith(":overlay_chunk_state") or item.endswith(":overlay_chunk_path") for item in missing):
+            return "overlay_chunk"
+
+    if input.stage == "publish":
+        if {"final_concat_state", "final_video_path"} & missing:
+            return "final_concat"
+
+    return None
+
+
+def _missing_prerequisite_reason(input: ClassifierInput, upstream_target: str) -> str:
+    missing = ", ".join(input.readiness_missing) or input.readiness_reason or "unknown prerequisite"
+    return (
+        f"stage {input.stage} is missing prerequisite ({missing}) "
+        f"owned by {upstream_target} — rolling back to {upstream_target}"
+    )

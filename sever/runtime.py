@@ -5,13 +5,20 @@ import asyncio
 import logging
 import math
 import os
+import signal
 from contextlib import suppress
 from numbers import Real
 
+import redis.asyncio as aioredis
 import uvicorn
 
 from sever.api.app import initialize_runtime, shutdown_runtime
-from sever.config.static import get_redis_url, get_runtime_log_level
+from sever.config.static import (
+    get_redis_url,
+    get_runtime_log_level,
+    get_worker_signal_handlers_raw,
+)
+from sever.control.factory import build_worker_runtime
 from sever.control.reconciler import WorkerControlReconciler
 
 logger = logging.getLogger(__name__)
@@ -51,7 +58,8 @@ async def reconcile_from_control_state(runtime_manager, redis) -> list[dict[str,
 
 async def run_supervisor(*, interval_seconds: float = 5.0, once: bool = False, redis_url: str | None = None) -> None:
     _validate_supervisor_interval(interval_seconds)
-    redis, _blackboard, runtime_manager = await initialize_runtime(redis_url=redis_url or get_redis_url())
+    resolved_url = redis_url or get_redis_url()
+    redis, _blackboard, runtime_manager = await initialize_runtime(redis_url=resolved_url)
     loop = SupervisorLoop(interval_seconds=interval_seconds)
     loop_task: asyncio.Task | None = None
     try:
@@ -75,41 +83,72 @@ async def run_supervisor(*, interval_seconds: float = 5.0, once: bool = False, r
         await redis.aclose()
 
 
+def build_api_server(*, host: str = "0.0.0.0", port: int = 8001) -> uvicorn.Server:
+    config = uvicorn.Config(
+        "sever.api.app:app",
+        host=host,
+        port=port,
+        reload=False,
+        access_log=False,
+        log_level="warning",
+    )
+    return uvicorn.Server(config)
+
+
 async def run_api(*, host: str = "0.0.0.0", port: int = 8001) -> None:
-    config = uvicorn.Config("sever.api.app:app", host=host, port=port, reload=False)
-    server = uvicorn.Server(config)
+    server = build_api_server(host=host, port=port)
     await server.serve()
 
 
 async def run_worker(worker_name: str, redis_url: str | None = None) -> None:
-    redis, _blackboard, runtime_manager = await initialize_runtime(
-        redis_url=redis_url or get_redis_url(),
-        startup_sanitize_enabled=False,
-        startup_resume_enabled=False,
-    )
-    logger.info("Starting single worker: %s", worker_name)
-    managed = await runtime_manager.start_worker(worker_name)
+    resolved_url = redis_url or get_redis_url()
+    redis = aioredis.from_url(resolved_url, decode_responses=False)
+    from sever.core.blackboard import BlackboardClient
+    blackboard = BlackboardClient(redis)
+    worker_runtime = build_worker_runtime(worker_name, redis)
+    logger.info("Starting single worker: %s (pid=%d)", worker_name, os.getpid())
     try:
-        await managed.task
+        await worker_runtime.start()
     except asyncio.CancelledError:
         pass
     finally:
-        await runtime_manager.shutdown()
+        await worker_runtime.stop()
         await redis.aclose()
 
 
 async def run_stack(*, host: str = "0.0.0.0", port: int = 8001, interval_seconds: float = 5.0) -> None:
     _validate_supervisor_interval(interval_seconds)
+    previous_worker_signal_setting = get_worker_signal_handlers_raw()
+    os.environ["SEVER_WORKER_INSTALL_SIGNAL_HANDLERS"] = "false"
+    server = build_api_server(host=host, port=port)
     supervisor_task = asyncio.create_task(
         run_supervisor(interval_seconds=interval_seconds),
         name="sv2-supervisor",
     )
+    loop = asyncio.get_running_loop()
+
+    def _request_shutdown() -> None:
+        logger.info("sever stack shutdown requested")
+        server.should_exit = True
+        supervisor_task.cancel()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with suppress(NotImplementedError, RuntimeError):
+            loop.add_signal_handler(sig, _request_shutdown)
+
     try:
-        await run_api(host=host, port=port)
+        await server.serve()
     finally:
         supervisor_task.cancel()
         with suppress(asyncio.CancelledError):
             await supervisor_task
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            with suppress(NotImplementedError, RuntimeError):
+                loop.remove_signal_handler(sig)
+        if previous_worker_signal_setting is None:
+            os.environ.pop("SEVER_WORKER_INSTALL_SIGNAL_HANDLERS", None)
+        else:
+            os.environ["SEVER_WORKER_INSTALL_SIGNAL_HANDLERS"] = previous_worker_signal_setting
 
 
 def main() -> None:
@@ -122,7 +161,11 @@ def main() -> None:
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
 
-    logging.basicConfig(level=get_runtime_log_level())
+    logging.basicConfig(
+        level=get_runtime_log_level(),
+        format="%(asctime)s %(levelname).1s %(name)s: %(message)s",
+        datefmt="%H:%M:%S",
+    )
 
     if args.mode == "api":
         asyncio.run(run_api(host=args.host, port=args.port))

@@ -38,6 +38,31 @@ class JobStatus(str, Enum):
     INTERRUPTED = "interrupted"
     """Server restarted while the job was running; startup_resume() will requeue it."""
 
+    # --- Upload lifecycle statuses (post-pipeline) ---
+    READY_FOR_UPLOAD = "ready_for_upload"
+    """Pipeline completed; job is waiting in the upload queue."""
+
+    UPLOADING = "uploading"
+    """A platform uploader is actively uploading this job's video."""
+
+    UPLOADED = "uploaded"
+    """Upload completed successfully. Terminal state."""
+
+    UPLOAD_FAILED = "upload_failed"
+    """Upload encountered an error. Terminal state."""
+
+
+# Single source of truth for terminal job statuses used across the codebase.
+TERMINAL_JOB_STATUSES = {
+    JobStatus.COMPLETED,
+    JobStatus.FAILED,
+    JobStatus.CANCELLED,
+    JobStatus.READY_FOR_UPLOAD,
+    JobStatus.UPLOADING,
+    JobStatus.UPLOADED,
+    JobStatus.UPLOAD_FAILED,
+}
+
 
 class StageState(str, Enum):
     """State of a single pipeline stage for a given job/chunk/segment.

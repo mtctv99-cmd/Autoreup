@@ -1,30 +1,759 @@
 from __future__ import annotations
 
+import asyncio
+import logging
+import os
+import sys
+import threading
 from dataclasses import dataclass
-from typing import Any, Dict, List
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from sever.config.static import get_models_dir, get_stt_device, get_tools_dir
+
+logger = logging.getLogger(__name__)
+
+_FUNASR_IMPORT_PATHS: tuple[Path, ...] = ()
+_TOOLS_PATHS: tuple[Path, ...] = ()
+_MODEL_IDS = {
+    "model": "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+    "vad_model": "iic/speech_fsmn_vad_zh-cn-16k-common-pytorch",
+    "punc_model": "iic/punc_ct-transformer_cn-en-common-vocab471067-large",
+}
+
 
 @dataclass(frozen=True)
 class STTResult:
     segments: List[Dict[str, Any]]
     num_segments: int
 
-class STTAdapter:
-    """Adapter for Speech-to-Text services."""
 
-    async def transcribe(self, audio_path: str, merge_segments: bool = False) -> STTResult:
-        from sever.services.stt_service import STTService
-        
-        # Get singleton instance (model loading happens here if first time)
-        service = STTService.get_instance()
-        
-        # Inference is blocking, but we can run it in a thread to keep async loop alive
-        import asyncio
-        segments = await asyncio.to_thread(service.transcribe, audio_path)
-        
-        if merge_segments:
-            segments = service.merge_broken_segments(segments)
-            
-        return STTResult(
-            segments=segments,
-            num_segments=len(segments)
+def _ensure_funasr_import_path() -> None:
+    for path in _FUNASR_IMPORT_PATHS:
+        if path.exists() and str(path) not in sys.path:
+            sys.path.insert(0, str(path))
+
+
+def _ensure_media_tool_path() -> None:
+    configured_paths = _TOOLS_PATHS or (get_tools_dir(),)
+    paths = [path for path in configured_paths if path.exists()]
+    current = os.environ.get("PATH", "")
+    current_parts = current.split(os.pathsep) if current else []
+    additions = [str(path) for path in paths if str(path) not in current_parts]
+    if additions:
+        os.environ["PATH"] = os.pathsep.join([*additions, *current_parts])
+
+
+class STTTranscriber:
+    _MAX_SEGMENT_CHARS = 42
+    _TARGET_SEGMENT_SECONDS = 6.0
+
+    def __init__(self, model_root: str | None = None, device: str | None = None) -> None:
+        _ensure_funasr_import_path()
+        _ensure_media_tool_path()
+        from funasr import AutoModel  # type: ignore
+
+        model_root_path = Path(model_root) if model_root else get_models_dir() / "modelscope/hub/models/iic"
+        model = self._model_path_or_id(
+            model_root_path,
+            "speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+            _MODEL_IDS["model"],
         )
+        vad_model = self._model_path_or_id(
+            model_root_path,
+            "speech_fsmn_vad_zh-cn-16k-common-pytorch",
+            _MODEL_IDS["vad_model"],
+        )
+        punc_model = self._model_path_or_id(
+            model_root_path,
+            "punc_ct-transformer_cn-en-common-vocab471067-large",
+            _MODEL_IDS["punc_model"],
+        )
+        self._infer_lock = threading.Lock()
+        self._torch = self._import_torch()
+        self.model = AutoModel(
+            model=str(model),
+            vad_model=str(vad_model),
+            punc_model=str(punc_model),
+            device=device or get_stt_device(),
+            trust_remote_code=True,
+            disable_update=True,
+        )
+
+    def transcribe_chunk(self, audio_path: str) -> List[Dict[str, Any]]:
+        result = self._generate(Path(audio_path))
+        return self._parse_result(result)
+
+    def _generate(self, audio_path: Path) -> Any:
+        with self._infer_lock:
+            if self._torch is not None:
+                try:
+                    with self._torch.inference_mode():
+                        return self.model.generate(
+                            input=str(audio_path),
+                            batch_size=1,
+                            sentence_timestamp=True,
+                            return_raw_text=True,
+                            max_single_segment_time=8000,
+                            vad_tail_silence=200,
+                        )
+                except Exception:
+                    logger.debug("stt_adapter: torch inference context failed", exc_info=True)
+            return self.model.generate(
+                input=str(audio_path),
+                batch_size=1,
+                sentence_timestamp=True,
+                return_raw_text=True,
+                max_single_segment_time=8000,
+                vad_tail_silence=200,
+            )
+
+    def _parse_result(self, result: Any) -> List[Dict[str, Any]]:
+        if result is None:
+            return []
+        if isinstance(result, list):
+            items = [item for item in result if isinstance(item, dict)]
+        elif isinstance(result, dict):
+            items = [result]
+        else:
+            text = str(result).strip()
+            return [{
+                "text": text,
+                "src_text": text,
+                "start": 0.0,
+                "end": 0.0,
+                "duration": 0.0,
+                "start_ms": 0.0,
+                "end_ms": 0.0,
+                "duration_ms": 0.0,
+                "t_start": 0.0,
+                "t_end": 0.0,
+            }] if text else []
+
+        segments: List[Dict[str, Any]] = []
+        for entry in items:
+            sentence_info = entry.get("sentence_info") or []
+            if isinstance(sentence_info, list) and sentence_info:
+                self._append_sentence_segments(segments, sentence_info)
+                continue
+            text = str(entry.get("text") or "").strip()
+            if text:
+                segments.append({
+                    "text": text,
+                    "src_text": text,
+                    "start": 0.0,
+                    "end": 0.0,
+                    "duration": 0.0,
+                    "start_ms": 0.0,
+                    "end_ms": 0.0,
+                    "duration_ms": 0.0,
+                    "t_start": 0.0,
+                    "t_end": 0.0,
+                })
+        return segments
+
+    def _append_sentence_segments(self, segments: List[Dict[str, Any]], sentence_info: list[Any]) -> None:
+        for sentence in sentence_info:
+            if not isinstance(sentence, dict):
+                continue
+            text = str(sentence.get("text") or "").strip()
+            if not text:
+                continue
+            timestamps = self._normalize_timestamps(sentence.get("timestamp") or [])
+            timestamp_segments = self._segments_from_token_timestamps(text, timestamps)
+            if timestamp_segments is not None:
+                segments.extend(timestamp_segments)
+                continue
+
+            start_ms = sentence.get("start_ms") or sentence.get("start")
+            end_ms = sentence.get("end_ms") or sentence.get("end")
+            if timestamps:
+                start_ms = timestamps[0][0]
+                end_ms = timestamps[-1][1]
+
+            segments.append(self._create_segment(text, start_ms, end_ms, token_timestamps=list(timestamps)))
+
+    def _normalize_timestamps(self, timestamps: list[Any]) -> list[tuple[float, float]]:
+        normalized: list[tuple[float, float]] = []
+        for item in timestamps:
+            if not isinstance(item, (list, tuple)) or len(item) < 2:
+                continue
+            try:
+                start_ms = float(item[0])
+                end_ms = float(item[-1])
+            except (TypeError, ValueError):
+                continue
+            if end_ms > start_ms:
+                normalized.append((start_ms, end_ms))
+        return normalized
+
+    def _segments_from_token_timestamps(self, text: str, timestamps: list[tuple[float, float]]) -> List[Dict[str, Any]] | None:
+        speech_chars = [char for char in text if not self._is_timestampless_punctuation(char)]
+        if not timestamps or len(timestamps) != len(speech_chars):
+            return None
+
+        groups: list[tuple[str, float, float, list[tuple[float, float]]]] = []
+        timestamp_index = 0
+        current_text = ""
+        current_start = 0.0
+        current_end = 0.0
+        current_token_ts: list[tuple[float, float]] = []
+        strong_punctuation = "。！？.!?"
+        weak_punctuation = "，,；;：:、"
+        for char in text:
+            if self._is_timestampless_punctuation(char):
+                if current_text:
+                    current_text += char
+                    elapsed_ms = current_end - current_start
+                    if char in strong_punctuation or (
+                        char in weak_punctuation
+                        and (elapsed_ms >= self._TARGET_SEGMENT_SECONDS * 1000.0 or len(current_text) >= self._MAX_SEGMENT_CHARS)
+                    ):
+                        groups.append((current_text, current_start, current_end, current_token_ts))
+                        current_text = ""
+                        current_start = 0.0
+                        current_end = 0.0
+                        current_token_ts = []
+                elif groups:
+                    previous_text, previous_start, previous_end, previous_token_ts = groups[-1]
+                    groups[-1] = (previous_text + char, previous_start, previous_end, previous_token_ts)
+                continue
+
+            start_ms, end_ms = timestamps[timestamp_index]
+            timestamp_index += 1
+            gap_ms = start_ms - current_end if current_text else 0.0
+            elapsed_ms = end_ms - current_start if current_text else 0.0
+            if current_text and (
+                gap_ms > 250
+                or elapsed_ms > self._TARGET_SEGMENT_SECONDS * 1000.0
+                or len(current_text) >= self._MAX_SEGMENT_CHARS
+            ):
+                groups.append((current_text, current_start, current_end, current_token_ts))
+                current_text = char
+                current_start = start_ms
+                current_token_ts = [(start_ms, end_ms)]
+            else:
+                if not current_text:
+                    current_start = start_ms
+                current_text += char
+                current_token_ts.append((start_ms, end_ms))
+            current_end = end_ms
+
+        if current_text:
+            groups.append((current_text, current_start, current_end, current_token_ts))
+        return [
+            self._create_segment(group_text, group_start, group_end, token_timestamps=group_token_ts)
+            for group_text, group_start, group_end, group_token_ts in groups
+        ]
+
+    @staticmethod
+    def _is_timestampless_punctuation(char: str) -> bool:
+        return char in "，。！？,.!?；;：:、"
+
+    def _create_segment(self, text: str, start_ms: Any, end_ms: Any, token_timestamps: list[tuple[float, float]] | None = None) -> Dict[str, Any]:
+        try:
+            start_ms_float = float(start_ms) if start_ms is not None else 0.0
+            end_ms_float = float(end_ms) if end_ms is not None else start_ms_float + 1000.0
+        except (TypeError, ValueError):
+            start_ms_float = 0.0
+            end_ms_float = 1000.0
+
+        end_ms_float = max(end_ms_float, start_ms_float)
+        start = round(start_ms_float / 1000.0, 3)
+        end = round(end_ms_float / 1000.0, 3)
+        duration_ms = max(0.0, end_ms_float - start_ms_float)
+        duration = max(0.0, round(end - start, 3))
+        return {
+            "text": text,
+            "src_text": text,
+            "start": start,
+            "end": end,
+            "duration": duration,
+            "start_ms": start_ms_float,
+            "end_ms": end_ms_float,
+            "duration_ms": duration_ms,
+            "t_start": start,
+            "t_end": end,
+            "token_timestamps": list(token_timestamps) if token_timestamps else [],
+        }
+
+    def _model_path_or_id(self, model_root: Path, dirname: str, model_id: str) -> str:
+        path = model_root / dirname
+        return str(path) if path.exists() else model_id
+
+    def _seconds(self, value: Any, fallback: float = 0.0) -> float:
+        try:
+            return round(float(value) / 1000.0, 3)
+        except (TypeError, ValueError):
+            return fallback
+
+    def _import_torch(self) -> Any | None:
+        try:
+            import torch  # type: ignore
+            return torch
+        except ImportError:
+            return None
+
+
+_TRANSCRIBER_LOCK = threading.Lock()
+_TRANSCRIBER: Optional[STTTranscriber] = None
+
+
+def get_stt_transcriber() -> STTTranscriber:
+    global _TRANSCRIBER
+    if _TRANSCRIBER is not None:
+        return _TRANSCRIBER
+    with _TRANSCRIBER_LOCK:
+        if _TRANSCRIBER is None:
+            _TRANSCRIBER = STTTranscriber()
+        return _TRANSCRIBER
+
+
+class STTAdapter:
+    _FILLER_TEXTS = frozenset({"啊", "啊，", "啊。", "嗯", "嗯，", "嗯。", "呃", "呃，", "呃。", "哦", "哦，", "哦。"})
+    _SILENCE_THRESH_OFFSET_DB = 16
+    _MIN_SILENCE_MS = 180
+    _SHORT_FILLER_MAX_DURATION = 0.8
+    _SHORT_TEXT_LONG_SEGMENT_CHARS = 4
+    _SHORT_TEXT_LONG_SEGMENT_SECONDS = 3.0
+    _SHORT_TEXT_ISLAND_MIN_GAP_MS = 1500
+
+    async def transcribe_chunk(self, audio_path: str) -> STTResult:
+        transcriber = get_stt_transcriber()
+        segments = await asyncio.to_thread(transcriber.transcribe_chunk, audio_path)
+        segments = self._refine_segments(segments)
+        segments = self._split_long_segments(segments)
+        segments = self._clean_segments_with_audio(segments, audio_path)
+        segments.sort(key=lambda s: s.get("start", 0))
+        return STTResult(segments=segments, num_segments=len(segments))
+
+    def _clean_segments_with_audio(self, segments: List[Dict[str, Any]], audio_path: str) -> List[Dict[str, Any]]:
+        from pydub import AudioSegment
+        from pydub.silence import detect_nonsilent
+
+        try:
+            audio = AudioSegment.from_file(audio_path)
+        except Exception:
+            logger.debug("stt_adapter: audio cleanup skipped", exc_info=True)
+            return segments
+
+        silence_thresh = audio.dBFS - self._SILENCE_THRESH_OFFSET_DB if audio.dBFS != float("-inf") else -50
+        cleaned: List[Dict[str, Any]] = []
+        for seg in segments:
+            text = str(seg.get("text") or seg.get("src_text") or "").strip()
+            if not text:
+                continue
+            seg["text"] = text
+            seg["src_text"] = text
+            if self._is_low_energy_filler(seg, audio):
+                continue
+            split_segments = self._split_short_text_by_audio_islands(seg, audio, silence_thresh, detect_nonsilent)
+            if split_segments is not None:
+                cleaned.extend(split_segments)
+                continue
+            cleaned.append(self._trim_segment_to_audio(seg, audio, silence_thresh, detect_nonsilent) or seg)
+        return cleaned
+
+    def _is_low_energy_filler(self, seg: Dict[str, Any], audio: Any) -> bool:
+        text = str(seg.get("text") or seg.get("src_text") or "").strip()
+        duration = float(seg.get("duration") or 0.0)
+        if text not in self._FILLER_TEXTS or duration > self._SHORT_FILLER_MAX_DURATION:
+            return False
+        start_ms = max(0, int(float(seg.get("start_ms") or seg.get("start", 0.0) * 1000.0)))
+        end_ms = max(start_ms, int(float(seg.get("end_ms") or seg.get("end", 0.0) * 1000.0)))
+        return audio[start_ms:end_ms].dBFS == float("-inf") or audio[start_ms:end_ms].dBFS < -45
+
+    def _trim_segment_to_audio(self, seg: Dict[str, Any], audio: Any, silence_thresh: float, detect_nonsilent: Any) -> Dict[str, Any] | None:
+        start_ms = max(0, int(float(seg.get("start_ms") or seg.get("start", 0.0) * 1000.0)))
+        end_ms = min(len(audio), max(start_ms, int(float(seg.get("end_ms") or seg.get("end", 0.0) * 1000.0))))
+        if end_ms <= start_ms:
+            return None
+        nonsilent = detect_nonsilent(
+            audio[start_ms:end_ms],
+            min_silence_len=self._MIN_SILENCE_MS,
+            silence_thresh=silence_thresh,
+        )
+        if not nonsilent:
+            return None
+        first_start = start_ms + nonsilent[0][0]
+        last_end = start_ms + nonsilent[-1][1]
+        trimmed = dict(seg)
+        self._set_segment_start(trimmed, first_start / 1000.0)
+        self._set_segment_end(trimmed, last_end / 1000.0)
+
+        # Re-align text using token timestamps if available
+        token_ts = seg.get("token_timestamps")
+        if token_ts:
+            trimmed = self._trim_text_by_token_timestamps(
+                trimmed, token_ts, float(first_start), float(last_end)
+            )
+
+        return trimmed if trimmed.get("end", 0.0) > trimmed.get("start", 0.0) else None
+
+    def _trim_text_by_token_timestamps(
+        self,
+        seg: Dict[str, Any],
+        token_ts: list[tuple[float, float]],
+        new_start_ms: float,
+        new_end_ms: float,
+    ) -> Dict[str, Any]:
+        """Trim text and token_timestamps to only include tokens within the trimmed window.
+
+        A token is considered within the window if its time range overlaps with
+        [new_start_ms, new_end_ms].
+        """
+        text = seg.get("text", "") or seg.get("src_text", "")
+
+        # Find which tokens fall within the trimmed window
+        kept_token_indices: list[int] = []
+        for i, (ts_start, ts_end) in enumerate(token_ts):
+            # Token overlaps with trimmed window
+            if ts_end >= new_start_ms and ts_start <= new_end_ms:
+                kept_token_indices.append(i)
+
+        if not kept_token_indices:
+            # No tokens in window - clear text since no speech content remains
+            seg["token_timestamps"] = []
+            seg["text"] = ""
+            seg["src_text"] = ""
+            return seg
+
+        # Build character mapping to determine which chars to keep
+        # Each speech char corresponds to one token; punctuation attaches to preceding speech char
+        kept_chars: list[str] = []
+        token_idx = 0
+        kept_set = set(kept_token_indices)
+
+        for char in text:
+            if STTTranscriber._is_timestampless_punctuation(char):
+                # Punctuation stays with the preceding speech char
+                preceding_token = token_idx - 1 if token_idx > 0 else -1
+                if preceding_token in kept_set:
+                    kept_chars.append(char)
+            else:
+                if token_idx in kept_set:
+                    kept_chars.append(char)
+                token_idx += 1
+
+        new_text = "".join(kept_chars).strip()
+        new_token_ts = [token_ts[i] for i in kept_token_indices]
+
+        seg["text"] = new_text
+        seg["src_text"] = new_text
+        seg["token_timestamps"] = new_token_ts
+        return seg
+
+    def _split_short_text_by_audio_islands(
+        self,
+        seg: Dict[str, Any],
+        audio: Any,
+        silence_thresh: float,
+        detect_nonsilent: Any,
+    ) -> List[Dict[str, Any]] | None:
+        text = str(seg.get("text") or seg.get("src_text") or "").strip()
+        duration = float(seg.get("duration") or 0.0)
+        if len(text) > self._SHORT_TEXT_LONG_SEGMENT_CHARS or duration < self._SHORT_TEXT_LONG_SEGMENT_SECONDS:
+            return None
+        start_ms = max(0, int(float(seg.get("start_ms") or seg.get("start", 0.0) * 1000.0)))
+        end_ms = min(len(audio), max(start_ms, int(float(seg.get("end_ms") or seg.get("end", 0.0) * 1000.0))))
+        if end_ms <= start_ms:
+            return None
+        islands = detect_nonsilent(
+            audio[start_ms:end_ms],
+            min_silence_len=self._MIN_SILENCE_MS,
+            silence_thresh=silence_thresh,
+        )
+        if len(islands) < 2:
+            return None
+        if any(islands[index + 1][0] - islands[index][1] < self._SHORT_TEXT_ISLAND_MIN_GAP_MS for index in range(len(islands) - 1)):
+            return None
+        split_segments: List[Dict[str, Any]] = []
+        for index, (island_start, island_end) in enumerate(islands):
+            sub_seg = dict(seg)
+            if index > 0:
+                sub_seg["text"] = ""
+                sub_seg["src_text"] = ""
+            self._set_segment_start(sub_seg, (start_ms + island_start) / 1000.0)
+            self._set_segment_end(sub_seg, (start_ms + island_end) / 1000.0)
+            if sub_seg.get("end", 0.0) > sub_seg.get("start", 0.0):
+                split_segments.append(sub_seg)
+        return split_segments or None
+
+    def _fill_segment_gaps(self, segments: List[Dict[str, Any]], audio_path: str) -> List[Dict[str, Any]]:
+        """Make segments contiguous by splitting gaps at midpoint.
+
+        VAD returns only speech portions. Gaps between speech are split evenly:
+        the first half goes to the preceding segment, second half to the next.
+        This ensures video_clip covers the full timeline while distributing
+        gap content proportionally.
+        """
+        if not segments:
+            return segments
+
+        segments.sort(key=lambda s: s.get("start", 0))
+        total_duration = self._wav_duration(audio_path)
+
+        first = segments[0]
+        if first.get("start", 0) > 0.01:
+            self._set_segment_start(first, 0.0)
+
+        for i in range(len(segments) - 1):
+            curr_end = segments[i].get("end", 0)
+            next_start = segments[i + 1].get("start", 0)
+            midpoint = round((curr_end + next_start) / 2.0, 3)
+            self._set_segment_end(segments[i], midpoint)
+            self._set_segment_start(segments[i + 1], midpoint)
+
+        if total_duration > 0 and segments:
+            last = segments[-1]
+            if total_duration > last.get("end", 0) + 0.01:
+                self._set_segment_end(last, total_duration)
+
+        return segments
+
+    @staticmethod
+    def _set_segment_end(seg: Dict[str, Any], new_end: float) -> None:
+        seg["end"] = round(new_end, 3)
+        seg["t_end"] = round(new_end, 3)
+        seg["end_ms"] = round(new_end * 1000.0, 1)
+        seg["duration"] = round(max(0.0, new_end - seg.get("start", 0)), 3)
+        seg["duration_ms"] = round(max(0.0, (new_end - seg.get("start", 0)) * 1000.0), 1)
+
+    @staticmethod
+    def _set_segment_start(seg: Dict[str, Any], new_start: float) -> None:
+        seg["start"] = round(new_start, 3)
+        seg["t_start"] = round(new_start, 3)
+        seg["start_ms"] = round(new_start * 1000.0, 1)
+        seg["duration"] = round(max(0.0, seg.get("end", 0) - new_start), 3)
+        seg["duration_ms"] = round(max(0.0, (seg.get("end", 0) - new_start) * 1000.0), 1)
+
+    @staticmethod
+    def _wav_duration(audio_path: str) -> float:
+        import wave
+        try:
+            with wave.open(audio_path) as wf:
+                return wf.getnframes() / wf.getframerate()
+        except Exception:
+            return 0.0
+
+    def _refine_segments(self, segments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        refined: List[Dict[str, Any]] = []
+        for seg in segments:
+            text = seg.get("text", "") or seg.get("src_text", "")
+            duration = seg.get("duration", 0.0)
+            split_points = self._find_strong_split_points(text)
+            if duration >= 5.0 and split_points:
+                refined.extend(self._split_by_points(seg, split_points, 6.0))
+            else:
+                refined.append(seg)
+        return refined
+
+    def _split_long_segments(self, segments: List[Dict[str, Any]], max_duration: float = 10.0) -> List[Dict[str, Any]]:
+        result = []
+        for seg in segments:
+            duration = seg.get("duration", 0.0)
+            if duration <= max_duration:
+                result.append(seg)
+                continue
+
+            # Segment is too long - split it
+            text = seg.get("text", "") or seg.get("src_text", "")
+            start = seg.get("start", 0.0)
+            end = seg.get("end", start)
+            start_ms = seg.get("start_ms", start * 1000.0)
+            end_ms = seg.get("end_ms", end * 1000.0)
+
+            # If token_timestamps available, use token boundary splitting
+            token_ts = seg.get("token_timestamps")
+            if token_ts:
+                sub_segments = self._split_by_token_timestamps(seg, max_duration)
+                if sub_segments:
+                    result.extend(sub_segments)
+                    continue
+
+            # Try to split by punctuation first
+            split_points = self._find_split_points(text)
+            if split_points:
+                sub_segments = self._split_by_points(seg, split_points, max_duration)
+                if all(sub.get("duration", 0.0) <= max_duration for sub in sub_segments):
+                    result.extend(sub_segments)
+                    continue
+
+            num_splits = int(duration / max_duration) + 1
+            sub_segments = self._split_evenly(seg, num_splits)
+            result.extend(sub_segments)
+
+        return result
+
+    def _find_split_points(self, text: str) -> List[int]:
+        import re
+        pattern = r'[.!?。！？，,]+'
+        return [match.end() for match in re.finditer(pattern, text)]
+
+    def _split_by_token_timestamps(self, seg: Dict[str, Any], max_duration: float) -> List[Dict[str, Any]]:
+        """Split a segment at token timestamp boundaries nearest to target duration.
+
+        Uses actual token timestamps to find split points instead of
+        character-count proportional estimation. Punctuation between speech
+        chars stays with the preceding speech char.
+        """
+        text = seg.get("text", "") or seg.get("src_text", "")
+        token_ts: list[tuple[float, float]] = seg.get("token_timestamps", [])
+        seg_start_ms = float(seg.get("start_ms", 0.0))
+        seg_end_ms = float(seg.get("end_ms", 0.0))
+
+        if not token_ts or not text:
+            return []
+
+        # Build mapping: for each speech char, track its position in text and its timestamp
+        # Punctuation chars don't have timestamps - they attach to the preceding speech char
+        char_token_map: list[int] = []  # For each char in text, which token index it belongs to (-1 for leading punct)
+        token_idx = 0
+        for char in text:
+            if STTTranscriber._is_timestampless_punctuation(char):
+                # Attach to previous token (or -1 if no previous)
+                char_token_map.append(token_idx - 1 if token_idx > 0 else -1)
+            else:
+                char_token_map.append(token_idx)
+                token_idx += 1
+
+        max_duration_ms = max_duration * 1000.0
+        sub_segments: List[Dict[str, Any]] = []
+        current_start_token = 0
+        current_start_char = 0
+
+        while current_start_token < len(token_ts):
+            # Find the token index where cumulative time from current_start crosses max_duration
+            current_start_ms = token_ts[current_start_token][0]
+            split_token = len(token_ts)  # default: take all remaining
+
+            for i in range(current_start_token, len(token_ts)):
+                token_end = token_ts[i][1]
+                if token_end - current_start_ms > max_duration_ms and i > current_start_token:
+                    split_token = i
+                    break
+
+            # Find the character boundary for this split
+            # All chars belonging to tokens [current_start_token, split_token) go in this sub-segment
+            split_char = len(text)
+            if split_token < len(token_ts):
+                # Find first char that belongs to split_token
+                for ci, ti in enumerate(char_token_map):
+                    if ti >= split_token and ci > current_start_char:
+                        split_char = ci
+                        break
+
+            sub_text = text[current_start_char:split_char].strip()
+            sub_token_ts = token_ts[current_start_token:split_token]
+
+            if sub_text and sub_token_ts:
+                sub_start_ms = sub_token_ts[0][0]
+                sub_end_ms = sub_token_ts[-1][1]
+                sub_seg = self._create_sub_segment(
+                    seg,
+                    sub_start_ms / 1000.0,
+                    sub_end_ms / 1000.0,
+                    sub_text,
+                    token_timestamps=sub_token_ts,
+                )
+                sub_segments.append(sub_seg)
+
+            current_start_token = split_token
+            current_start_char = split_char
+
+        return sub_segments if sub_segments else []
+
+    def _find_strong_split_points(self, text: str) -> List[int]:
+        import re
+        pattern = r'[.!?。！？]+'
+        matches = list(re.finditer(pattern, text))
+        return [match.end() for match in matches[:-1]]
+
+    def _split_by_points(self, seg: Dict[str, Any], split_points: List[int], max_duration: float) -> List[Dict[str, Any]]:
+        text = seg.get("text", "") or seg.get("src_text", "")
+        start = seg.get("start", 0.0)
+        end = seg.get("end", start)
+        duration = end - start
+
+        # Calculate approximate time per character
+        time_per_char = duration / len(text) if len(text) > 0 else 0
+
+        sub_segments = []
+        prev_pos = 0
+        prev_time = start
+
+        for split_pos in split_points:
+            sub_text = text[prev_pos:split_pos].strip()
+            if not sub_text:
+                continue
+
+            # Estimate time for this sub-segment
+            sub_duration = len(sub_text) * time_per_char
+            sub_end = prev_time + sub_duration
+
+            # If this sub-segment would still be too long, we'll handle it in next iteration
+            if sub_duration > max_duration * 1.5:
+                # Skip this split point, try next one
+                continue
+
+            sub_seg = self._create_sub_segment(seg, prev_time, sub_end, sub_text)
+            sub_segments.append(sub_seg)
+
+            prev_pos = split_pos
+            prev_time = sub_end
+
+        # Add remaining text
+        if prev_pos < len(text):
+            sub_text = text[prev_pos:].strip()
+            if sub_text:
+                sub_seg = self._create_sub_segment(seg, prev_time, end, sub_text)
+                sub_segments.append(sub_seg)
+
+        return sub_segments if sub_segments else [seg]
+
+    def _split_evenly(self, seg: Dict[str, Any], num_splits: int) -> List[Dict[str, Any]]:
+        """Split segment evenly by time."""
+        text = seg.get("text", "") or seg.get("src_text", "")
+        start = seg.get("start", 0.0)
+        end = seg.get("end", start)
+        duration = end - start
+
+        sub_duration = duration / num_splits
+        chars_per_split = len(text) // num_splits
+
+        sub_segments = []
+        for i in range(num_splits):
+            sub_start = start + (i * sub_duration)
+            sub_end = start + ((i + 1) * sub_duration)
+
+            # Split text roughly evenly
+            text_start = i * chars_per_split
+            text_end = (i + 1) * chars_per_split if i < num_splits - 1 else len(text)
+            sub_text = text[text_start:text_end].strip()
+
+            if sub_text:
+                sub_seg = self._create_sub_segment(seg, sub_start, sub_end, sub_text)
+                sub_segments.append(sub_seg)
+
+        return sub_segments if sub_segments else [seg]
+
+    def _create_sub_segment(self, parent_seg: Dict[str, Any], start: float, end: float, text: str, token_timestamps: list[tuple[float, float]] | None = None) -> Dict[str, Any]:
+        """Create a sub-segment with proper fields."""
+        start_ms = start * 1000.0
+        end_ms = end * 1000.0
+        duration = end - start
+        duration_ms = end_ms - start_ms
+
+        return {
+            "text": text,
+            "src_text": text,
+            "start": round(start, 3),
+            "end": round(end, 3),
+            "duration": round(duration, 3),
+            "start_ms": round(start_ms, 1),
+            "end_ms": round(end_ms, 1),
+            "duration_ms": round(duration_ms, 1),
+            "t_start": round(start, 3),
+            "t_end": round(end, 3),
+            "token_timestamps": list(token_timestamps) if token_timestamps else [],
+        }

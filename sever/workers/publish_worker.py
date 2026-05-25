@@ -2,30 +2,47 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List
 
+from sever.core.enums import JobStatus
+from sever.core.ffmpeg import FFmpegRunner
+from sever.core.keys import playlist_source_queue_key, series_episodes_key
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.services.publish_service import PublishService
+from sever.services.thumbnail_service import ThumbnailRequest, ThumbnailService
+from sever.services.thumbnail_vision_service import detect_thumbnail_text_box
+from sever.telemetry.client import track
+from sever.data.db import BrowserProfilesDB
 from sever.workers.publish_bridge import get_upload_target
 
 logger = logging.getLogger(__name__)
+
+
+class PublishOrderBlocked(RuntimeError):
+    pass
+
 
 @dataclass
 class PublishInput:
     job_id: str
     video_path: str
     title: str
-    target_channels: List[str]
+    target_channels: list[str]
     platform: str
     description: str
     tags: List[str]
     source_url: str
     thumbnail_path: str
     upload_immediately: bool
+    series_key: str
+    episode_number: int | None
+    content_type: str
+    output_dir: str
 
 @dataclass
 class PublishOutput:
@@ -36,6 +53,22 @@ class PublishWorker(StageWorkerBase):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._service = PublishService()
+        self._thumbnail_service = ThumbnailService(vision_detector=detect_thumbnail_text_box)
+        self._ffmpeg = FFmpegRunner()
+        self._order_block_delay_seconds = 60
+
+    async def handle_controlled_error(self, item: dict, error: Exception) -> None:
+        if isinstance(error, PublishOrderBlocked):
+            job_id = item.get("job_id", "")
+            item_id = item.get("item_id", job_id)
+            await self._inflight.release(self.stage, item_id)
+            await self._blackboard.set_job_fields(job_id, {"publish_state": "pending", "error_code": "", "error_message": ""})
+            if self._order_block_delay_seconds > 0:
+                await asyncio.sleep(self._order_block_delay_seconds)
+            await self._queue_consumer.enqueue(self.queue_name, item)
+            logger.info("publish_worker: deferred job %s until earlier series episode is ready", job_id)
+            return
+        await super().handle_controlled_error(item, error)
 
     async def load_input(self, item: dict) -> PublishInput:
         job_id = item["job_id"]
@@ -56,46 +89,206 @@ class PublishWorker(StageWorkerBase):
             source_url=job_data.get("source_url", ""),
             thumbnail_path=self._thumbnail_path(job_data),
             upload_immediately=self._parse_bool(job_data.get("upload_immediately")),
+            series_key=job_data.get("series_key") or job_data.get("source_id") or "",
+            episode_number=self._parse_episode_number(job_data.get("episode_number")),
+            content_type=self._content_type(job_data),
+            output_dir=job_data.get("output_dir", ""),
         )
 
     async def validate_preconditions(self, stage_input: PublishInput) -> None:
         if not Path(stage_input.video_path).exists():
             raise FileNotFoundError(f"Final video file not found: {stage_input.video_path}")
         if not stage_input.target_channels:
-            raise ValueError(f"No target_channels for job {stage_input.job_id}")
+            logger.warning("publish_worker: no target_channels for job %s — skipping upload, can requeue later", stage_input.job_id)
+            return
+        if await self._has_unready_earlier_series_episode(stage_input):
+            raise PublishOrderBlocked("Earlier series episode is not ready for upload")
 
     async def execute_stage(self, stage_input: PublishInput) -> PublishOutput:
         published_dirs = []
 
+        if not stage_input.target_channels and stage_input.thumbnail_path:
+            await self._prepare_thumbnail(stage_input, stage_input.platform)
+
+        targets = self._resolved_targets(stage_input)
+        if stage_input.content_type == "short_film":
+            tiktok_targets, full_series_targets = self._split_short_film_targets(stage_input, targets)
+            for channel_id, target in tiktok_targets:
+                published_dirs.append(await self._write_manifest_for_target(stage_input, channel_id, target))
+            if full_series_targets:
+                published_dirs.extend(await self._write_short_film_full_series_manifests(stage_input, full_series_targets))
+            return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs)
+
+        for channel_id, target in targets:
+            published_dirs.append(await self._write_manifest_for_target(stage_input, channel_id, target))
+
+        return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs)
+
+    def _resolved_targets(self, stage_input: PublishInput) -> list[tuple[str, dict[str, Any]]]:
+        targets = []
         for channel_id in stage_input.target_channels:
             target = get_upload_target(channel_id)
             if target is None:
                 raise ValueError(f"Upload target not found: {channel_id}")
+            targets.append((channel_id, target))
+        return targets
 
-            platform = str(target.get("platform") or stage_input.platform).lower()
-            logger.info("publish_worker: queueing final video for channel %s", channel_id)
-            pub_dir = self._service.write_manifest(
-                job_id=stage_input.job_id,
-                video_path=stage_input.video_path,
-                channel_id=channel_id,
-                channel_name=str(target.get("channel_name") or channel_id),
-                platform=platform,
-                profile_path=str(target.get("profile_path") or f"{platform}/{channel_id}"),
-                title=stage_input.title,
-                description=stage_input.description,
-                tags=stage_input.tags,
-                source_url=stage_input.source_url,
-                thumbnail_path=stage_input.thumbnail_path,
-                artifact_kind="final",
-                privacy=str(target.get("privacy") or "public"),
-                upload_window={} if stage_input.upload_immediately else self._target_mapping(target.get("upload_window")),
-                upload_immediately=stage_input.upload_immediately,
-                tiktok_mode=str(target.get("tiktok_mode") or ""),
-                facebook_mode=str(target.get("facebook_mode") or "placeholder"),
+    def _split_short_film_targets(
+        self,
+        stage_input: PublishInput,
+        targets: list[tuple[str, dict[str, Any]]],
+    ) -> tuple[list[tuple[str, dict[str, Any]]], list[tuple[str, dict[str, Any]]]]:
+        tiktok_targets = []
+        full_series_targets = []
+        for channel_id, target in targets:
+            if self._target_platform(target, stage_input) == "tiktok":
+                tiktok_targets.append((channel_id, target))
+            else:
+                full_series_targets.append((channel_id, target))
+        return tiktok_targets, full_series_targets
+
+    def _target_platform(self, target: dict[str, Any], stage_input: PublishInput) -> str:
+        return str(target.get("platform") or stage_input.platform).lower()
+
+    async def _write_manifest_for_target(
+        self,
+        stage_input: PublishInput,
+        channel_id: str,
+        target: dict[str, Any],
+        *,
+        job_id: str | None = None,
+        video_path: str | None = None,
+        artifact_kind: str = "final",
+        episode_number: int | None | object = ...,
+    ) -> str:
+        platform = self._target_platform(target, stage_input)
+        thumbnail_path = await self._prepare_thumbnail(stage_input, platform)
+        platform_metadata = {}
+        if platform == "tiktok":
+            platform_metadata = {
+                key: target.get(key)
+                for key in ("browser_profile_id",)
+                if target.get(key)
+            }
+        if platform == "facebook":
+            platform_metadata = {
+                key: str(target.get(key) or "")
+                for key in (
+                    "page_target",
+                    "parent_profile_id",
+                    "browser_profile_id",
+                    "facebook_role",
+                    "page_id",
+                    "page_name",
+                    "page_url",
+                )
+                if target.get(key)
+            }
+        logger.info("publish_worker: queueing final video for channel %s", channel_id)
+        fb_parent_path = ""
+        if platform == "facebook" and target.get("parent_profile_id"):
+            parent = BrowserProfilesDB.get(str(target["parent_profile_id"]))
+            if parent:
+                fb_parent_path = str(parent.get("path") or parent.get("profile_path") or parent.get("config", {}).get("profile_path") or "")
+        resolved_profile_path = fb_parent_path or str(target.get("profile_path") or f"{platform}/{channel_id}")
+        return self._service.write_manifest(
+            job_id=job_id or stage_input.job_id,
+            video_path=video_path or stage_input.video_path,
+            channel_id=channel_id,
+            channel_name=str(target.get("channel_name") or channel_id),
+            platform=platform,
+            profile_path=resolved_profile_path,
+            title=stage_input.title,
+            description=stage_input.description,
+            tags=stage_input.tags,
+            source_url=stage_input.source_url,
+            thumbnail_path=thumbnail_path,
+            cleanup_paths=self._thumbnail_cleanup_paths(stage_input, thumbnail_path),
+            artifact_kind=artifact_kind,
+            privacy=str(target.get("privacy") or "public"),
+            upload_window={} if stage_input.upload_immediately else self._target_mapping(target.get("upload_window")),
+            upload_immediately=stage_input.upload_immediately,
+            tiktok_mode=str(target.get("tiktok_mode") or ""),
+            facebook_mode=str(target.get("facebook_mode") or "placeholder"),
+            series_key=stage_input.series_key,
+            episode_number=stage_input.episode_number if episode_number is ... else episode_number,
+            **platform_metadata,
+        )
+
+    async def _write_short_film_full_series_manifests(
+        self,
+        stage_input: PublishInput,
+        targets: list[tuple[str, dict[str, Any]]],
+    ) -> list[str]:
+        series_job_id = f"{stage_input.series_key}_full_series"
+        series_job = await self._blackboard.get_job_fields(series_job_id)
+        if series_job.get("queued_for_upload") == "true":
+            return []
+        episodes = await self._short_film_episode_jobs(stage_input.series_key)
+        if not await self._short_film_series_ready(stage_input.series_key, episodes):
+            return []
+        output_path = self._short_film_series_output_path(stage_input)
+        if not output_path.exists():
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            await self._ffmpeg.concat_videos([episode["final_video_path"] for episode in episodes], str(output_path), reencode=True)
+        published_dirs = [
+            await self._write_manifest_for_target(
+                stage_input,
+                channel_id,
+                target,
+                job_id=series_job_id,
+                video_path=str(output_path),
+                artifact_kind="full_series",
+                episode_number=None,
             )
-            published_dirs.append(pub_dir)
+            for channel_id, target in targets
+        ]
+        await self._blackboard.set_job_fields(series_job_id, {"queued_for_upload": "true"})
+        return published_dirs
 
-        return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs)
+    async def _short_film_episode_jobs(self, series_key: str) -> list[dict[str, str]]:
+        if not series_key:
+            return []
+        episodes = []
+        for job_id in await self._blackboard.get_all_job_ids():
+            job_data = await self._blackboard.get_job_fields(str(job_id))
+            candidate_series_key = job_data.get("series_key") or job_data.get("source_id") or ""
+            if candidate_series_key != series_key:
+                continue
+            episode_number = self._parse_episode_number(job_data.get("episode_number"))
+            if episode_number is None:
+                continue
+            episodes.append(job_data | {"_episode_number": str(episode_number)})
+        return sorted(episodes, key=lambda episode: int(episode["_episode_number"]))
+
+    async def _short_film_series_ready(self, series_key: str, episodes: list[dict[str, str]]) -> bool:
+        if not episodes:
+            return False
+        queued_count = await self._short_film_queued_episode_count(series_key)
+        if queued_count and len(episodes) < queued_count:
+            return False
+        return all(
+            episode.get("final_video_path") and Path(episode["final_video_path"]).exists()
+            for episode in episodes
+        )
+
+    async def _short_film_queued_episode_count(self, series_key: str) -> int:
+        raw_items = await self._blackboard._redis.lrange(playlist_source_queue_key(series_key), 0, -1)
+        episodes = set()
+        for raw_item in raw_items:
+            text = raw_item.decode() if isinstance(raw_item, bytes) else str(raw_item)
+            try:
+                item = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            episode_number = self._parse_episode_number(item.get("episode") or item.get("episode_number"))
+            if episode_number is not None:
+                episodes.add(episode_number)
+        return len(episodes)
+
+    def _short_film_series_output_path(self, stage_input: PublishInput) -> Path:
+        output_dir = Path(stage_input.output_dir) if stage_input.output_dir else Path(stage_input.video_path).parent
+        return output_dir / f"{stage_input.series_key}_full_series.mp4"
 
     async def persist_done(self, output: PublishOutput) -> None:
         await self._blackboard.set_job_fields(
@@ -103,9 +296,48 @@ class PublishWorker(StageWorkerBase):
             {
                 "published_dirs": json.dumps(output.published_dirs),
                 "queued_for_upload": "true",
+                "error_code": "",
+                "error_message": "",
             },
         )
+        # Proper state transition through BlackboardClient validation.
+        current_status = await self._blackboard.get_job_status(output.job_id)
+        if current_status is not None:
+            await self._blackboard.set_job_status(
+                output.job_id, current_status, JobStatus.READY_FOR_UPLOAD
+            )
+
         logger.info("publish_worker: job %s queued for %d channels", output.job_id, len(output.published_dirs))
+
+        # Track job.completed event
+        job_fields = await self._blackboard.get_job_fields(output.job_id)
+        created_at = job_fields.get("created_at", "")
+        if created_at:
+            from datetime import datetime, timezone
+            try:
+                created_time = datetime.fromisoformat(created_at)
+                now = datetime.now(timezone.utc)
+                total_duration_ms = (now - created_time).total_seconds() * 1000
+            except Exception:
+                total_duration_ms = 0
+        else:
+            total_duration_ms = 0
+
+        # Count chunks and segments using BlackboardClient (correct key patterns).
+        try:
+            chunk_count = await self._blackboard.count_job_chunks(output.job_id)
+            segment_count = await self._blackboard.count_job_segments(output.job_id)
+        except (AttributeError, TypeError):
+            chunk_count = 0
+            segment_count = 0
+
+        await track("job.completed", {
+            "job_id": output.job_id,
+            "total_duration_ms": total_duration_ms,
+            "chunk_count": chunk_count,
+            "segment_count": segment_count,
+            "source": job_fields.get("source", "manual"),
+        })
 
     async def persist_failed(self, error: Exception) -> None:
         pass
@@ -127,6 +359,94 @@ class PublishWorker(StageWorkerBase):
 
     def _parse_bool(self, raw: str | None) -> bool:
         return str(raw or '').lower() in {'1', 'true', 'yes', 'on'}
+
+    def _parse_episode_number(self, raw: str | None) -> int | None:
+        try:
+            return int(str(raw))
+        except (TypeError, ValueError):
+            return None
+
+    def _content_type(self, job_data: dict[str, str]) -> str:
+        content_type = str(job_data.get("content_type") or job_data.get("source_type") or "video").lower()
+        return content_type if content_type in {"video", "playlist", "short_film"} else "video"
+
+    async def _prepare_thumbnail(self, stage_input: PublishInput, platform: str) -> str:
+        if not stage_input.thumbnail_path:
+            return ""
+        title = stage_input.title
+        if self._thumbnail_needs_episode_number(stage_input, platform) and stage_input.episode_number is not None:
+            title = f"Tập {stage_input.episode_number} · {title}"
+        return await self._thumbnail_service.prepare_upload_thumbnail(
+            ThumbnailRequest(
+                job_id=stage_input.job_id,
+                content_type=stage_input.content_type,
+                episode_number=stage_input.episode_number,
+                series_key=self._thumbnail_series_key(stage_input, platform),
+                cover_path=stage_input.thumbnail_path,
+                title=title,
+                output_dir=stage_input.output_dir,
+            )
+        )
+
+    def _thumbnail_needs_episode_number(self, stage_input: PublishInput, platform: str) -> bool:
+        if stage_input.content_type == "playlist":
+            return True
+        return stage_input.content_type == "short_film" and platform == "tiktok"
+
+    def _thumbnail_series_key(self, stage_input: PublishInput, platform: str) -> str:
+        if stage_input.content_type == "short_film" and platform == "tiktok" and stage_input.episode_number is not None:
+            return f"{stage_input.series_key}:episode:{stage_input.episode_number}"
+        return stage_input.series_key
+
+    def _thumbnail_cleanup_paths(self, stage_input: PublishInput, thumbnail_path: str) -> list[str]:
+        if not thumbnail_path or thumbnail_path == stage_input.thumbnail_path:
+            return []
+        if stage_input.content_type in {"playlist", "short_film"}:
+            return []
+        return [thumbnail_path]
+
+    async def _has_unready_earlier_series_episode(self, stage_input: PublishInput) -> bool:
+        if not stage_input.series_key or stage_input.episode_number is None:
+            return False
+
+        # Use ZSET index: only fetch earlier episodes (score < current episode_number).
+        zkey = series_episodes_key(stage_input.series_key)
+        raw_members = await self._blackboard._redis.zrangebyscore(
+            zkey, "-inf", stage_input.episode_number - 1, withscores=False,
+        )
+        if not raw_members and not await self._blackboard._redis.zrangebyscore(zkey, "-inf", "+inf", withscores=False):
+            await self._backfill_series_episode_index(stage_input.series_key, zkey)
+            raw_members = await self._blackboard._redis.zrangebyscore(
+                zkey, "-inf", stage_input.episode_number - 1, withscores=False,
+            )
+        for raw_job_id in raw_members:
+            job_id = raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)
+            if job_id == stage_input.job_id:
+                continue
+            job_data = await self._blackboard.get_job_fields(job_id)
+            if not job_data:
+                await self._blackboard._redis.zrem(zkey, job_id)
+                continue
+            if job_data.get("queued_for_upload") == "true" or job_data.get("status") == "ready_for_upload":
+                continue
+            return True
+        return False
+
+    async def _backfill_series_episode_index(self, series_key: str, zkey: str) -> list:
+        """One-time backfill: scan all jobs to seed the series episode ZSET."""
+        job_ids = await self._blackboard.get_all_job_ids()
+        members: list[bytes] = []
+        for job_id in job_ids:
+            job_data = await self._blackboard.get_job_fields(job_id)
+            candidate_series_key = job_data.get("series_key") or job_data.get("source_id") or ""
+            if candidate_series_key != series_key:
+                continue
+            ep = self._parse_episode_number(job_data.get("episode_number"))
+            if ep is None:
+                continue
+            await self._blackboard._redis.zadd(zkey, {job_id: ep})
+            members.append(job_id.encode() if isinstance(job_id, str) else job_id)
+        return members
 
     def _thumbnail_path(self, job_data: dict[str, str]) -> str:
         thumbnail_path = job_data.get("thumbnail_path") or job_data.get("cover_path")

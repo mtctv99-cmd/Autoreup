@@ -16,7 +16,6 @@ from hypothesis import strategies as st
 
 from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord, PipelineEvent
-from sever.core.legacy_mapper import LEGACY_STATE_MAP, map_legacy_state
 from sever.core.transitions import (
     VALID_JOB_TRANSITIONS,
     VALID_STAGE_TRANSITIONS,
@@ -247,7 +246,7 @@ def test_p10_queued_never_eligible(runtime_state: str) -> None:
 
 
 @given(
-    st.sampled_from(["stt", "translate", "tts", "qc", "video_clip",
+    st.sampled_from(["stt", "translate", "tts", "video_clip",
                      "segment_render", "merge", "publish"]),
     st.integers(min_value=1, max_value=5),
 )
@@ -322,7 +321,7 @@ def test_p13_durable_patterns_preserved(key: str) -> None:
 
 
 @given(st.sampled_from(["job_init", "metadata", "download", "stt", "translate",
-                         "tts", "qc", "video_clip", "segment_render", "merge", "publish"]))
+                         "tts", "video_clip", "segment_render", "merge", "publish"]))
 @settings(max_examples=100)
 def test_p14_running_without_inflight_is_interrupted(stage: str) -> None:
     # Feature: sever-v2-rewrite, Property 14: Startup Resume Correctness
@@ -336,17 +335,4 @@ def test_p14_running_without_inflight_is_interrupted(stage: str) -> None:
     assert fields[f"{stage}_state"] != "running"
 
 
-# ---------------------------------------------------------------------------
-# Property 15: Legacy State Compatibility Mapping
-# ---------------------------------------------------------------------------
 
-
-@given(st.sampled_from(list(LEGACY_STATE_MAP.keys())))
-@settings(max_examples=100)
-def test_p15_legacy_mapper_all_values(legacy_value: str) -> None:
-    # Feature: sever-v2-rewrite, Property 15: Legacy State Compatibility Mapping
-    mapped = map_legacy_state(legacy_value, context="test")
-    expected = LEGACY_STATE_MAP[legacy_value]
-    assert mapped == expected
-    valid_canonical = {s.value for s in StageState} | {s.value for s in JobStatus}
-    assert mapped in valid_canonical

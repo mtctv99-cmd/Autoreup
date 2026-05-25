@@ -12,9 +12,10 @@ from sever.control.registry import WORKER_TYPE_NAMES
 from sever.control.runtime import WorkerRuntimeManager
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import QUEUE_ITEM_SCHEMAS, validate_queue_item
-from sever.core.enums import JobStatus
+from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord
 from sever.core.keys import audit_key
+from sever.core.stage_readiness import build_queue_payload_for_stage, choose_artifact_resume_target
 
 
 async def enqueue_manual_retry(
@@ -27,32 +28,94 @@ async def enqueue_manual_retry(
     segment_index: int | None,
     reason: str,
 ) -> dict[str, str]:
-    payload: dict[str, Any] = {"job_id": job_id, "item_id": item_id}
-    if chunk_index is not None:
-        payload["chunk_index"] = chunk_index
-    if segment_index is not None:
-        payload["segment_index"] = segment_index
-
     if stage not in QUEUE_ITEM_SCHEMAS:
         raise ValueError(f"Unsupported retry stage: {stage}")
-    validate_queue_item(stage, payload)
+    requested_payload: dict[str, Any] = {"job_id": job_id, "item_id": item_id}
+    if chunk_index is not None:
+        requested_payload["chunk_index"] = chunk_index
+    if segment_index is not None:
+        requested_payload["segment_index"] = segment_index
+    validate_queue_item(stage, requested_payload)
+
+    target = await choose_artifact_resume_target(
+        redis,
+        job_id=job_id,
+        current_stage=stage,
+        chunk_index=chunk_index,
+        segment_index=segment_index,
+        requested_stage=stage,
+    )
+    payload = build_queue_payload_for_stage(
+        target.stage,
+        job_id=job_id,
+        chunk_index=chunk_index,
+        segment_index=segment_index,
+        item_id=item_id if target.stage == stage else None,
+    )
+    audit_reason = reason
+    if target.stage != stage:
+        audit_reason = f"{reason}; requested={stage}; artifact_target={target.stage}; {target.reason}"
 
     now = datetime.now(tz=timezone.utc).isoformat()
     audit_list_key = audit_key(job_id)
     attempt = await redis.llen(audit_list_key)
     record = AuditTrailRecord(
         job_id=job_id,
-        stage=stage,
+        stage=target.stage,
         attempt=attempt,
         decision="requeue_failed",
-        reason=reason,
+        reason=audit_reason,
         actor="api_manual_retry",
         ts=now,
     )
     blackboard = BlackboardClient(redis)
     await blackboard.append_audit_record(record)
-    await blackboard.enqueue_stage_item(stage, payload)
-    return {"status": "queued", "job_id": job_id, "stage": stage}
+    await _clear_recovery_terminal_fields(
+        blackboard,
+        job_id=job_id,
+        chunk_index=chunk_index,
+        segment_index=segment_index,
+    )
+    target_chunk_index = chunk_index if target.scope != "job" else None
+    target_segment_index = segment_index if target.scope == "segment" else None
+    current_state = await blackboard.get_stage_state(
+        job_id,
+        target.stage,
+        chunk_index=target_chunk_index,
+        segment_index=target_segment_index,
+    )
+    if current_state is not None and current_state != StageState.RETRY_SCHEDULED:
+        await blackboard.set_stage_state(
+            job_id,
+            target.stage,
+            current_state,
+            StageState.RETRY_SCHEDULED,
+            chunk_index=target_chunk_index,
+            segment_index=target_segment_index,
+        )
+    await blackboard.enqueue_stage_item(target.stage, payload)
+    return {"status": "queued", "job_id": job_id, "stage": target.stage}
+
+
+async def _clear_recovery_terminal_fields(
+    blackboard: BlackboardClient,
+    *,
+    job_id: str,
+    chunk_index: int | None,
+    segment_index: int | None,
+) -> None:
+    fields = (
+        "recovery_terminal",
+        "recovery_terminal_stage",
+        "recovery_terminal_reason",
+    )
+    if segment_index is not None and chunk_index is not None:
+        await blackboard.clear_segment_fields(job_id, chunk_index, segment_index, fields)
+        return
+    if chunk_index is not None:
+        await blackboard.clear_chunk_fields(job_id, chunk_index, fields)
+        return
+    await blackboard.clear_job_fields(job_id, fields)
 
 
 def manual_retry_response_from_payload(payload: dict[str, str], response_model: type) -> object:
@@ -69,6 +132,8 @@ async def cancel_job(redis: aioredis.Redis, *, job_id: str) -> dict[str, str]:
         JobStatus.COMPLETED,
         JobStatus.FAILED,
         JobStatus.CANCELLED,
+        JobStatus.UPLOADED,
+        JobStatus.UPLOAD_FAILED,
     }:
         return {"job_id": job_id, "status": current_status.value}
 

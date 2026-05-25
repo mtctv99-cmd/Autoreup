@@ -1,0 +1,258 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import shutil
+import signal
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+from sever.core.keys import browser_controller_commands_key, browser_profile_key
+from sever.core.worker_runtime import WorkerRuntimeBase
+from sever.data.db import TikTokAccountDB
+from sever.services.browser_profile_sessions import read_tiktok_session_from_browser_profile
+
+logger = logging.getLogger(__name__)
+
+
+class BrowserProfileProcessManager:
+    def __init__(self) -> None:
+        self._processes: dict[str, subprocess.Popen] = {}
+
+    def open_profile(self, profile_id: str, profile_path: str, open_url: str, devtools_port: int):
+        existing = self._processes.get(profile_id)
+        if existing is not None and existing.poll() is None:
+            return existing
+
+        profile_dir = Path(profile_path)
+        if not profile_dir.is_dir():
+            raise FileNotFoundError(f"Browser profile path not found: {profile_path}")
+        if not (profile_dir / "Default").is_dir():
+            raise FileNotFoundError(f"Browser profile Default directory not found: {profile_path}")
+        browser = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+        if browser is None:
+            raise RuntimeError("Không tìm thấy Chrome/Chromium trên máy để mở browser profile")
+
+        process = subprocess.Popen(
+            [
+                browser,
+                f"--user-data-dir={profile_path}",
+                f"--remote-debugging-port={devtools_port}",
+                "--remote-allow-origins=*",
+                "--disable-features=LockProfileCookieDatabase",
+                "--no-first-run",
+                "--new-window",
+                open_url,
+            ],
+            start_new_session=True,
+        )
+        self._processes[profile_id] = process
+        return process
+
+    def close_profile(self, profile_id: str) -> bool:
+        process = self._processes.pop(profile_id, None)
+        if process is None:
+            return False
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        return True
+
+    def close_all(self) -> None:
+        for profile_id in list(self._processes):
+            self.close_profile(profile_id)
+
+    def tracked_profiles(self) -> list[tuple[str, Any]]:
+        return list(self._processes.items())
+
+
+class BrowserControllerWorker(WorkerRuntimeBase):
+    def __init__(self, *, redis: Any, manager: BrowserProfileProcessManager | None = None, worker_id: str = "browser_controller") -> None:
+        super().__init__()
+        self.redis = redis
+        self.worker_id = worker_id
+        self._manager = manager or BrowserProfileProcessManager()
+
+    async def run(self) -> None:
+        self._running = True
+        while self._running:
+            item = await self.redis.blpop(browser_controller_commands_key(), timeout=1)
+            if item is None:
+                await asyncio.sleep(0)
+                continue
+            _, payload = item
+            try:
+                command = json.loads(self._decode(payload))
+            except json.JSONDecodeError:
+                logger.warning("browser_controller: invalid command payload")
+                continue
+            await self.handle_command(command)
+
+    async def stop(self) -> None:
+        await super().stop()
+        self._manager.close_all()
+
+    async def handle_command(self, command: dict[str, Any]) -> None:
+        action = str(command.get("action") or "")
+        profile_id = str(command.get("profile_id") or "")
+        if not profile_id:
+            return
+        if action == "open":
+            await self._handle_open(command, profile_id)
+        elif action == "reserve":
+            await self._handle_reserve(command, profile_id)
+        elif action == "release":
+            await self._handle_release(profile_id)
+        elif action == "close":
+            await self._handle_close(profile_id)
+
+    async def _handle_open(self, command: dict[str, Any], profile_id: str) -> None:
+        key = browser_profile_key(profile_id)
+        now = str(time.time())
+        await self.redis.hset(
+            key,
+            mapping={
+                "browser_state": "opening",
+                "browser_command_id": str(command.get("command_id") or ""),
+                "browser_managed_by": self.worker_id,
+                "browser_started_at": now,
+                "browser_last_seen_at": now,
+                "profile_path": str(command.get("profile_path") or ""),
+                "open_url": str(command.get("open_url") or "about:blank"),
+                "devtools_port": str(command.get("devtools_port") or ""),
+                "session_sync_state": "pending",
+            },
+        )
+        try:
+            process = self._manager.open_profile(
+                profile_id,
+                str(command.get("profile_path") or ""),
+                str(command.get("open_url") or "about:blank"),
+                int(command.get("devtools_port") or 0),
+            )
+        except Exception as exc:
+            await self.redis.hset(
+                key,
+                mapping={
+                    "browser_state": "failed",
+                    "browser_error": str(exc),
+                    "browser_last_seen_at": str(time.time()),
+                },
+            )
+            return
+
+        session_sync_state = self._sync_tiktok_session(command)
+        await self.redis.hset(
+            key,
+            mapping={
+                "browser_state": "running",
+                "browser_pid": str(process.pid),
+                "browser_managed_by": self.worker_id,
+                "browser_command_id": str(command.get("command_id") or ""),
+                "browser_last_seen_at": str(time.time()),
+                "session_sync_state": session_sync_state,
+            },
+        )
+        if session_sync_state == "pending" and str(command.get("platform") or "").lower() == "tiktok":
+            asyncio.create_task(self.poll_tiktok_session_sync(command), name=f"{self.worker_id}:tiktok-session-sync:{profile_id}")
+
+    async def _handle_reserve(self, command: dict[str, Any], profile_id: str) -> None:
+        key = browser_profile_key(profile_id)
+        state = await self.redis.hgetall(key)
+        reserved_by = self._decode(state.get(b"browser_reserved_by", "")) if state else ""
+        if reserved_by:
+            await self.redis.hset(
+                key,
+                mapping={
+                    "browser_reserve_error": "profile busy",
+                    "browser_last_seen_at": str(time.time()),
+                },
+            )
+            return
+        now = str(time.time())
+        await self.redis.hset(
+            key,
+            mapping={
+                "browser_state": "reserved",
+                "browser_reserved_by": str(command.get("reserved_by") or ""),
+                "browser_reserved_at": now,
+                "browser_last_seen_at": now,
+                "browser_managed_by": self.worker_id,
+                "profile_path": str(command.get("profile_path") or ""),
+                "browser_reserve_error": "",
+            },
+        )
+
+    async def _handle_release(self, profile_id: str) -> None:
+        await self.redis.hset(
+            browser_profile_key(profile_id),
+            mapping={
+                "browser_state": "closed",
+                "browser_reserved_by": "",
+                "browser_reserved_at": "",
+                "browser_last_seen_at": str(time.time()),
+            },
+        )
+
+    async def _handle_close(self, profile_id: str) -> None:
+        close_profile = getattr(self._manager, "close_profile", None)
+        if close_profile is not None:
+            close_profile(profile_id)
+        await self._handle_release(profile_id)
+
+    async def poll_tiktok_session_sync(self, command: dict[str, Any], *, attempts: int = 60, interval_seconds: int = 5) -> bool:
+        profile_id = str(command.get("profile_id") or "")
+        if not profile_id:
+            return False
+        for attempt in range(attempts):
+            if attempt > 0:
+                await asyncio.sleep(interval_seconds)
+            state = self._sync_tiktok_session(command)
+            await self.redis.hset(
+                browser_profile_key(profile_id),
+                mapping={
+                    "session_sync_state": state,
+                    "session_synced_at": str(time.time()) if state == "synced" else "",
+                    "browser_last_seen_at": str(time.time()),
+                },
+            )
+            if state == "synced":
+                return True
+            if state == "failed":
+                return False
+        return False
+
+    def _sync_tiktok_session(self, command: dict[str, Any]) -> str:
+        if str(command.get("platform") or "").lower() != "tiktok":
+            return "idle"
+        try:
+            session_id = read_tiktok_session_from_browser_profile(
+                str(command.get("profile_path") or ""),
+                devtools_port=int(command.get("devtools_port") or 0),
+            )
+            if not session_id:
+                return "pending"
+            tts_profile_id = command.get("tts_profile_id")
+            if tts_profile_id is None:
+                return "synced"
+            account = TikTokAccountDB.get(int(tts_profile_id))
+            if account is None:
+                return "failed"
+            data = dict(account.get("data") or {})
+            data["browser_profile_id"] = str(command.get("profile_id") or data.get("browser_profile_id") or "")
+            data["sessionid"] = session_id
+            TikTokAccountDB.update_data(int(tts_profile_id), data)
+            return "synced"
+        except Exception:
+            logger.warning("browser_controller: TikTok session sync failed", exc_info=True)
+            return "failed"
+
+    def _decode(self, value: Any) -> str:
+        return value.decode() if isinstance(value, bytes) else str(value)

@@ -7,6 +7,7 @@ import redis.asyncio as aioredis
 
 from sever.api.services.profiles import flatten_browser_profile
 from sever.data.db import BrowserProfilesDB, RenderProfilesDB, SettingsDB
+from sever.services.upload_schedule import apply_default_schedule
 
 RENDER_PROFILES_ALL_KEY = "render_profiles:all"
 BROWSER_PROFILES_ALL_KEY = "browser_profiles:all"
@@ -74,14 +75,14 @@ class AdminConfigService:
             "cookies_valid",
             "fanpage_ready",
         ):
-            if key in profile and key not in config and profile[key] is not None:
+            if key in profile and profile[key] is not None:
                 config[key] = profile[key]
         BrowserProfilesDB.upsert(
             str(profile["id"]),
             str(profile.get("name") or profile.get("channel_name") or profile["id"]),
             profile.get("platform"),
             profile.get("type") or "upload",
-            config,
+            apply_default_schedule(config) if (profile.get("type") or "upload") == "upload" else config,
         )
 
     def delete_browser_profile(self, profile_id: str) -> None:
@@ -146,7 +147,9 @@ def backfill_sqlite_from_active_settings(snapshot: dict[str, Any]) -> None:
         )
 
     if "shared_tier_configs" in snapshot:
-        SettingsDB.set("shared_tier_configs", snapshot.get("shared_tier_configs") or [])
+        tiers = snapshot.get("shared_tier_configs") or []
+        if tiers:
+            SettingsDB.set("shared_tier_configs", tiers)
     publish = snapshot.get("publish") if isinstance(snapshot.get("publish"), dict) else None
     if publish and isinstance(publish.get("channels"), dict):
         SettingsDB.set("publish_channels", publish["channels"])

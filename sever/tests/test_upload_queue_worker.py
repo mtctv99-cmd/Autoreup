@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import asyncio
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -34,12 +37,14 @@ async def test_default_tiktok_upload_uses_manifest_uploader(monkeypatch: pytest.
             return {"ok": True, "platform": "tiktok", "status": "published"}
 
     monkeypatch.setitem(__import__("sever.upload_queue.worker", fromlist=["UPLOADERS"]).UPLOADERS, "tiktok", FakeTikTokManifestUploader)
+    monkeypatch.setattr("sever.upload_queue.worker.tiktok_browser_profile_has_session", lambda profile_path, devtools_port=None: True)
     video_path = tmp_path / "video.mp4"
     video_path.write_bytes(b"video")
 
     result = await default_upload_manifest(
         {
             "platform": "tiktok",
+            "browser_profile_id": "tiktok-main",
             "profile_path": "data/browser_profiles/tiktok-main",
             "video_path": str(video_path),
             "title": "Video title",
@@ -53,6 +58,42 @@ async def test_default_tiktok_upload_uses_manifest_uploader(monkeypatch: pytest.
     assert uploads[0][1]["title"] == "Video title"
     assert uploads[0][1]["caption"] == "Caption text"
     assert uploads[0][1]["hashtags"] == ["tag1", "#tag2"]
+
+
+@pytest.mark.asyncio
+async def test_default_tiktok_upload_rejects_profile_without_browser_session(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    uploads: list[tuple[str, dict[str, object]]] = []
+
+    class FakeTikTokManifestUploader:
+        def __init__(self, profile_path: str, log: object | None = None, *, devtools_port: int | None = None) -> None:
+            pass
+
+        def upload(self, video_path: str, metadata: dict[str, object]) -> dict[str, object]:
+            uploads.append((video_path, metadata))
+            return {"ok": True, "platform": "tiktok", "status": "published"}
+
+    monkeypatch.setitem(__import__("sever.upload_queue.worker", fromlist=["UPLOADERS"]).UPLOADERS, "tiktok", FakeTikTokManifestUploader)
+    monkeypatch.setattr("sever.upload_queue.worker.tiktok_browser_profile_has_session", lambda profile_path, devtools_port=None: False)
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+
+    result = await default_upload_manifest(
+        {
+            "platform": "tiktok",
+            "browser_profile_id": "tt-main",
+            "profile_path": str(tmp_path / "tt-main"),
+            "video_path": str(video_path),
+            "title": "Video title",
+        }
+    )
+
+    assert result["ok"] is False
+    assert result["platform"] == "tiktok"
+    assert result["error"] == "TikTok browser profile is not upload-ready: tt-main"
+    assert uploads == []
 
 
 @pytest.mark.asyncio
@@ -99,12 +140,14 @@ async def test_default_facebook_upload_uses_manifest_uploader(monkeypatch: pytes
     class FakeFacebookManifestUploader:
         def __init__(self, profile_path: str, log: object | None = None, *, devtools_port: int | None = None) -> None:
             self.profile_path = profile_path
+            self.devtools_port = devtools_port
 
         def upload(self, video_path: str, metadata: dict[str, object]) -> dict[str, object]:
-            uploads.append((video_path, metadata | {"profile_path": self.profile_path}))
+            uploads.append((video_path, metadata | {"profile_path": self.profile_path, "devtools_port": self.devtools_port}))
             return {"ok": True, "platform": "facebook", "status": "published"}
 
     monkeypatch.setitem(__import__("sever.upload_queue.worker", fromlist=["UPLOADERS"]).UPLOADERS, "facebook", FakeFacebookManifestUploader)
+    monkeypatch.setattr("sever.upload_queue.worker.browser_profile_devtools_port", lambda profile_id: 40435)
     video_path = tmp_path / "video.mp4"
     video_path.write_bytes(b"video")
 
@@ -119,18 +162,53 @@ async def test_default_facebook_upload_uses_manifest_uploader(monkeypatch: pytes
             "hashtags": ["tag1", "#tag2"],
             "facebook_mode": "page",
             "page_target": "svrv.page",
+            "parent_profile_id": "facebook-main",
         }
     )
 
     assert result["ok"] is True
     assert uploads[0][0] == str(video_path)
     assert uploads[0][1]["profile_path"] == "data/browser_profiles/facebook-main"
+    assert uploads[0][1]["devtools_port"] == 40435
     assert uploads[0][1]["title"] == "Video title"
     assert uploads[0][1]["description"] == "Description text"
     assert uploads[0][1]["caption"] == "Caption text"
     assert uploads[0][1]["hashtags"] == ["tag1", "#tag2"]
     assert uploads[0][1]["facebook_mode"] == "page"
     assert uploads[0][1]["page_target"] == "svrv.page"
+
+
+def test_default_upload_rejects_missing_tiktok_browser_profile_path(tmp_path: Path) -> None:
+    from sever.upload_queue.worker import default_upload_manifest
+
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+    missing_profile = tmp_path / "missing-profile"
+
+    result = asyncio.run(default_upload_manifest({
+        "platform": "tiktok",
+        "profile_path": str(missing_profile),
+        "video_path": str(video_path),
+        "title": "Video title",
+    }))
+
+    assert result["ok"] is False
+    assert result["error"] == "TikTok browser profile is not upload-ready: missing-profile"
+    assert not missing_profile.exists()
+
+
+def test_tiktok_uploader_does_not_treat_missing_post_button_as_success(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    uploader = TikTokManifestUploader(str(tmp_path / "profile"))
+
+    class Page:
+        url = "https://www.tiktok.com/tiktokstudio/upload"
+
+    uploader.page = Page()  # type: ignore[assignment]
+    monkeypatch.setattr(uploader, "_target", lambda: type("Target", (), {"ele": lambda self, selector, timeout=0.1: None})())
+    monkeypatch.setattr(uploader, "_post_button", lambda: None)
+    monkeypatch.setattr(uploader, "_dismiss_all_popups", lambda: None)
+
+    assert uploader._confirm_post_started_or_done() is False
 
 
 def test_facebook_uploader_requires_page_target(tmp_path: Path) -> None:
@@ -181,6 +259,291 @@ def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPat
         "disconnect",
     ]
 
+
+class _FakeFacebookButton:
+    def __init__(self) -> None:
+        self.clicked = False
+
+    def click(self) -> None:
+        self.clicked = True
+
+
+class _FakeFacebookFileInput:
+    def __init__(self, *, visible: bool = True, accept: str | None = "video/*") -> None:
+        self._visible = visible
+        self._accept = accept
+        self.files: list[str] = []
+
+    def is_visible(self) -> bool:
+        return self._visible
+
+    def get_attribute(self, name: str) -> str | None:
+        assert name == "accept"
+        return self._accept
+
+    def set_input_files(self, path: str) -> None:
+        self.files.append(path)
+
+
+class _FakeFacebookInputLocator:
+    def __init__(self, inputs: list[_FakeFacebookFileInput]) -> None:
+        self._inputs = inputs
+
+    def all(self) -> list[_FakeFacebookFileInput]:
+        return self._inputs
+
+
+class _FakeFacebookFileChooser:
+    def __init__(self, *, error: Exception | None = None) -> None:
+        self.files: list[str] = []
+        self.error = error
+
+    def set_files(self, path: str) -> None:
+        if self.error is not None:
+            raise self.error
+        self.files.append(path)
+
+
+class _FakeFacebookFileChooserContext:
+    def __init__(self, chooser: _FakeFacebookFileChooser) -> None:
+        self.value = chooser
+
+    def __enter__(self) -> "_FakeFacebookFileChooserContext":
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        return None
+
+
+class _FakeFacebookUploadPage:
+    def __init__(self, inputs: list[_FakeFacebookFileInput], *, file_chooser_error: Exception | None = None) -> None:
+        self.inputs = inputs
+        self.frames = [self]
+        self.file_chooser = _FakeFacebookFileChooser(error=file_chooser_error)
+
+    def locator(self, selector: str) -> _FakeFacebookInputLocator:
+        assert selector == 'input[type="file"]'
+        return _FakeFacebookInputLocator(self.inputs)
+
+    def expect_file_chooser(self, timeout: int) -> _FakeFacebookFileChooserContext:
+        assert timeout == 10000
+        return _FakeFacebookFileChooserContext(self.file_chooser)
+
+
+
+class _FakeFacebookSessionContext:
+    def __init__(self, cookies: list[dict[str, str]]) -> None:
+        self._cookies = cookies
+
+    def cookies(self, urls: list[str]) -> list[dict[str, str]]:
+        assert urls == ["https://www.facebook.com"]
+        return self._cookies
+
+
+class _FakeFacebookSessionPage:
+    def __init__(self, cookies: list[dict[str, str]], document_cookie: str = "") -> None:
+        self.context = _FakeFacebookSessionContext(cookies)
+        self.document_cookie = document_cookie
+
+    def evaluate(self, expression: str):
+        assert expression == "() => document.cookie"
+        return self.document_cookie
+
+
+def test_facebook_session_check_uses_browser_context_cookies_when_page_cookie_is_empty(tmp_path: Path) -> None:
+    uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
+    uploader._page = _FakeFacebookSessionPage([{"name": "c_user", "value": "123"}])  # type: ignore[assignment]
+
+    assert uploader._verify_fb_session() is True
+
+
+def test_facebook_session_check_rejects_missing_c_user_cookie(tmp_path: Path) -> None:
+    uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
+    uploader._page = _FakeFacebookSessionPage([{"name": "datr", "value": "abc"}])  # type: ignore[assignment]
+
+    assert uploader._verify_fb_session() is False
+
+def test_facebook_upload_file_accepts_large_video_via_file_input_without_devtools(tmp_path: Path) -> None:
+    video = tmp_path / "large.mp4"
+    video.write_bytes(b"0" * (51 * 1024 * 1024))
+    button = _FakeFacebookButton()
+    file_input = _FakeFacebookFileInput()
+    uploader = FacebookManifestUploader(str(tmp_path))
+    uploader._page = _FakeFacebookUploadPage([file_input])  # type: ignore[assignment]
+    uploader._find_button = lambda *labels: button  # type: ignore[method-assign]
+
+    assert uploader._upload_file(str(video)) is True
+
+    assert button.clicked is False
+    assert file_input.files == [str(video)]
+
+
+def test_facebook_upload_file_uses_cdp_file_chooser_for_large_cdp_video(tmp_path: Path) -> None:
+    video = tmp_path / "large.mp4"
+    video.write_bytes(b"0" * (51 * 1024 * 1024))
+    button = _FakeFacebookButton()
+    file_input = _FakeFacebookFileInput()
+    uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
+    uploader._page = _FakeFacebookUploadPage([file_input])  # type: ignore[assignment]
+    uploader._find_button = lambda *labels: button  # type: ignore[method-assign]
+    cdp_paths: list[str] = []
+    uploader._select_file_with_cdp_file_chooser = lambda path, click: cdp_paths.append(path) or click() or True  # type: ignore[method-assign]
+    uploader._upload_file_with_selenium = lambda path: pytest.fail("Selenium fallback should not run")  # type: ignore[method-assign]
+
+    assert uploader._upload_file(str(video)) is True
+
+    assert button.clicked is True
+    assert file_input.files == []
+    assert cdp_paths == [str(video)]
+
+
+def test_facebook_selenium_upload_clicks_button_before_polling_file_inputs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    video = tmp_path / "large.mp4"
+    video.write_bytes(b"video")
+    calls: list[object] = []
+
+    class FakeElement:
+        def __init__(self, kind: str) -> None:
+            self.kind = kind
+
+        def get_attribute(self, name: str) -> str:
+            assert name == "accept"
+            return "video/*"
+
+        def send_keys(self, path: str) -> None:
+            calls.append(("send_keys", path))
+
+        def click(self) -> None:
+            calls.append(("click", self.kind))
+
+        @property
+        def text(self) -> str:
+            return "Thêm video" if self.kind == "button" else ""
+
+        def is_displayed(self) -> bool:
+            return True
+
+    class FakeSwitch:
+        def window(self, handle: str) -> None:
+            calls.append(("window", handle))
+
+    class FakeDriver:
+        window_handles = ["composer"]
+        current_url = "https://business.facebook.com/latest/reels_composer/?page_id=61565768766719"
+        switch_to = FakeSwitch()
+
+        def __init__(self, options: object) -> None:
+            self.polls = 0
+
+        def find_elements(self, by: object, selector: str) -> list[FakeElement]:
+            calls.append(("find", selector))
+            if selector == 'input[type="file"]':
+                self.polls += 1
+                return [FakeElement("input")] if any(call == ("click", "button") for call in calls) else []
+            if "Thêm video" in selector:
+                return [FakeElement("button")]
+            return []
+
+        def quit(self) -> None:
+            calls.append("quit")
+
+    fake_webdriver = SimpleNamespace(Chrome=FakeDriver)
+    monkeypatch.setitem(sys.modules, "selenium", SimpleNamespace(webdriver=fake_webdriver))
+    monkeypatch.setitem(sys.modules, "selenium.webdriver", fake_webdriver)
+    monkeypatch.setitem(sys.modules, "selenium.webdriver.chrome", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "selenium.webdriver.chrome.options", SimpleNamespace(Options=lambda: SimpleNamespace(debugger_address="")))
+    monkeypatch.setitem(sys.modules, "selenium.webdriver.common", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "selenium.webdriver.common.by", SimpleNamespace(By=SimpleNamespace(CSS_SELECTOR="css", XPATH="xpath")))
+
+    uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
+
+    assert uploader._upload_file_with_selenium(str(video)) is True
+
+    assert calls.index(("click", "button")) < calls.index(("find", 'input[type="file"]'))
+    assert ("send_keys", str(video)) in calls
+
+
+
+def test_facebook_upload_file_uses_hidden_video_input(tmp_path: Path) -> None:
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"video")
+    button = _FakeFacebookButton()
+    file_input = _FakeFacebookFileInput(visible=False, accept="video/mp4")
+    uploader = FacebookManifestUploader(str(tmp_path))
+    uploader._page = _FakeFacebookUploadPage([file_input])  # type: ignore[assignment]
+    uploader._find_button = lambda *labels: button  # type: ignore[method-assign]
+
+    assert uploader._upload_file(str(video)) is True
+
+    assert button.clicked is False
+    assert file_input.files == [str(video)]
+
+
+def test_facebook_upload_file_falls_back_to_file_chooser_when_input_missing(tmp_path: Path) -> None:
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"video")
+    button = _FakeFacebookButton()
+    page = _FakeFacebookUploadPage([])
+    uploader = FacebookManifestUploader(str(tmp_path))
+    uploader._page = page  # type: ignore[assignment]
+    uploader._find_button = lambda *labels: button  # type: ignore[method-assign]
+
+    assert uploader._upload_file(str(video)) is True
+
+    assert button.clicked is True
+    assert page.file_chooser.files == [str(video)]
+
+
+def test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_limit(tmp_path: Path) -> None:
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"video")
+    button = _FakeFacebookButton()
+    page = _FakeFacebookUploadPage([], file_chooser_error=RuntimeError("Cannot transfer files larger than 50Mb"))
+    uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
+    uploader._page = page  # type: ignore[assignment]
+    uploader._find_button = lambda *labels: button  # type: ignore[method-assign]
+    selenium_paths: list[str] = []
+    uploader._upload_file_with_selenium = lambda path: selenium_paths.append(path) or True  # type: ignore[method-assign]
+
+    assert uploader._upload_file(str(video)) is True
+
+    assert button.clicked is True
+    assert selenium_paths == [str(video)]
+
+
+def test_facebook_upload_file_reraises_non_size_file_chooser_errors(tmp_path: Path) -> None:
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"video")
+    button = _FakeFacebookButton()
+    page = _FakeFacebookUploadPage([], file_chooser_error=RuntimeError("file chooser closed"))
+    uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
+    uploader._page = page  # type: ignore[assignment]
+    uploader._find_button = lambda *labels: button  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="file chooser closed"):
+        uploader._upload_file(str(video))
+
+    assert button.clicked is True
+
+
+
+class _FakeFacebookBrowser:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_facebook_disconnect_does_not_close_cdp_browser_when_disconnect_method_missing(tmp_path: Path) -> None:
+    uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
+    browser = _FakeFacebookBrowser()
+    uploader._browser = browser  # type: ignore[assignment]
+
+    uploader._disconnect()
+
+    assert browser.closed is False
+    assert uploader._browser is None
 
 def test_facebook_upload_url_uses_business_suite_asset_id() -> None:
     uploader = FacebookManifestUploader("profile")
@@ -235,9 +598,8 @@ def test_tiktok_uploader_accepts_native_alert_after_post_click() -> None:
             self.clicks += 1
 
     class FakePage:
-        url = "https://www.tiktok.com/tiktokstudio/upload"
-
         def __init__(self) -> None:
+            self.url = "https://www.tiktok.com/tiktokstudio/upload"
             self.button = FakeButton()
             self.alerts: list[tuple[bool, object]] = []
             self.ele_calls = 0
@@ -250,6 +612,7 @@ def test_tiktok_uploader_accepts_native_alert_after_post_click() -> None:
 
         def handle_alert(self, accept: bool = True, send: object = None, timeout: float | None = None, next_one: bool = False):
             self.alerts.append((accept, timeout))
+            self.url = "https://www.tiktok.com/tiktokstudio/content"
             return True
 
     uploader = TikTokManifestUploader("profile")
@@ -507,6 +870,59 @@ def _write_manifest(base: Path, *, job_id: str = "job-1", platform: str = "tikto
     return entry_dir
 
 
+
+def test_entry_video_path_ignores_upload_result_json(tmp_path: Path) -> None:
+    from sever.upload_queue.worker import _entry_video_path
+
+    entry_dir = tmp_path / "entry"
+    entry_dir.mkdir()
+    (entry_dir / "manifest.json").write_text("{}", encoding="utf-8")
+    (entry_dir / "upload_result.json").write_text("{}", encoding="utf-8")
+    video = entry_dir / "video.mp4"
+    video.write_bytes(b"video")
+
+    assert _entry_video_path(entry_dir, {"video_path": "/old/location/video.mp4"}) == video
+
+
+def test_entry_video_path_returns_none_when_only_json_files_exist(tmp_path: Path) -> None:
+    from sever.upload_queue.worker import _entry_video_path
+
+    entry_dir = tmp_path / "entry"
+    entry_dir.mkdir()
+    (entry_dir / "manifest.json").write_text("{}", encoding="utf-8")
+    (entry_dir / "upload_result.json").write_text("{}", encoding="utf-8")
+
+    assert _entry_video_path(entry_dir, {"video_path": "/old/location/video.mp4"}) is None
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_processes_due_manifests_sequentially(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    _write_manifest(base, job_id="job-1")
+    _write_manifest(base, job_id="job-2")
+    in_progress = False
+    overlapped = False
+    uploads: list[str] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        nonlocal in_progress, overlapped
+        if in_progress:
+            overlapped = True
+        in_progress = True
+        uploads.append(str(manifest["job_id"]))
+        await asyncio.sleep(0)
+        in_progress = False
+        return {"ok": True, "platform": manifest.get("platform")}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 2
+    assert uploads == ["job-1", "job-2"]
+    assert overlapped is False
+
+
 @pytest.mark.asyncio
 async def test_upload_queue_worker_reserves_and_keeps_browser_profile_alive(tmp_path: Path) -> None:
     redis = _FakeRedis()
@@ -533,6 +949,64 @@ async def test_upload_queue_worker_reserves_and_keeps_browser_profile_alive(tmp_
     state = await redis.hgetall(browser_profile_key("fb-main"))
     assert state[b"browser_state"] == b"running"
     assert state[b"browser_reserved_by"] == b""
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_reuses_facebook_parent_browser_before_upload(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base, platform="facebook")
+    manifest_path = entry_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["browser_profile_id"] = "page-profile"
+    manifest["parent_profile_id"] = "fb-main"
+    manifest["profile_path"] = str(tmp_path / "profiles" / "page-profile")
+    manifest["page_target"] = "61565768766719"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr("sever.upload_queue.worker.browser_profile_devtools_port", lambda profile_id: 40435)
+    monkeypatch.setattr("sever.upload_queue.worker._check_port", lambda port: True)
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        return {"ok": True, "platform": "facebook", "url": "https://example.test/video"}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 1
+    queued = await redis.lrange("sv2:browser-controller:commands", 0, -1)
+    commands = [json.loads(item.decode()) for item in queued]
+    assert commands == []
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_moves_facebook_login_failure_to_failed(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base, platform="facebook")
+    manifest_path = entry_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["browser_profile_id"] = "page-profile"
+    manifest["parent_profile_id"] = "fb-main"
+    manifest["profile_path"] = str(tmp_path / "profiles" / "page-profile")
+    manifest["page_target"] = "61565768766719"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        return {"ok": False, "platform": "facebook", "error": "Facebook fanpage upload page is not available or account is not logged in"}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 1
+    failed_manifest = base / "channel-1" / "failed" / "job-1_final" / "manifest.json"
+    assert failed_manifest.exists()
+    stored_manifest = json.loads(failed_manifest.read_text(encoding="utf-8"))
+    assert stored_manifest["last_error"] == "Facebook fanpage upload page is not available or account is not logged in"
 
 
 @pytest.mark.asyncio
@@ -765,7 +1239,7 @@ async def test_upload_queue_worker_does_not_auto_retry_failed_manifest(tmp_path:
 
 
 @pytest.mark.asyncio
-async def test_upload_queue_worker_marks_stale_uploading_manifest_failed(tmp_path: Path) -> None:
+async def test_upload_queue_worker_requeues_stale_uploading_manifest_to_pending(tmp_path: Path) -> None:
     redis = _FakeRedis()
     base = tmp_path / "upload_queue"
     entry_dir = _write_manifest(base)
@@ -790,10 +1264,10 @@ async def test_upload_queue_worker_marks_stale_uploading_manifest_failed(tmp_pat
 
     assert processed == 0
     assert uploads == []
-    failed_manifest = base / "channel-1" / "failed" / "job-1_final" / "manifest.json"
-    assert failed_manifest.exists()
-    stored_manifest = json.loads(failed_manifest.read_text(encoding="utf-8"))
-    assert stored_manifest["last_error"] == "stale uploading recovered"
+    pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
+    assert pending_manifest.exists()
+    stored_manifest = json.loads(pending_manifest.read_text(encoding="utf-8"))
+    assert stored_manifest["last_error"] == "stale uploading recovered, requeued to pending"
 
 
 @pytest.mark.asyncio

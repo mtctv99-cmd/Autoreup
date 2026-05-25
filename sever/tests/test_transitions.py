@@ -25,6 +25,7 @@ class TestStageStateTransitions:
             # From PENDING
             (StageState.PENDING, StageState.RUNNING),
             (StageState.PENDING, StageState.SKIPPED),
+            (StageState.PENDING, StageState.RETRY_SCHEDULED),
             # From RUNNING
             (StageState.RUNNING, StageState.DONE),
             (StageState.RUNNING, StageState.FAILED),
@@ -164,7 +165,6 @@ class TestEnumValues:
     """Test that enum values match the spec exactly."""
 
     def test_job_status_values(self) -> None:
-        """JobStatus must have exactly 7 values as per Requirement 1.3."""
         expected = {
             "pending",
             "running",
@@ -173,6 +173,10 @@ class TestEnumValues:
             "failed",
             "cancelled",
             "interrupted",
+            "ready_for_upload",
+            "uploading",
+            "uploaded",
+            "upload_failed",
         }
         actual = {status.value for status in JobStatus}
         assert actual == expected

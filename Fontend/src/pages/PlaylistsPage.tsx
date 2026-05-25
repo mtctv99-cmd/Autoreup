@@ -24,8 +24,8 @@ type PlaylistItem = {
   active?: boolean;
   auto_process?: boolean;
   series_title_reuse?: boolean;
-  video_count?: number;
-  pending_count?: number;
+  video_count?: number | string;
+  pending_count?: number | string;
   created_at?: string;
   last_scan?: string;
 };
@@ -36,6 +36,14 @@ type VideoItem = {
   translated_title?: string;
   source_url?: string;
   status?: string;
+  download_state?: string;
+  audio_chunk_state?: string;
+  stt_state?: string;
+  translate_state?: string;
+  tts_state?: string;
+  overlay_chunk_state?: string;
+  final_concat_state?: string;
+  publish_state?: string;
   profile_id?: string;
   channel_id?: string;
   voice_id?: string;
@@ -59,6 +67,29 @@ type VoiceItem = {
 
 type VoicesResponse = VoiceItem[] | { voices: VoiceItem[] };
 
+const toCount = (value: number | string | undefined): number => {
+  const count = Number(value ?? 0);
+  return Number.isFinite(count) ? count : 0;
+};
+
+const pipelineStatus = (video: VideoItem): string => {
+  const stages: Array<[string, string | undefined]> = [
+    ['download', video.download_state],
+    ['audio_chunk', video.audio_chunk_state],
+    ['stt', video.stt_state],
+    ['translate', video.translate_state],
+    ['tts', video.tts_state],
+    ['overlay_chunk', video.overlay_chunk_state],
+    ['final_concat', video.final_concat_state],
+    ['publish', video.publish_state],
+  ];
+  const activeStage = stages.find(([, state]) => state && state !== 'pending' && state !== 'done');
+  if (activeStage) return `${activeStage[0]}: ${activeStage[1]}`;
+  const pendingStage = stages.find(([, state]) => state === 'pending');
+  if (pendingStage) return `${pendingStage[0]}: pending`;
+  return video.status || 'unknown';
+};
+
 export const PlaylistsPage: React.FC = () => {
   const [playlists, setPlaylists] = useState<PlaylistItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -75,7 +106,8 @@ export const PlaylistsPage: React.FC = () => {
   const [message, setMessage] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [addLinkUrl, setAddLinkUrl] = useState('');
-  const [addLinkProfileId, setAddLinkProfileId] = useState('3');
+  const [addLinkProfileId, setAddLinkProfileId] = useState('');
+  const [addLinkChannelId, setAddLinkChannelId] = useState('');
   const [addLinkSeriesReuse, setAddLinkSeriesReuse] = useState(false);
   const [addLinkSubmitting, setAddLinkSubmitting] = useState(false);
 
@@ -91,8 +123,12 @@ export const PlaylistsPage: React.FC = () => {
       apiRequest<VoicesResponse>('/api/profiles/voices'),
     ]);
 
-    setRenderProfiles(profilesData.profiles || []);
-    setChannels(channelsData.upload_profiles || []);
+    const nextChannels = channelsData.upload_profiles || [];
+    const nextRenderProfiles = profilesData.profiles || [];
+    setRenderProfiles(nextRenderProfiles);
+    setChannels(nextChannels);
+    setAddLinkProfileId((current) => current || String(nextRenderProfiles[0]?.id ?? ''));
+    setAddLinkChannelId((current) => current || nextChannels[0]?.id || '');
     setVoices(Array.isArray(voicesData) ? voicesData : voicesData.voices || []);
   };
 
@@ -106,7 +142,7 @@ export const PlaylistsPage: React.FC = () => {
   const loadPlaylistVideos = async (playlistId: string) => {
     setLoadingVideos(true);
     try {
-      const result = await apiRequest<{ videos: VideoItem[] }>(`/api/v2/playlists/${playlistId}/videos?limit=100`);
+      const result = await apiRequest<{ videos: VideoItem[] }>(`/api/v2/playlists/${playlistId}/videos?limit=1000`);
       setVideos(result.videos || []);
     } catch (fetchError) {
       setError(fetchError instanceof Error ? fetchError.message : 'Failed to load playlist videos');
@@ -130,6 +166,7 @@ export const PlaylistsPage: React.FC = () => {
 
   useEffect(() => {
     void refreshAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -261,6 +298,10 @@ export const PlaylistsPage: React.FC = () => {
       setError('URL không hợp lệ');
       return;
     }
+    if (!addLinkProfileId) {
+      setError('Vui lòng tạo render profile trước khi thêm playlist.');
+      return;
+    }
 
     setAddLinkSubmitting(true);
     setError(null);
@@ -271,6 +312,7 @@ export const PlaylistsPage: React.FC = () => {
         body: {
           url,
           profile_id: addLinkProfileId,
+          target_channels: addLinkChannelId ? [addLinkChannelId] : [],
           auto_process: true,
           options: {
              series_title_reuse: addLinkSeriesReuse,
@@ -289,8 +331,8 @@ export const PlaylistsPage: React.FC = () => {
     }
   };
 
-  const totalVideos = playlists.reduce((sum, playlist) => sum + (playlist.video_count || 0), 0);
-  const pendingVideos = playlists.reduce((sum, playlist) => sum + (playlist.pending_count || 0), 0);
+  const totalVideos = playlists.reduce((sum, playlist) => sum + toCount(playlist.video_count), 0);
+  const pendingVideos = playlists.reduce((sum, playlist) => sum + toCount(playlist.pending_count), 0);
   const activePlaylists = playlists.filter((playlist) => playlist.active).length;
   const headerStats = [
     {
@@ -400,11 +442,29 @@ export const PlaylistsPage: React.FC = () => {
                       className="w-full rounded border border-slate-200 px-2.5 py-2 text-sm"
                     >
                       {renderProfiles.length === 0 ? (
-                        <option value="3">3 (default)</option>
+                        <option value="">Chưa có render profile</option>
                       ) : (
                         renderProfiles.map((p) => (
                           <option key={p.id} value={String(p.id)}>
                             {p.name || p.id}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">Upload channel</label>
+                    <select
+                      value={addLinkChannelId}
+                      onChange={(e) => setAddLinkChannelId(e.target.value)}
+                      className="w-full rounded border border-slate-200 px-2.5 py-2 text-sm"
+                    >
+                      {channels.length === 0 ? (
+                        <option value="">Chưa có kênh upload</option>
+                      ) : (
+                        channels.map((channel) => (
+                          <option key={channel.id} value={channel.id}>
+                            {channel.name || channel.id}
                           </option>
                         ))
                       )}
@@ -426,7 +486,7 @@ export const PlaylistsPage: React.FC = () => {
                   </label>
                   <button
                     type="submit"
-                    disabled={addLinkSubmitting || !addLinkUrl.trim()}
+                    disabled={addLinkSubmitting || !addLinkUrl.trim() || !addLinkProfileId}
                     className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary/90 disabled:opacity-50"
                   >
                     {addLinkSubmitting ? 'Đang xử lý...' : 'Thêm Playlist'}
@@ -466,7 +526,7 @@ export const PlaylistsPage: React.FC = () => {
                         {playlist.title || playlist.url || playlist.id}
                       </h4>
                       <p className="mt-0.5 text-[11px] text-slate-500">
-                        {playlist.video_count || 0} videos • {playlist.pending_count || 0} pending
+                        {toCount(playlist.video_count)} videos • {toCount(playlist.pending_count)} pending
                       </p>
                     </div>
                   </button>
@@ -647,7 +707,7 @@ export const PlaylistsPage: React.FC = () => {
                         </td>
                         <td className="px-4 py-3.5 text-sm">
                           <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                            {video.status || 'unknown'}
+                            {pipelineStatus(video)}
                           </span>
                         </td>
                         <td className="px-4 py-3.5 text-right">

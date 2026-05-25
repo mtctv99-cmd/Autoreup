@@ -6,10 +6,11 @@ import {
   Plus,
   Power,
   RefreshCcw,
+  RotateCcw,
   Save,
   Settings2,
 } from 'lucide-react';
-import { apiRequest, extractWorkerItems, normalizeWorkerItem, statusClassName, type WorkersResponse } from '../lib/api';
+import { apiRequest, extractWorkerItems, getApiKey, normalizeWorkerItem, statusClassName, type WorkersResponse } from '../lib/api';
 import { type AIProviderConfig, type TranslationTierConfig } from '../lib/renderStudio';
 import ProviderManager from '../components/ProviderManager';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -17,7 +18,7 @@ import { openRealtimeChannel } from '../lib/realtime';
 import { BrowserIdentityListPage, BrowserIdentityEditorPage } from './BrowserIdentitiesPage';
 import { RenderStudioListPage, RenderStudioEditorPage } from './RenderStudioPage';
 
-type SettingsSection = 'workers' | 'tiers' | 'render_studio' | 'browser_identities';
+type SettingsSection = 'workers' | 'tiers' | 'tts' | 'render_studio' | 'browser_identities' | 'history';
 type TierTestStatus = 'idle' | 'testing' | 'success' | 'error';
 
 type WorkerItem = {
@@ -48,7 +49,7 @@ type TierTestResult = {
   output?: string;
 };
 
-function supportsDirectTierTest(_provider: string): boolean {
+function supportsDirectTierTest(_provider: string): boolean { // eslint-disable-line @typescript-eslint/no-unused-vars
   return true;
 }
 
@@ -154,7 +155,7 @@ export const SettingsPage: React.FC = () => {
 
   const [activeSection, setActiveSection] = useState<SettingsSection>('workers');
   const [workers, setWorkers] = useState<WorkerItem[]>([]);
-  const [systemProfiles, setSystemProfiles] = useState<BrowserProfile[]>([]);
+  const [browserProfiles, setBrowserProfiles] = useState<BrowserProfile[]>([]);
   const [settings, setSettings] = useState<SettingsSnapshot>({});
   const [providers, setProviders] = useState<AIProviderConfig[]>([]);
   const [loading, setLoading] = useState(true);
@@ -189,11 +190,11 @@ export const SettingsPage: React.FC = () => {
       const [workerData, settingsData, browserProfilesData] = await Promise.all([
         apiRequest<WorkersResponse>('/api/v2/workers'),
         apiRequest<{settings: SettingsSnapshot}>('/api/v2/settings'),
-        apiRequest<{ system_profiles: BrowserProfile[] }>('/api/profiles/browser?type=system'),
+        apiRequest<{ upload_profiles: BrowserProfile[] }>('/api/profiles/browser'),
       ]);
 
       setWorkers(extractWorkerItems(workerData).map(normalizeWorkerItem));
-      setSystemProfiles(browserProfilesData.system_profiles || []);
+      setBrowserProfiles(browserProfilesData.upload_profiles || []);
 
       const normalized = normalizeSettingsSnapshot(settingsData.settings);
       const nextHash = JSON.stringify(normalized.shared_tier_configs);
@@ -232,7 +233,7 @@ export const SettingsPage: React.FC = () => {
 
   useEffect(() => {
     const section = new URLSearchParams(location.search).get('section');
-    if (section === 'workers' || section === 'tiers' || section === 'render_studio' || section === 'browser_identities') {
+    if (section === 'workers' || section === 'tiers' || section === 'tts' || section === 'render_studio' || section === 'browser_identities' || section === 'history') {
       setActiveSection(section);
     }
   }, [location.search]);
@@ -449,13 +450,17 @@ export const SettingsPage: React.FC = () => {
   ) => {
     updateSharedTierConfigs((currentConfigs) => {
       const nextConfigs = [...currentConfigs];
-      nextConfigs[index] = {
+      const nextTier = {
         ...nextConfigs[index],
         [field]: value,
       };
       if (field === 'provider_id') {
-        nextConfigs[index].model = '';
+        nextTier.model = '';
       }
+      if (nextTier.provider === 'copilot') {
+        nextTier.model = 'copilot';
+      }
+      nextConfigs[index] = nextTier;
       return nextConfigs;
     });
     resetTierTest(index);
@@ -572,9 +577,9 @@ export const SettingsPage: React.FC = () => {
     ];
   }, [loading, workers]);
 
-  const bilibiliSystemProfiles = useMemo(
-    () => systemProfiles.filter((profile) => profile.platform === 'bilibili'),
-    [systemProfiles]
+  const bilibiliProfiles = useMemo(
+    () => browserProfiles.filter((profile) => profile.platform === 'bilibili'),
+    [browserProfiles]
   );
 
   const updateSetting = (key: string, value: string) => {
@@ -723,8 +728,10 @@ export const SettingsPage: React.FC = () => {
           {[
             ['workers', 'Workers'],
             ['tiers', 'Tiers'],
+            ['tts', 'TTS Voices'],
             ['render_studio', 'Render Studio'],
             ['browser_identities', 'Browser Identities'],
+            ['history', 'Settings History'],
           ].map(([key, label]) => (
             <button
               key={key}
@@ -856,7 +863,7 @@ export const SettingsPage: React.FC = () => {
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
                     >
                       <option value="">Use global default</option>
-                      {bilibiliSystemProfiles.map((profile) => (
+                      {bilibiliProfiles.map((profile) => (
                         <option key={`${key}-${profile.id}`} value={profile.name || ''}>
                           {profile.name || profile.id}
                         </option>
@@ -866,9 +873,9 @@ export const SettingsPage: React.FC = () => {
                 ))}
               </div>
 
-              {bilibiliSystemProfiles.length === 0 ? (
+              {bilibiliProfiles.length === 0 ? (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-                  Chưa có system profile nền tảng Bilibili để gán cho worker.
+                  Chưa có profile nền tảng Bilibili để gán cho worker.
                 </div>
               ) : null}
             </div>
@@ -1000,7 +1007,8 @@ export const SettingsPage: React.FC = () => {
                 const canDirectTest = supportsDirectTierTest(tier.provider);
                 const testState = tierTests[index] || { status: 'idle' as TierTestStatus };
                 const selectedProvider = providers.find((p) => p.id === tier.provider_id);
-                const availableModels = selectedProvider?.cached_models || [];
+                const isCopilotTier = tier.provider === 'copilot' || selectedProvider?.provider_type === 'copilot';
+                const availableModels = isCopilotTier ? [] : selectedProvider?.cached_models || [];
 
                 return (
                   <div key={`tier-${index}`} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -1015,7 +1023,15 @@ export const SettingsPage: React.FC = () => {
                               const p = providers.find((pr) => pr.id === pid);
                               if (p) {
                                 updateSharedTier(index, 'provider_id', pid);
-                                updateSharedTier(index, 'provider', p.provider_type === 'ollama' ? 'ollama_cloud' : 'proxyapi');
+                                updateSharedTier(
+                                  index,
+                                  'provider',
+                                  p.provider_type === 'ollama'
+                                    ? 'ollama_cloud'
+                                    : p.provider_type === 'copilot'
+                                      ? 'copilot'
+                                      : 'proxyapi'
+                                );
                               }
                             }}
                             className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
@@ -1029,7 +1045,11 @@ export const SettingsPage: React.FC = () => {
                           </select>
 
                           {/* Model dropdown/input */}
-                          {availableModels.length > 0 ? (
+                          {isCopilotTier ? (
+                            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700">
+                              Model tự động: copilot
+                            </div>
+                          ) : availableModels.length > 0 ? (
                             <select
                               value={tier.model}
                               onChange={(e) => updateSharedTier(index, 'model', e.target.value)}
@@ -1116,12 +1136,20 @@ export const SettingsPage: React.FC = () => {
         </div>
       ) : null}
 
+      {!loading && activeSection === 'tts' ? (
+        <TTSSection />
+      ) : null}
+
       {!loading && activeSection === 'render_studio' ? (
         <RenderStudioSection />
       ) : null}
 
       {!loading && activeSection === 'browser_identities' ? (
         <BrowserIdentitiesSection initialProfileId={new URLSearchParams(location.search).get('profile')} />
+      ) : null}
+
+      {!loading && activeSection === 'history' ? (
+        <SettingsHistorySection />
       ) : null}
     </div>
   );
@@ -1163,5 +1191,526 @@ const BrowserIdentitiesSection: React.FC<{ initialProfileId?: string | null }> =
     <BrowserIdentityListPage
       onSelectProfile={(id) => setSelectedProfileId(id)}
     />
+  );
+};
+
+type HistoryEntry = {
+  version_id: string;
+  activated_at: number;
+  actor: string;
+  reason: string;
+};
+
+const SettingsHistorySection: React.FC = () => {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [entries, setEntries] = useState<HistoryEntry[]>([]);
+  const [confirmRollbackId, setConfirmRollbackId] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const fetchHistory = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await apiRequest<{ items: HistoryEntry[] }>('/api/v2/settings/history?limit=20');
+      setEntries(data.items || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load settings history');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchHistory();
+  }, [fetchHistory]);
+
+  const rollbackTo = async (versionId: string) => {
+    setMessage(null);
+    setError(null);
+    try {
+      await apiRequest('/api/v2/settings/rollback', {
+        method: 'POST',
+        body: { target_version_id: versionId },
+      });
+      setMessage('Rollback successful. History refreshed.');
+      setConfirmRollbackId(null);
+      void fetchHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Rollback failed');
+      setConfirmRollbackId(null);
+    }
+  };
+
+  return (
+    <div className="card">
+      <ConfirmDialog
+        open={confirmRollbackId !== null}
+        title="Confirm Rollback"
+        description="This will revert settings to the selected version. Are you sure?"
+        confirmLabel="Rollback"
+        cancelLabel="Cancel"
+        tone="danger"
+        onConfirm={() => confirmRollbackId && void rollbackTo(confirmRollbackId)}
+        onCancel={() => setConfirmRollbackId(null)}
+      />
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-800">Settings History</h3>
+          <p className="mt-1 text-sm text-slate-500">
+            View previous settings versions and roll back to any point in time.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void fetchHistory()}
+          className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+        >
+          <RefreshCcw size={16} />
+          Refresh
+        </button>
+      </div>
+
+      {message ? (
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          {message}
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+        </div>
+      ) : null}
+
+      {loading ? (
+        <div className="flex items-center justify-center py-12 text-sm text-slate-500">
+          <LoaderCircle size={18} className="mr-2 animate-spin" />
+          Loading history...
+        </div>
+      ) : entries.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-center text-sm text-slate-500">
+          No settings history available.
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <th className="px-4 py-3">Version</th>
+                <th className="px-4 py-3">Timestamp</th>
+                <th className="px-4 py-3">Actor</th>
+                <th className="px-4 py-3">Reason</th>
+                <th className="px-4 py-3">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {entries.map((entry) => (
+                <tr key={entry.version_id} className="hover:bg-slate-50/50">
+                  <td className="px-4 py-3 font-mono text-xs text-slate-700">
+                    {entry.version_id}
+                  </td>
+                  <td className="px-4 py-3 text-slate-700">
+                    {new Date(entry.activated_at * 1000).toLocaleString()}
+                  </td>
+                  <td className="px-4 py-3 text-slate-700">{entry.actor}</td>
+                  <td className="px-4 py-3 text-slate-700">{entry.reason}</td>
+                  <td className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRollbackId(entry.version_id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700 transition-colors hover:bg-orange-100"
+                    >
+                      <RotateCcw size={13} />
+                      Rollback
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};
+
+type TTSVoiceItem = {
+  id?: string | number;
+  voice_id?: string;
+  name?: string;
+  lang?: string;
+  language?: string;
+  provider?: string;
+};
+
+const TTS_ENGINE_OPTIONS = [
+  { value: 'f5', label: 'F5-TTS' },
+  { value: 'omnivoice', label: 'OmniVoice Studio' },
+  { value: 'tiktok', label: 'TikTok' },
+  { value: 'edge', label: 'Edge' },
+  { value: 'gtts', label: 'gTTS' },
+];
+
+const VOICE_CLONE_ENGINE_OPTIONS = TTS_ENGINE_OPTIONS.filter((engine) => engine.value === 'f5' || engine.value === 'omnivoice');
+
+const OMNI_LANGUAGE_OPTIONS = [
+  { value: '', label: 'Auto-detect' },
+  { value: 'Vietnamese', label: 'Tiếng Việt' },
+  { value: 'English', label: 'English' },
+  { value: 'Chinese', label: '中文' },
+  { value: 'Japanese', label: '日本語' },
+  { value: 'Korean', label: '한국어' },
+  { value: 'Thai', label: 'ภาษาไทย' },
+  { value: 'German', label: 'Deutsch' },
+  { value: 'French', label: 'Français' },
+  { value: 'Spanish', label: 'Español' },
+  { value: 'Portuguese', label: 'Português' },
+  { value: 'Russian', label: 'Русский' },
+  { value: 'Arabic', label: 'العربية' },
+  { value: 'Hindi', label: 'हिन्दी' },
+  { value: 'Indonesian', label: 'Bahasa Indonesia' },
+  { value: 'Malay', label: 'Bahasa Melayu' },
+  { value: 'Burmese', label: 'မြန်မာဘာသာ' },
+  { value: 'Khmer', label: 'ភាសាខ្មែរ' },
+];
+
+const TEST_API_BASE = import.meta.env.VITE_API_BASE_URL || '';
+
+const TTSSection: React.FC = () => {
+  const [voices, setVoices] = useState<TTSVoiceItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [engine, setEngine] = useState('f5');
+  const [createLanguage, setCreateLanguage] = useState('');
+  const [text, setText] = useState('');
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+
+  const [testVoiceId, setTestVoiceId] = useState('');
+  const [testEngine, setTestEngine] = useState('');
+  const [testLanguage, setTestLanguage] = useState('');
+  const [testText, setTestText] = useState('Xin chào, đây là giọng nói thử nghiệm.');
+  const [testAudioUrl, setTestAudioUrl] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  const fetchVoices = useCallback(async () => {
+    try {
+      setLoading(true);
+      const res = await apiRequest<TTSVoiceItem[] | { voices: TTSVoiceItem[]; data?: TTSVoiceItem[] }>('/api/profiles/voices');
+      const list = Array.isArray(res) ? res : (res as { voices?: TTSVoiceItem[]; data?: TTSVoiceItem[] }).voices || (res as { data?: TTSVoiceItem[] }).data || [];
+      setVoices(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load voices');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchVoices();
+  }, [fetchVoices]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) { setError('Please enter a voice name'); return; }
+    if (!audioFile) { setError('Please select an audio file'); return; }
+
+    setSaving(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      const fd = new FormData();
+      fd.append('name', name.trim());
+      fd.append('engine', engine);
+      fd.append('audio', audioFile);
+      if (text.trim()) fd.append('text', text.trim());
+      if (engine === 'omnivoice') fd.append('language', createLanguage);
+
+      await apiRequest('/api/v2/voices/create', {
+        method: 'POST',
+        body: fd,
+      });
+
+      setMessage(`Voice "${name}" created successfully`);
+      setName('');
+      setEngine('f5');
+      setCreateLanguage('');
+      setText('');
+      setAudioFile(null);
+      await fetchVoices();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create voice');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (voice: TTSVoiceItem) => {
+    const voiceId = voice.voice_id || String(voice.id ?? '');
+    if (!window.confirm(`Delete voice "${voice.name || voiceId}"?`)) return;
+
+    try {
+      await apiRequest(`/api/v2/voices/${voiceId}`, { method: 'DELETE' });
+      setMessage(`Voice "${voice.name || voiceId}" deleted`);
+      await fetchVoices();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete voice');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {error ? (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>
+      ) : null}
+      {message ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{message}</div>
+      ) : null}
+
+      <div className="card">
+        <h3 className="mb-2 text-sm font-semibold text-slate-800">Voice Clones</h3>
+        <p className="mb-4 text-sm text-slate-500">Existing voice clones. Add new ones below.</p>
+
+        {loading ? (
+          <div className="flex items-center justify-center py-8 text-sm text-slate-500">
+            <LoaderCircle size={18} className="mr-2 animate-spin" /> Loading voices...
+          </div>
+        ) : voices.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-center text-sm text-slate-500">
+            No voices yet. Create your first voice clone below.
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="px-4 py-3">Voice ID</th>
+                  <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Language</th>
+                  <th className="px-4 py-3">Provider</th>
+                  <th className="px-4 py-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {voices.map((voice) => {
+                  const voiceId = voice.voice_id || String(voice.id ?? '');
+                  return (
+                    <tr key={voiceId} className="hover:bg-slate-50/50">
+                      <td className="px-4 py-3 font-mono text-xs text-slate-700">{voiceId}</td>
+                      <td className="px-4 py-3 text-slate-700">{voice.name || voiceId}</td>
+                      <td className="px-4 py-3 text-slate-700">{voice.lang || voice.language || '—'}</td>
+                      <td className="px-4 py-3 text-slate-700">{voice.provider || '—'}</td>
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(voice)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100"
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <h3 className="mb-2 text-sm font-semibold text-slate-800">Create New Voice Clone</h3>
+        <p className="mb-4 text-sm text-slate-500">
+          Upload a reference audio clip (3-10s, WAV/MP3) with the transcript text to create a new voice clone.
+        </p>
+
+        <form onSubmit={handleCreate} className="space-y-4 max-w-lg">
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Voice Name</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Giọng Nam, Ngọc Huyền 2, ..."
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Engine</label>
+            <select
+              value={engine}
+              onChange={(e) => setEngine(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              {VOICE_CLONE_ENGINE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {engine === 'omnivoice' ? (
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Language</label>
+              <select
+                value={createLanguage}
+                onChange={(e) => setCreateLanguage(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
+                {OMNI_LANGUAGE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-slate-400">OmniVoice supports 600+ languages. Auto-detect works well for most cases.</p>
+            </div>
+          ) : null}
+
+
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Reference Audio</label>
+            <input
+              type="file"
+              accept="audio/*"
+              onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm file:mr-3 file:rounded file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-slate-700"
+            />
+            <p className="mt-1 text-xs text-slate-400">WAV or MP3, 3-10 seconds recommended. Will be converted to 24kHz mono WAV.</p>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Transcript Text</label>
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Optional: transcript of the reference audio. If empty, only the audio will be saved."
+              rows={3}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={saving || !name.trim() || !audioFile}
+            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
+          >
+            {saving ? <LoaderCircle size={16} className="animate-spin" /> : null}
+            {saving ? 'Creating...' : 'Create Voice Clone'}
+          </button>
+        </form>
+      </div>
+
+      <div className="card">
+        <h3 className="mb-2 text-sm font-semibold text-slate-800">Test Voice</h3>
+        <p className="mb-4 text-sm text-slate-500">
+          Type text and click generate to preview a voice clone before using it.
+        </p>
+
+        <div className="space-y-4 max-w-lg">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Voice</label>
+              <select
+                value={testVoiceId}
+                onChange={(e) => {
+                  const vid = e.target.value;
+                  setTestVoiceId(vid);
+                  const voice = voices.find((v) => (v.voice_id || String(v.id ?? '')) === vid);
+                  const provider = voice?.provider || 'f5';
+                  setTestEngine(provider);
+                  setTestLanguage(provider === 'omnivoice' ? (voice?.language || '') : '');
+                }}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
+                <option value="">Select a voice...</option>
+                {voices.map((v) => {
+                  const vid = v.voice_id || String(v.id ?? '');
+                  return <option key={vid} value={vid}>{v.name || vid}</option>;
+                })}
+              </select>
+            </div>
+
+            {testEngine === 'omnivoice' ? (
+              <div>
+                <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Language</label>
+                <select
+                  value={testLanguage}
+                  onChange={(e) => setTestLanguage(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                >
+                  {OMNI_LANGUAGE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Text</label>
+            <textarea
+              value={testText}
+              onChange={(e) => setTestText(e.target.value)}
+              rows={3}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              disabled={testing || !testVoiceId || !testText.trim()}
+              onClick={async () => {
+                setTesting(true);
+                setTestAudioUrl(null);
+                try {
+                  const apiKey = getApiKey();
+                  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+                  if (apiKey) headers['X-API-Key'] = apiKey;
+
+                  const res = await fetch(`${TEST_API_BASE}/api/v2/voices/test`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                      voice_id: testVoiceId,
+                      text: testText.trim(),
+                      engine: testEngine,
+                      language: testEngine === 'omnivoice' ? testLanguage : undefined,
+                    }),
+                  });
+
+                  if (!res.ok) {
+                    const errText = await res.text();
+                    setError(errText || 'Test failed');
+                    return;
+                  }
+
+                  const blob = await res.blob();
+                  setTestAudioUrl(URL.createObjectURL(blob));
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Test failed');
+                } finally {
+                  setTesting(false);
+                }
+              }}
+              className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
+            >
+              {testing ? <LoaderCircle size={16} className="animate-spin" /> : null}
+              {testing ? 'Generating...' : 'Generate & Play'}
+            </button>
+
+            {testAudioUrl ? (
+              <audio key={testAudioUrl} controls className="h-9 flex-1">
+                <source src={testAudioUrl} type="audio/mpeg" />
+              </audio>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 };
