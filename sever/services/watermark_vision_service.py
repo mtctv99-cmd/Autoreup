@@ -68,8 +68,8 @@ class WatermarkVisionService:
 
         A video carries one subtitle track, placed centre-bottom for both
         landscape and portrait sources, so we return exactly one box and prefer
-        the widest centre-bottom detection across the sampled frames. Text
-        labels (subtitle/caption/text) win over logo/watermark candidates.
+        the bottom-most detection across the sampled frames, then the widest.
+        Text labels (subtitle/caption/text) win over logo/watermark candidates.
         """
         if not regions:
             return None
@@ -79,8 +79,8 @@ class WatermarkVisionService:
             max(
                 pool,
                 key=lambda region: (
-                    int(region.get("w", 0)),
                     int(region.get("y", 0)),
+                    int(region.get("w", 0)),
                     float(region.get("confidence", 0.0)),
                 ),
             )
@@ -190,14 +190,14 @@ class WatermarkVisionService:
         subtitle_candidates = [
             candidate for candidate in candidates
             if candidate.get("label") == "subtitle"
-            and int(candidate.get("y", 0)) >= int(height * 0.42)
-            and int(candidate.get("w", 0)) >= int(width * 0.18)
-            and 0.012 <= int(candidate.get("h", 0)) / max(1, height) <= 0.14
-            and int(candidate.get("w", 0)) / max(1, int(candidate.get("h", 1))) >= 2.4
+            and int(candidate.get("y", 0)) >= int(height * 0.35)
+            and int(candidate.get("w", 0)) >= int(width * 0.10)
+            and 0.008 <= int(candidate.get("h", 0)) / max(1, height) <= 0.20
+            and int(candidate.get("w", 0)) / max(1, int(candidate.get("h", 1))) >= 1.5
         ]
         if not subtitle_candidates:
             return None
-        best = max(subtitle_candidates, key=lambda item: (int(item["w"]), int(item["y"])))
+        best = max(subtitle_candidates, key=lambda item: (int(item["y"]), int(item["w"])))
         x, w = self._expand_subtitle_width(int(best["x"]), int(best["w"]), width)
         return {
             "x": x,
