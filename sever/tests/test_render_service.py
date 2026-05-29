@@ -847,3 +847,55 @@ async def test_render_service_overlays_enabled_logo(monkeypatch, tmp_path: Path)
     assert "colorchannelmixer=aa=0.6" in filter_complex
     assert "overlay=W-w-20:20" in filter_complex
     assert filter_complex.index("[vbase]") < filter_complex.index("overlay=W-w-20:20")
+
+
+def _single_entry_plan(start_ms: float, duration_ms: float, total_ms: float) -> OverlayPlan:
+    return OverlayPlan(
+        entries=[
+            OverlayPlanEntry(
+                segment_index=0,
+                abs_start_ms=start_ms,
+                abs_end_ms=start_ms + duration_ms,
+                tts_path="/tmp/tts.mp3",
+                tts_duration_ms=duration_ms,
+                translated_text="xin chao",
+                plan_start_ms=start_ms,
+                plan_duration_ms=duration_ms,
+            )
+        ],
+        total_duration_ms=total_ms,
+    )
+
+
+def test_build_mute_mask_default_pad_widens_region_by_300ms_each_side() -> None:
+    service = OverlayRenderService(_FFmpeg())
+    # Speech from 2.0s to 4.0s; default pad 0.3s widens duck to [1.7, 4.3].
+    plan = _single_entry_plan(2000.0, 2000.0, 10000.0)
+
+    expr = service._build_mute_mask(plan, volume=0.0316227766)
+
+    assert "between(t,1.700,4.300)" in expr
+
+
+def test_build_mute_mask_pad_and_fade_are_configurable() -> None:
+    service = OverlayRenderService(_FFmpeg())
+    plan = _single_entry_plan(2000.0, 2000.0, 10000.0)
+
+    # Wider window: 0.6s pad each side -> duck region [1.4, 4.6]; 0.2s fade edges.
+    expr = service._build_mute_mask(plan, volume=0.0316227766, pad_s=0.6, fade_s=0.2)
+
+    assert "between(t,1.400,4.600)" in expr
+    # Fade ramp ends 0.2s inside the padded start (1.4 + 0.2 = 1.6).
+    assert "1.600" in expr
+
+
+def test_build_mute_mask_volume_zero_fully_silences_speech_region() -> None:
+    service = OverlayRenderService(_FFmpeg())
+    plan = _single_entry_plan(2000.0, 2000.0, 10000.0)
+
+    # volume=0.0 hard-silences the original under speech (no audible residual).
+    expr = service._build_mute_mask(plan, volume=0.0)
+
+    assert "0.0000000000" in expr
+    # Outside the speech region the original still passes through at full volume.
+    assert expr.rstrip("'").endswith(",1)")

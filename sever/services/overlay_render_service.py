@@ -738,9 +738,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             mute_original = bool(overlay_config.get("mute_original_in_speech", True))
 
             if mute_original:
-                duck_db = float(overlay_config.get("original_audio_duck_db", -30.0))
-                duck_volume = 10 ** (duck_db / 20.0)
-                duck_pad_s = float(overlay_config.get("duck_pad_ms", 300.0)) / 1000.0
+                duck_db = float(overlay_config.get("original_audio_duck_db", -50.0))
+                # At/under -50 dB the residual is inaudible, so collapse it to a
+                # hard zero — the original track is fully silenced under speech
+                # instead of merely ducked.
+                duck_volume = 0.0 if duck_db <= -50.0 else 10 ** (duck_db / 20.0)
+                duck_pad_s = float(overlay_config.get("duck_pad_ms", 500.0)) / 1000.0
                 duck_fade_s = float(overlay_config.get("duck_fade_ms", 150.0)) / 1000.0
                 mute_filter = self._build_mute_mask(
                     plan, duck_volume, pad_s=duck_pad_s, fade_s=duck_fade_s
