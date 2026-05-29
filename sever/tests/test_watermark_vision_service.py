@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+from PIL import Image
+
+from sever.services.watermark_vision_service import WatermarkVisionService
+
+
+class _FFmpeg:
+    ffmpeg_path = "ffmpeg"
+
+    async def get_duration(self, path: str) -> float:
+        return 10.0
+
+    async def _run_command(self, cmd: list[str], timeout: int):
+        if "silencedetect" in cmd:
+            return b"", b"[silencedetect @ x] silence_start: 0\n[silencedetect @ x] silence_end: 1\n"
+        Path(cmd[-1]).write_bytes(b"frame")
+        return b"", b""
+
+
+@pytest.mark.asyncio
+async def test_watermark_vision_service_sends_frame_to_ollama(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    frame = tmp_path / "frame.jpg"
+    Image.new("RGB", (200, 100), color="white").save(frame)
+
+    class FakeResponse:
+        status = 200
+
+        async def json(self):
+            return {"response": '{"candidates":[{"id":1,"label":"subtitle","score":0.9,"reason":"tight text"}],"selected":[1]}' }
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+        def post(self, url: str, json: dict, timeout: int):
+            assert url == "http://localhost:11434/api/generate"
+            assert json["model"] == "gemma3:4b"
+            assert "Candidate boxes" in json["prompt"]
+            assert '"id": 1' in json["prompt"]
+            assert json["images"]
+            assert json["stream"] is False
+            assert timeout == 60
+            return FakeResponse()
+
+    monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
+    service = WatermarkVisionService([{"provider": "ollama", "model": "gemma3:4b"}])
+    monkeypatch.setattr(
+        service,
+        "_candidate_regions",
+        lambda frame_path, width, height: [{"id": 1, "x": 10, "y": 20, "w": 100, "h": 40, "label": "logo", "source": "top_right"}],
+    )
+
+    regions = await service._detect_frame_regions(str(frame))
+
+    assert regions == [{"x": 10, "y": 20, "w": 100, "h": 40, "sigma": 12, "label": "subtitle", "confidence": 0.9}]
+
+
+def test_watermark_vision_service_selects_widest_subtitle_candidate() -> None:
+    service = WatermarkVisionService([])
+    candidates = [
+        {"id": 1, "x": 100, "y": 400, "w": 120, "h": 40, "label": "subtitle"},
+        {"id": 2, "x": 80, "y": 1300, "w": 500, "h": 80, "label": "subtitle"},
+        {"id": 3, "x": 50, "y": 200, "w": 700, "h": 80, "label": "subtitle"},
+    ]
+
+    assert service._select_subtitle_region(candidates, 1080, 1920) == {
+        "x": 0,
+        "y": 1300,
+        "w": 756,
+        "h": 80,
+        "sigma": 12,
+        "label": "subtitle",
+    }
+
+
+def test_watermark_vision_service_rejects_low_confidence_or_bad_labels() -> None:
+    service = WatermarkVisionService([])
+    candidates = [
+        {"id": 1, "x": 1, "y": 2, "w": 100, "h": 40, "label": "logo"},
+        {"id": 2, "x": 5, "y": 6, "w": 80, "h": 20, "label": "watermark"},
+    ]
+
+    regions = service._parse_selection(
+        '{"candidates":[{"id":1,"label":"face","score":0.9},'
+        '{"id":1,"label":"logo","score":0.2},'
+        '{"id":2,"label":"watermark","score":0.8}],"selected":[1,2]}',
+        candidates,
+    )
+
+    assert regions == [{"x": 5, "y": 6, "w": 80, "h": 20, "sigma": 12, "label": "watermark", "confidence": 0.8}]
+
+
+def test_select_best_region_returns_single_widest_centre_bottom_box() -> None:
+    service = WatermarkVisionService([])
+    # Across sampled frames: one real bottom subtitle plus two scene-text
+    # false positives higher up. Only the widest centre-bottom box is returned.
+    regions = [
+        {"x": 163, "y": 827, "w": 756, "h": 95, "sigma": 12, "label": "subtitle"},
+        {"x": 324, "y": 1683, "w": 756, "h": 48, "sigma": 12, "label": "subtitle"},
+        {"x": 324, "y": 1302, "w": 600, "h": 65, "sigma": 12, "label": "subtitle"},
+    ]
+
+    best = service._select_best_region(regions)
+
+    assert best is not None
+    assert best["y"] == 1683
+    assert best["w"] == 756
+
+
+def test_select_best_region_prefers_text_label_over_logo() -> None:
+    service = WatermarkVisionService([])
+    regions = [
+        {"x": 10, "y": 50, "w": 900, "h": 60, "sigma": 12, "label": "logo"},
+        {"x": 100, "y": 1600, "w": 700, "h": 48, "sigma": 12, "label": "subtitle"},
+    ]
+
+    best = service._select_best_region(regions)
+
+    assert best is not None
+    assert best["label"] == "subtitle"
+
+
+def test_select_best_region_empty_returns_none() -> None:
+    service = WatermarkVisionService([])
+    assert service._select_best_region([]) is None
+
+
+@pytest.mark.asyncio
+async def test_watermark_vision_service_samples_non_silent_regions() -> None:
+    service = WatermarkVisionService([], ffmpeg=_FFmpeg())
+
+    timestamps = await service._sample_speech_timestamps("video.mp4", 10.0)
+
+    assert timestamps
+    assert all(1.0 <= value <= 10.0 for value in timestamps[:1])
