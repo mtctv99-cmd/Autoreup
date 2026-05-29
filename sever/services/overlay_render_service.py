@@ -388,17 +388,27 @@ class OverlayRenderService:
 
     # ─── 5.3: Build Mute Mask ──────────────────────────────────────────────
 
-    def _build_mute_mask(self, plan: OverlayPlan, volume: float = 0.0316227766) -> str:
+    def _build_mute_mask(
+        self,
+        plan: OverlayPlan,
+        volume: float = 0.0316227766,
+        pad_s: float = 0.3,
+        fade_s: float = 0.15,
+    ) -> str:
         """Generate FFmpeg volume filter to duck original audio in speech regions.
 
-        Adds 100ms padding around each speech region with 50ms smooth linear
-        fade at both edges to avoid audible pops/clicks.
+        Widens each speech region by ``pad_s`` on each side and applies a
+        ``fade_s`` quadratic fade at both edges for smooth, pop-free transitions.
+        The fade sits at the outer edge of the padded region, so the duck holds
+        full depth from ``pad_s - fade_s`` before the speech until the same
+        margin after it. Both are configurable via the render profile so noisy
+        sources can use a wider window.
         """
         if not plan.entries:
             return "anull"
 
-        PAD = 0.1  # 100ms padding on each side
-        FADE = 0.05  # 50ms fade transition
+        PAD = max(0.0, pad_s)    # padding on each side (seconds)
+        FADE = max(0.0, fade_s)  # fade transition at each edge (seconds)
 
         # Collect raw speech regions (seconds)
         regions: List[tuple[float, float]] = []
@@ -429,24 +439,25 @@ class OverlayRenderService:
         if not merged_padded:
             return "anull"
 
-        # Build volume expression for one padded region
+        # Build volume expression for one padded region.
+        # Uses quadratic (smoothstep) curve instead of linear for pop-free fades.
         def _region_expr(s: float, e: float, fade: float, X: float) -> str:
             if e - s <= 2 * fade:
                 mid = (s + e) * 0.5
                 half = (e - s) * 0.5
                 return (
                     f"if(lt(t,{mid:.3f}),"
-                    f"1-(1-{X:.10f})*(t-{s:.3f})/{half:.3f},"
-                    f"{X:.10f}+(1-{X:.10f})*(t-{mid:.3f})/{half:.3f})"
+                    f"1-(1-{X:.10f})*((t-{s:.3f})/{half:.3f})*((t-{s:.3f})/{half:.3f}),"
+                    f"{X:.10f}+(1-{X:.10f})*((t-{mid:.3f})/{half:.3f})*((t-{mid:.3f})/{half:.3f}))"
                 )
             s_fe = s + fade
             e_fs = e - fade
             return (
                 f"if(lt(t,{s_fe:.3f}),"
-                f"1-(1-{X:.10f})*(t-{s:.3f})/{fade:.3f},"
+                f"1-(1-{X:.10f})*((t-{s:.3f})/{fade:.3f})*((t-{s:.3f})/{fade:.3f}),"
                 f"if(lt(t,{e_fs:.3f}),"
                 f"{X:.10f},"
-                f"{X:.10f}+(1-{X:.10f})*(t-{e_fs:.3f})/{fade:.3f}))"
+                f"{X:.10f}+(1-{X:.10f})*((t-{e_fs:.3f})/{fade:.3f})*((t-{e_fs:.3f})/{fade:.3f})))"
             )
 
         # Nest regions into a single volume filter expression.
@@ -459,7 +470,7 @@ class OverlayRenderService:
                 fade = min(FADE, (e - s) / 3.0)
                 r_expr = _region_expr(s, e, fade, volume) if fade >= 0.001 else f"{volume:.10f}"
                 expr = f"if(between(t,{s:.3f},{e:.3f}),{r_expr},{expr})"
-            return f"volume=evaluate=frame:volume='{expr}'"
+            return f"volume=eval=frame:volume='{expr}'"
         else:
             # Chain multiple volume filters for large region counts
             chunk_size = 25
@@ -471,7 +482,7 @@ class OverlayRenderService:
                     fade = min(FADE, (e - s) / 3.0)
                     r_expr = _region_expr(s, e, fade, volume) if fade >= 0.001 else f"{volume:.10f}"
                     expr = f"if(between(t,{s:.3f},{e:.3f}),{r_expr},{expr})"
-                filters.append(f"volume=evaluate=frame:volume='{expr}'")
+                filters.append(f"volume=eval=frame:volume='{expr}'")
             return ",".join(filters)
 
     # ─── 5.4: Build ASS Subtitle ────────────────────────────────────────────
@@ -729,7 +740,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if mute_original:
                 duck_db = float(overlay_config.get("original_audio_duck_db", -30.0))
                 duck_volume = 10 ** (duck_db / 20.0)
-                mute_filter = self._build_mute_mask(plan, duck_volume)
+                duck_pad_s = float(overlay_config.get("duck_pad_ms", 300.0)) / 1000.0
+                duck_fade_s = float(overlay_config.get("duck_fade_ms", 150.0)) / 1000.0
+                mute_filter = self._build_mute_mask(
+                    plan, duck_volume, pad_s=duck_pad_s, fade_s=duck_fade_s
+                )
             else:
                 mute_filter = "anull"
 

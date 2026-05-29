@@ -95,6 +95,7 @@ class OverlayChunkWorker(StageWorkerBase):
 
         render_profile_id = job_data.get("render_profile_id") or "0"
         render_config = await get_render_profile(str(render_profile_id))
+        render_config = self._merge_detected_blur_regions(render_config, job_data)
         output_path = str(Path(output_dir) / "overlay_chunks" / f"chunk_{chunk_index:04d}.mp4")
 
         return OverlayChunkInput(
@@ -157,3 +158,19 @@ class OverlayChunkWorker(StageWorkerBase):
             "queue:final_concat",
             {"job_id": output.job_id, "item_id": output.job_id},
         )
+
+    def _merge_detected_blur_regions(self, render_config: dict[str, Any], job_data: dict[str, str]) -> dict[str, Any]:
+        config = dict(render_config)
+        profile_regions = config.get("blur_regions", [])
+        if not isinstance(profile_regions, list):
+            profile_regions = []
+        detected_regions = self._parse_blur_regions(job_data.get("watermark_blur_regions") or "[]")
+        config["blur_regions"] = [*profile_regions, *detected_regions]
+        return config
+
+    def _parse_blur_regions(self, raw: str) -> list[dict[str, Any]]:
+        try:
+            regions = json.loads(raw) if isinstance(raw, str) else raw
+        except (json.JSONDecodeError, TypeError):
+            return []
+        return regions if isinstance(regions, list) else []
