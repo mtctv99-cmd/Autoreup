@@ -46,7 +46,7 @@ def _worker(redis: _FakeRedis, segments: list[dict]) -> STTWorker:
     worker = STTWorker.__new__(STTWorker)
     worker._blackboard = BlackboardClient(redis)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
-    worker._inflight = type("Inflight", (), {"claim": AsyncMock(return_value=True), "release": AsyncMock()})()
+    worker._inflight = type("Inflight", (), {"claim": AsyncMock(return_value=True), "release": AsyncMock(), "renew": AsyncMock(return_value=True)})()
     worker._metrics = type(
         "Metrics",
         (),
@@ -250,6 +250,47 @@ async def test_stt_adapter_audio_cleanup_preserves_result_contract(monkeypatch, 
     assert result.segments[0]["duration"] == round(
         result.segments[0]["end"] - result.segments[0]["start"], 3
     )
+
+
+def _frag(text: str, start: float, end: float) -> dict:
+    return {
+        "text": text,
+        "src_text": text,
+        "start": start,
+        "end": end,
+        "duration": round(end - start, 3),
+        "start_ms": start * 1000.0,
+        "end_ms": end * 1000.0,
+        "duration_ms": round((end - start) * 1000.0, 1),
+        "t_start": start,
+        "t_end": end,
+        "token_timestamps": [],
+    }
+
+
+def test_stt_adapter_merges_fragmented_short_segments() -> None:
+    adapter = STTAdapter()
+
+    # "犯我莫北者，" then "杀" with a small gap should glue into one phrase.
+    segments = adapter._merge_fragmented_segments(
+        [_frag("犯我莫北者，", 26.82, 28.06), _frag("杀", 28.70, 28.94)]
+    )
+
+    assert len(segments) == 1
+    assert segments[0]["text"] == "犯我莫北者，杀"
+    assert segments[0]["start"] == 26.82
+    assert segments[0]["end"] == 28.94
+
+
+def test_stt_adapter_merge_respects_large_silence_gap() -> None:
+    adapter = STTAdapter()
+
+    # A ~2.2s silence gap between two fragments must NOT merge.
+    segments = adapter._merge_fragmented_segments(
+        [_frag("谢", 15.56, 15.80), _frag("谢", 18.00, 18.24)]
+    )
+
+    assert len(segments) == 2
 
 
 def test_stt_adapter_splits_chinese_punctuation_without_spaces() -> None:

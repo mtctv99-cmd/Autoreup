@@ -317,6 +317,14 @@ class STTAdapter:
     _SHORT_TEXT_LONG_SEGMENT_CHARS = 4
     _SHORT_TEXT_LONG_SEGMENT_SECONDS = 3.0
     _SHORT_TEXT_ISLAND_MIN_GAP_MS = 1500
+    # Merge fragmented short segments back together so TTS gets natural phrases
+    # instead of single-character snippets. A neighbour is merged only when the
+    # silence gap is small and the combined phrase stays within target limits.
+    _MERGE_MAX_GAP_MS = 700
+    _MERGE_TARGET_SECONDS = 6.0
+    _MERGE_MAX_CHARS = 42
+    _MERGE_SHORT_DURATION = 1.2
+    _MERGE_SHORT_CHARS = 6
 
     async def transcribe_chunk(self, audio_path: str) -> STTResult:
         transcriber = get_stt_transcriber()
@@ -325,7 +333,66 @@ class STTAdapter:
         segments = self._split_long_segments(segments)
         segments = self._clean_segments_with_audio(segments, audio_path)
         segments.sort(key=lambda s: s.get("start", 0))
+        segments = self._merge_fragmented_segments(segments)
         return STTResult(segments=segments, num_segments=len(segments))
+
+    def _merge_fragmented_segments(self, segments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Glue back over-fragmented neighbours into natural phrases.
+
+        FunASR + VAD often emits one segment per character on punchy Chinese
+        dialogue (e.g. "谢" / "谢" / "杀"). Each fragment becomes a separate,
+        choppy TTS line. We merge a segment into the previous one when the
+        silence gap between them is small and the combined phrase stays within
+        target duration/character limits. A merge is only forced when at least
+        one side is itself a tiny fragment, so already well-formed sentences are
+        left untouched.
+        """
+        if len(segments) < 2:
+            return segments
+
+        merged: List[Dict[str, Any]] = [dict(segments[0])]
+        for seg in segments[1:]:
+            prev = merged[-1]
+            prev_text = str(prev.get("text") or "").strip()
+            seg_text = str(seg.get("text") or "").strip()
+            gap_ms = float(seg.get("start_ms", 0.0)) - float(prev.get("end_ms", 0.0))
+            combined_chars = len(prev_text) + len(seg_text)
+            combined_secs = float(seg.get("end", 0.0)) - float(prev.get("start", 0.0))
+
+            prev_is_fragment = (
+                float(prev.get("duration") or 0.0) <= self._MERGE_SHORT_DURATION
+                or len(prev_text) <= self._MERGE_SHORT_CHARS
+            )
+            seg_is_fragment = (
+                float(seg.get("duration") or 0.0) <= self._MERGE_SHORT_DURATION
+                or len(seg_text) <= self._MERGE_SHORT_CHARS
+            )
+
+            if (
+                prev_text
+                and seg_text
+                and (prev_is_fragment or seg_is_fragment)
+                and 0.0 <= gap_ms <= self._MERGE_MAX_GAP_MS
+                and combined_chars <= self._MERGE_MAX_CHARS
+                and combined_secs <= self._MERGE_TARGET_SECONDS
+            ):
+                merged[-1] = self._join_segments(prev, seg)
+            else:
+                merged.append(dict(seg))
+        return merged
+
+    def _join_segments(self, prev: Dict[str, Any], seg: Dict[str, Any]) -> Dict[str, Any]:
+        prev_text = str(prev.get("text") or "").strip()
+        seg_text = str(seg.get("text") or "").strip()
+        joined_text = (prev_text + seg_text).strip()
+        joined = dict(prev)
+        joined["text"] = joined_text
+        joined["src_text"] = joined_text
+        prev_tokens = list(prev.get("token_timestamps") or [])
+        seg_tokens = list(seg.get("token_timestamps") or [])
+        joined["token_timestamps"] = prev_tokens + seg_tokens
+        self._set_segment_end(joined, float(seg.get("end", prev.get("end", 0.0))))
+        return joined
 
     def _clean_segments_with_audio(self, segments: List[Dict[str, Any]], audio_path: str) -> List[Dict[str, Any]]:
         from pydub import AudioSegment
