@@ -14,6 +14,7 @@ OBSERVER_WORKER_PATH = REPO_ROOT / "observer" / "observer_worker.py"
 RECOVERY_WORKER_PATH = REPO_ROOT / "recovery" / "recovery_worker.py"
 WATCHER_STATE_PATH = REPO_ROOT / "core" / "watcher_state.py"
 TTS_SERVICE_PATH = REPO_ROOT / "services" / "tts_service.py"
+TTS_WORKER_PATH = REPO_ROOT / "workers" / "tts_worker.py"
 
 _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (BLACKBOARD_PATH, "create_inflight", "BlackboardClient", "set"),
@@ -49,6 +50,7 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (CONTROL_RECONCILER_PATH, "write_worker_control_fields", None, "hset"),
     (OBSERVER_WORKER_PATH, "observe_queue_depth", "PipelineObserverWorker", "hset"),
     (RECOVERY_WORKER_PATH, "execute_recovery", "RecoveryWorker", "set"),
+    (RECOVERY_WORKER_PATH, "execute_recovery", "RecoveryWorker", "delete"),
     (REPO_ROOT / "startup" / "sanitize.py", "_scan_and_delete", None, "delete"),
     (REPO_ROOT / "api" / "routes" / "crud.py", "enqueue_browser_controller_command", None, "rpush"),
     (BLACKBOARD_PATH, "acquire_lock", "BlackboardClient", "set"),
@@ -57,7 +59,10 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (BLACKBOARD_PATH, "set_series_title", "BlackboardClient", "hset"),
     (TTS_SERVICE_PATH, "_acquire_redis_lock", "F5TTSEngine", "set"),
     (TTS_SERVICE_PATH, "_release_redis_lock", "F5TTSEngine", "delete"),
+    (TTS_SERVICE_PATH, "_acquire_redis_lock", "OmniVoiceTTSEngine", "set"),
+    (TTS_SERVICE_PATH, "_release_redis_lock", "OmniVoiceTTSEngine", "delete"),
     (REPO_ROOT / "api" / "services" / "jobs.py", "prune_orphan_job_payload", None, "delete"),
+    (TTS_WORKER_PATH, "_holds_gpu_ownership", "TTSWorker", "set"),
 }
 _MUTATION_METHODS = {
     "delete",

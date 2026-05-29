@@ -13,13 +13,35 @@ from pathlib import Path
 from typing import Any
 
 from sever.adapters_tts import TTSAdapter
-from sever.config.runtime_settings import get_render_profile
+from sever.config.runtime_settings import get_engine_for_voice, get_render_profile
 from sever.config.static import resolve_ffprobe_path
+from sever.core.enums import StageState
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.services.qc_service import QCService
 
 logger = logging.getLogger(__name__)
+
+# TTS engines that load a multi-GB model into GPU VRAM. A single GPU only fits
+# one resident copy, so at most one worker may run these at a time.
+_GPU_TTS_ENGINES = {"omnivoice", "f5"}
+# Single-owner lease: the worker holding this key is the one allowed to run GPU
+# engines. It renews while working; if it stops touching GPU items the lease
+# expires and another worker can take over.
+_GPU_OWNER_KEY = "tts:gpu_owner"
+_GPU_OWNER_TTL_SECONDS = 60
+# How long a non-owner waits after deferring a GPU item, so the owner wins the
+# next dequeue instead of the deferring worker hot-spinning on the same item.
+_GPU_DEFER_SLEEP_SECONDS = 1.5
+
+
+class TTSGpuBusy(Exception):
+    """A GPU-engine segment was dequeued by a worker that is not the GPU owner.
+
+    The item is deferred back to the queue (no retry increment) so the single
+    GPU owner processes it, keeping exactly one worker resident on the GPU while
+    the others stay free for CPU/cloud engines (tiktok/edge/gtts).
+    """
 
 @dataclass
 class TTSInput:
@@ -53,6 +75,30 @@ class TTSWorker(StageWorkerBase):
         super().__init__(*args, **kwargs)
         self._adapter = adapter or TTSAdapter(redis=kwargs.get("redis"))
         self._audio_qc_service = QCService()
+        self._gpu_defer_sleep_seconds = _GPU_DEFER_SLEEP_SECONDS
+
+    async def _holds_gpu_ownership(self) -> bool:
+        """Return True when this worker holds (or just won) the GPU-owner lease.
+
+        Acquires the lease if free, renews it if already ours. Returns False when
+        another worker owns it, signalling that this worker must defer GPU items.
+        """
+        redis = getattr(self, "_redis", None)
+        if redis is None:
+            return True
+        acquired = await redis.set(
+            _GPU_OWNER_KEY, self.worker_id, nx=True, ex=_GPU_OWNER_TTL_SECONDS
+        )
+        if acquired:
+            logger.info("tts_worker: acquired GPU owner lease (worker=%s)", self.worker_id)
+            return True
+        current = await redis.get(_GPU_OWNER_KEY)
+        if isinstance(current, bytes):
+            current = current.decode()
+        if current == self.worker_id:
+            await redis.expire(_GPU_OWNER_KEY, _GPU_OWNER_TTL_SECONDS)
+            return True
+        return False
 
     async def _measure_audio_duration_ms(self, audio_path: str, *, text: str = "") -> float:
         """Measure exact audio duration in milliseconds using ffprobe.
@@ -93,7 +139,8 @@ class TTSWorker(StageWorkerBase):
         tts_cfg = await self._adapter._get_profile_tts_config(profile_id)
         job_voice_id = (job_data.get("voice_id") or "").strip()
         if job_voice_id and job_voice_id != "auto":
-            return {**tts_cfg, "voice_id": job_voice_id}
+            engine = await get_engine_for_voice(job_voice_id) or tts_cfg["engine"]
+            return {**tts_cfg, "voice_id": job_voice_id, "engine": engine}
 
         render_profile_id = (job_data.get("render_profile_id") or "").strip()
         if render_profile_id:
@@ -102,10 +149,15 @@ class TTSWorker(StageWorkerBase):
             render_voice_id = (render_tts.get("voice_id") or "").strip()
             render_engine = (render_tts.get("engine") or "").strip()
             if render_voice_id and render_voice_id != "auto":
+                engine = (
+                    await get_engine_for_voice(render_voice_id)
+                    or render_engine
+                    or tts_cfg["engine"]
+                )
                 return {
                     **tts_cfg,
                     "voice_id": render_voice_id,
-                    "engine": render_engine or tts_cfg["engine"],
+                    "engine": engine,
                 }
             if render_engine:
                 return {
@@ -181,6 +233,15 @@ class TTSWorker(StageWorkerBase):
                 tts_duration_ms=500.0,
             )
 
+        # GPU engines (omnivoice/f5) load a multi-GB model that only fits once on
+        # the GPU. Gate them behind a single-owner lease: non-owners defer the
+        # item back to the queue (via TTSGpuBusy) so they never load the model,
+        # staying free for CPU/cloud engines (tiktok/edge/gtts).
+        if stage_input.engine in _GPU_TTS_ENGINES and not await self._holds_gpu_ownership():
+            raise TTSGpuBusy(
+                f"GPU engine {stage_input.engine!r} busy with another worker; deferring"
+            )
+
         success = await self._adapter.generate_audio(
             text=stage_input.text,
             voice_id=stage_input.voice_id,
@@ -240,6 +301,25 @@ class TTSWorker(StageWorkerBase):
                     output.chunk_index, output.segment_index, output.tts_duration_ms)
 
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:
+        if isinstance(error, TTSGpuBusy):
+            item_id = item.get("item_id", "unknown")
+            # Release the claim, roll RUNNING → RETRY_SCHEDULED (no retry_count
+            # bump, no error fields, no stage_failed event), and requeue so the
+            # GPU owner drains it. Then back off briefly to avoid hot-spinning.
+            try:
+                await self._inflight.release(self.stage, item_id)
+            except Exception:
+                logger.exception("tts_worker: failed to release inflight on GPU defer for %s", item_id)
+            await self._blackboard.cas_stage_state_for_item(
+                item, self.stage, StageState.RUNNING, StageState.RETRY_SCHEDULED
+            )
+            await self._queue_consumer.enqueue(self.queue_name, item)
+            logger.debug(
+                "tts_worker: GPU busy — deferred %s for the GPU owner (worker=%s)",
+                item_id, self.worker_id,
+            )
+            await asyncio.sleep(self._gpu_defer_sleep_seconds)
+            return
         job_id = item.get("job_id", "unknown")
         chunk_index = int(item["chunk_index"])
         segment_index = int(item["segment_index"])
