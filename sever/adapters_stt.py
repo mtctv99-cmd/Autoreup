@@ -94,8 +94,8 @@ class STTTranscriber:
                             batch_size=1,
                             sentence_timestamp=True,
                             return_raw_text=True,
-                            max_single_segment_time=8000,
-                            vad_tail_silence=200,
+                            max_single_segment_time=15000,
+                            vad_tail_silence=350,
                         )
                 except Exception:
                     logger.debug("stt_adapter: torch inference context failed", exc_info=True)
@@ -104,8 +104,8 @@ class STTTranscriber:
                 batch_size=1,
                 sentence_timestamp=True,
                 return_raw_text=True,
-                max_single_segment_time=8000,
-                vad_tail_silence=200,
+                max_single_segment_time=15000,
+                vad_tail_silence=350,
             )
 
     def _parse_result(self, result: Any) -> List[Dict[str, Any]]:

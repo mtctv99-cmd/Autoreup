@@ -379,8 +379,8 @@ def test_stt_transcriber_uses_shorter_sentence_boundaries(monkeypatch, tmp_path:
 
     service._generate(audio_path)
 
-    assert captured["max_single_segment_time"] == 8000
-    assert captured["vad_tail_silence"] == 200
+    assert captured["max_single_segment_time"] == 15000
+    assert captured["vad_tail_silence"] == 350
 
 
 def test_stt_adapter_parses_sentence_timestamp_fallback() -> None:
