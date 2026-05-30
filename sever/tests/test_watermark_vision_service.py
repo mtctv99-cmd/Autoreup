@@ -204,6 +204,59 @@ def test_select_best_region_drops_singleton_when_majority_cluster_exists() -> No
     assert best["y"] == 1500
 
 
+def test_select_subtitle_region_accepts_30_percent_wide_box() -> None:
+    """Real burned-in subtitles can be much narrower than 70% of frame width.
+
+    The previous threshold of 10% was too low (missed false positives) and
+    the post-pick width expansion forced everything to 70%, but the gating
+    width threshold itself should match real-world subtitle widths around
+    30-90%. Anything skinnier is almost certainly a logo strip.
+    """
+    service = WatermarkVisionService([])
+    candidates = [
+        # 1080×1920 portrait, height*0.6 == 1152.
+        {"id": 1, "x": 200, "y": 1500, "w": 350, "h": 50, "label": "subtitle"},
+    ]
+
+    region = service._select_subtitle_region(candidates, 1080, 1920)
+
+    assert region is not None
+    assert region["y"] == 1500
+
+
+def test_select_subtitle_region_drops_too_narrow_box() -> None:
+    """Boxes narrower than 25% frame width are still rejected as logo-shaped."""
+    service = WatermarkVisionService([])
+    candidates = [
+        {"id": 1, "x": 200, "y": 1500, "w": 200, "h": 50, "label": "subtitle"},
+    ]
+
+    assert service._select_subtitle_region(candidates, 1080, 1920) is None
+
+
+def test_candidate_regions_scans_full_bottom_band(tmp_path: Path) -> None:
+    """OpenCV must look at the whole bottom strip with the ``subtitle`` label.
+
+    The earlier setup labelled corner detections as ``logo`` even when they
+    fell on the bottom band, which lost real subtitles whose bounding box
+    was off-centre or split across the corner regions. Add an explicit
+    ``bottom`` source covering the bottom 15% of the frame and gate it as a
+    ``subtitle`` candidate so detection is not solely contour-based.
+    """
+    frame = tmp_path / "frame.jpg"
+    Image.new("RGB", (200, 100), color="white").save(frame)
+    service = WatermarkVisionService([])
+
+    sources = service._candidate_region_sources(width=200, height=100)
+
+    bottom_strip = next((s for s in sources if s[0] == "bottom"), None)
+    assert bottom_strip is not None, "expected a 'bottom' source covering the bottom band"
+    label, x0, y0, x1, y1 = bottom_strip
+    assert y0 >= int(100 * 0.85)
+    assert y1 == 100
+    assert x0 == 0 and x1 == 200
+
+
 @pytest.mark.asyncio
 async def test_watermark_vision_service_samples_non_silent_regions() -> None:
     service = WatermarkVisionService([], ffmpeg=_FFmpeg())

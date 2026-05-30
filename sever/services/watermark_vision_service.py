@@ -232,7 +232,7 @@ class WatermarkVisionService:
             candidate for candidate in candidates
             if candidate.get("label") == "subtitle"
             and int(candidate.get("y", 0)) >= bottom_threshold
-            and int(candidate.get("w", 0)) >= int(width * 0.10)
+            and int(candidate.get("w", 0)) >= int(width * 0.25)
             and 0.008 <= int(candidate.get("h", 0)) / max(1, height) <= 0.20
             and int(candidate.get("w", 0)) / max(1, int(candidate.get("h", 1))) >= 1.5
         ]
@@ -382,49 +382,82 @@ class WatermarkVisionService:
             arr = np.array(image.convert("RGB"))
         candidates: list[dict[str, Any]] = []
 
-        for source, y0, y1 in (("lower", int(height * 0.52), height), ("middle", int(height * 0.25), int(height * 0.75))):
-            crop = arr[y0:y1]
-            gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
-            edges = cv2.Canny(gray, 60, 160)
-            _threshold, bright = cv2.threshold(gray, 180, 255, cv2.THRESH_BINARY)
-            mask = cv2.bitwise_or(edges, bright)
-            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (21, 5))
-            dense = cv2.dilate(mask, kernel, iterations=2)
-            contours, _hierarchy = cv2.findContours(dense, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            for contour in contours:
-                x, y, w, h = cv2.boundingRect(contour)
-                if w < width * 0.08 or h < height * 0.008:
-                    continue
-                if w > width * 0.95 or h > height * 0.18 or w / max(1, h) < 1.6:
-                    continue
-                candidates.append({"x": x, "y": y + y0, "w": w, "h": h, "label": "subtitle", "source": source})
-
-        corner_regions = (
-            ("top_left", 0, 0, int(width * 0.35), int(height * 0.25)),
-            ("top_right", int(width * 0.65), 0, width, int(height * 0.25)),
-            ("bottom_left", 0, int(height * 0.75), int(width * 0.35), height),
-            ("bottom_right", int(width * 0.65), int(height * 0.75), width, height),
-        )
-        for source, x0, y0, x1, y1 in corner_regions:
+        for source, x0, y0, x1, y1 in self._candidate_region_sources(width, height):
             crop = arr[y0:y1, x0:x1]
             gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
-            edges = cv2.Canny(gray, 50, 150)
-            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
-            dense = cv2.dilate(edges, kernel, iterations=1)
+            label = self._source_label(source)
+            if label == "subtitle":
+                edges = cv2.Canny(gray, 60, 160)
+                _threshold, bright = cv2.threshold(gray, 180, 255, cv2.THRESH_BINARY)
+                mask = cv2.bitwise_or(edges, bright)
+                kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (21, 5))
+            else:
+                mask = cv2.Canny(gray, 50, 150)
+                kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+            dense = cv2.dilate(mask, kernel, iterations=2 if label == "subtitle" else 1)
             contours, _hierarchy = cv2.findContours(dense, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             for contour in contours:
                 x, y, w, h = cv2.boundingRect(contour)
-                area = w * h
-                if w < 20 or h < 20 or area < 800:
+                if not self._candidate_passes_size_filter(label, w, h, width, height, x1 - x0, y1 - y0):
                     continue
-                if w > (x1 - x0) * 0.8 or h > (y1 - y0) * 0.8:
-                    continue
-                candidates.append({"x": x + x0, "y": y + y0, "w": w, "h": h, "label": "logo", "source": source})
+                candidates.append(
+                    {"x": x + x0, "y": y + y0, "w": w, "h": h, "label": label, "source": source}
+                )
 
         filtered = self._filter_candidates(candidates)
         for index, candidate in enumerate(filtered, start=1):
             candidate["id"] = index
         return filtered[:12]
+
+    @staticmethod
+    def _candidate_region_sources(
+        width: int, height: int
+    ) -> list[tuple[str, int, int, int, int]]:
+        """Return ``(label, x0, y0, x1, y1)`` strips/corners to scan.
+
+        Subtitle bands cover the full width of the bottom 40% (`lower`) and
+        the bottom 15% (`bottom`) so a real burned-in subtitle still gets
+        detected even when its bounding box clips into the bottom corners.
+        ``middle`` keeps mid-screen scene-text candidates available for the
+        consensus voter to reject. Corner regions stay logo-labelled.
+        """
+        return [
+            ("lower", 0, int(height * 0.52), width, height),
+            ("bottom", 0, int(height * 0.85), width, height),
+            ("middle", 0, int(height * 0.25), width, int(height * 0.75)),
+            ("top_left", 0, 0, int(width * 0.35), int(height * 0.25)),
+            ("top_right", int(width * 0.65), 0, width, int(height * 0.25)),
+            ("bottom_left", 0, int(height * 0.75), int(width * 0.35), height),
+            ("bottom_right", int(width * 0.65), int(height * 0.75), width, height),
+        ]
+
+    @staticmethod
+    def _source_label(source: str) -> str:
+        return "subtitle" if source in {"lower", "bottom", "middle"} else "logo"
+
+    @staticmethod
+    def _candidate_passes_size_filter(
+        label: str,
+        w: int,
+        h: int,
+        frame_w: int,
+        frame_h: int,
+        crop_w: int,
+        crop_h: int,
+    ) -> bool:
+        if label == "subtitle":
+            if w < frame_w * 0.08 or h < frame_h * 0.008:
+                return False
+            if w > frame_w * 0.95 or h > frame_h * 0.20 or w / max(1, h) < 1.6:
+                return False
+            return True
+        # logo
+        area = w * h
+        if w < 20 or h < 20 or area < 800:
+            return False
+        if w > crop_w * 0.8 or h > crop_h * 0.8:
+            return False
+        return True
 
     def _filter_candidates(self, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
         filtered: list[dict[str, Any]] = []
