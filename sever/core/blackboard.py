@@ -410,6 +410,37 @@ class BlackboardClient:
             else:
                 await self._redis.sadd("jobs:active", job_id)
 
+    async def heal_corrupt_job_status(self, job_id: str, fields: dict[str, str]) -> JobStatus:
+        """Repair an unparseable job ``status`` by inferring it from artifacts.
+
+        A stage value (e.g. ``"done"``) leaking into the job status field makes
+        :meth:`get_job_status` return ``None``, which strands the job as
+        permanently non-terminal — recovery requeues it forever and startup
+        resume keeps treating it as live. This collapses the corrupt value to a
+        terminal :class:`JobStatus`:
+
+        * finished pipeline that was queued for upload → ``ready_for_upload``
+          (the upload_queue worker owns it from here)
+        * anything we cannot safely resurrect → ``failed``
+
+        Either result is terminal, so all readers stop resurrecting the job.
+        *fields* is the already-decoded job hash. Returns the healed status.
+        """
+        pipeline_complete = (
+            fields.get("publish_state") == StageState.DONE.value
+            and fields.get("queued_for_upload") == "true"
+            and bool(fields.get("final_video_path"))
+        )
+        healed = JobStatus.READY_FOR_UPLOAD if pipeline_complete else JobStatus.FAILED
+        await self.set_job_fields(job_id, {"status": healed.value})
+        logger.warning(
+            "heal_corrupt_job_status: %r → %s for job %s",
+            fields.get("status"),
+            healed.value,
+            job_id,
+        )
+        return healed
+
     async def set_chunk_fields(self, job_id: str, chunk_index: int, fields: dict[str, str]) -> None:
         if not fields:
             return

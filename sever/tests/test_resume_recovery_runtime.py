@@ -122,7 +122,7 @@ async def test_startup_resume_requeues_segment_scope_stage() -> None:
 
 
 @pytest.mark.asyncio
-async def test_startup_resume_download_running_with_existing_video_queues_audio_chunk(tmp_path) -> None:
+async def test_startup_resume_download_running_with_existing_video_queues_watermark(tmp_path) -> None:
     redis = _FakeRedis()
     key = job_key("job-1")
     video_path = tmp_path / "source.mp4"
@@ -142,7 +142,7 @@ async def test_startup_resume_download_running_with_existing_video_queues_audio_
     assert result == {"resumed_items": 1, "failed_items": 0, "skipped_orphan_items": 0}
     assert (await redis.hget(key, "download_state")).decode() == StageState.RETRY_SCHEDULED.value
     assert await redis.llen(queue_key("download")) == 0
-    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("audio_chunk"), 0, -1)]
+    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("watermark"), 0, -1)]
     assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
 
 
@@ -169,7 +169,7 @@ async def test_startup_resume_download_running_missing_video_queues_download(tmp
 
 
 @pytest.mark.asyncio
-async def test_startup_resume_chunk_running_with_existing_video_requeues_audio_chunk(tmp_path) -> None:
+async def test_startup_resume_chunk_running_with_existing_video_requeues_watermark(tmp_path) -> None:
     redis = _FakeRedis()
     video_path = tmp_path / "source.mp4"
     video_path.write_bytes(b"video")
@@ -186,7 +186,7 @@ async def test_startup_resume_chunk_running_with_existing_video_requeues_audio_c
     assert result == {"resumed_items": 1, "failed_items": 0, "skipped_orphan_items": 0}
     assert (await redis.hget(key, "stt_state")).decode() == StageState.RETRY_SCHEDULED.value
     assert await redis.llen(queue_key("stt")) == 0
-    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("audio_chunk"), 0, -1)]
+    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("watermark"), 0, -1)]
     assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
 
 
@@ -376,3 +376,33 @@ async def test_startup_resume_skips_non_hash_job_pattern_matches() -> None:
 
     assert result == {"resumed_items": 1, "failed_items": 0, "skipped_orphan_items": 0}
     assert (await redis.hget(key, "metadata_state")).decode() == "retry_scheduled"
+
+
+@pytest.mark.asyncio
+async def test_startup_resume_heals_corrupt_done_status_and_skips_resume() -> None:
+    """A corrupt 'done' status on a finished upload job is healed, not resumed.
+
+    Mirrors the recovery self-heal: an upload-queued job whose status field was
+    corrupted to the StageState value "done" must be repaired to the terminal
+    ready_for_upload (so the upload_queue worker owns it) and treated as
+    non-resumable, not requeued back into the pipeline.
+    """
+    redis = _FakeRedis()
+    key = job_key("job-corrupt")
+    await redis.sadd("jobs:all", "job-corrupt")
+    await redis.hset(
+        key,
+        mapping={
+            "status": "done",  # corrupt: StageState value in JobStatus field
+            "publish_state": StageState.DONE.value,
+            "final_video_path": "/out/final.mp4",
+            "queued_for_upload": "true",
+            "metadata_state": StageState.DONE.value,
+        },
+    )
+
+    result = await startup_resume(redis, event_emitter=None)
+
+    assert result == {"resumed_items": 0, "failed_items": 0, "skipped_orphan_items": 1}
+    assert (await redis.hget(key, "status")).decode() == JobStatus.READY_FOR_UPLOAD.value
+    assert not await redis.sismember("jobs:active", "job-corrupt")

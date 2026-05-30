@@ -346,37 +346,9 @@ class RecoveryWorker(WorkerRuntimeBase):
             # the job permanently non-terminal and feeding an infinite publish
             # requeue loop. Heal the status to its correct terminal value and
             # report terminal so the scan stops resurrecting the job.
-            healed = await self._heal_corrupt_job_status(job_id, fields)
+            healed = await self._blackboard.heal_corrupt_job_status(job_id, fields)
             return healed in TERMINAL_JOB_STATUSES
         return status in TERMINAL_JOB_STATUSES
-
-    async def _heal_corrupt_job_status(
-        self, job_id: str, fields: dict[str, str]
-    ) -> JobStatus:
-        """Repair an unparseable job status by inferring it from artifacts.
-
-        A finished pipeline that was queued for upload should become
-        ``ready_for_upload`` (the upload_queue worker owns it from here).
-        Anything we cannot safely resurrect becomes ``failed`` — either way the
-        result is terminal, which breaks the requeue loop. Returns the healed
-        :class:`JobStatus`.
-        """
-        pipeline_complete = (
-            fields.get("publish_state") == StageState.DONE.value
-            and fields.get("queued_for_upload") == "true"
-            and bool(fields.get("final_video_path"))
-        )
-        healed = (
-            JobStatus.READY_FOR_UPLOAD if pipeline_complete else JobStatus.FAILED
-        )
-        await self._blackboard.set_job_fields(job_id, {"status": healed.value})
-        logger.warning(
-            "recovery: healed corrupt job status %r → %s for job %s",
-            fields.get("status"),
-            healed.value,
-            job_id,
-        )
-        return healed
 
     def _missing_segment_stage(self, fields: dict[str, str]) -> str:
         if fields.get("tts_state") == StageState.DONE.value:

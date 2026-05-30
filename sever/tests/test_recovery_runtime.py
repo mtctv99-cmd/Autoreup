@@ -40,6 +40,7 @@ def _worker(redis: _FakeRedis) -> RecoveryWorker:
     worker._blackboard.enqueue_stage_item = AsyncMock(side_effect=concrete_blackboard.enqueue_stage_item)
     worker._blackboard.get_job_status = AsyncMock(side_effect=concrete_blackboard.get_job_status)
     worker._blackboard.get_job_fields = AsyncMock(side_effect=concrete_blackboard.get_job_fields)
+    worker._blackboard.heal_corrupt_job_status = AsyncMock(side_effect=concrete_blackboard.heal_corrupt_job_status)
     worker._blackboard.job_is_active = AsyncMock(side_effect=concrete_blackboard.job_is_active)
     worker._blackboard.job_is_authoritative = AsyncMock(side_effect=concrete_blackboard.job_is_authoritative)
     worker._blackboard.get_chunk_fields = AsyncMock(side_effect=concrete_blackboard.get_chunk_fields)

@@ -109,7 +109,7 @@ async def _mark_job_interrupted(redis: aioredis.Redis, job_id: str) -> None:
 async def _mark_resumed_stage(redis: aioredis.Redis, stage: str, *, job_id: str) -> None:
     blackboard = BlackboardClient(redis)
     current_state = await blackboard.get_stage_state(job_id, stage)
-    if current_state is None or current_state == StageState.RETRY_SCHEDULED:
+    if current_state is None or current_state in {StageState.DONE, StageState.SKIPPED, StageState.RETRY_SCHEDULED}:
         return
     await blackboard.set_stage_state(job_id, stage, current_state, StageState.RETRY_SCHEDULED)
 
@@ -117,6 +117,8 @@ async def _mark_resumed_stage(redis: aioredis.Redis, stage: str, *, job_id: str)
 async def _mark_resumed_chunk(redis: aioredis.Redis, stage: str, *, job_id: str, chunk_index: int) -> None:
     blackboard = BlackboardClient(redis)
     current_state = await blackboard.get_stage_state(job_id, stage, chunk_index=chunk_index)
+    if current_state in {StageState.DONE, StageState.SKIPPED}:
+        return
     if current_state is not None and current_state != StageState.RETRY_SCHEDULED:
         await blackboard.set_stage_state(
             job_id,
@@ -147,6 +149,8 @@ async def _mark_resumed_segment(
         chunk_index=chunk_index,
         segment_index=segment_index,
     )
+    if current_state in {StageState.DONE, StageState.SKIPPED}:
+        return
     if current_state is not None and current_state != StageState.RETRY_SCHEDULED:
         await blackboard.set_stage_state(
             job_id,
@@ -516,6 +520,15 @@ async def _job_is_resumable_authority(redis: aioredis.Redis, job_id: str) -> boo
     status = fields.get("status", "")
     if status in TERMINAL_JOB_STATUSES:
         return False
+    if status:
+        try:
+            JobStatus(status)
+        except ValueError:
+            # Corrupt status (e.g. a StageState value like "done"). Heal it to a
+            # terminal value so the job is not resurrected into the pipeline;
+            # the upload_queue worker (or terminal-failure handling) owns it.
+            await blackboard.heal_corrupt_job_status(job_id, fields)
+            return False
     logger.warning(
         "startup_resume: including non-terminal job missing from jobs:active job_id=%s",
         job_id,
