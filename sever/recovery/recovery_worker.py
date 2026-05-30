@@ -66,6 +66,7 @@ PIPELINE_STAGES: List[str] = [
     "job_init",
     "metadata",
     "download",
+    "watermark",
     "audio_chunk",
     "stt",
     "translate",
@@ -334,7 +335,48 @@ class RecoveryWorker(WorkerRuntimeBase):
 
     async def _job_is_terminal(self, job_id: str) -> bool:
         fields = await self._blackboard.get_job_fields(job_id)
-        return fields.get("status") in TERMINAL_JOB_STATUSES
+        raw_status = fields.get("status")
+        if raw_status is None or raw_status == "":
+            return False
+        try:
+            status = JobStatus(raw_status)
+        except ValueError:
+            # Corrupt status (e.g. a StageState value like "done" leaked into
+            # the job status field). get_job_status would return None, leaving
+            # the job permanently non-terminal and feeding an infinite publish
+            # requeue loop. Heal the status to its correct terminal value and
+            # report terminal so the scan stops resurrecting the job.
+            healed = await self._heal_corrupt_job_status(job_id, fields)
+            return healed in TERMINAL_JOB_STATUSES
+        return status in TERMINAL_JOB_STATUSES
+
+    async def _heal_corrupt_job_status(
+        self, job_id: str, fields: dict[str, str]
+    ) -> JobStatus:
+        """Repair an unparseable job status by inferring it from artifacts.
+
+        A finished pipeline that was queued for upload should become
+        ``ready_for_upload`` (the upload_queue worker owns it from here).
+        Anything we cannot safely resurrect becomes ``failed`` — either way the
+        result is terminal, which breaks the requeue loop. Returns the healed
+        :class:`JobStatus`.
+        """
+        pipeline_complete = (
+            fields.get("publish_state") == StageState.DONE.value
+            and fields.get("queued_for_upload") == "true"
+            and bool(fields.get("final_video_path"))
+        )
+        healed = (
+            JobStatus.READY_FOR_UPLOAD if pipeline_complete else JobStatus.FAILED
+        )
+        await self._blackboard.set_job_fields(job_id, {"status": healed.value})
+        logger.warning(
+            "recovery: healed corrupt job status %r → %s for job %s",
+            fields.get("status"),
+            healed.value,
+            job_id,
+        )
+        return healed
 
     def _missing_segment_stage(self, fields: dict[str, str]) -> str:
         if fields.get("tts_state") == StageState.DONE.value:
@@ -396,9 +438,6 @@ class RecoveryWorker(WorkerRuntimeBase):
                 if fields.get("video_path") and Path(fields["video_path"]).exists():
                     if not await self._has_video_artifact(fields["video_path"]):
                         return "download", f"download_state=done but video_path has no video stream: {fields['video_path']}"
-                if fields.get("remove_vocals", "").lower() == "true" and fields.get("background_video_path"):
-                    if not Path(fields["background_video_path"]).exists():
-                        return "download", f"download_state=done but background_video_path missing: {fields['background_video_path']}"
 
         if is_chunk:
             if fields.get("overlay_chunk_state") == StageState.DONE.value:
@@ -432,8 +471,7 @@ class RecoveryWorker(WorkerRuntimeBase):
             if fields.get("final_concat_state") == StageState.FAILED.value and self._first_existing_path(fields, ("final_video_path",)):
                 return "final_concat", "final_concat_state=failed but final_video_path exists — redoing final_concat for worker verification"
             if fields.get("download_state") == StageState.FAILED.value and (
-                self._first_existing_path(fields, ("video_path", "vocals_path")) or
-                (fields.get("remove_vocals", "").lower() == "true" and self._first_existing_path(fields, ("background_video_path",)))
+                self._first_existing_path(fields, ("video_path", "vocals_path"))
             ):
                 return "download", "download_state=failed but source artifact exists — redoing download for worker verification"
 
@@ -804,7 +842,7 @@ class RecoveryWorker(WorkerRuntimeBase):
         Recovery may requeue, rollback, defer, or terminal-fail work.
         It MUST NOT mark business stages as ``done`` — that is owned by workers.
         """
-        logger.info(
+        logger.debug(
             "classifier decision: item=%s stage=%s decision=%s reason=%s rollback=%s",
             candidate.item_id,
             candidate.stage,
@@ -920,11 +958,80 @@ class RecoveryWorker(WorkerRuntimeBase):
             await self.execute_recovery(action)
             return
 
+        if decision.decision_type == ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY:
+            await self._promote_from_dependency(candidate, decision)
+            return
+
         logger.warning(
             "classifier unknown decision type %s for item_id=%s",
             decision.decision_type,
             candidate.item_id,
         )
+
+    async def _promote_from_dependency(
+        self,
+        candidate: RecoveryCandidate,
+        decision: ClassifierDecision,
+    ) -> None:
+        """Re-enqueue a publish candidate whose dependency just resolved.
+
+        Steps:
+            1. Clear ``waiting_for_*`` fields on the job hash.
+            2. Verify ``publish_state`` is still ``retry_scheduled``; if not,
+               skip silently (recovery never crowbars an inconsistent state).
+            3. Push a fresh queue payload to ``queue:publish``. The worker
+               performs the only valid CAS out of ``retry_scheduled``
+               (``retry_scheduled → running``) on dequeue.
+            4. Audit the action.
+        """
+        await self._blackboard.clear_job_fields(
+            candidate.job_id,
+            (
+                "waiting_for_dependency",
+                "waiting_for_reason",
+                "waiting_for_job_id",
+                "waiting_for_episode",
+                "waiting_since",
+            ),
+        )
+        # Verify the stage is still in retry_scheduled (the state the publish
+        # worker left it in when it deferred). If something else moved the
+        # state, skip silently — recovery never crowbars an inconsistent state.
+        current_state = await self._blackboard.get_stage_state(
+            candidate.job_id, candidate.stage,
+        )
+        if current_state != StageState.RETRY_SCHEDULED:
+            logger.debug(
+                "promote_from_dependency: state diverged for job %s (%s) — skipping requeue",
+                candidate.job_id,
+                current_state.value if current_state else "<missing>",
+            )
+            audit_action = RecoveryAction(
+                candidate=candidate,
+                action_type="promote_from_dependency_skipped",
+                target_stage=candidate.stage,
+                reason=decision.reason,
+            )
+            await write_audit_trail(self._redis, audit_action)
+            return
+        # Leave publish_state at retry_scheduled. The worker will CAS
+        # retry_scheduled → running on dequeue, which is the only valid
+        # transition out of retry_scheduled per the stage matrix.
+        payload = self._build_queue_payload(candidate, candidate.stage)
+        await self._blackboard.enqueue_stage_item(candidate.stage, payload)
+        logger.info(
+            "promote_from_dependency: requeued job %s to %s (%s)",
+            candidate.job_id,
+            candidate.stage,
+            decision.reason,
+        )
+        audit_action = RecoveryAction(
+            candidate=candidate,
+            action_type="promote_from_dependency",
+            target_stage=candidate.stage,
+            reason=decision.reason,
+        )
+        await write_audit_trail(self._redis, audit_action)
 
     # ------------------------------------------------------------------
     # Recovery decision (retry matrix)
@@ -1221,82 +1328,96 @@ class RecoveryWorker(WorkerRuntimeBase):
             return
 
         try:
-            if action.action_type == "terminal_failure":
-                logger.warning(
-                    "execute_recovery: terminal_failure item_id=%s stage=%s reason=%s",
-                    candidate.item_id,
-                    candidate.stage,
-                    action.reason,
-                )
-                await self._mark_candidate_terminal_failure(candidate, action.reason)
-                await write_audit_trail(self._redis, action)
-                return
+            try:
+                if action.action_type == "terminal_failure":
+                    logger.warning(
+                        "execute_recovery: terminal_failure item_id=%s stage=%s reason=%s",
+                        candidate.item_id,
+                        candidate.stage,
+                        action.reason,
+                    )
+                    await self._mark_candidate_terminal_failure(candidate, action.reason)
+                    await write_audit_trail(self._redis, action)
+                    return
 
-            if candidate.error_code == "BilibiliProfileExpiredError":
-                await self._handle_profile_swap(candidate)
+                if candidate.error_code == "BilibiliProfileExpiredError":
+                    await self._handle_profile_swap(candidate)
 
-            target_candidate = self._target_candidate(candidate, action.target_stage)
-            if action.action_type == "rollback":
-                await self._cleanup_after_rollback(target_candidate, action.target_stage)
-            await self._clear_candidate_error_fields(target_candidate)
+                target_candidate = self._target_candidate(candidate, action.target_stage)
+                if action.action_type == "rollback":
+                    await self._cleanup_after_rollback(target_candidate, action.target_stage)
+                await self._clear_candidate_error_fields(target_candidate)
 
-            readiness = await check_stage_readiness(
-                self._blackboard,
-                target_candidate.job_id,
-                action.target_stage,
-                chunk_index=target_candidate.chunk_index,
-                segment_index=target_candidate.segment_index,
-            )
-            if not readiness.ready:
-                logger.info(
-                    "execute_recovery: target stage not ready item_id=%s target_stage=%s reason=%s",
-                    target_candidate.item_id,
+                readiness = await check_stage_readiness(
+                    self._blackboard,
+                    target_candidate.job_id,
                     action.target_stage,
-                    readiness.reason,
+                    chunk_index=target_candidate.chunk_index,
+                    segment_index=target_candidate.segment_index,
                 )
-                await self._mark_candidate_deferred(target_candidate, action.target_stage, readiness.reason)
+                if not readiness.ready:
+                    logger.info(
+                        "execute_recovery: target stage not ready item_id=%s target_stage=%s reason=%s",
+                        target_candidate.item_id,
+                        action.target_stage,
+                        readiness.reason,
+                    )
+                    await self._mark_candidate_deferred(target_candidate, action.target_stage, readiness.reason)
+                    await write_audit_trail(self._redis, action)
+                    return
+
+                await self._clear_candidate_deferred_fields(target_candidate)
+                if (
+                    action.action_type != "rollback"
+                    and candidate.stage == action.target_stage
+                    and candidate.chunk_index == target_candidate.chunk_index
+                    and candidate.segment_index == target_candidate.segment_index
+                    and await self._skip_stale_done_candidate(target_candidate, action.target_stage)
+                ):
+                    await write_audit_trail(self._redis, action)
+                    return
+                if action.action_type == "rollback":
+                    await self._reset_target_stage_for_requeue(target_candidate, action.target_stage)
+                elif target_candidate.chunk_index is None and action.target_stage in {"download", "audio_chunk"}:
+                    await self._reset_job_resume_target_for_requeue(target_candidate, action.target_stage)
+                await self._mark_candidate_retry_scheduled(target_candidate)
+                payload = self._build_queue_payload(target_candidate, action.target_stage)
+                await self._blackboard.enqueue_stage_item(action.target_stage, payload)
+                logger.info(
+                    "execute_recovery: requeued item_id=%s to stage=%s action=%s",
+                    candidate.item_id,
+                    action.target_stage,
+                    action.action_type,
+                )
+
+                await self._mark_interrupted_job_running(target_candidate.job_id)
+                await self._increment_candidate_retry_count(target_candidate)
+                await self._mark_candidate_queued(target_candidate)
+
+                # Write audit trail.
                 await write_audit_trail(self._redis, action)
-                return
 
-            await self._clear_candidate_deferred_fields(target_candidate)
-            if (
-                action.action_type != "rollback"
-                and candidate.stage == action.target_stage
-                and candidate.chunk_index == target_candidate.chunk_index
-                and candidate.segment_index == target_candidate.segment_index
-                and await self._skip_stale_done_candidate(target_candidate, action.target_stage)
-            ):
-                await write_audit_trail(self._redis, action)
-                return
-            if action.action_type == "rollback":
-                await self._reset_target_stage_for_requeue(target_candidate, action.target_stage)
-            elif target_candidate.chunk_index is None and action.target_stage in {"download", "audio_chunk"}:
-                await self._reset_job_resume_target_for_requeue(target_candidate, action.target_stage)
-            await self._mark_candidate_retry_scheduled(target_candidate)
-            payload = self._build_queue_payload(target_candidate, action.target_stage)
-            await self._blackboard.enqueue_stage_item(action.target_stage, payload)
-            logger.info(
-                "execute_recovery: requeued item_id=%s to stage=%s action=%s",
-                candidate.item_id,
-                action.target_stage,
-                action.action_type,
-            )
-
-            await self._mark_interrupted_job_running(target_candidate.job_id)
-            await self._increment_candidate_retry_count(target_candidate)
-            await self._mark_candidate_queued(target_candidate)
-
-            # Write audit trail.
-            await write_audit_trail(self._redis, action)
-
-        except Exception as exc:
-            logger.error(
-                "execute_recovery: failed for item_id=%s — %s",
-                candidate.item_id,
-                exc,
-                exc_info=True,
-            )
-            raise
+            except Exception as exc:
+                logger.error(
+                    "execute_recovery: failed for item_id=%s — %s",
+                    candidate.item_id,
+                    exc,
+                    exc_info=True,
+                )
+                raise
+        finally:
+            # Release the dedup lock so the next cycle can re-evaluate the
+            # item if needed. The TTL kept it from leaking forever, but
+            # explicit release shortens the window where a transient
+            # follow-up failure would be silently skipped for up to 30s.
+            try:
+                await self._redis.delete(lock_key)
+            except Exception:
+                logger.debug(
+                    "execute_recovery: failed to release lock for item_id=%s",
+                    candidate.item_id,
+                    exc_info=True,
+                )
 
     def _target_candidate(self, candidate: RecoveryCandidate, stage: str) -> RecoveryCandidate:
         schema = QUEUE_ITEM_SCHEMAS.get(stage)
@@ -1493,6 +1614,15 @@ class RecoveryWorker(WorkerRuntimeBase):
         if stage == "download":
             updates.update(
                 {
+                    "watermark_state": StageState.PENDING.value,
+                    "audio_chunk_state": StageState.PENDING.value,
+                    "final_concat_state": StageState.PENDING.value,
+                    "publish_state": StageState.PENDING.value,
+                }
+            )
+        elif stage == "watermark":
+            updates.update(
+                {
                     "audio_chunk_state": StageState.PENDING.value,
                     "final_concat_state": StageState.PENDING.value,
                     "publish_state": StageState.PENDING.value,
@@ -1607,8 +1737,18 @@ class RecoveryWorker(WorkerRuntimeBase):
                 job_id,
                 ("final_video_path",)
             )
-            for stage in ("audio_chunk", "final_concat", "publish"):
+            for stage in ("watermark", "audio_chunk", "final_concat", "publish"):
                 await self._blackboard.reset_stage_state_for_recovery(job_id, stage)
+            return
+
+        if target_stage == "watermark":
+            await self._blackboard.clear_job_fields(
+                job_id,
+                ("final_video_path",)
+            )
+            for stage in ("watermark", "audio_chunk", "final_concat", "publish"):
+                await self._blackboard.reset_stage_state_for_recovery(job_id, stage)
+            await self._blackboard.clear_job_fields(job_id, ("watermark_blur_regions",))
             return
 
         if target_stage == "download":
@@ -1617,6 +1757,8 @@ class RecoveryWorker(WorkerRuntimeBase):
                 ("video_path", "vocals_path"),
             )
             await self._blackboard.reset_stage_state_for_recovery(job_id, "download")
+            for stage in ("watermark", "audio_chunk", "final_concat", "publish"):
+                await self._blackboard.reset_stage_state_for_recovery(job_id, stage)
             return
 
         if target_stage == "final_concat":

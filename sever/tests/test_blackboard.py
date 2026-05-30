@@ -277,6 +277,19 @@ class _FakeRedis:
     async def close(self) -> None:
         return None
 
+    # ------------------------------------------------------------------
+    # Script (EVAL) interface — mimics redis-py's register_script()
+    # ------------------------------------------------------------------
+
+    def register_script(self, script: str) -> "_FakeScript":
+        """Register *script* and return a callable that mirrors AsyncScript.
+
+        We can't run real Lua in tests, so we recognise our own scripts by
+        text and dispatch to a Python implementation that preserves the
+        atomic semantics each script was designed for.
+        """
+        return _FakeScript(self, script)
+
 
 class _FakePipeline:
     def __init__(self, redis: _FakeRedis) -> None:
@@ -328,6 +341,64 @@ class _FakePipeline:
                 results.append(await self._redis.hgetall(key))
         self._commands.clear()
         return results
+
+
+class _FakeScript:
+    """Mimic redis-py's :class:`AsyncScript` for our Lua CAS scripts.
+
+    We don't ship a Lua interpreter into tests; instead we recognise our
+    own scripts by exact text and dispatch to a Python implementation that
+    preserves the atomic semantics each script was designed for.
+
+    Adding a new Lua script to :mod:`sever.core.blackboard` requires a
+    matching branch here so unit tests stay deterministic.
+    """
+
+    def __init__(self, redis: "_FakeRedis", script: str) -> None:
+        self._redis = redis
+        self._script = script
+
+    async def __call__(
+        self,
+        keys: list[str] | tuple[str, ...] | None = None,
+        args: list[str] | tuple[str, ...] | None = None,
+    ) -> int:
+        keys = list(keys or [])
+        args = [str(a) for a in (args or [])]
+        from sever.core.blackboard import _LUA_CAS_HASH_FIELD
+
+        if self._script == _LUA_CAS_HASH_FIELD:
+            return await self._cas_hash_field(keys, args)
+        raise NotImplementedError(
+            f"Unrecognised Lua script in test fake (first 60 chars): {self._script[:60]!r}"
+        )
+
+    async def _cas_hash_field(self, keys: list[str], args: list[str]) -> int:
+        if len(keys) != 1:
+            raise ValueError("CAS script expects exactly one key")
+        if len(args) < 3:
+            raise ValueError("CAS script expects at least 3 ARGV entries")
+        key = keys[0]
+        field = args[0]
+        expected = args[1]
+        next_value = args[2]
+        aux_field = args[3] if len(args) > 3 else ""
+        aux_value = args[4] if len(args) > 4 else ""
+
+        self._redis._purge_if_expired(key)
+        current = self._redis._hashes.get(key, {}).get(field)
+        if expected == "":
+            if current is not None and current != "":
+                return 0
+        else:
+            if current is None or current != expected:
+                return 0
+
+        target = self._redis._hashes.setdefault(key, {})
+        target[field] = next_value
+        if aux_field:
+            target[aux_field] = aux_value
+        return 1
 
 
 class _RaceRedis(_FakeRedis):
@@ -560,6 +631,39 @@ class TestStageStateOperations:
 
         await blackboard.set_job_fields(job_id, {"status": JobStatus.COMPLETED.value})
         assert not await redis_client.sismember("jobs:active", job_id)
+
+    @pytest.mark.asyncio
+    async def test_set_job_fields_rejects_invalid_status_before_writing(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """An invalid status (e.g. a StageState value) must never be persisted.
+
+        Regression: a stage value ``"done"`` leaking into the job ``status``
+        field made ``get_job_status`` return ``None``, so recovery treated the
+        job as non-terminal forever and requeued it in an infinite loop. The
+        guard must raise *before* the corrupt value reaches Redis.
+        """
+        job_id = "test-job-bad-status"
+
+        with pytest.raises(ValueError):
+            await blackboard.set_job_fields(job_id, {"status": "done"})
+
+        # Nothing was written — the hash must not carry the corrupt value.
+        assert await redis_client.hget(job_key(job_id), "status") is None
+
+    @pytest.mark.asyncio
+    async def test_set_job_fields_rejects_invalid_status_keeps_other_fields_unwritten(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """A rejected status write must not partially apply sibling fields."""
+        job_id = "test-job-bad-status-atomic"
+
+        with pytest.raises(ValueError):
+            await blackboard.set_job_fields(
+                job_id, {"status": "done", "error_code": "ShouldNotPersist"}
+            )
+
+        assert await redis_client.hget(job_key(job_id), "error_code") is None
 
     @pytest.mark.asyncio
     async def test_set_stage_state_invalid_transition_raises(

@@ -44,6 +44,40 @@ def _stage_field(stage: str) -> str:
     return stage if stage.endswith("_state") else f"{stage}_state"
 
 
+# ---------------------------------------------------------------------------
+# Lua scripts for atomic compare-and-swap.
+#
+# Redis runs each EVAL call atomically against the keyspace, so checking a
+# field's current value and writing the new value inside one script gives us
+# a true CAS without WATCH/MULTI/EXEC retries.
+# ---------------------------------------------------------------------------
+
+# Compare-and-swap on a single hash field.
+#   KEYS[1]   = redis hash key
+#   ARGV[1]   = hash field name
+#   ARGV[2]   = expected current value (empty string ⇒ "absent")
+#   ARGV[3]   = next value to write
+#   ARGV[4]   = optional auxiliary field name to set in the same atomic step
+#   ARGV[5]   = auxiliary field value (only written when ARGV[4] is non-empty)
+# Returns 1 on successful swap, 0 when current value did not match.
+_LUA_CAS_HASH_FIELD = """
+local current = redis.call('HGET', KEYS[1], ARGV[1])
+local expected = ARGV[2]
+if expected == '' then
+    if current ~= false and current ~= '' then
+        return 0
+    end
+elseif current == false or current ~= expected then
+    return 0
+end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
+if ARGV[4] ~= nil and ARGV[4] ~= '' then
+    redis.call('HSET', KEYS[1], ARGV[4], ARGV[5])
+end
+return 1
+"""
+
+
 class BlackboardClient:
     """Async client for reading and writing workflow state on the Redis Blackboard.
 
@@ -57,6 +91,10 @@ class BlackboardClient:
 
     def __init__(self, redis: aioredis.Redis) -> None:
         self._redis = redis
+        # ``register_script`` lets the client cache the SHA1 and use EVALSHA
+        # automatically on subsequent calls. ``_FakeRedis`` exposes the same
+        # method for tests so production and unit-test paths stay identical.
+        self._cas_hash_field = redis.register_script(_LUA_CAS_HASH_FIELD)
 
     # ------------------------------------------------------------------
     # Read helpers
@@ -349,15 +387,24 @@ class BlackboardClient:
     async def set_job_fields(self, job_id: str, fields: dict[str, str]) -> None:
         if not fields:
             return
-        await self._redis.hset(job_key(job_id), mapping=fields)
+        from sever.core.enums import TERMINAL_JOB_STATUSES
+
+        status: Optional[JobStatus] = None
         if "status" in fields:
             try:
                 status = JobStatus(str(fields["status"]))
             except ValueError:
-                logger.warning("set_job_fields: unknown status %r for job %s", fields["status"], job_id)
-                return
-            from sever.core.enums import TERMINAL_JOB_STATUSES
+                # Reject before writing. A stage value (e.g. "done") leaking
+                # into the job status field makes get_job_status() return None,
+                # which strands the job as permanently non-terminal and feeds
+                # the recovery requeue loop. Fail loudly instead of persisting.
+                raise ValueError(
+                    f"set_job_fields: refusing to write invalid job status "
+                    f"{fields['status']!r} for job {job_id}"
+                )
 
+        await self._redis.hset(job_key(job_id), mapping=fields)
+        if status is not None:
             if status in TERMINAL_JOB_STATUSES:
                 await self._redis.srem("jobs:active", job_id)
             else:
@@ -587,7 +634,10 @@ class BlackboardClient:
         key = inflight_key(stage, item_id)
         result: bool = await self._redis.expire(key, ttl)
         if not result:
-            logger.warning("renew_inflight: key not found for %s/%s", stage, item_id)
+            # Caller (Inflight.renew) decides log level; keeping this DEBUG
+            # avoids double-warning during defer flows where release-then-renew
+            # is the intended sequence.
+            logger.debug("renew_inflight: key not found for %s/%s", stage, item_id)
         return bool(result)
 
     async def delete_inflight(self, stage: str, item_id: str) -> None:
@@ -783,9 +833,10 @@ class BlackboardClient:
     ) -> bool:
         """Atomically transition *stage* state only if it currently equals *expected*.
 
-        Uses ``WATCH`` / ``MULTI`` / ``EXEC`` for optimistic locking.
-        If the actual state does not match *expected*, no write occurs and
-        ``False`` is returned.
+        Implemented as a single Lua ``EVAL`` so the read of the current value
+        and the conditional write happen as one indivisible step against the
+        Redis keyspace. Two workers racing the same transition cannot both
+        observe the expected state and both succeed.
 
         Args:
             job_id: Unique job identifier.
@@ -801,26 +852,128 @@ class BlackboardClient:
         """
         validate_stage_transition(expected, next_state)
 
-        raw_current = await self._get_stage_state_raw(
+        key, field = self._stage_state_key_field(
             job_id, stage, chunk_index=chunk_index, segment_index=segment_index
         )
-        if raw_current != expected.value:
-            return False
+        return await self._cas_hash_field_value(
+            key, field, expected.value, next_state.value
+        )
 
+    async def cas_stage_state_for_item(
+        self,
+        item: dict[str, Any],
+        stage: str,
+        expected: StageState,
+        next_state: StageState,
+    ) -> bool:
+        """Atomic CAS for a stage's state at the scope implied by *item*.
+
+        Routes the write to the correct hash key for the item's scope:
+
+        * ``no_transcript_index`` set → ``no_transcript`` hash
+        * ``gap_index`` set → ``gap`` hash
+        * ``segment_index`` set → ``segment`` hash
+        * ``chunk_index`` set → ``chunk`` hash
+        * otherwise → ``job`` hash
+
+        This mirrors the scope routing used elsewhere in
+        :class:`~sever.core.stage_worker_base.StageWorkerBase` so callers can
+        request an atomic transition without re-deriving the key.
+        """
+        validate_stage_transition(expected, next_state)
+        job_id = item["job_id"]
+        field = _stage_field(stage)
+        key = self._item_state_key(item, stage, field)
+        return await self._cas_hash_field_value(
+            key, field, expected.value, next_state.value
+        )
+
+    def _item_state_key(self, item: dict[str, Any], stage: str, field: str) -> str:
+        """Resolve the Redis hash key for a stage-state field given an item."""
+        job_id = item["job_id"]
+        chunk_index_raw = item.get("chunk_index")
+        if item.get("no_transcript_index") is not None and chunk_index_raw is not None:
+            return no_transcript_key(job_id, int(chunk_index_raw), int(item["no_transcript_index"]))
+        if item.get("gap_index") is not None and chunk_index_raw is not None:
+            return gap_key(job_id, int(chunk_index_raw), int(item["gap_index"]))
+        if item.get("segment_index") is not None and chunk_index_raw is not None:
+            return segment_key(job_id, int(chunk_index_raw), int(item["segment_index"]))
+        if chunk_index_raw is not None:
+            return chunk_key(job_id, int(chunk_index_raw))
+        return job_key(job_id)
+
+    async def set_job_status_cas(
+        self,
+        job_id: str,
+        expected: JobStatus,
+        next_status: JobStatus,
+    ) -> bool:
+        """Atomically transition ``job.status`` only if it currently equals *expected*.
+
+        Mirrors :meth:`set_job_stage_state_cas` but operates on the top-level
+        ``status`` field and additionally maintains the ``jobs:active`` set
+        when the new status is terminal.
+
+        Returns:
+            ``True`` when the swap succeeded, ``False`` when the actual current
+            value did not match *expected*.
+        """
+        from sever.core.enums import TERMINAL_JOB_STATUSES
+
+        validate_job_transition(expected, next_status)
+        applied = await self._cas_hash_field_value(
+            job_key(job_id), "status", expected.value, next_status.value
+        )
+        if applied and next_status in TERMINAL_JOB_STATUSES:
+            await self._redis.srem("jobs:active", job_id)
+        return applied
+
+    async def _cas_hash_field_value(
+        self,
+        key: str,
+        field: str,
+        expected_value: str,
+        next_value: str,
+    ) -> bool:
+        """Run the CAS Lua script and coerce the redis-py return into a bool."""
+        result = await self._cas_hash_field(
+            keys=[key],
+            args=[field, expected_value, next_value, "", ""],
+        )
+        # redis-py returns ``int`` for production Redis, our fake returns
+        # ``int`` as well, but other call paths sometimes hand back ``bytes``.
+        if isinstance(result, (bytes, bytearray)):
+            try:
+                return int(result.decode()) == 1
+            except (UnicodeDecodeError, ValueError):
+                return False
+        return int(result) == 1
+
+    def _stage_state_key_field(
+        self,
+        job_id: str,
+        stage: str,
+        *,
+        chunk_index: int | None = None,
+        segment_index: int | None = None,
+    ) -> tuple[str, str]:
+        """Resolve the (redis_key, hash_field) pair for a stage's state field."""
         field = _stage_field(stage)
         if field in JOB_STAGE_FIELDS:
-            await self.set_job_fields(job_id, {field: next_state.value})
-        elif field in CHUNK_STAGE_FIELDS:
+            return job_key(job_id), field
+        if field in CHUNK_STAGE_FIELDS:
             if chunk_index is None:
                 raise ValueError(f"chunk_index required for chunk-scoped stage {stage}")
-            await self.set_chunk_fields(job_id, chunk_index, {field: next_state.value})
-        elif field in SEGMENT_STAGE_FIELDS:
+            return chunk_key(job_id, chunk_index), field
+        if field in SEGMENT_STAGE_FIELDS:
             if chunk_index is None or segment_index is None:
-                raise ValueError(f"chunk_index and segment_index required for segment-scoped stage {stage}")
-            await self.set_segment_fields(job_id, chunk_index, segment_index, {field: next_state.value})
-        else:
-            raise ValueError(f"Unknown stage: {stage}")
-        return True
+                raise ValueError(
+                    f"chunk_index and segment_index required for segment-scoped stage {stage}"
+                )
+            if stage == "no_transcript_render":
+                return no_transcript_key(job_id, chunk_index, segment_index), field
+            return segment_key(job_id, chunk_index, segment_index), field
+        raise ValueError(f"Unknown stage: {stage}")
 
     async def _get_stage_state_raw(
         self,
@@ -831,24 +984,9 @@ class BlackboardClient:
         segment_index: int | None = None,
     ) -> str | None:
         """Read a stage-state field from Redis and return the raw string value."""
-        field = _stage_field(stage)
-        if field in JOB_STAGE_FIELDS:
-            key = job_key(job_id)
-        elif field in CHUNK_STAGE_FIELDS:
-            if chunk_index is None:
-                raise ValueError(f"chunk_index required for chunk-scoped stage {stage}")
-            key = chunk_key(job_id, chunk_index)
-        elif field in SEGMENT_STAGE_FIELDS:
-            if chunk_index is None or segment_index is None:
-                raise ValueError(
-                    f"chunk_index and segment_index required for segment-scoped stage {stage}"
-                )
-            if stage == "no_transcript_render":
-                key = no_transcript_key(job_id, chunk_index, segment_index)
-            else:
-                key = segment_key(job_id, chunk_index, segment_index)
-        else:
-            raise ValueError(f"Unknown stage: {stage}")
+        key, field = self._stage_state_key_field(
+            job_id, stage, chunk_index=chunk_index, segment_index=segment_index
+        )
         raw: bytes | None = await self._redis.hget(key, field)
         if raw is None and stage == "no_transcript_render":
             raw = await self._redis.hget(gap_key(job_id, chunk_index, segment_index), "gap_render_state")

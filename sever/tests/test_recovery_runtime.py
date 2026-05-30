@@ -8,7 +8,7 @@ import pytest
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus, StageState
 from sever.core.keys import chunk_key, job_key, segment_key
-from sever.recovery.classifier import ClassifierDecisionType, classify
+from sever.recovery.classifier import ClassifierDecision, ClassifierDecisionType, classify
 from sever.recovery.models import QueueState, RecoveryAction, RecoveryCandidate, RuntimeState
 from sever.recovery.recovery_worker import RecoveryWorker
 from sever.tests.test_blackboard import _FakeRedis
@@ -408,7 +408,7 @@ async def test_recovery_failed_download_with_existing_video_targets_audio_chunk(
 
     action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
 
-    assert action.target_stage == "audio_chunk"
+    assert action.target_stage == "watermark"
     assert action.action_type == "retry_same_stage"
 
 
@@ -584,7 +584,7 @@ async def test_recovery_chunk_failure_with_existing_video_targets_audio_chunk(tm
 
     action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
 
-    assert action.target_stage == "audio_chunk"
+    assert action.target_stage == "watermark"
 
 
 @pytest.mark.asyncio
@@ -2149,3 +2149,229 @@ async def test_execute_recovery_updates_job_queue_state_on_scope_key() -> None:
     await worker.execute_recovery(action)
 
     assert (await redis.hget(scope_key, "queue_state")).decode() == QueueState.QUEUED.value
+
+@pytest.mark.asyncio
+async def test_promote_from_dependency_clears_waiting_and_requeues_publish() -> None:
+    """Recovery promotes a publish-waiting job once the target episode is uploaded."""
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("episode-2"),
+        mapping={
+            "status": "completed",
+            "publish_state": "retry_scheduled",
+            "waiting_for_dependency": "true",
+            "waiting_for_reason": "series_order",
+            "waiting_for_job_id": "episode-1",
+            "waiting_for_episode": "1",
+            "waiting_since": "2026-05-29T00:00:00+00:00",
+        },
+    )
+    await redis.hset(
+        job_key("episode-1"),
+        mapping={"status": "uploaded"},
+    )
+    await _register_job(redis, "episode-2")
+    await _register_job(redis, "episode-1")
+
+    worker = _worker(redis)
+    # Wire the CAS helpers + audit/blackboard methods needed by promote handler.
+    concrete = BlackboardClient(redis)
+    worker._blackboard.set_job_stage_state_cas = AsyncMock(side_effect=concrete.set_job_stage_state_cas)
+
+    candidate = RecoveryCandidate(
+        job_id="episode-2",
+        item_id="episode-2",
+        stage="publish",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.IDLE,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage="final_concat",
+        chunk_index=None,
+        segment_index=None,
+    )
+
+    decision = ClassifierDecision(
+        ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY,
+        "publish",
+        "dependency target episode-1 reached terminal-success (uploaded) — promoting publish",
+    )
+
+    await worker._promote_from_dependency(candidate, decision)
+
+    stored = await redis.hgetall(job_key("episode-2"))
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:publish", 0, -1)]
+    assert queued == [{"job_id": "episode-2", "item_id": "episode-2"}]
+    assert b"waiting_for_dependency" not in stored
+    assert b"waiting_for_reason" not in stored
+    assert b"waiting_for_job_id" not in stored
+    assert b"waiting_for_episode" not in stored
+    assert b"waiting_since" not in stored
+    # The stage stays at retry_scheduled — only retry_scheduled→running is
+    # valid out of retry_scheduled, and the worker performs that CAS on dequeue.
+    assert stored[b"publish_state"] == b"retry_scheduled"
+
+@pytest.mark.asyncio
+async def test_promote_from_dependency_skips_when_state_diverged() -> None:
+    """If publish_state is no longer retry_scheduled, the promote skips silently."""
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("episode-2"),
+        mapping={
+            "status": "completed",
+            "publish_state": "running",  # not retry_scheduled — CAS should miss
+            "waiting_for_dependency": "true",
+            "waiting_for_job_id": "episode-1",
+        },
+    )
+    await _register_job(redis, "episode-2")
+
+    worker = _worker(redis)
+    concrete = BlackboardClient(redis)
+    worker._blackboard.set_job_stage_state_cas = AsyncMock(side_effect=concrete.set_job_stage_state_cas)
+
+    candidate = RecoveryCandidate(
+        job_id="episode-2",
+        item_id="episode-2",
+        stage="publish",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.IDLE,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage="final_concat",
+        chunk_index=None,
+        segment_index=None,
+    )
+
+    decision = ClassifierDecision(
+        ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY,
+        "publish",
+        "dependency satisfied",
+    )
+
+    await worker._promote_from_dependency(candidate, decision)
+
+    queued = await redis.lrange("queue:publish", 0, -1)
+    stored = await redis.hgetall(job_key("episode-2"))
+    # publish_state untouched; nothing enqueued; waiting fields still cleared
+    # so a future cycle does not loop forever.
+    assert queued == []
+    assert stored.get(b"publish_state") == b"running"
+    assert b"waiting_for_dependency" not in stored
+
+
+# ---------------------------------------------------------------------------
+# Self-heal: corrupt job status must not strand the job in an infinite loop
+# ---------------------------------------------------------------------------
+
+
+async def _seed_corrupt_done_upload_job(redis: _FakeRedis, job_id: str = "job-corrupt") -> None:
+    """Seed a job whose status was corrupted to the StageState value "done".
+
+    This reproduces the production incident: a reup-video job finished the
+    pipeline and was queued for upload, but its job ``status`` field carried
+    the invalid value ``"done"`` (a StageState, not a JobStatus). Because
+    ``get_job_status`` cannot parse it, the job looked permanently
+    non-terminal and recovery requeued ``publish`` forever.
+    """
+    await redis.sadd("jobs:all", job_id)
+    await redis.sadd("jobs:active", job_id)
+    await redis.hset(
+        job_key(job_id),
+        mapping={
+            "status": "done",  # corrupt: StageState value in JobStatus field
+            "download_state": StageState.DONE.value,
+            "final_concat_state": StageState.DONE.value,
+            "publish_state": StageState.DONE.value,
+            "final_video_path": "/out/final.mp4",
+            "queued_for_upload": "true",
+            "published_dirs": json.dumps(["data/upload_queue/ch/pending/job_final"]),
+            "upload_error": "Browser profile is busy",
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_job_is_terminal_heals_corrupt_done_status_to_ready_for_upload() -> None:
+    """A corrupt 'done' status on an upload-queued job is healed, not looped.
+
+    The job already finished the pipeline (publish_state=done, final video
+    present, queued_for_upload=true), so the correct terminal status is
+    ready_for_upload — the upload_queue worker owns it from here. Recovery
+    must repair the status and report the job as terminal so it stops
+    requeueing publish.
+    """
+    redis = _FakeRedis()
+    await _seed_corrupt_done_upload_job(redis)
+    worker = _worker(redis)
+
+    is_terminal = await worker._job_is_terminal("job-corrupt")
+
+    assert is_terminal is True
+    healed = await redis.hget(job_key("job-corrupt"), "status")
+    assert healed.decode() == JobStatus.READY_FOR_UPLOAD.value
+    # Healed terminal status leaves the active set so scans stop seeing it.
+    assert not await redis.sismember("jobs:active", "job-corrupt")
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_does_not_requeue_corrupt_done_upload_job() -> None:
+    """End-to-end: a corrupt-status upload job yields no recovery candidates.
+
+    This is the loop-breaker assertion — the scan that previously produced a
+    publish requeue candidate every cycle must now produce nothing once the
+    status is healed to a terminal value.
+    """
+    redis = _FakeRedis()
+    await _seed_corrupt_done_upload_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert candidates == []
+
+
+@pytest.mark.asyncio
+async def test_job_is_terminal_heals_unrecoverable_corrupt_status_to_failed() -> None:
+    """A corrupt status with no completed pipeline is healed to failed.
+
+    When the artifacts do not justify ready_for_upload (no final video, not
+    queued for upload), recovery cannot safely resurrect the job, so it heals
+    the status to the terminal ``failed`` value rather than looping forever.
+    """
+    redis = _FakeRedis()
+    await redis.sadd("jobs:all", "job-bad")
+    await redis.sadd("jobs:active", "job-bad")
+    await redis.hset(
+        job_key("job-bad"),
+        mapping={
+            "status": "garbage-status",
+            "download_state": StageState.FAILED.value,
+        },
+    )
+    worker = _worker(redis)
+
+    is_terminal = await worker._job_is_terminal("job-bad")
+
+    assert is_terminal is True
+    healed = await redis.hget(job_key("job-bad"), "status")
+    assert healed.decode() == JobStatus.FAILED.value
+
+
+@pytest.mark.asyncio
+async def test_job_is_terminal_leaves_valid_nonterminal_status_untouched() -> None:
+    """A valid running status must not be altered by the heal path."""
+    redis = _FakeRedis()
+    await _register_job(redis, "job-running")
+    await redis.hset(
+        job_key("job-running"),
+        mapping={"status": JobStatus.RUNNING.value},
+    )
+    worker = _worker(redis)
+
+    is_terminal = await worker._job_is_terminal("job-running")
+
+    assert is_terminal is False
+    raw = await redis.hget(job_key("job-running"), "status")
+    assert raw.decode() == JobStatus.RUNNING.value
+
