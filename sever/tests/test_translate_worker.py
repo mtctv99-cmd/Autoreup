@@ -289,7 +289,7 @@ async def test_translation_service_requests_openai_compatible_chat_completions_e
         def post(self, url: str, json: dict, headers: dict, timeout: int):
             assert url == "http://localhost:20128/v1/chat/completions"
             assert json["model"] == "cx/gpt-5.5"
-            assert json["messages"][0]["role"] == "user"
+            assert json["messages"][0]["role"] == "system"
             assert json["stream"] is False
             assert headers == {"Authorization": "Bearer secret"}
             return FakeResponse()
@@ -339,7 +339,7 @@ async def test_translation_service_requests_copilot_with_default_endpoint_and_mo
         def post(self, url: str, json: dict, headers: dict, timeout: int):
             assert url == "http://localhost:8002/v1/chat/completions"
             assert json["model"] == "copilot"
-            assert json["messages"][0]["role"] == "user"
+            assert json["messages"][0]["role"] == "system"
             assert json["stream"] is False
             assert headers == {}
             return FakeResponse()
@@ -438,3 +438,104 @@ async def test_translate_worker_fails_stage_when_translation_service_reports_fai
                 {"job_id": "job-1", "chunk_index": 0, "segments": [{"text": "你好"}], "history": [], "context": None},
             )()
         )
+
+
+@pytest.mark.asyncio
+async def test_translation_service_chat_payload_sets_max_tokens_and_system_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Chat payload must request enough tokens and split rules into a system role.
+
+    Regression: copilot tier responses got truncated mid-JSON because no
+    ``max_tokens`` was sent (server default was too small for a batch).
+    Splitting the persona/output rules into a ``system`` message also keeps
+    the model from drifting away from the JSON contract on long batches.
+    """
+    captured: dict = {}
+
+    class FakeResponse:
+        status = 200
+
+        async def json(self) -> dict:
+            return {"choices": [{"message": {"content": '[{"index": 0, "translated": "xin chào"}]'}}]}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+        def post(self, url: str, json: dict, headers: dict, timeout: int):
+            captured["json"] = json
+            return FakeResponse()
+
+    monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
+    service = TranslationService(
+        tier_configs=[{"provider": "copilot", "base_url": "http://localhost:8002/v1", "model": "copilot"}]
+    )
+
+    result = await service.translate_batch(
+        TranslationBatch(segments=[TranslationSegment(index=0, text="你好", start=0.0, end=1.0)])
+    )
+
+    assert result.success is True
+    payload = captured["json"]
+    # max_tokens must be present and large enough for a typical batch.
+    assert isinstance(payload.get("max_tokens"), int)
+    assert payload["max_tokens"] >= 2048
+    # Persona/format rules belong on the system role; user message carries inputs.
+    roles = [m["role"] for m in payload["messages"]]
+    assert roles[0] == "system"
+    assert "user" in roles[1:]
+    system_text = payload["messages"][0]["content"]
+    user_text = next(m["content"] for m in payload["messages"] if m["role"] == "user")
+    assert "JSON" in system_text  # output contract stated up front
+    assert "INPUT" in user_text or '"index"' in user_text  # actual segments live in user msg
+
+
+@pytest.mark.asyncio
+async def test_translation_service_ollama_payload_sets_num_predict(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ollama tier must cap output via ``num_predict`` for the same reason."""
+    captured: dict = {}
+
+    class FakeResponse:
+        status = 200
+
+        async def json(self) -> dict:
+            return {"response": '[{"index": 0, "translated": "xin chào"}]'}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+        def post(self, url: str, json: dict, headers: dict, timeout: int):
+            captured["json"] = json
+            return FakeResponse()
+
+    monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
+    service = TranslationService(
+        tier_configs=[{"provider": "ollama", "base_url": "http://localhost:11434", "model": "qwen2.5"}]
+    )
+
+    result = await service.translate_batch(
+        TranslationBatch(segments=[TranslationSegment(index=0, text="你好", start=0.0, end=1.0)])
+    )
+
+    assert result.success is True
+    options = captured["json"].get("options") or {}
+    assert isinstance(options.get("num_predict"), int)
+    assert options["num_predict"] >= 2048

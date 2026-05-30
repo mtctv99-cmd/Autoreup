@@ -194,15 +194,28 @@ class TranslationService:
             model = tier.get("model") or "copilot"
         else:
             model = tier.get("model", "gpt-3.5-turbo")
-        prompt = self._build_prompt(segments, history, context, title_mode)
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
         if provider == "google":
             return await self._request_google_translation(segments)
 
+        # Cap output to avoid mid-JSON truncation on long batches. A typical
+        # Vietnamese segment expands to ~80 tokens after Hán-Việt rendering;
+        # 4096 covers ~50 segments comfortably.
+        max_output_tokens = 4096
+
+        system_text, user_text = self._build_messages(
+            segments, history, context, title_mode
+        )
+
         if provider == "ollama":
             url = f"{(base_url or 'http://localhost:11434').rstrip('/')}/api/generate"
-            payload = {"model": model, "prompt": prompt, "stream": False}
+            payload = {
+                "model": model,
+                "prompt": f"{system_text}\n\n{user_text}",
+                "stream": False,
+                "options": {"temperature": 0.3, "num_predict": max_output_tokens},
+            }
         else:
             if not base_url:
                 logger.warning("translation_service: tier [%s] missing base_url", tier.get("provider"))
@@ -210,8 +223,12 @@ class TranslationService:
             url = self._chat_completions_url(str(base_url))
             payload = {
                 "model": model,
-                "messages": [{"role": "user", "content": prompt}],
+                "messages": [
+                    {"role": "system", "content": system_text},
+                    {"role": "user", "content": user_text},
+                ],
                 "temperature": 0.3,
+                "max_tokens": max_output_tokens,
                 "stream": False,
             }
             if "gpt-4" in model or "gpt-5" in model:
@@ -297,6 +314,44 @@ class TranslationService:
         input_data = [{"index": s.index, "text": s.text} for s in segments]
         prompt += f"INPUT: {json.dumps(input_data, ensure_ascii=False)}\n\nOUTPUT:"
         return prompt
+
+    def _build_messages(
+        self,
+        segments: List[TranslationSegment],
+        history: Optional[List[TranslatedSegment]],
+        context: Optional[str],
+        title_mode: bool = False,
+    ) -> tuple[str, str]:
+        """Return ``(system_text, user_text)`` for chat-style providers.
+
+        Splitting persona/output rules into a system message keeps the model
+        bound to the JSON contract on long batches; the user message carries
+        the actual segments and any narrative context. Ollama callers
+        concatenate the two halves with a blank line.
+        """
+        if title_mode:
+            system_text = (
+                "Bạn là dịch giả Trung→Việt chuyên dịch tiêu đề phim.\n"
+                f"{TITLE_RULES_ZH_VI}\n{TITLE_OUTPUT_INSTRUCTIONS}"
+            )
+        else:
+            system_text = (
+                "Bạn là dịch giả Trung→Việt cho thuyết minh phim (TTS dubbing).\n"
+                f"{SEGMENT_RULES_ZH_VI}\n{SEGMENT_JSON_OUTPUT_INSTRUCTIONS}"
+            )
+
+        user_parts: list[str] = []
+        if context:
+            user_parts.append(f"BỐI CẢNH: {context}")
+        if history:
+            recent = history[-5:]
+            history_lines = "\n".join(f"  {h.text} -> {h.translated}" for h in recent)
+            user_parts.append("LỊCH SỬ (câu trước):\n" + history_lines)
+        input_data = [{"index": s.index, "text": s.text} for s in segments]
+        user_parts.append(
+            f"INPUT: {json.dumps(input_data, ensure_ascii=False)}\n\nOUTPUT:"
+        )
+        return system_text, "\n\n".join(user_parts)
 
     def _validate_translated_segments(
         self,
