@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List
 
-from sever.core.enums import JobStatus
+from sever.core.enums import JobStatus, StageState
 from sever.core.ffmpeg import FFmpegRunner
-from sever.core.keys import playlist_source_queue_key, series_episodes_key
+from sever.core.keys import series_episodes_key
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.services.publish_service import PublishService
 from sever.services.thumbnail_service import ThumbnailRequest, ThumbnailService
@@ -55,20 +56,66 @@ class PublishWorker(StageWorkerBase):
         self._service = PublishService()
         self._thumbnail_service = ThumbnailService(vision_detector=detect_thumbnail_text_box)
         self._ffmpeg = FFmpegRunner()
-        self._order_block_delay_seconds = 60
+        # Retained for tests overriding the legacy delay knob; the worker no
+        # longer sleeps on PublishOrderBlocked — recovery drives the wait.
+        self._order_block_delay_seconds = 0
 
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:
         if isinstance(error, PublishOrderBlocked):
             job_id = item.get("job_id", "")
             item_id = item.get("item_id", job_id)
             await self._inflight.release(self.stage, item_id)
-            await self._blackboard.set_job_fields(job_id, {"publish_state": "pending", "error_code": "", "error_message": ""})
-            if self._order_block_delay_seconds > 0:
-                await asyncio.sleep(self._order_block_delay_seconds)
-            await self._queue_consumer.enqueue(self.queue_name, item)
-            logger.info("publish_worker: deferred job %s until earlier series episode is ready", job_id)
+            # Recovery-driven dependency wait: roll publish_state RUNNING → RETRY_SCHEDULED
+            # via CAS, persist the dependency target on the job hash, and let the
+            # recovery worker promote the job back into queue:publish once the
+            # earlier episode is uploaded. The worker no longer sleeps or
+            # re-enqueues itself — that ownership belongs to recovery.
+            cas_ok = await self._blackboard.set_job_stage_state_cas(
+                job_id, "publish", StageState.RUNNING, StageState.RETRY_SCHEDULED
+            )
+            if not cas_ok:
+                logger.debug(
+                    "publish_worker: defer CAS missed for job %s — state diverged",
+                    job_id,
+                )
+            target_id, target_episode = await self._resolve_block_target(item, error)
+            now_iso = datetime.now(tz=timezone.utc).isoformat()
+            waiting_fields: dict[str, str] = {
+                "error_code": "",
+                "error_message": "",
+                "waiting_for_dependency": "true",
+                "waiting_for_reason": "series_order",
+                "waiting_since": now_iso,
+            }
+            if target_id:
+                waiting_fields["waiting_for_job_id"] = target_id
+            if target_episode is not None:
+                waiting_fields["waiting_for_episode"] = str(target_episode)
+            await self._blackboard.set_job_fields(job_id, waiting_fields)
+            logger.info(
+                "publish_worker: job %s waiting for dependency %s (episode=%s) — recovery will promote",
+                job_id,
+                target_id or "<unknown>",
+                target_episode if target_episode is not None else "?",
+            )
             return
         await super().handle_controlled_error(item, error)
+
+    async def _resolve_block_target(
+        self,
+        item: dict,
+        error: PublishOrderBlocked,
+    ) -> tuple[str | None, int | None]:
+        """Best-effort lookup of the earliest blocking episode for *item*."""
+        attached = getattr(error, "target", None)
+        if isinstance(attached, tuple) and len(attached) == 2:
+            target_id, target_episode = attached
+            return target_id, target_episode
+        try:
+            stage_input = await self.load_input(item)
+        except Exception:  # pragma: no cover - defensive: caller already failed
+            return None, None
+        return await self._find_unready_earlier_series_episode(stage_input)
 
     async def load_input(self, item: dict) -> PublishInput:
         job_id = item["job_id"]
@@ -101,8 +148,13 @@ class PublishWorker(StageWorkerBase):
         if not stage_input.target_channels:
             logger.warning("publish_worker: no target_channels for job %s — skipping upload, can requeue later", stage_input.job_id)
             return
-        if await self._has_unready_earlier_series_episode(stage_input):
-            raise PublishOrderBlocked("Earlier series episode is not ready for upload")
+        target_id, target_episode = await self._find_unready_earlier_series_episode(stage_input)
+        if target_id is not None:
+            blocker = PublishOrderBlocked(
+                f"Earlier series episode {target_id} (ep={target_episode}) is not ready for upload"
+            )
+            blocker.target = (target_id, target_episode)  # type: ignore[attr-defined]
+            raise blocker
 
     async def execute_stage(self, stage_input: PublishInput) -> PublishOutput:
         published_dirs = []
@@ -116,7 +168,7 @@ class PublishWorker(StageWorkerBase):
             for channel_id, target in tiktok_targets:
                 published_dirs.append(await self._write_manifest_for_target(stage_input, channel_id, target))
             if full_series_targets:
-                published_dirs.extend(await self._write_short_film_full_series_manifests(stage_input, full_series_targets))
+                published_dirs.extend(await self._write_full_series_manifests(stage_input, full_series_targets))
             return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs)
 
         for channel_id, target in targets:
@@ -215,80 +267,34 @@ class PublishWorker(StageWorkerBase):
             **platform_metadata,
         )
 
-    async def _write_short_film_full_series_manifests(
+    async def _write_full_series_manifests(
         self,
         stage_input: PublishInput,
         targets: list[tuple[str, dict[str, Any]]],
     ) -> list[str]:
         series_job_id = f"{stage_input.series_key}_full_series"
-        series_job = await self._blackboard.get_job_fields(series_job_id)
-        if series_job.get("queued_for_upload") == "true":
-            return []
-        episodes = await self._short_film_episode_jobs(stage_input.series_key)
-        if not await self._short_film_series_ready(stage_input.series_key, episodes):
-            return []
-        output_path = self._short_film_series_output_path(stage_input)
-        if not output_path.exists():
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            await self._ffmpeg.concat_videos([episode["final_video_path"] for episode in episodes], str(output_path), reencode=True)
+        full_series_path = str(
+            Path(stage_input.video_path).with_name(f"{stage_input.series_key}_full_series.mp4")
+        )
+        if not Path(full_series_path).exists():
+            job_data = await self._blackboard.get_job_fields(stage_input.job_id)
+            full_series_path = job_data.get("full_series_video_path", "")
+            if not full_series_path or not Path(full_series_path).exists():
+                logger.info("publish_worker: full series video not ready for %s — skipping", stage_input.job_id)
+                return []
         published_dirs = [
             await self._write_manifest_for_target(
                 stage_input,
                 channel_id,
                 target,
                 job_id=series_job_id,
-                video_path=str(output_path),
+                video_path=full_series_path,
                 artifact_kind="full_series",
                 episode_number=None,
             )
             for channel_id, target in targets
         ]
-        await self._blackboard.set_job_fields(series_job_id, {"queued_for_upload": "true"})
         return published_dirs
-
-    async def _short_film_episode_jobs(self, series_key: str) -> list[dict[str, str]]:
-        if not series_key:
-            return []
-        episodes = []
-        for job_id in await self._blackboard.get_all_job_ids():
-            job_data = await self._blackboard.get_job_fields(str(job_id))
-            candidate_series_key = job_data.get("series_key") or job_data.get("source_id") or ""
-            if candidate_series_key != series_key:
-                continue
-            episode_number = self._parse_episode_number(job_data.get("episode_number"))
-            if episode_number is None:
-                continue
-            episodes.append(job_data | {"_episode_number": str(episode_number)})
-        return sorted(episodes, key=lambda episode: int(episode["_episode_number"]))
-
-    async def _short_film_series_ready(self, series_key: str, episodes: list[dict[str, str]]) -> bool:
-        if not episodes:
-            return False
-        queued_count = await self._short_film_queued_episode_count(series_key)
-        if queued_count and len(episodes) < queued_count:
-            return False
-        return all(
-            episode.get("final_video_path") and Path(episode["final_video_path"]).exists()
-            for episode in episodes
-        )
-
-    async def _short_film_queued_episode_count(self, series_key: str) -> int:
-        raw_items = await self._blackboard._redis.lrange(playlist_source_queue_key(series_key), 0, -1)
-        episodes = set()
-        for raw_item in raw_items:
-            text = raw_item.decode() if isinstance(raw_item, bytes) else str(raw_item)
-            try:
-                item = json.loads(text)
-            except json.JSONDecodeError:
-                continue
-            episode_number = self._parse_episode_number(item.get("episode") or item.get("episode_number"))
-            if episode_number is not None:
-                episodes.add(episode_number)
-        return len(episodes)
-
-    def _short_film_series_output_path(self, stage_input: PublishInput) -> Path:
-        output_dir = Path(stage_input.output_dir) if stage_input.output_dir else Path(stage_input.video_path).parent
-        return output_dir / f"{stage_input.series_key}_full_series.mp4"
 
     async def persist_done(self, output: PublishOutput) -> None:
         await self._blackboard.set_job_fields(
@@ -405,9 +411,15 @@ class PublishWorker(StageWorkerBase):
             return []
         return [thumbnail_path]
 
-    async def _has_unready_earlier_series_episode(self, stage_input: PublishInput) -> bool:
+    async def _find_unready_earlier_series_episode(self, stage_input: PublishInput) -> tuple[str | None, int | None]:
+        """Return ``(job_id, episode_number)`` of the earliest blocking episode.
+
+        ``(None, None)`` means the publish stage may proceed (no earlier episode
+        is still pending upload). The caller surfaces the blocker via
+        ``waiting_for_*`` fields so recovery can promote when it resolves.
+        """
         if not stage_input.series_key or stage_input.episode_number is None:
-            return False
+            return None, None
 
         # Use ZSET index: only fetch earlier episodes (score < current episode_number).
         zkey = series_episodes_key(stage_input.series_key)
@@ -419,8 +431,8 @@ class PublishWorker(StageWorkerBase):
             raw_members = await self._blackboard._redis.zrangebyscore(
                 zkey, "-inf", stage_input.episode_number - 1, withscores=False,
             )
-        for raw_job_id in raw_members:
-            job_id = raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)
+        for raw_member in raw_members:
+            job_id = raw_member.decode() if isinstance(raw_member, bytes) else str(raw_member)
             if job_id == stage_input.job_id:
                 continue
             job_data = await self._blackboard.get_job_fields(job_id)
@@ -429,8 +441,13 @@ class PublishWorker(StageWorkerBase):
                 continue
             if job_data.get("queued_for_upload") == "true" or job_data.get("status") == "ready_for_upload":
                 continue
-            return True
-        return False
+            ep = self._parse_episode_number(job_data.get("episode_number"))
+            return job_id, ep
+        return None, None
+
+    async def _has_unready_earlier_series_episode(self, stage_input: PublishInput) -> bool:
+        target_id, _ = await self._find_unready_earlier_series_episode(stage_input)
+        return target_id is not None
 
     async def _backfill_series_episode_index(self, series_key: str, zkey: str) -> list:
         """One-time backfill: scan all jobs to seed the series episode ZSET."""

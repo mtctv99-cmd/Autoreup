@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shutil
@@ -8,6 +9,7 @@ from pathlib import Path
 
 from sever.config.dynamic import get_keep_job_output_artifacts
 from sever.core.ffmpeg import FFmpegRunner
+from sever.core.keys import playlist_source_queue_key
 from sever.core.stage_worker_base import StageWorkerBase
 
 logger = logging.getLogger(__name__)
@@ -18,12 +20,16 @@ class FinalConcatInput:
     job_id: str
     chunk_paths: list[str]
     output_path: str
+    content_type: str = "video"
+    series_key: str = ""
+    episode_number: int | None = None
 
 
 @dataclass
 class FinalConcatOutput:
     job_id: str
     final_video_path: str
+    full_series_video_path: str = ""
 
 
 class FinalConcatWorker(StageWorkerBase):
@@ -50,7 +56,19 @@ class FinalConcatWorker(StageWorkerBase):
         if not output_dir:
             raise ValueError(f"Missing output_dir for job {job_id}")
         output_path = str(Path(output_dir) / self._final_filename(job_data))
-        return FinalConcatInput(job_id=job_id, chunk_paths=chunk_paths, output_path=output_path)
+
+        content_type = self._content_type(job_data)
+        series_key = job_data.get("series_key") or job_data.get("source_id") or ""
+        episode_number = self._parse_episode_number(job_data.get("episode_number"))
+
+        return FinalConcatInput(
+            job_id=job_id,
+            chunk_paths=chunk_paths,
+            output_path=output_path,
+            content_type=content_type,
+            series_key=series_key,
+            episode_number=episode_number,
+        )
 
     async def validate_preconditions(self, stage_input: FinalConcatInput) -> None:
         if not stage_input.chunk_paths:
@@ -61,27 +79,103 @@ class FinalConcatWorker(StageWorkerBase):
         success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, stage_input.output_path, reencode=True)
         if not success:
             raise RuntimeError(f"Final concat failed for job {stage_input.job_id}")
-        return FinalConcatOutput(job_id=stage_input.job_id, final_video_path=stage_input.output_path)
+
+        full_series_path = ""
+        if stage_input.content_type == "short_film" and stage_input.series_key:
+            full_series_path = await self._concat_short_film_series(stage_input)
+
+        return FinalConcatOutput(
+            job_id=stage_input.job_id,
+            final_video_path=stage_input.output_path,
+            full_series_video_path=full_series_path,
+        )
+
+    async def _concat_short_film_series(self, stage_input: FinalConcatInput) -> str:
+        episodes = await self._short_film_episode_jobs(stage_input.series_key)
+        if not episodes:
+            return ""
+
+        if not await self._short_film_series_ready(stage_input.series_key, episodes):
+            return ""
+
+        output_dir = Path(stage_input.output_path).parent
+        output_path = str(output_dir / f"{stage_input.series_key}_full_series.mp4")
+        if Path(output_path).exists():
+            logger.info("final_concat: short film series already concated at %s", output_path)
+            return output_path
+
+        episode_paths = [ep["final_video_path"] for ep in episodes]
+        output_dir.mkdir(parents=True, exist_ok=True)
+        success = await self._ffmpeg.concat_videos(episode_paths, output_path, reencode=True)
+        if not success:
+            logger.error("final_concat: short film series concat failed for %s", stage_input.series_key)
+            return ""
+
+        return output_path
+
+    async def _short_film_episode_jobs(self, series_key: str) -> list[dict[str, str]]:
+        if not series_key:
+            return []
+        episodes = []
+        for job_id in await self._blackboard.get_all_job_ids():
+            job_data = await self._blackboard.get_job_fields(str(job_id))
+            candidate_series_key = job_data.get("series_key") or job_data.get("source_id") or ""
+            if candidate_series_key != series_key:
+                continue
+            episode_number = self._parse_episode_number(job_data.get("episode_number"))
+            if episode_number is None:
+                continue
+            episodes.append(job_data | {"_episode_number": str(episode_number)})
+        return sorted(episodes, key=lambda episode: int(episode["_episode_number"]))
+
+    async def _short_film_series_ready(self, series_key: str, episodes: list[dict[str, str]]) -> bool:
+        if not episodes:
+            return False
+        # Block while the watcher still has unprocessed episodes pending; the
+        # series is incomplete by definition until the queue drains. Counting
+        # only created jobs is not enough — episode N's final_concat could
+        # otherwise concat a partial series before episodes N+1..M exist.
+        if await self._short_film_pending_queue_count(series_key) > 0:
+            return False
+        return all(
+            episode.get("final_video_path") and Path(episode["final_video_path"]).exists()
+            for episode in episodes
+        )
+
+    async def _short_film_pending_queue_count(self, series_key: str) -> int:
+        raw_items = await self._blackboard._redis.lrange(playlist_source_queue_key(series_key), 0, -1)
+        episodes: set[int] = set()
+        for raw_item in raw_items:
+            text = raw_item.decode() if isinstance(raw_item, bytes) else str(raw_item)
+            try:
+                item = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            episode_number = self._parse_episode_number(item.get("episode") or item.get("episode_number"))
+            if episode_number is not None:
+                episodes.add(episode_number)
+        return len(episodes)
 
     async def persist_done(self, output: FinalConcatOutput) -> None:
-        await self._blackboard.set_job_fields(output.job_id, {"final_video_path": output.final_video_path})
+        fields = {"final_video_path": output.final_video_path}
+        if output.full_series_video_path:
+            fields["full_series_video_path"] = output.full_series_video_path
+        await self._blackboard.set_job_fields(output.job_id, fields)
         keep_artifacts = await get_keep_job_output_artifacts()
         if not keep_artifacts:
             await self._cleanup_intermediate(output.job_id, keep_path=output.final_video_path)
 
     async def _cleanup_intermediate(self, job_id: str, keep_path: str = "") -> None:
-        """Dọn intermediate files sau concat, giữ final video + background + cover/thumbnail."""
         job_data = await self._blackboard.get_job_fields(job_id)
         output_dir = (job_data or {}).get("output_dir")
         if not output_dir or not Path(output_dir).exists():
             return
-        bg_name = Path(job_data.get("background_video_path", "")).name if job_data.get("background_video_path") else ""
         keep_names = {"cover.jpg", "upload_thumbnail.jpg", "thumbnail.jpg"}
         keep_name = Path(keep_path).name if keep_path else ""
         for path in Path(output_dir).iterdir():
             if path.name in keep_names or not path.is_file():
                 continue
-            if path.name == keep_name or path.name == bg_name:
+            if path.name == keep_name:
                 continue
             if path.suffix in (".mp4", ".wav", ".json", ".txt", ".srt", ".ass"):
                 try:
@@ -110,3 +204,15 @@ class FinalConcatWorker(StageWorkerBase):
         safe_title = re.sub(r'[<>:"/\\|?*]', " ", title)
         safe_title = re.sub(r"\s+", " ", safe_title).strip().rstrip(".")[:80]
         return f"{safe_title or 'final'}.mp4"
+
+    @staticmethod
+    def _content_type(job_data: dict[str, str]) -> str:
+        content_type = str(job_data.get("content_type") or job_data.get("source_type") or "video").lower()
+        return content_type if content_type in {"video", "playlist", "short_film"} else "video"
+
+    @staticmethod
+    def _parse_episode_number(raw: str | None) -> int | None:
+        try:
+            return int(str(raw))
+        except (TypeError, ValueError):
+            return None

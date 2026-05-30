@@ -27,6 +27,7 @@ from sever.upload_queue.youtube_uploader import YouTubeManifestUploader
 logger = logging.getLogger(__name__)
 
 STALE_UPLOADING_TIMEOUT_SECONDS = 2 * 60 * 60
+_MAX_UPLOAD_RETRY_COUNT = 5
 
 UploadCallable = Callable[[dict[str, Any]], dict[str, Any] | Awaitable[dict[str, Any]]]
 UploaderClass = type[TikTokManifestUploader] | type[YouTubeManifestUploader] | type[FacebookManifestUploader]
@@ -151,6 +152,18 @@ class UploadQueueWorker(WorkerRuntimeBase):
             if entry_dir.parent.name == "uploading":
                 self._recover_stale_uploading_entry(entry_dir, manifest)
                 continue
+            if entry_dir.parent.name == "failed":
+                if str(manifest.get("retry_exhausted") or "").lower() == "true":
+                    # Already classified as terminal; do not log or rewrite
+                    # the manifest on every cycle.
+                    continue
+                self._recover_failed_entry(entry_dir, manifest)
+                continue
+            if str(manifest.get("move_conflict") or "").lower() == "true":
+                # The uploading/ slot was occupied last cycle and we already
+                # logged the conflict once; stay quiet until an operator
+                # resolves the duplicate.
+                continue
             if not self._is_due(manifest):
                 continue
             if self._has_unready_earlier_manifest(manifest, manifests):
@@ -162,12 +175,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
     def _active_entry_dirs(self) -> list[Path]:
         if not self._base.exists():
             return []
-        return sorted(
-            entry_dir
-            for status in ("uploading", "pending")
-            for entry_dir in self._base.glob(f"*/{status}/*")
-            if entry_dir.is_dir() and (entry_dir / "manifest.json").is_file()
-        )
+        entry_dirs = []
+        for status in ("uploading", "pending", "failed"):
+            for entry_dir in self._base.glob(f"*/{status}/*"):
+                if entry_dir.is_dir() and (entry_dir / "manifest.json").is_file():
+                    entry_dirs.append(entry_dir)
+        return sorted(entry_dirs)
 
     def _read_manifest(self, entry_dir: Path) -> dict[str, Any]:
         return json.loads((entry_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -189,7 +202,15 @@ class UploadQueueWorker(WorkerRuntimeBase):
     def _recover_stale_uploading_entry(self, entry_dir: Path, manifest: dict[str, Any]) -> bool:
         started_at = _parse_datetime(manifest.get("uploading_started_at"))
         if started_at is None:
-            return False
+            # Legacy manifests written before we tracked uploading_started_at
+            # (or entries that crashed between move and timestamp write) leave
+            # the field empty. Fall back to the manifest mtime so the recovery
+            # path can still age them out instead of pinning the slot forever.
+            try:
+                mtime = (entry_dir / "manifest.json").stat().st_mtime
+            except OSError:
+                return False
+            started_at = datetime.fromtimestamp(mtime, tz=timezone.utc)
         if datetime.now(tz=timezone.utc) - started_at < timedelta(seconds=STALE_UPLOADING_TIMEOUT_SECONDS):
             return False
         manifest["last_error"] = "stale uploading recovered, requeued to pending"
@@ -200,6 +221,34 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return False
         manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
         manifest["status"] = "pending"
+        (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        return True
+
+    def _recover_failed_entry(self, entry_dir: Path, manifest: dict[str, Any]) -> bool:
+        retry_count = int(manifest.get("upload_retry_count", 0))
+        if retry_count >= _MAX_UPLOAD_RETRY_COUNT:
+            already_logged = str(manifest.get("retry_exhausted") or "").lower() == "true"
+            if not already_logged:
+                logger.warning(
+                    "upload_queue: entry %s exceeded max retry count %d — leaving in failed status",
+                    entry_dir.name, _MAX_UPLOAD_RETRY_COUNT,
+                )
+                manifest["last_error"] = manifest.get("last_error", "Exceeded max retry count")
+                manifest["retry_exhausted"] = "true"
+                (entry_dir / "manifest.json").write_text(
+                    json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            return False
+        manifest["last_error"] = manifest.get("last_error", "auto-retry from failed")
+        # Move first; only spend a retry slot when the entry actually leaves
+        # ``failed/`` for ``pending/``. Otherwise a long-running move conflict
+        # would burn the retry budget every 10s without a real upload attempt.
+        pending_dir = self._move_entry(entry_dir, "pending")
+        if pending_dir is None:
+            return False
+        manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
+        manifest["status"] = "pending"
+        manifest["upload_retry_count"] = str(retry_count + 1)
         (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return True
 
@@ -314,10 +363,38 @@ class UploadQueueWorker(WorkerRuntimeBase):
         target_dir = channel_dir / target_status / source_dir.name
         target_dir.parent.mkdir(parents=True, exist_ok=True)
         if target_dir.exists():
-            logger.warning("upload queue move skipped because target exists: %s", target_dir)
+            self._mark_move_conflict(source_dir, target_dir)
             return None
         shutil.move(str(source_dir), str(target_dir))
         return target_dir
+
+    def _mark_move_conflict(self, source_dir: Path, target_dir: Path) -> None:
+        """Mark a pending entry whose target slot is already occupied.
+
+        Without a marker the worker re-attempts the move every cycle and spams
+        ``upload queue move skipped because target exists``. Tagging the source
+        manifest lets ``process_once`` skip it silently and surfaces the
+        conflict to operators via the manifest itself.
+        """
+        manifest_path = source_dir / "manifest.json"
+        try:
+            manifest = self._read_manifest(source_dir)
+        except (FileNotFoundError, json.JSONDecodeError):
+            return
+        already_marked = str(manifest.get("move_conflict") or "").lower() == "true"
+        if not already_marked:
+            logger.warning(
+                "upload queue move skipped because target exists: %s", target_dir
+            )
+            manifest["move_conflict"] = "true"
+            manifest["move_conflict_target"] = str(target_dir)
+            manifest["last_error"] = manifest.get(
+                "last_error",
+                f"target slot already occupied: {target_dir.name}",
+            )
+            manifest_path.write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
 
     def _resolve_entry_manifest_video_path(self, entry_dir: Path, manifest: dict[str, Any]) -> dict[str, Any]:
         current_video_path = _entry_video_path(entry_dir, manifest)
@@ -384,7 +461,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 "command_id": f"upload_queue:{profile_id}:{int(time.time())}",
                 "action": "open",
                 "profile_id": profile_id,
-                "platform": "facebook",
+                "platform": platform,
                 "profile_path": profile_path,
                 "open_url": open_url,
                 "devtools_port": devtools_port,
@@ -525,16 +602,33 @@ class UploadQueueWorker(WorkerRuntimeBase):
             mapping["upload_error"] = error[:1000]
             mapping["upload_result"] = json.dumps(result or {}, ensure_ascii=False)[:4000]
             target_status = JobStatus.UPLOAD_FAILED
+            mapping["upload_state"] = "failed_pending_retry"
 
         current_status = await self._blackboard.get_job_status(job_id)
         if target_status is not None and current_status is not None:
-            try:
-                await self._blackboard.set_job_status(job_id, current_status, target_status)
-            except Exception:
-                logger.warning(
-                    "upload_queue: status transition %s -> %s failed for job %s",
-                    current_status.value, target_status.value, job_id, exc_info=True,
+            # Skip transitions that are no-ops (already at target) or that would
+            # leave a terminal status (uploaded / upload_failed). Re-picking up
+            # an already-uploaded job — for example after an operator unstucks
+            # a duplicate manifest — must not crash on the transition matrix.
+            if current_status == target_status:
+                logger.debug(
+                    "upload_queue: status already %s for job %s — skipping transition",
+                    target_status.value, job_id,
                 )
+            elif current_status in {JobStatus.UPLOADED, JobStatus.CANCELLED}:
+                logger.warning(
+                    "upload_queue: refusing to transition terminal status %s -> %s for job %s",
+                    current_status.value, target_status.value, job_id,
+                )
+                return
+            else:
+                try:
+                    await self._blackboard.set_job_status(job_id, current_status, target_status)
+                except Exception:
+                    logger.warning(
+                        "upload_queue: status transition %s -> %s failed for job %s",
+                        current_status.value, target_status.value, job_id, exc_info=True,
+                    )
         await self._blackboard.set_job_fields(job_id, mapping)
 
 
