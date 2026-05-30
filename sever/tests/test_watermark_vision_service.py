@@ -280,3 +280,85 @@ async def test_watermark_vision_service_samples_five_frames_for_consensus() -> N
     timestamps = await service._sample_speech_timestamps("video.mp4", 30.0)
 
     assert len(timestamps) == 5
+
+
+def test_ocr_subtitle_region_merges_word_boxes_into_single_band(tmp_path: Path) -> None:
+    """OCR words on the bottom strip should fuse into one subtitle box.
+
+    The detector exposes ``_ocr_subtitle_region(words, frame_w, frame_h)``
+    where ``words`` is a list of ``(x, y, w, h, conf, text)``. The function
+    must filter out words above the bottom 40% threshold and short tokens,
+    then return the bounding box covering the survivors at the dominant y
+    band — never a region wider than the frame.
+    """
+    service = WatermarkVisionService([])
+    words = [
+        # Real subtitle row: y ~ 900, all bottom-band, valid Vietnamese-ish chars.
+        {"x": 341, "y": 899, "w": 129, "h": 72, "conf": 96, "text": "我"},
+        {"x": 490, "y": 845, "w": 112, "h": 151, "conf": 94, "text": "马上"},
+        {"x": 601, "y": 898, "w": 155, "h": 76, "conf": 93, "text": "收工"},
+        {"x": 827, "y": 898, "w": 96, "h": 73, "conf": 93, "text": "你"},
+        {"x": 1214, "y": 894, "w": 83, "h": 84, "conf": 92, "text": "天"},
+        # Noise: top of frame (y=702 ≈ 65% — must be ignored at 60% threshold)
+        {"x": 50, "y": 200, "w": 60, "h": 60, "conf": 80, "text": "x"},
+    ]
+
+    region = service._ocr_subtitle_region(words, 1920, 1080)
+
+    assert region is not None
+    # Bottom 40% threshold: y >= 1080*0.6 = 648
+    assert region["y"] >= 648
+    # Bounding box must encompass the real-row words horizontally.
+    assert region["x"] <= 341
+    assert region["x"] + region["w"] >= 1297
+    assert region["w"] <= 1920
+    assert region["label"] == "subtitle"
+
+
+def test_ocr_subtitle_region_returns_none_when_no_bottom_words(tmp_path: Path) -> None:
+    service = WatermarkVisionService([])
+    words = [{"x": 50, "y": 100, "w": 60, "h": 60, "conf": 90, "text": "x"}]
+
+    assert service._ocr_subtitle_region(words, 1920, 1080) is None
+
+
+def test_ocr_subtitle_region_drops_low_confidence_words(tmp_path: Path) -> None:
+    service = WatermarkVisionService([])
+    words = [
+        {"x": 100, "y": 900, "w": 50, "h": 50, "conf": 20, "text": "?"},
+        {"x": 200, "y": 900, "w": 50, "h": 50, "conf": 25, "text": "x"},
+    ]
+
+    assert service._ocr_subtitle_region(words, 1920, 1080) is None
+
+
+def test_ocr_subtitle_region_uses_stricter_bottom_band_than_40_percent() -> None:
+    """Anything above bottom 22% (y < 78%) is scene text, not a subtitle.
+
+    Burned-in subtitles are constrained to a thin band at the very bottom
+    of the frame. ``y=702`` in a 1080-height frame (65% down) was leaking
+    through earlier and dragging the consensus up into mid-frame text. The
+    OCR fuser must clamp at ``y >= height * 0.78`` to keep the band tight.
+    """
+    service = WatermarkVisionService([])
+    words = [
+        # 65% down: scene text, must be rejected.
+        {"x": 100, "y": 702, "w": 200, "h": 80, "conf": 95, "text": "中"},
+        {"x": 400, "y": 702, "w": 200, "h": 80, "conf": 95, "text": "国"},
+    ]
+    assert service._ocr_subtitle_region(words, 1920, 1080) is None
+
+
+def test_ocr_subtitle_region_drops_words_taller_than_subtitle_band() -> None:
+    """Effect-text rows much taller than a subtitle band must be skipped.
+
+    Real subtitles are ~3-9% of frame height; anything taller is decorative
+    title text, often placed mid-frame.
+    """
+    service = WatermarkVisionService([])
+    words = [
+        # Inside bottom 22% but 26% of frame height — way beyond a subtitle.
+        {"x": 100, "y": 880, "w": 300, "h": 280, "conf": 95, "text": "标"},
+        {"x": 500, "y": 880, "w": 300, "h": 280, "conf": 95, "text": "题"},
+    ]
+    assert service._ocr_subtitle_region(words, 1920, 1080) is None

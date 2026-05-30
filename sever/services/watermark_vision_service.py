@@ -211,6 +211,14 @@ class WatermarkVisionService:
 
     async def _detect_frame_regions(self, frame_path: str) -> list[dict[str, Any]]:
         width, height = self._image_size(frame_path)
+        # OCR first — Tesseract reads burned-in text in any colour after a
+        # HSV-based yellow/white mask, which contour-based heuristics miss
+        # on busy backgrounds. Heuristic and AI tiers stay as fallbacks.
+        words = self._ocr_words_from_frame(frame_path)
+        if words:
+            ocr_region = self._ocr_subtitle_region(words, width, height)
+            if ocr_region is not None:
+                return [ocr_region]
         candidates = self._candidate_regions(frame_path, width, height)
         if not candidates:
             return []
@@ -222,6 +230,108 @@ class WatermarkVisionService:
             if regions:
                 return regions
         return []
+
+    def _ocr_words_from_frame(self, frame_path: str) -> list[dict[str, Any]]:
+        """Run Tesseract on the bottom 35% of the frame after a colour mask.
+
+        Returns a list of word dicts with absolute frame coordinates. Empty
+        list when the OCR stack is unavailable or the frame yields nothing.
+        """
+        try:
+            import cv2
+            import numpy as np
+            import pytesseract
+            from PIL import Image
+        except Exception as exc:
+            logger.debug("watermark vision: OCR stack unavailable: %s", exc)
+            return []
+
+        try:
+            with Image.open(frame_path) as image:
+                pil = image.convert("RGB")
+                width, height = pil.size
+                y0 = int(height * 0.65)
+                crop = np.array(pil.crop((0, y0, width, height)))
+        except Exception as exc:
+            logger.debug("watermark vision: OCR crop failed: %s", exc)
+            return []
+
+        hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+        # Yellow text mask
+        yellow = cv2.inRange(hsv, np.array([15, 80, 120]), np.array([40, 255, 255]))
+        # White text mask
+        white = cv2.inRange(hsv, np.array([0, 0, 200]), np.array([180, 60, 255]))
+        mask = cv2.bitwise_or(yellow, white)
+        mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2)), iterations=1)
+        binary = Image.fromarray(mask)
+
+        try:
+            data = pytesseract.image_to_data(
+                binary, lang="chi_sim+vie", config="--psm 6", output_type=pytesseract.Output.DICT
+            )
+        except Exception as exc:
+            logger.debug("watermark vision: pytesseract failed: %s", exc)
+            return []
+
+        words: list[dict[str, Any]] = []
+        for i, text in enumerate(data.get("text", [])):
+            text = (text or "").strip()
+            if not text:
+                continue
+            try:
+                conf = int(data["conf"][i])
+            except (KeyError, IndexError, ValueError):
+                continue
+            if conf <= 0:
+                continue
+            words.append(
+                {
+                    "text": text,
+                    "conf": conf,
+                    "x": int(data["left"][i]),
+                    "y": int(data["top"][i]) + y0,
+                    "w": int(data["width"][i]),
+                    "h": int(data["height"][i]),
+                }
+            )
+        return words
+
+    @staticmethod
+    def _ocr_subtitle_region(
+        words: list[dict[str, Any]], frame_w: int, frame_h: int
+    ) -> dict[str, Any] | None:
+        """Fuse OCR word boxes into a single subtitle band when worthwhile.
+
+        Filters to words inside the bottom 22% of the frame with confidence
+        above 40, an alphanumeric/CJK char, and a height that fits a subtitle
+        band (≤ 12% of frame height). Returns the bounding rectangle around
+        survivors, clamped to the frame.
+        """
+        bottom = int(frame_h * 0.78)
+        max_word_height = int(frame_h * 0.12)
+        keepers = [
+            w for w in words
+            if int(w.get("y", 0)) >= bottom
+            and int(w.get("h", 0)) <= max_word_height
+            and int(w.get("conf", 0)) >= 40
+            and any(ch.isalnum() or 0x4E00 <= ord(ch) <= 0x9FFF for ch in str(w.get("text", "")))
+        ]
+        if not keepers:
+            return None
+        x0 = max(0, min(int(w["x"]) for w in keepers))
+        y0 = max(0, min(int(w["y"]) for w in keepers))
+        x1 = min(frame_w, max(int(w["x"]) + int(w["w"]) for w in keepers))
+        y1 = min(frame_h, max(int(w["y"]) + int(w["h"]) for w in keepers))
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            return None
+        return {
+            "x": x0,
+            "y": y0,
+            "w": x1 - x0,
+            "h": y1 - y0,
+            "sigma": 12,
+            "label": "subtitle",
+        }
 
     def _select_subtitle_region(self, candidates: list[dict[str, Any]], width: int, height: int) -> dict[str, Any] | None:
         # Burned-in subtitles always sit in the bottom 40% of the frame.
