@@ -114,11 +114,74 @@ async def test_overlay_render_multiple_blur_regions_chain_sequentially(tmp_path:
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "[vbase]split=2[blur0_base][blur0_src]" in filter_complex
+    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
     assert "[blur0_base][blur0_ov]overlay=10:20[v_after_blur0]" in filter_complex
     assert "[v_after_blur0]split=2[blur1_base][blur1_src]" in filter_complex
     assert "[blur1_base][blur1_ov]overlay=40:50[v_after_blur1]" in filter_complex
-    assert "[v_after_blur1]ass=" in filter_complex
+    # After blur regions the chain feeds into the scale/crop transform; the
+    # final ass overlay sits at the end of the post-transform pipeline.
+    assert "ass=" in filter_complex
+
+
+@pytest.mark.asyncio
+async def test_overlay_render_applies_blur_to_source_frame_before_transform(tmp_path: Path) -> None:
+    """Blur region coordinates are sourced from the original frame.
+
+    Regression: with a portrait render profile (zoom + flip + bg-blur ⇒
+    1080×1920 target from a 1920×1080 source) we used to apply blur on
+    ``[vbase]`` *after* the scale/crop chain, so a region like
+    ``x=576,w=1344`` overflowed the post-transform 1080-wide frame and
+    FFmpeg crashed with "Invalid too big or non positive size for width
+    '1344'". Apply blur on ``[0:v]`` first, then run the transform on the
+    blurred copy — the coordinates always match the source resolution.
+    """
+    calls: list[list[str]] = []
+
+    class _Runner:
+        ffmpeg_path = "ffmpeg"
+
+        async def _run_command(self, cmd: list[str], timeout: int) -> None:
+            calls.append(cmd)
+
+    service = OverlayRenderService(_Runner())
+    await service._render_single_pass(
+        source_video="/tmp/source.mp4",
+        segments=[
+            {
+                "abs_start_ms": 0,
+                "abs_end_ms": 1000,
+                "tts_path": "/tmp/tts.mp3",
+                "tts_duration_ms": 500,
+                "translated_text": "xin chào",
+            }
+        ],
+        output_path=str(tmp_path / "out.mp4"),
+        render_config={
+            # Vertical reframe — target is 1080×1920, source remains 1920×1080.
+            "orientation": "vertical",
+            "output_scale": 1080,
+            "zoom": 1.3,
+            "flip": True,
+            "background_blur": True,
+            "blur_regions": [
+                {"x": 576, "y": 747, "w": 1344, "h": 63, "sigma": 12, "label": "subtitle"},
+            ],
+        },
+        total_duration_ms=1000,
+    )
+
+    render_cmd = calls[-1]
+    filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
+
+    # The blur step must read from [0:v], not [vbase], so its coordinates
+    # apply to the original 1920×1080 frame.
+    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
+    assert "drawbox=x=576:y=747:w=1344:h=63" in filter_complex
+    assert "[blur0_base][blur0_ov]overlay=576:747" in filter_complex
+    # The scale/crop transform reads from the blurred output, not the raw video.
+    assert "[v_after_blur0]" in filter_complex
+    assert filter_complex.count("[0:v]") == 1, "[0:v] should only feed the blur split"
+
 
 
 @pytest.mark.asyncio
@@ -194,8 +257,10 @@ async def test_overlay_render_logo_uses_current_video_label(tmp_path: Path) -> N
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "[v_after_blur0][logo]overlay=" in filter_complex
-    assert "[vbase][logo]overlay=" not in filter_complex
+    # Blur runs on [0:v] before transform; logo overlays the post-transform
+    # frame ([vbase]). Make sure the logo never re-uses a pre-transform label.
+    assert "[vbase][logo]overlay=" in filter_complex
+    assert "[v_after_blur0][logo]overlay=" not in filter_complex
 
 
 @pytest.mark.asyncio
@@ -260,7 +325,7 @@ async def test_overlay_render_splits_video_label_before_blur_region_reuse(tmp_pa
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "[vbase]split=2[blur0_base][blur0_src]" in filter_complex
+    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
     assert "[blur0_src]drawbox=" in filter_complex
     assert "[blur0_base][blur0_ov]overlay=10:20[v_after_blur0]" in filter_complex
 
@@ -899,3 +964,230 @@ def test_build_mute_mask_volume_zero_fully_silences_speech_region() -> None:
     assert "0.0000000000" in expr
     # Outside the speech region the original still passes through at full volume.
     assert expr.rstrip("'").endswith(",1)")
+
+
+def test_escape_ass_dialogue_neutralizes_braces_and_backslash() -> None:
+    raw = "a {b} c \\d e\nf"
+    escaped = OverlayRenderService._escape_ass_dialogue(raw)
+    assert escaped == "a \\{b\\} c \\\\d e\\Nf"
+
+
+def test_build_ass_subtitle_escapes_braces_in_translated_text(tmp_path: Path) -> None:
+    service = OverlayRenderService(_FFmpeg())
+    ass_path = tmp_path / "subtitles.ass"
+    plan = _single_entry_plan(0.0, 1000.0, 1000.0)
+    plan.entries[0].translated_text = "giá {khuyến mãi} 50%"
+
+    assert service._build_ass_subtitle(plan, {}, str(ass_path)) is True
+    content = ass_path.read_text(encoding="utf-8")
+    assert "giá \\{khuyến mãi\\} 50%" in content
+    assert "Dialogue:" in content
+
+
+def test_build_ass_subtitle_playres_follows_vertical_target_dimensions(tmp_path: Path) -> None:
+    service = OverlayRenderService(_FFmpeg())
+    ass_path = tmp_path / "subtitles.ass"
+    plan = _single_entry_plan(0.0, 1000.0, 1000.0)
+    config = {"orientation": "vertical", "output_scale": 1080}
+
+    assert service._build_ass_subtitle(plan, config, str(ass_path)) is True
+    content = ass_path.read_text(encoding="utf-8")
+    assert "PlayResX: 1080" in content
+    assert "PlayResY: 1920" in content
+    assert "PlayResX: 1920\nPlayResY: 1080" not in content
+
+
+def test_build_overlay_plan_shared_gap_borrow_is_split_between_neighbors() -> None:
+    service = OverlayRenderService(_FFmpeg())
+    # Two 1s windows separated by a 1s gap [1000,2000]; both TTS overflow.
+    # Each neighbour may claim at most half of the shared gap, so their combined
+    # borrow into [1000,2000] can never exceed the gap (no double-counting).
+    segments = [
+        {"abs_start_ms": 0.0, "abs_end_ms": 1000.0, "tts_path": "/tmp/a.mp3",
+         "tts_duration_ms": 2000.0, "translated_text": "a"},
+        {"abs_start_ms": 2000.0, "abs_end_ms": 3000.0, "tts_path": "/tmp/b.mp3",
+         "tts_duration_ms": 2000.0, "translated_text": "b"},
+    ]
+    gap_ms = 1000.0
+    plan = service._build_overlay_plan(segments, 4000.0, {"overlay": {"max_atempo": 1.15, "min_gap_keep_ms": 0}})
+    left, right = plan.entries[0], plan.entries[1]
+    # Each side borrows at most half the shared gap...
+    assert left.borrow_right_ms <= gap_ms / 2.0 + 1e-6
+    assert right.borrow_left_ms <= gap_ms / 2.0 + 1e-6
+    # ...so the two borrowed regions in the gap don't overlap each other.
+    assert left.borrow_right_ms + right.borrow_left_ms <= gap_ms + 1e-6
+
+
+def test_build_overlay_plan_boundary_gap_can_be_claimed_in_full() -> None:
+    service = OverlayRenderService(_FFmpeg())
+    # Single segment [1000,4000] (window 3000) ending exactly at the video end,
+    # so the right gap is 0 and all overflow must come from the 1000ms lead-in
+    # boundary gap. Because boundary gaps are not split, the segment can claim
+    # the full 1000ms; a halved interior gap would cap this at 500ms.
+    segments = [
+        {"abs_start_ms": 1000.0, "abs_end_ms": 4000.0, "tts_path": "/tmp/a.mp3",
+         "tts_duration_ms": 4800.0, "translated_text": "a"},
+    ]
+    plan = service._build_overlay_plan(segments, 4000.0, {"overlay": {"max_atempo": 1.0, "min_gap_keep_ms": 0}})
+    entry = plan.entries[0]
+    assert entry.borrow_left_ms == pytest.approx(1000.0)
+
+
+def test_build_tts_track_batch_normalizes_rate_and_pads_by_duration(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    class _Runner:
+        ffmpeg_path = "ffmpeg"
+
+        async def _run_command(self, cmd: list[str], timeout: int) -> None:
+            calls.append(cmd)
+
+    service = OverlayRenderService(_Runner())
+    entries = [
+        OverlayPlanEntry(
+            segment_index=0, abs_start_ms=0, abs_end_ms=1000,
+            tts_path="/tmp/a.mp3", tts_duration_ms=1000, translated_text="a",
+            plan_start_ms=0, plan_duration_ms=1000,
+        )
+    ]
+    asyncio.run(service._build_tts_track_batch(entries, 2000.0, str(tmp_path / "out.wav")))
+    filter_complex = calls[-1][calls[-1].index("-filter_complex") + 1]
+    assert "aresample=48000" in filter_complex
+    assert "apad=whole_dur=2.000" in filter_complex
+    assert "whole_len=" not in filter_complex
+    assert "alimiter=limit=0.98[out]" in filter_complex
+
+
+@pytest.mark.asyncio
+async def test_overlay_render_skips_ass_filter_when_subtitle_disabled(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    class _Runner:
+        ffmpeg_path = "ffmpeg"
+
+        async def _run_command(self, cmd: list[str], timeout: int) -> None:
+            calls.append(cmd)
+
+    service = OverlayRenderService(_Runner())
+    await service._render_single_pass(
+        source_video="/tmp/source.mp4",
+        segments=[
+            {"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": "/tmp/tts.mp3",
+             "tts_duration_ms": 500, "translated_text": "xin chào"}
+        ],
+        output_path=str(tmp_path / "out.mp4"),
+        render_config={"background_blur": False, "subtitle": {"enabled": False}},
+        total_duration_ms=1000,
+    )
+    render_cmd = calls[-1]
+    filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
+    assert "ass='" not in filter_complex
+    assert "null[video_out]" in filter_complex
+
+
+def test_build_mute_mask_covers_original_window_around_centered_tts() -> None:
+    service = OverlayRenderService(_FFmpeg())
+    # Original speech window [2.0,4.0]; short TTS (1s) centred at [2.5,3.5].
+    plan = OverlayPlan(
+        entries=[
+            OverlayPlanEntry(
+                segment_index=0, abs_start_ms=2000.0, abs_end_ms=4000.0,
+                tts_path="/tmp/tts.mp3", tts_duration_ms=1000.0, translated_text="x",
+                plan_start_ms=2500.0, plan_duration_ms=1000.0,
+            )
+        ],
+        total_duration_ms=10000.0,
+    )
+    expr = service._build_mute_mask(plan, volume=0.0, pad_s=0.0, fade_s=0.0)
+    # Duck should span the full original window [2.0,4.0], not just TTS [2.5,3.5].
+    assert "between(t,2.000,4.000)" in expr
+
+
+def test_build_ass_subtitle_horizontal_1080_is_byte_identical_to_legacy_canvas(tmp_path: Path) -> None:
+    # 16:9 at 1080p -> target 1920x1080 -> both scale factors are 1.0, so font
+    # size / margins / manual position are unchanged from the authored values.
+    service = OverlayRenderService(_FFmpeg())
+    ass_path = tmp_path / "subtitles.ass"
+    plan = _single_entry_plan(0.0, 1000.0, 1000.0)
+    config = {
+        "orientation": "horizontal",
+        "output_scale": 1080,
+        "subtitle": {"font_size": 40, "margin_v": 50, "margin_l": 20, "margin_r": 20, "position": "bottom"},
+    }
+    assert service._build_ass_subtitle(plan, config, str(ass_path)) is True
+    content = ass_path.read_text(encoding="utf-8")
+    assert "PlayResX: 1920" in content and "PlayResY: 1080" in content
+    # Style fields keep authored values: Fontsize=40, MarginL=20, MarginR=20, MarginV=50.
+    assert "Style: Main,Arial,40," in content
+    assert ",20,20,50,1" in content
+
+
+def test_build_ass_subtitle_scales_font_to_preserve_legacy_size_on_720(tmp_path: Path) -> None:
+    # 16:9 at 720p -> target 1280x720 -> vertical scale 720/1080 = 0.667.
+    # Authored font 30 on the legacy 1080 canvas rendered at 720 == 20px; the new
+    # PlayRes=720 canvas must therefore carry Fontsize=20 to match.
+    service = OverlayRenderService(_FFmpeg())
+    ass_path = tmp_path / "subtitles.ass"
+    plan = _single_entry_plan(0.0, 1000.0, 1000.0)
+    config = {
+        "orientation": "horizontal",
+        "output_scale": 720,
+        "subtitle": {"font_size": 30, "margin_v": 50, "position": "bottom"},
+    }
+    assert service._build_ass_subtitle(plan, config, str(ass_path)) is True
+    content = ass_path.read_text(encoding="utf-8")
+    assert "PlayResX: 1280" in content and "PlayResY: 720" in content
+    assert "Style: Main,Arial,20," in content  # 30 * 720/1080
+
+
+def test_build_ass_subtitle_vertical_scales_font_and_manual_position(tmp_path: Path) -> None:
+    # 9:16 at 1080 -> target 1080x1920 -> h scale 1080/1920=0.5625, v scale 1920/1080=1.778.
+    # Font 24 -> 43; manual x default 960 -> 540 (centre of 1080); y 709 -> 1260.
+    service = OverlayRenderService(_FFmpeg())
+    ass_path = tmp_path / "subtitles.ass"
+    plan = _single_entry_plan(0.0, 1000.0, 1000.0)
+    config = {
+        "orientation": "vertical",
+        "output_scale": 1080,
+        "subtitle": {"font_size": 24, "position": "manual", "x": None, "y": 709},
+    }
+    assert service._build_ass_subtitle(plan, config, str(ass_path)) is True
+    content = ass_path.read_text(encoding="utf-8")
+    assert "PlayResX: 1080" in content and "PlayResY: 1920" in content
+    assert "Style: Main,Arial,43," in content
+    assert "{\\pos(540,1260)}" in content
+
+
+def test_build_ass_subtitle_auto_position_inside_detected_blur_box(tmp_path: Path) -> None:
+    service = OverlayRenderService(_FFmpeg())
+    ass_path = tmp_path / "subtitles.ass"
+    plan = _single_entry_plan(0.0, 1000.0, 1000.0)
+    config = {
+        "output_scale": 1080,
+        "subtitle": {"font_size": 24, "margin_v": 50, "position": "bottom"},
+        "_subtitle_auto_box": {"y": 980, "h": 80},
+    }
+    assert service._build_ass_subtitle(plan, config, str(ass_path)) is True
+    content = ass_path.read_text(encoding="utf-8")
+    assert "PlayResX: 1920" in content and "PlayResY: 1080" in content
+    # Blur box: y=980, h=80, bottom at 1060, pad=8, margin = 1080 - (980+80-8) = 28
+    assert "MarginV=28" in content or "MarginV=28," in content or ",28," in content
+    # font_size = max(12, int((80-16)*0.7)) = 44
+    assert "Fontsize=44," in content or "Arial,44," in content
+
+
+def test_build_ass_subtitle_auto_position_ignores_top_box(tmp_path: Path) -> None:
+    service = OverlayRenderService(_FFmpeg())
+    ass_path = tmp_path / "subtitles.ass"
+    plan = _single_entry_plan(0.0, 1000.0, 1000.0)
+    config = {
+        "output_scale": 1080,
+        "subtitle": {"font_size": 24, "margin_v": 50, "position": "bottom"},
+        "_subtitle_auto_box": {"y": 100, "h": 60},
+    }
+    assert service._build_ass_subtitle(plan, config, str(ass_path)) is True
+    content = ass_path.read_text(encoding="utf-8")
+    # Still uses profile default (scaled): margin_v = 50 * 1080/1080 = 50
+    assert ",50," in content
+    # font_size = 24 * 1080/1080 = 24
+    assert "Arial,24," in content

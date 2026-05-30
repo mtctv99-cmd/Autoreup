@@ -113,26 +113,33 @@ class OverlayRenderService:
                 entry.borrow_left_ms = 0.0
                 entry.borrow_right_ms = 0.0
             else:
-                # TTS overflows — try to borrow from adjacent gaps
+                # TTS overflows — try to borrow from adjacent gaps.
+                # Interior gaps are shared by the two segments on either side, so
+                # each neighbour may only claim half of a gap's usable space.
+                # Otherwise segment i borrowing right and segment i+1 borrowing
+                # left into the same gap can overlap, and amix would sum the two
+                # TTS clips into doubled/clipping audio. Boundary gaps (before the
+                # first segment / after the last) belong to a single segment and
+                # can be claimed in full.
                 overflow = tts_duration - window
 
                 # Calculate available gap on the left
                 if i > 0:
                     prev_end = float(segments[i - 1]["abs_end_ms"])
                     left_gap = abs_start - prev_end
+                    available_left = max(0.0, (left_gap - min_gap_keep_ms) / 2.0)
                 else:
                     left_gap = abs_start  # gap from video start
-
-                available_left = max(0.0, left_gap - min_gap_keep_ms)
+                    available_left = max(0.0, left_gap - min_gap_keep_ms)
 
                 # Calculate available gap on the right
                 if i < len(segments) - 1:
                     next_start = float(segments[i + 1]["abs_start_ms"])
                     right_gap = next_start - abs_end
+                    available_right = max(0.0, (right_gap - min_gap_keep_ms) / 2.0)
                 else:
                     right_gap = total_duration_ms - abs_end  # gap to video end
-
-                available_right = max(0.0, right_gap - min_gap_keep_ms)
+                    available_right = max(0.0, right_gap - min_gap_keep_ms)
 
                 # Distribute borrow: split overflow evenly, capped by available
                 half_overflow = overflow / 2.0
@@ -258,16 +265,21 @@ class OverlayRenderService:
             label = f"a{idx}"
 
             # Build per-input filter chain
-            filters: List[str] = []
+            # Normalise to a known mono 48kHz layout first so adelay/apad/amix
+            # behave identically regardless of the source file's sample rate
+            # (TTS engines emit 22.05/24/44.1/48 kHz). Without this, a sample
+            # based pad length is wrong for non-48kHz inputs.
+            filters: List[str] = ["aresample=48000", "aformat=channel_layouts=mono"]
             if entry.atempo != 1.0:
                 filters.append(f"atempo={entry.atempo:.6f}")
 
             delay_ms = int(entry.plan_start_ms)
             filters.append(f"adelay={delay_ms}|{delay_ms}")
 
-            # Pad to total duration to ensure consistent length for amix
-            pad_samples = int(total_duration_ms * 48)  # 48kHz sample rate
-            filters.append(f"apad=whole_len={pad_samples}")
+            # Pad to total duration (in seconds) to ensure consistent length for
+            # amix — duration based padding is sample-rate independent.
+            pad_seconds = total_duration_ms / 1000.0
+            filters.append(f"apad=whole_dur={pad_seconds:.3f}")
 
             filter_chain = ",".join(filters)
             filter_parts.append(f"[{idx}:a]{filter_chain}[{label}]")
@@ -276,8 +288,12 @@ class OverlayRenderService:
         # Mix all streams
         mix_input = "".join(mix_labels)
         n_inputs = len(entries)
+        # normalize=0 keeps per-clip loudness, but overlapping TTS spans then sum
+        # and can exceed full scale. A soft limiter after the mix guards against
+        # clipping without ducking the common single-speaker case.
         filter_parts.append(
-            f"{mix_input}amix=inputs={n_inputs}:duration=longest:normalize=0[out]"
+            f"{mix_input}amix=inputs={n_inputs}:duration=longest:normalize=0[mixed];"
+            f"[mixed]alimiter=limit=0.98[out]"
         )
 
         filter_complex = ";".join(filter_parts)
@@ -410,11 +426,20 @@ class OverlayRenderService:
         PAD = max(0.0, pad_s)    # padding on each side (seconds)
         FADE = max(0.0, fade_s)  # fade transition at each edge (seconds)
 
-        # Collect raw speech regions (seconds)
+        # Collect raw speech regions (seconds).
+        # Duck across the union of the ORIGINAL speech window (abs_start..abs_end)
+        # and the TTS placement (plan_start..plan_start+plan_duration). When a
+        # short TTS clip is centred inside a wider window, the original speech
+        # before/after it sits outside the TTS span; ducking only the TTS span
+        # would let that original audio leak through under the dub.
         regions: List[tuple[float, float]] = []
         for entry in plan.entries:
-            start_s = entry.plan_start_ms / 1000.0
-            end_s = (entry.plan_start_ms + entry.plan_duration_ms) / 1000.0
+            tts_start_s = entry.plan_start_ms / 1000.0
+            tts_end_s = (entry.plan_start_ms + entry.plan_duration_ms) / 1000.0
+            orig_start_s = entry.abs_start_ms / 1000.0
+            orig_end_s = entry.abs_end_ms / 1000.0
+            start_s = min(tts_start_s, orig_start_s)
+            end_s = max(tts_end_s, orig_end_s)
             regions.append((start_s, end_s))
 
         # Merge overlapping original regions
@@ -536,10 +561,43 @@ class OverlayRenderService:
             alignment_str = str(subtitle_config.get("alignment", "center"))
             alignment = self._ass_alignment(position, alignment_str)
 
+            # Match the ASS canvas to the actual output frame so libass does not
+            # stretch font/margins (e.g. vertical 9:16 output rendered against a
+            # hardcoded 1920x1080 canvas distorts glyphs horizontally).
+            play_res_x, play_res_y = self._target_dimensions(render_config)
+
+            # Subtitle sizes/positions in the profile are authored against the
+            # legacy fixed 1920x1080 ASS canvas (see frontend RenderStudio and
+            # the old RenderService). Now that PlayRes follows the real frame, we
+            # rescale those values from that 1920x1080 baseline so the rendered
+            # glyph size and manual position stay identical to before — only the
+            # anamorphic distortion is removed. For 16:9 output both ratios equal
+            # output_scale/1080, so horizontal profiles render unchanged.
+            scale_horizontal = play_res_x / 1920.0
+            scale_vertical = play_res_y / 1080.0
+            font_size = max(1, round(font_size * scale_vertical))
+            outline_width = round(outline_width * scale_vertical)
+            shadow = round(shadow * scale_vertical)
+            margin_v = round(margin_v * scale_vertical)
+            margin_l = round(margin_l * scale_horizontal)
+            margin_r = round(margin_r * scale_horizontal)
+            spacing = round(spacing * scale_horizontal)
+
+            auto_box = render_config.get("_subtitle_auto_box")
+            if isinstance(auto_box, dict):
+                box_y = int(auto_box.get("y", 0))
+                box_h = int(auto_box.get("h", 0))
+                if box_h > 0 and box_y + box_h // 2 > play_res_y * 0.55:
+                    pad = max(4, box_h // 10)
+                    new_margin = play_res_y - (box_y + box_h - pad)
+                    if new_margin > 0:
+                        margin_v = new_margin
+                        font_size = max(12, int((box_h - 2 * pad) * 0.7))
+
             content = f"""[Script Info]
 ScriptType: v4.00+
-PlayResX: 1920
-PlayResY: 1080
+PlayResX: {play_res_x}
+PlayResY: {play_res_y}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
@@ -564,8 +622,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if position == "manual":
                     x_raw = subtitle_config.get("x")
                     y_raw = subtitle_config.get("y")
-                    x = int(x_raw) if x_raw is not None else 960
-                    y = int(y_raw) if y_raw is not None else 900
+                    x_base = int(x_raw) if x_raw is not None else 960
+                    y_base = int(y_raw) if y_raw is not None else 900
+                    x = round(x_base * scale_horizontal)
+                    y = round(y_base * scale_vertical)
                     dialogue_text = f"{{\\pos({x},{y})}}{dialogue_text}"
 
                 content += (
@@ -727,11 +787,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 logger.error("overlay_render: failed to build TTS track")
                 return False
 
-            # Step 3: Build ASS subtitle file
-            ass_success = self._build_ass_subtitle(plan, render_config, ass_path)
-            if not ass_success:
-                logger.error("overlay_render: failed to build ASS subtitle")
-                return False
+            # Step 3: Build ASS subtitle file (skip entirely when disabled)
+            subtitle_config = render_config.get("subtitle", {})
+            if not isinstance(subtitle_config, dict):
+                subtitle_config = {}
+            subtitle_enabled = bool(subtitle_config.get("enabled", True))
+            if subtitle_enabled:
+                ass_success = self._build_ass_subtitle(plan, render_config, ass_path)
+                if not ass_success:
+                    logger.error("overlay_render: failed to build ASS subtitle")
+                    return False
 
             # Step 4: Build mute mask filter
             overlay_config = render_config.get("overlay", {})
@@ -762,6 +827,37 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             vis_parts: list[str] = []
             video_label_in = "[0:v]"
             video_label_out = "[vbase]"
+
+            # Blur regions are detected on the source frame, so apply them on
+            # ``[0:v]`` *before* any scale/crop/flip. That way coordinates like
+            # ``x=576,w=1344`` always reference the original resolution; if we
+            # blurred ``[vbase]`` the same region would overflow a smaller
+            # post-transform frame and FFmpeg would crash with "Invalid too
+            # big or non positive size".
+            if isinstance(blur_regions, list):
+                pre_label = video_label_in
+                for i, region in enumerate(blur_regions):
+                    rx = int(region.get("x", 0))
+                    ry = int(region.get("y", 0))
+                    rw = int(region.get("w", 100))
+                    rh = int(region.get("h", 100))
+                    sigma = int(region.get("sigma", 10))
+                    if rw < 2 or rh < 2:
+                        continue
+                    sigma = max(0, min(sigma, rw // 4, rh // 4))
+                    tag = f"blur{i}"
+                    base_label = f"[{tag}_base]"
+                    source_label = f"[{tag}_src]"
+                    vis_parts.append(f"{pre_label}split=2{base_label}{source_label}")
+                    vis_parts.append(
+                        f"{source_label}drawbox=x={rx}:y={ry}:w={rw}:h={rh}:color=black@0:t=fill,"
+                        f"crop={rw}:{rh}:{rx}:{ry},boxblur={sigma}:{sigma}[{tag}_tmp];"
+                        f"[{tag}_tmp]scale={rw}:{rh}[{tag}_ov]"
+                    )
+                    next_label = f"[v_after_blur{i}]"
+                    vis_parts.append(f"{base_label}[{tag}_ov]overlay={rx}:{ry}{next_label}")
+                    pre_label = next_label
+                video_label_in = pre_label
 
             manual_crop = self._manual_crop_filter(render_config)
 
@@ -795,30 +891,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             else:
                 vis_parts.append(f"{video_label_in}null{video_label_out}")
 
-            # Blur regions overlay (burn-in box blur)
-            if isinstance(blur_regions, list):
-                for i, region in enumerate(blur_regions):
-                    rx = int(region.get("x", 0))
-                    ry = int(region.get("y", 0))
-                    rw = int(region.get("w", 100))
-                    rh = int(region.get("h", 100))
-                    sigma = int(region.get("sigma", 10))
-                    if rw < 2 or rh < 2:
-                        continue
-                    sigma = max(0, min(sigma, rw // 4, rh // 4))
-                    tag = f"blur{i}"
-                    base_label = f"[{tag}_base]"
-                    source_label = f"[{tag}_src]"
-                    vis_parts.append(f"{video_label_out}split=2{base_label}{source_label}")
-                    vis_parts.append(
-                        f"{source_label}drawbox=x={rx}:y={ry}:w={rw}:h={rh}:color=black@0:t=fill,"
-                        f"crop={rw}:{rh}:{rx}:{ry},boxblur={sigma}:{sigma}[{tag}_tmp];"
-                        f"[{tag}_tmp]scale={rw}:{rh}[{tag}_ov]"
-                    )
-                    next_video_label = f"[v_after_blur{i}]"
-                    vis_parts.append(f"{base_label}[{tag}_ov]overlay={rx}:{ry}{next_video_label}")
-                    video_label_out = next_video_label
-
             logo_source, logo_overlay = self._logo_filter_chain(render_config, video_label_out)
             escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
             escaped_ass = escaped_ass.replace("'", "\\'")
@@ -830,11 +902,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             )
 
             if logo_source:
-                video_part = ";".join(vis_parts + [logo_source, logo_overlay])
-                video_part += f";[vlogo]ass='{escaped_ass}'[video_out]"
+                video_parts = vis_parts + [logo_source, logo_overlay]
+                last_video_label = "[vlogo]"
             else:
-                video_part = ";".join(vis_parts)
-                video_part += f";{video_label_out}ass='{escaped_ass}'[video_out]"
+                video_parts = list(vis_parts)
+                last_video_label = video_label_out
+            video_part = ";".join(video_parts)
+            if subtitle_enabled:
+                video_part += f";{last_video_label}ass='{escaped_ass}'[video_out]"
+            else:
+                video_part += f";{last_video_label}null[video_out]"
 
             filter_complex = audio_part + ";" + video_part
 
@@ -1077,16 +1154,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     def _escape_ass_dialogue(text: str) -> str:
         """Escape special characters in ASS dialogue text.
 
+        ASS treats ``{`` ... ``}`` as override tags and ``\\`` as an escape
+        introducer, so raw occurrences in translated text must be neutralised or
+        libass drops/garbles the line. Backslashes are escaped first (otherwise
+        the braces we add below would be double-escaped), then braces, then
+        newlines become hard ASS line breaks.
+
         Args:
             text: Raw dialogue text.
 
         Returns:
             Escaped text safe for ASS format.
         """
-        # Replace newlines with ASS line break
+        text = text.replace("\\", "\\\\")
+        text = text.replace("{", "\\{").replace("}", "\\}")
         text = text.replace("\n", "\\N")
-        # Escape braces that aren't ASS override tags
-        # (ASS uses {} for override tags, but raw braces need escaping)
         return text
 
     @staticmethod
