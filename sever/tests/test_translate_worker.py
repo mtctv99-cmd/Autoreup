@@ -645,3 +645,78 @@ async def test_translation_service_ollama_payload_sets_num_predict(monkeypatch: 
     options = captured["json"].get("options") or {}
     assert isinstance(options.get("num_predict"), int)
     assert options["num_predict"] >= 2048
+
+
+@pytest.mark.asyncio
+async def test_translate_worker_handle_controlled_error_does_not_silently_keep_chinese() -> None:
+    """When all translation tiers fail, the chunk must fail loudly.
+
+    Regression: the worker used to fall back to ``translated = source text``
+    after 5 retries, which left Chinese characters in the chunk's
+    ``translated_segments`` and skipped writing per-segment hashes. The
+    overlay_chunk worker then waited forever for TTS audio paths that no
+    one would ever produce, stranding the job. The worker must instead
+    re-raise so recovery can roll the chunk back to translate and retry.
+    """
+    from sever.workers.translate_worker import TranslateWorker
+
+    persisted: dict = {}
+
+    class _Blackboard:
+        async def get_chunk_fields(self, job_id, chunk_index):
+            return {
+                "retry_count": "5",
+                "segments": json.dumps(
+                    [{"text": "你好", "start": 0.0, "end": 1.0}],
+                    ensure_ascii=False,
+                ),
+            }
+
+        async def set_chunk_fields(self, job_id, chunk_index, fields):
+            persisted.setdefault("chunk_fields", []).append(fields)
+
+        async def set_segment_fields(self, job_id, chunk_index, segment_index, fields):
+            persisted.setdefault("segment_fields", []).append(fields)
+
+    base_called: dict = {"hit": False}
+
+    async def _fake_super(self, item, error):  # pragma: no cover - smoke wrapper
+        base_called["hit"] = True
+
+    worker = TranslateWorker.__new__(TranslateWorker)
+    worker._blackboard = _Blackboard()
+    worker._heartbeat = AsyncMock()
+    worker._inflight = type(
+        "Inflight",
+        (),
+        {"release": AsyncMock(return_value=None)},
+    )()
+    worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
+    worker.queue_name = "queue:translate"
+
+    item = {
+        "job_id": "job-1",
+        "chunk_index": 0,
+        "item_id": "job:job-1:chunk:0",
+    }
+
+    import sever.workers.translate_worker as tw_mod
+    from sever.core.stage_worker_base import StageWorkerBase
+
+    original = StageWorkerBase.handle_controlled_error
+    StageWorkerBase.handle_controlled_error = _fake_super  # type: ignore[assignment]
+    try:
+        await worker.handle_controlled_error(item, RuntimeError("translation_failed"))
+    finally:
+        StageWorkerBase.handle_controlled_error = original  # type: ignore[assignment]
+
+    # No fallback persistence: per-segment / chunk-level state must NOT have been
+    # filled with Chinese source text masquerading as a translation.
+    assert "segment_fields" not in persisted
+    chunk_writes = persisted.get("chunk_fields", [])
+    for fields in chunk_writes:
+        translated_blob = fields.get("translated_segments", "")
+        assert "你好" not in translated_blob, "must not silently store Chinese as translation"
+
+    # Base error path was invoked so recovery can pick the chunk up.
+    assert base_called["hit"] is True

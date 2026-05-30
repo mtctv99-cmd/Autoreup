@@ -198,47 +198,12 @@ class TranslateWorker(StageWorkerBase):
                     output.job_id, output.chunk_index)
 
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:
-        job_id = item.get("job_id", "unknown")
-        chunk_index = int(item["chunk_index"])
-        
-        # 1. Get current retry count
-        chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
-        retry_count = int(chunk_data.get("retry_count", 0))
-
-        # 2. If retries exceeded, fallback to original segments
-        if retry_count >= 5:
-            logger.warning("translate_worker: retry limit (5) exceeded for job %s chunk %d. Falling back to source text.", job_id, chunk_index)
-            
-            # Use source segments as translated ones
-            segments_json = chunk_data.get("segments", "[]")
-            segments = json.loads(segments_json)
-            fallback_segments = []
-            for i, seg in enumerate(segments):
-                fallback_segments.append({
-                    "index": i,
-                    "text": seg.get("text", ""),
-                    "translated": seg.get("text", ""), # Fallback: translated = source text
-                    "start": seg.get("start", 0.0),
-                    "end": seg.get("end", 0.0),
-                    "tier": "fallback"
-                })
-            
-            output = TranslateOutput(
-                job_id=job_id,
-                chunk_index=chunk_index,
-                translated_segments=fallback_segments
-            )
-            await self.persist_done(output)
-            await self._mark_stage_done(item)
-            await self.emit_next(output)
-            
-            # Release inflight and heartbeat
-            item_id = item.get("item_id", "unknown")
-            await self._inflight.release(self.stage, item_id)
-            await self._heartbeat.mark_idle(processed=True)
-            return
-
-        # 3. Otherwise use base retry logic
+        # Defer entirely to the base class. The previous behaviour wrote a
+        # silent fallback that copied Chinese source text into ``translated``
+        # after 5 retries; that produced ``tier="fallback"`` segments with no
+        # per-segment hashes (TTS skips Chinese), which stranded the job at
+        # overlay_chunk forever. Failing the chunk lets recovery roll it back
+        # to translate and retry the whole chunk against the next tier.
         await super().handle_controlled_error(item, error)
 
     async def persist_failed(self, error: Exception) -> None:
