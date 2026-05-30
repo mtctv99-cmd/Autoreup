@@ -16,7 +16,54 @@ def browser_profile_devtools_port(profile_id: str) -> int:
 
 
 def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | None = None) -> bool:
-    return read_tiktok_session_from_browser_profile(profile_path, devtools_port=devtools_port) is not None
+    """Return True when the profile carries an unexpired TikTok ``sessionid``.
+
+    Used as a cheap pre-check before launching the uploader browser. It must
+    NOT depend on decrypting the cookie value: on Chrome ≥80 with a Linux
+    secret backend (KWallet / freedesktop portal / libsecret), ``sessionid``
+    lives only in ``encrypted_value`` (v10/v11) and the legacy peanuts/
+    saltysalt path returns garbage. Decryption is the browser's job at upload
+    time — here we only confirm the cookie row is present and unexpired.
+
+    The DevTools fast path is still tried first when *devtools_port* is set so
+    callers that already have a live browser can confirm the session via
+    Network.getCookies; on failure we fall back to the on-disk presence check.
+    """
+    if devtools_port is not None and _read_tiktok_session_from_devtools(devtools_port):
+        return True
+
+    cookie_db = Path(profile_path) / "Default" / "Cookies"
+    if not cookie_db.exists():
+        return False
+
+    # Chrome stores expires_utc as microseconds since 1601-01-01 UTC.
+    chrome_now = int((time.time() + 11644473600) * 1_000_000)
+    try:
+        conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
+        try:
+            row = conn.execute(
+                """
+                SELECT 1
+                FROM cookies
+                WHERE host_key LIKE '%tiktok%'
+                  AND name = 'sessionid'
+                  AND expires_utc > ?
+                  AND (length(value) > 0 OR length(encrypted_value) > 0)
+                LIMIT 1
+                """,
+                (chrome_now,),
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        logger.warning(
+            "tiktok_browser_profile_has_session: failed to read TikTok cookies from %s: %s",
+            cookie_db,
+            exc,
+        )
+        return False
+
+    return row is not None
 
 
 

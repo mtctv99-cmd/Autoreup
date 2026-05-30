@@ -1,0 +1,159 @@
+"""Tests for browser_profile_sessions: TikTok session presence checks.
+
+Regression: on Linux Chrome ≥80 with KDE/portal secret backend, sessionid
+cookie is stored only as ``encrypted_value`` (v11/v10) and the legacy
+``peanuts``/``saltysalt`` decrypt path returns garbage. The pre-check used to
+require successful decryption, so a logged-in profile was rejected as
+"not upload-ready". The pre-check now only needs to confirm the cookie row
+exists and has not expired — actual decryption is the browser's job at
+upload time.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import time
+from pathlib import Path
+
+import pytest
+
+from sever.services.browser_profile_sessions import (
+    read_tiktok_session_from_browser_profile,
+    tiktok_browser_profile_has_session,
+)
+
+
+# Chrome stores ``expires_utc`` in microseconds since 1601-01-01.
+_CHROME_EPOCH_OFFSET_SECONDS = 11644473600
+
+
+def _chrome_expiry_microseconds(seconds_from_now: int) -> int:
+    return int((time.time() + seconds_from_now + _CHROME_EPOCH_OFFSET_SECONDS) * 1_000_000)
+
+
+def _build_chrome_cookies_db(
+    profile_path: Path,
+    *,
+    rows: list[tuple[str, str, str, bytes, int]],
+) -> Path:
+    """Create a Chrome-shaped Cookies sqlite at ``<profile>/Default/Cookies``.
+
+    Each *row* is ``(host_key, name, value, encrypted_value, expires_utc)``.
+    Schema mirrors Chrome 80+ on Linux: cookies have an ``expires_utc`` column.
+    """
+    default_dir = profile_path / "Default"
+    default_dir.mkdir(parents=True, exist_ok=True)
+    db_path = default_dir / "Cookies"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE cookies (
+                host_key TEXT,
+                name TEXT,
+                value TEXT,
+                encrypted_value BLOB,
+                expires_utc INTEGER
+            )
+            """
+        )
+        conn.executemany(
+            "INSERT INTO cookies(host_key, name, value, encrypted_value, expires_utc) VALUES (?,?,?,?,?)",
+            rows,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return db_path
+
+
+def test_has_session_returns_true_when_v11_encrypted_sessionid_is_present(tmp_path: Path) -> None:
+    """A non-empty v11-encrypted sessionid that has not expired must count as a live session.
+
+    Pre-fix this returned False because ``_decrypt_chrome_cookie`` cannot
+    decode v11 bytes encrypted with the OS keyring key, so the helper
+    incorrectly concluded the profile was logged out.
+    """
+    profile = tmp_path / "tt-profile"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (
+                ".tiktok.com",
+                "sessionid",
+                "",  # Chrome ≥80 does not store plain value
+                b"v11" + b"\x00" * 80,  # opaque ciphertext, not decryptable here
+                _chrome_expiry_microseconds(60 * 60 * 24 * 30),  # +30 days
+            ),
+        ],
+    )
+
+    assert tiktok_browser_profile_has_session(str(profile)) is True
+
+
+def test_has_session_returns_false_when_sessionid_is_missing(tmp_path: Path) -> None:
+    profile = tmp_path / "tt-profile-empty"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (
+                ".tiktok.com",
+                "ttwid",
+                "",
+                b"v11" + b"\x00" * 32,
+                _chrome_expiry_microseconds(60 * 60 * 24 * 30),
+            ),
+        ],
+    )
+
+    assert tiktok_browser_profile_has_session(str(profile)) is False
+
+
+def test_has_session_returns_false_when_sessionid_is_expired(tmp_path: Path) -> None:
+    """An expired sessionid row should not be treated as a live session.
+
+    Chrome leaves expired rows in the cookie store until garbage-collection,
+    so the pre-check must verify ``expires_utc > now`` to avoid resurrecting
+    profiles that were logged out months ago.
+    """
+    profile = tmp_path / "tt-profile-expired"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (
+                ".tiktok.com",
+                "sessionid",
+                "",
+                b"v11" + b"\x00" * 80,
+                _chrome_expiry_microseconds(-60),  # expired one minute ago
+            ),
+        ],
+    )
+
+    assert tiktok_browser_profile_has_session(str(profile)) is False
+
+
+def test_has_session_returns_false_when_cookies_db_missing(tmp_path: Path) -> None:
+    profile = tmp_path / "no-cookies"
+    profile.mkdir()
+
+    assert tiktok_browser_profile_has_session(str(profile)) is False
+
+
+def test_read_tiktok_session_returns_plain_value_when_set(tmp_path: Path) -> None:
+    """Old-style profiles that still hold a plain ``value`` keep working."""
+    profile = tmp_path / "tt-plain"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (
+                ".tiktok.com",
+                "sessionid",
+                "plain-sid-abc",
+                b"",
+                _chrome_expiry_microseconds(60 * 60),
+            ),
+        ],
+    )
+
+    assert read_tiktok_session_from_browser_profile(str(profile)) == "plain-sid-abc"
