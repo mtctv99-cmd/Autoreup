@@ -64,43 +64,74 @@ class WatermarkVisionService:
                 frame_path.unlink(missing_ok=True)
 
     def _select_best_region(self, regions: list[dict[str, Any]]) -> dict[str, Any] | None:
-        """Pick the single most likely burned-in subtitle box.
+        """Pick the single most likely burned-in subtitle box across frames.
 
-        A video carries one subtitle track, placed centre-bottom for both
-        landscape and portrait sources, so we return exactly one box and prefer
-        the bottom-most detection across the sampled frames, then the widest.
-        Text labels (subtitle/caption/text) win over logo/watermark candidates.
+        A real burned-in subtitle appears in the same place on multiple
+        frames; AI mis-reads tend to be one-frame outliers. Cluster regions
+        by IoU > 0.5, pick the cluster with the most votes (ties broken by
+        bottom-most y then widest box), and return the cluster's centroid.
+        Text labels (subtitle/caption/text) win over logo/watermark
+        candidates at the same vote count.
         """
         if not regions:
             return None
         text_regions = [region for region in regions if str(region.get("label")) in _TEXT_LABELS]
         pool = text_regions or regions
-        clean = dict(
-            max(
-                pool,
-                key=lambda region: (
-                    int(region.get("y", 0)),
-                    int(region.get("w", 0)),
-                    float(region.get("confidence", 0.0)),
-                ),
-            )
+
+        clusters: list[list[dict[str, Any]]] = []
+        for region in pool:
+            for cluster in clusters:
+                if self._iou(region, cluster[0]) >= 0.5:
+                    cluster.append(region)
+                    break
+            else:
+                clusters.append([region])
+
+        clusters.sort(
+            key=lambda cluster: (
+                len(cluster),
+                int(cluster[0].get("y", 0)),
+                int(cluster[0].get("w", 0)),
+                max((float(r.get("confidence", 0.0)) for r in cluster), default=0.0),
+            ),
+            reverse=True,
         )
+        winner = clusters[0]
+        cx = int(round(sum(int(r.get("x", 0)) for r in winner) / len(winner)))
+        cy = int(round(sum(int(r.get("y", 0)) for r in winner) / len(winner)))
+        cw = int(round(sum(int(r.get("w", 0)) for r in winner) / len(winner)))
+        ch = int(round(sum(int(r.get("h", 0)) for r in winner) / len(winner)))
+        clean = dict(winner[0])
         clean.pop("confidence", None)
+        clean.update({"x": cx, "y": cy, "w": cw, "h": ch})
         return clean
 
     async def _sample_speech_timestamps(self, video_path: str, duration: float) -> list[float]:
+        target_count = 5
         intervals = await self._non_silent_intervals(video_path, duration)
         if not intervals:
-            return self._fallback_timestamps(duration)
+            return self._fallback_timestamps(duration, target_count)
         rng = random.Random(video_path)
-        timestamps = []
-        for start, end in intervals[:5]:
+        timestamps: list[float] = []
+        for start, end in intervals[:target_count]:
             if end - start < 0.2:
                 continue
             timestamps.append(rng.uniform(start, end))
-        while len(timestamps) < 3:
-            timestamps.extend(self._fallback_timestamps(duration))
-        return sorted({round(max(0.0, min(duration, value)), 2) for value in timestamps})[:5]
+        # Top up with fallback positions until we have enough ballots for the
+        # consensus voter — five frames let one outlier lose to two clusters.
+        while len(timestamps) < target_count:
+            timestamps.extend(self._fallback_timestamps(duration, target_count))
+        deduped = sorted({round(max(0.0, min(duration, value)), 2) for value in timestamps})
+        if len(deduped) >= target_count:
+            return deduped[:target_count]
+        # Fill with evenly spaced positions if dedup collapsed too many.
+        extras = [round(duration * (i + 1) / (target_count + 1), 2) for i in range(target_count)]
+        for value in extras:
+            if value not in deduped:
+                deduped.append(value)
+                if len(deduped) >= target_count:
+                    break
+        return sorted(deduped)[:target_count]
 
     async def _non_silent_intervals(self, video_path: str, duration: float) -> list[tuple[float, float]]:
         cmd = [
@@ -141,8 +172,14 @@ class WatermarkVisionService:
             intervals.append((cursor, duration))
         return [(max(0.0, start), min(duration, end)) for start, end in intervals if end - start >= 0.5]
 
-    def _fallback_timestamps(self, duration: float) -> list[float]:
-        return [duration * ratio for ratio in (0.2, 0.5, 0.8) if duration * ratio > 0]
+    def _fallback_timestamps(self, duration: float, count: int = 5) -> list[float]:
+        if duration <= 0 or count <= 0:
+            return []
+        return [
+            round(duration * (i + 1) / (count + 1), 2)
+            for i in range(count)
+            if duration * (i + 1) / (count + 1) > 0
+        ]
 
     async def _extract_frames(self, video_path: str, timestamps: list[float]) -> list[Path]:
         paths: list[Path] = []

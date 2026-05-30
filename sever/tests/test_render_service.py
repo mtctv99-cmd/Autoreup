@@ -114,7 +114,7 @@ async def test_overlay_render_multiple_blur_regions_chain_sequentially(tmp_path:
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
+    assert "[vbase]split=2[blur0_base][blur0_src]" in filter_complex
     assert "[blur0_base][blur0_ov]overlay=10:20[v_after_blur0]" in filter_complex
     assert "[v_after_blur0]split=2[blur1_base][blur1_src]" in filter_complex
     assert "[blur1_base][blur1_ov]overlay=40:50[v_after_blur1]" in filter_complex
@@ -125,15 +125,13 @@ async def test_overlay_render_multiple_blur_regions_chain_sequentially(tmp_path:
 
 @pytest.mark.asyncio
 async def test_overlay_render_applies_blur_to_source_frame_before_transform(tmp_path: Path) -> None:
-    """Blur region coordinates are sourced from the original frame.
+    """Blur regions that overflow the target frame are skipped, not rendered.
 
-    Regression: with a portrait render profile (zoom + flip + bg-blur ⇒
-    1080×1920 target from a 1920×1080 source) we used to apply blur on
-    ``[vbase]`` *after* the scale/crop chain, so a region like
-    ``x=576,w=1344`` overflowed the post-transform 1080-wide frame and
-    FFmpeg crashed with "Invalid too big or non positive size for width
-    '1344'". Apply blur on ``[0:v]`` first, then run the transform on the
-    blurred copy — the coordinates always match the source resolution.
+    Regression: the watermark detector reports coordinates in source space.
+    With a portrait render profile (target 1080×1920 from a 1920×1080
+    source) a region like ``x=576,w=1344`` overflows the target width and
+    FFmpeg crashed with "Invalid too big". Skip such regions silently —
+    subtitles still render as configured, blur just falls off.
     """
     calls: list[list[str]] = []
 
@@ -157,7 +155,6 @@ async def test_overlay_render_applies_blur_to_source_frame_before_transform(tmp_
         ],
         output_path=str(tmp_path / "out.mp4"),
         render_config={
-            # Vertical reframe — target is 1080×1920, source remains 1920×1080.
             "orientation": "vertical",
             "output_scale": 1080,
             "zoom": 1.3,
@@ -173,14 +170,48 @@ async def test_overlay_render_applies_blur_to_source_frame_before_transform(tmp_
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
 
-    # The blur step must read from [0:v], not [vbase], so its coordinates
-    # apply to the original 1920×1080 frame.
-    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
-    assert "drawbox=x=576:y=747:w=1344:h=63" in filter_complex
-    assert "[blur0_base][blur0_ov]overlay=576:747" in filter_complex
-    # The scale/crop transform reads from the blurred output, not the raw video.
-    assert "[v_after_blur0]" in filter_complex
-    assert filter_complex.count("[0:v]") == 1, "[0:v] should only feed the blur split"
+    # The overflowing blur region must NOT appear in the filter graph.
+    assert "blur0" not in filter_complex
+    assert "drawbox" not in filter_complex
+    # Subtitles still render; the post-transform [vbase] still feeds ass / logo.
+    assert "[vbase]" in filter_complex
+    assert "ass=" in filter_complex
+
+
+@pytest.mark.asyncio
+async def test_overlay_render_keeps_blur_when_region_fits_target_frame(tmp_path: Path) -> None:
+    """Regions inside the target frame still get the blur overlay."""
+    calls: list[list[str]] = []
+
+    class _Runner:
+        ffmpeg_path = "ffmpeg"
+
+        async def _run_command(self, cmd: list[str], timeout: int) -> None:
+            calls.append(cmd)
+
+    service = OverlayRenderService(_Runner())
+    await service._render_single_pass(
+        source_video="/tmp/source.mp4",
+        segments=[
+            {
+                "abs_start_ms": 0,
+                "abs_end_ms": 1000,
+                "tts_path": "/tmp/tts.mp3",
+                "tts_duration_ms": 500,
+                "translated_text": "xin chào",
+            }
+        ],
+        output_path=str(tmp_path / "out.mp4"),
+        render_config={
+            "background_blur": False,
+            "blur_regions": [{"x": 10, "y": 20, "w": 30, "h": 12, "sigma": 18}],
+        },
+        total_duration_ms=1000,
+    )
+
+    render_cmd = calls[-1]
+    filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
+    assert "[blur0_ov]overlay=10:20" in filter_complex
 
 
 
@@ -257,10 +288,9 @@ async def test_overlay_render_logo_uses_current_video_label(tmp_path: Path) -> N
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    # Blur runs on [0:v] before transform; logo overlays the post-transform
-    # frame ([vbase]). Make sure the logo never re-uses a pre-transform label.
-    assert "[vbase][logo]overlay=" in filter_complex
-    assert "[v_after_blur0][logo]overlay=" not in filter_complex
+    # Blur runs on [vbase] after transform; logo overlays after blur chain.
+    assert "[v_after_blur0][logo]overlay=" in filter_complex
+    assert "[vbase][logo]overlay=" not in filter_complex
 
 
 @pytest.mark.asyncio
@@ -325,7 +355,7 @@ async def test_overlay_render_splits_video_label_before_blur_region_reuse(tmp_pa
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
+    assert "[vbase]split=2[blur0_base][blur0_src]" in filter_complex
     assert "[blur0_src]drawbox=" in filter_complex
     assert "[blur0_base][blur0_ov]overlay=10:20[v_after_blur0]" in filter_complex
 

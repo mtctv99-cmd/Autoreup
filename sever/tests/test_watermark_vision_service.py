@@ -167,6 +167,43 @@ def test_select_best_region_empty_returns_none() -> None:
     assert service._select_best_region([]) is None
 
 
+def test_select_best_region_picks_consensus_cluster_over_one_off_outlier() -> None:
+    """Box must appear in multiple frames to win, not be a single false hit.
+
+    Scrape outputs one box per frame; the AI sometimes hallucinates a
+    convincing-looking subtitle on a single frame. Cluster overlapping
+    detections by IoU and pick the cluster with the most votes — a single
+    outlier with high y but no support across frames is rejected.
+    """
+    service = WatermarkVisionService([])
+    # 4 frames see the real bottom subtitle; 1 frame sees a higher false hit.
+    real = {"x": 100, "y": 1500, "w": 700, "h": 60, "sigma": 12, "label": "subtitle"}
+    real_drift = {"x": 105, "y": 1505, "w": 690, "h": 60, "sigma": 12, "label": "subtitle"}
+    outlier = {"x": 200, "y": 1700, "w": 600, "h": 70, "sigma": 12, "label": "subtitle"}
+    regions = [real, real_drift, real, real_drift, outlier]
+
+    best = service._select_best_region(regions)
+
+    assert best is not None
+    # Outlier wins on y/w alone; consensus winner is the supported cluster.
+    assert 90 <= best["x"] <= 110
+    assert 1490 <= best["y"] <= 1510
+    assert 680 <= best["w"] <= 710
+
+
+def test_select_best_region_drops_singleton_when_majority_cluster_exists() -> None:
+    """Singletons lose to any cluster of 2+ supporting frames."""
+    service = WatermarkVisionService([])
+    real = {"x": 100, "y": 1500, "w": 700, "h": 60, "label": "subtitle"}
+    singleton = {"x": 50, "y": 1700, "w": 800, "h": 80, "label": "subtitle"}
+    regions = [real, real, singleton]
+
+    best = service._select_best_region(regions)
+
+    assert best is not None
+    assert best["y"] == 1500
+
+
 @pytest.mark.asyncio
 async def test_watermark_vision_service_samples_non_silent_regions() -> None:
     service = WatermarkVisionService([], ffmpeg=_FFmpeg())
@@ -175,3 +212,18 @@ async def test_watermark_vision_service_samples_non_silent_regions() -> None:
 
     assert timestamps
     assert all(1.0 <= value <= 10.0 for value in timestamps[:1])
+
+
+@pytest.mark.asyncio
+async def test_watermark_vision_service_samples_five_frames_for_consensus() -> None:
+    """Always emit five timestamps so the consensus voter has enough ballots.
+
+    Earlier code allowed as few as three samples. With three frames a
+    single AI hallucination plus two real hits split the cluster vote and
+    the wrong box wins. Five samples make the majority robust.
+    """
+    service = WatermarkVisionService([], ffmpeg=_FFmpeg())
+
+    timestamps = await service._sample_speech_timestamps("video.mp4", 30.0)
+
+    assert len(timestamps) == 5

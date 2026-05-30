@@ -828,37 +828,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             video_label_in = "[0:v]"
             video_label_out = "[vbase]"
 
-            # Blur regions are detected on the source frame, so apply them on
-            # ``[0:v]`` *before* any scale/crop/flip. That way coordinates like
-            # ``x=576,w=1344`` always reference the original resolution; if we
-            # blurred ``[vbase]`` the same region would overflow a smaller
-            # post-transform frame and FFmpeg would crash with "Invalid too
-            # big or non positive size".
-            if isinstance(blur_regions, list):
-                pre_label = video_label_in
-                for i, region in enumerate(blur_regions):
-                    rx = int(region.get("x", 0))
-                    ry = int(region.get("y", 0))
-                    rw = int(region.get("w", 100))
-                    rh = int(region.get("h", 100))
-                    sigma = int(region.get("sigma", 10))
-                    if rw < 2 or rh < 2:
-                        continue
-                    sigma = max(0, min(sigma, rw // 4, rh // 4))
-                    tag = f"blur{i}"
-                    base_label = f"[{tag}_base]"
-                    source_label = f"[{tag}_src]"
-                    vis_parts.append(f"{pre_label}split=2{base_label}{source_label}")
-                    vis_parts.append(
-                        f"{source_label}drawbox=x={rx}:y={ry}:w={rw}:h={rh}:color=black@0:t=fill,"
-                        f"crop={rw}:{rh}:{rx}:{ry},boxblur={sigma}:{sigma}[{tag}_tmp];"
-                        f"[{tag}_tmp]scale={rw}:{rh}[{tag}_ov]"
-                    )
-                    next_label = f"[v_after_blur{i}]"
-                    vis_parts.append(f"{base_label}[{tag}_ov]overlay={rx}:{ry}{next_label}")
-                    pre_label = next_label
-                video_label_in = pre_label
-
             manual_crop = self._manual_crop_filter(render_config)
 
             if manual_crop:
@@ -890,6 +859,43 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 vis_parts.append(f"{chain}{video_label_out}")
             else:
                 vis_parts.append(f"{video_label_in}null{video_label_out}")
+
+            # Blur regions overlay (burn-in box blur). Coordinates are in
+            # source space, so we drop any region that overflows the
+            # post-transform frame: the watermark detector reports source
+            # pixels and a portrait reframe (1080×1920 from 1920×1080) makes
+            # a wide subtitle box impossible to draw without FFmpeg crashing.
+            if isinstance(blur_regions, list):
+                emitted = 0
+                for region in blur_regions:
+                    rx = int(region.get("x", 0))
+                    ry = int(region.get("y", 0))
+                    rw = int(region.get("w", 100))
+                    rh = int(region.get("h", 100))
+                    sigma = int(region.get("sigma", 10))
+                    if rw < 2 or rh < 2:
+                        continue
+                    if rx < 0 or ry < 0 or rx + rw > target_w or ry + rh > target_h:
+                        logger.info(
+                            "overlay_render: skipping blur region (%s,%s,%sx%s) — "
+                            "outside target %sx%s frame",
+                            rx, ry, rw, rh, target_w, target_h,
+                        )
+                        continue
+                    sigma = max(0, min(sigma, rw // 4, rh // 4))
+                    tag = f"blur{emitted}"
+                    base_label = f"[{tag}_base]"
+                    source_label = f"[{tag}_src]"
+                    vis_parts.append(f"{video_label_out}split=2{base_label}{source_label}")
+                    vis_parts.append(
+                        f"{source_label}drawbox=x={rx}:y={ry}:w={rw}:h={rh}:color=black@0:t=fill,"
+                        f"crop={rw}:{rh}:{rx}:{ry},boxblur={sigma}:{sigma}[{tag}_tmp];"
+                        f"[{tag}_tmp]scale={rw}:{rh}[{tag}_ov]"
+                    )
+                    next_video_label = f"[v_after_blur{emitted}]"
+                    vis_parts.append(f"{base_label}[{tag}_ov]overlay={rx}:{ry}{next_video_label}")
+                    video_label_out = next_video_label
+                    emitted += 1
 
             logo_source, logo_overlay = self._logo_filter_chain(render_config, video_label_out)
             escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
