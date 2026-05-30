@@ -18,6 +18,11 @@ import {
   ensureTierConfigs,
   type RenderProfile,
 } from '../lib/renderStudio';
+import {
+  STROKE_PRESETS,
+  strokePresetPx,
+  activeStrokePreset,
+} from '../lib/subtitleStrokePresets';
 
 type VoiceItem = {
   id?: string | number;
@@ -872,6 +877,43 @@ export const RenderStudioEditorPage: React.FC<{
                   <div><label className="mb-1.5 block text-[13px] font-medium text-slate-700">Outline</label><input type="color" value={editingRenderProfile.subtitle.outline_color} onChange={(event) => setEditingRenderProfile((current) => current ? { ...current, subtitle: { ...current.subtitle, outline_color: event.target.value } } : current)} className="h-10 w-full rounded-lg border border-slate-200" /></div>
                   <div><label className="mb-1.5 block text-[13px] font-medium text-slate-700">Outline Width</label><input type="number" value={editingRenderProfile.subtitle.outline_width} onChange={updateRenderNumberField(setEditingRenderProfile, 'subtitle', 'outline_width', 2)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></div>
                   <div><label className="mb-1.5 block text-[13px] font-medium text-slate-700">Shadow</label><input type="number" value={editingRenderProfile.subtitle.shadow ?? 2} onChange={updateRenderNumberField(setEditingRenderProfile, 'subtitle', 'shadow', 2)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[13px] font-medium text-slate-700">Stroke preset</span>
+                  {STROKE_PRESETS.map((preset) => {
+                    const fontSize = editingRenderProfile.subtitle.font_size || 24;
+                    const isActive =
+                      activeStrokePreset(editingRenderProfile.subtitle.outline_width ?? 0, fontSize) === preset.id;
+                    const className = isActive
+                      ? 'rounded-lg border border-slate-900 bg-slate-900 px-3 py-2 text-xs font-bold text-white shadow-sm'
+                      : 'rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50';
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={isActive}
+                        className={className}
+                        onClick={() =>
+                          setEditingRenderProfile((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  subtitle: {
+                                    ...current.subtitle,
+                                    outline_width: strokePresetPx(
+                                      preset.id,
+                                      current.subtitle.font_size || 24,
+                                    ),
+                                  },
+                                }
+                              : current,
+                          )
+                        }
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
                 </div>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
                   <div><label className="mb-1.5 block text-[13px] font-medium text-slate-700">Position</label><select value={editingRenderProfile.subtitle.position} onChange={(event) => setEditingRenderProfile((current) => current ? { ...current, subtitle: { ...current.subtitle, position: event.target.value as RenderProfile['subtitle']['position'] } } : current)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="bottom">Bottom</option><option value="top">Top</option><option value="center">Center</option><option value="manual">Manual</option></select></div>
