@@ -397,7 +397,53 @@ class TranslationService:
         except Exception as e:
             preview = content.strip().replace("\n", " ")[:240]
             logger.warning("translation_service: failed to parse JSON: %s; content_preview=%r", e, preview)
+            # Single-segment fallback: only kick in when the response carries a
+            # full ``"translated": "..."`` value (the closing quote is
+            # present). A truncated provider response — e.g. some local copilot
+            # proxies that cut Vietnamese strings mid-byte — should fail this
+            # tier so the next one (proxyapi / ollama) gets a chance to finish
+            # the work cleanly.
+            if len(original) == 1:
+                recovered = self._recover_complete_translation(content)
+                if recovered:
+                    orig = original[0]
+                    return [
+                        TranslatedSegment(
+                            index=orig.index,
+                            text=orig.text,
+                            translated=recovered,
+                            start=orig.start,
+                            end=orig.end,
+                            tier_used=tier_name,
+                        )
+                    ]
             return None
+
+    @staticmethod
+    def _recover_complete_translation(content: str) -> Optional[str]:
+        """Extract a fully-quoted translated value from a partially-broken JSON.
+
+        Returns the cleaned value only if the ``"translated"`` string is closed
+        by a matching quote — truncated mid-string responses are rejected so
+        the caller can fall back to the next tier.
+        """
+        text = content.strip()
+        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```$", "", text)
+        match = re.search(
+            r'"translated"\s*:\s*"((?:[^"\\]|\\.)*)"',
+            text,
+        )
+        if not match:
+            return None
+        try:
+            candidate = json.loads(f'"{match.group(1)}"')
+        except json.JSONDecodeError:
+            candidate = match.group(1).replace('\\"', '"')
+        candidate = str(candidate).strip()
+        if len(candidate) < 8:
+            return None
+        return candidate
 
 
 TITLE_RULES_ZH_VI = """
@@ -405,11 +451,12 @@ NGUYÊN TẮC DỊCH TIÊU ĐỀ (áp dụng đồng thời):
 1. **Dịch tiêu đề phim/truyện** từ Trung sang Việt, giữ nguyên nội dung chính và cảm xúc kịch tính.
 2. **Âm Hán Việt cho tên riêng**: Người, địa danh, môn phái → dùng Hán Việt thông dụng.
 3. **TỐI ĐA 100 KÝ TỰ**. Cô đọng, súc tích, giữ được drama và hấp dẫn. Tuyệt đối không quá 100 ký tự.
-4. **Đầu ra sạch**: Chỉ trả về tiêu đề đã dịch, không thêm ghi chú, không dấu ngoặc kép.
+4. **Đầu ra sạch**: Giá trị trong trường translated là tiêu đề thuần, không thêm ghi chú, không bọc dấu nháy kép trong nội dung.
 """.strip()
 
 TITLE_OUTPUT_INSTRUCTIONS = """
 OUTPUT FORMAT (CHỈ là JSON): [{"index": 0, "translated": "..."}]
+Chỉ JSON wrapper được dùng dấu nháy kép; nội dung translated không tự bọc thêm dấu nháy.
 """.strip()
 
 

@@ -499,6 +499,112 @@ async def test_translation_service_chat_payload_sets_max_tokens_and_system_role(
 
 
 @pytest.mark.asyncio
+async def test_translation_service_title_mode_against_a_real_provider_returns_clean_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Title mode must round-trip through a JSON-only provider response.
+
+    Regression: the title prompt forbade quotation marks, which conflicted
+    with the JSON envelope and made strict providers (e.g. local copilot)
+    refuse to wrap the answer — translate_title silently fell back to the
+    original title. The fix is to keep the JSON wrapper as the only contract
+    and forbid quotes only inside the title value.
+    """
+    captured: dict = {}
+
+    class FakeResponse:
+        status = 200
+
+        async def json(self) -> dict:
+            return {"choices": [{"message": {"content": '[{"index": 0, "translated": "Diệp Phàm Truyền Kỳ"}]'}}]}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+        def post(self, url: str, json: dict, headers: dict, timeout: int):
+            captured["json"] = json
+            return FakeResponse()
+
+    monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
+    service = TranslationService(
+        tier_configs=[{"provider": "copilot", "base_url": "http://localhost:8002/v1", "model": "copilot"}]
+    )
+
+    result = await service.translate_batch(
+        TranslationBatch(
+            segments=[TranslationSegment(index=0, text="叶凡传奇", start=0.0, end=0.0)],
+            title_mode=True,
+        )
+    )
+
+    assert result.success is True
+    assert result.segments[0].translated == "Diệp Phàm Truyền Kỳ"
+    system_text = captured["json"]["messages"][0]["content"]
+    # System message must request JSON; "no quotes" rule must NOT contradict the JSON envelope.
+    assert "JSON" in system_text
+    assert "Chỉ trả về tiêu đề đã dịch" not in system_text
+    assert "trường translated" in system_text
+
+
+@pytest.mark.asyncio
+async def test_translate_title_returns_translated_value_from_json_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``translate_title`` must surface the translated string, not the JSON envelope."""
+    async def fake_get_shared_translate_tiers():
+        return [{"provider": "copilot", "base_url": "http://localhost:8002/v1", "model": "copilot"}]
+
+    monkeypatch.setattr("sever.adapters.get_shared_translate_tiers", fake_get_shared_translate_tiers)
+
+    class FakeResponse:
+        status = 200
+
+        async def json(self) -> dict:
+            return {"choices": [{"message": {"content": '[{"index": 0, "translated": "Đại Kết Cục Bùng Nổ"}]'}}]}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            pass
+
+        def post(self, url: str, json: dict, headers: dict, timeout: int):
+            return FakeResponse()
+
+    monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
+
+    assert await translate_title("【燃爆都市】大结局完整版") == "Đại Kết Cục Bùng Nổ"
+
+
+def test_translation_service_rejects_truncated_single_translation_recovery() -> None:
+    service = TranslationService(tier_configs=[])
+
+    assert service._recover_complete_translation('[{"index":0,"translated":"Bùng Nổ Đô Th') is None
+
+
+def test_translation_service_recovers_fully_quoted_single_translation_value() -> None:
+    service = TranslationService(tier_configs=[])
+
+    assert (
+        service._recover_complete_translation('[{"index":0,"translated":"Đại Kết Cục Bùng Nổ"}')
+        == "Đại Kết Cục Bùng Nổ"
+    )
+
+
+@pytest.mark.asyncio
 async def test_translation_service_ollama_payload_sets_num_predict(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ollama tier must cap output via ``num_predict`` for the same reason."""
     captured: dict = {}
