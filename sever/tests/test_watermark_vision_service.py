@@ -87,6 +87,34 @@ def test_watermark_vision_service_selects_widest_subtitle_candidate() -> None:
     }
 
 
+def test_watermark_vision_service_drops_subtitle_outside_bottom_40_percent() -> None:
+    """Burned-in subtitles always sit in the bottom 40% of the frame.
+
+    Anything higher (mid-screen scene text, top-strip logos misread as
+    subtitle, etc.) must NOT be picked up — blurring those would obliterate
+    real content. The threshold is ``y >= height * 0.6``.
+    """
+    service = WatermarkVisionService([])
+    candidates = [
+        # 1080×1920 portrait, height*0.6 == 1152.
+        {"id": 1, "x": 0, "y": 1100, "w": 800, "h": 60, "label": "subtitle"},
+        {"id": 2, "x": 0, "y": 800, "w": 800, "h": 60, "label": "subtitle"},
+    ]
+
+    assert service._select_subtitle_region(candidates, 1080, 1920) is None
+
+
+def test_watermark_vision_service_keeps_subtitle_inside_bottom_40_percent() -> None:
+    service = WatermarkVisionService([])
+    candidates = [
+        {"id": 1, "x": 0, "y": 1300, "w": 800, "h": 60, "label": "subtitle"},
+    ]
+
+    region = service._select_subtitle_region(candidates, 1080, 1920)
+    assert region is not None
+    assert region["y"] == 1300
+
+
 def test_watermark_vision_service_rejects_low_confidence_or_bad_labels() -> None:
     service = WatermarkVisionService([])
     candidates = [

@@ -187,10 +187,14 @@ class WatermarkVisionService:
         return []
 
     def _select_subtitle_region(self, candidates: list[dict[str, Any]], width: int, height: int) -> dict[str, Any] | None:
+        # Burned-in subtitles always sit in the bottom 40% of the frame.
+        # Anything higher up is almost certainly scene text or a misread
+        # logo, so we reject it before it reaches the blur stage.
+        bottom_threshold = int(height * 0.6)
         subtitle_candidates = [
             candidate for candidate in candidates
             if candidate.get("label") == "subtitle"
-            and int(candidate.get("y", 0)) >= int(height * 0.35)
+            and int(candidate.get("y", 0)) >= bottom_threshold
             and int(candidate.get("w", 0)) >= int(width * 0.10)
             and 0.008 <= int(candidate.get("h", 0)) / max(1, height) <= 0.20
             and int(candidate.get("w", 0)) / max(1, int(candidate.get("h", 1))) >= 1.5

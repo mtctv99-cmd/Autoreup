@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from sever.core.stage_worker_base import StageWorkerBase
+from sever.services.render_profiles import get_render_profile
 from sever.services.watermark_vision_service import detect_video_blur_regions
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,17 @@ class WatermarkWorker(StageWorkerBase):
             raise ValueError(f"No source video for job {stage_input.job_id}")
 
     async def execute_stage(self, stage_input: WatermarkInput) -> WatermarkOutput:
+        # ``remove_sub=False`` on the render profile lets clean re-uploads and
+        # AMV-style sources skip the AI subtitle detector entirely. We bail out
+        # before extracting frames or hitting Ollama; downstream stages see an
+        # empty region list and apply no blur.
+        if not await self._remove_sub_enabled(stage_input.job_data):
+            logger.info(
+                "watermark: job_id=%s render profile has remove_sub=false — skipping detection",
+                stage_input.job_id,
+            )
+            return WatermarkOutput(job_id=stage_input.job_id, blur_regions=[])
+
         regions = await self._detector.detect_regions(
             video_path=stage_input.source_video,
             job_data=stage_input.job_data,
@@ -97,6 +109,18 @@ class WatermarkWorker(StageWorkerBase):
             job_id=stage_input.job_id,
             blur_regions=self._normalize_regions(regions),
         )
+
+    @staticmethod
+    async def _remove_sub_enabled(job_data: dict[str, str]) -> bool:
+        profile_id = str(job_data.get("render_profile_id") or "0")
+        try:
+            profile = await get_render_profile(profile_id)
+        except Exception:
+            logger.debug("watermark: failed to load render profile %s", profile_id, exc_info=True)
+            return True
+        # Default true preserves existing behaviour for profiles that have not
+        # been migrated yet — only an explicit false opts out.
+        return bool(profile.get("remove_sub", True))
 
     def _normalize_regions(self, regions: list[dict[str, Any]]) -> list[dict[str, Any]]:
         normalized: list[dict[str, Any]] = []

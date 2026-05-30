@@ -51,3 +51,44 @@ async def test_watermark_worker_detects_and_persists_blur_regions(tmp_path: Path
         {"x": 10, "y": 20, "w": 100, "h": 40, "sigma": 12, "label": "subtitle"},
         {"x": 0, "y": 5, "w": 50, "h": 20, "sigma": 10},
     ]
+
+
+@pytest.mark.asyncio
+async def test_watermark_worker_skips_detection_when_render_profile_disables_remove_sub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A render profile with ``remove_sub=False`` skips the AI detector entirely.
+
+    Some sources (clean re-uploads, AMV channels) do not need the burned-in
+    subtitle blur and the detector wastes Ollama calls and frame extraction.
+    The worker must short-circuit to an empty region list.
+    """
+    redis = _FakeRedis()
+    detector = _Detector()
+    worker = _worker(redis, detector)
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"video")
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "video_path": str(video),
+            "output_dir": str(tmp_path),
+            "render_profile_id": "shorts",
+        },
+    )
+
+    async def fake_get_render_profile(profile_id: str):
+        return {"workflow": {"mode": "tts_dubbed"}, "remove_sub": False}
+
+    monkeypatch.setattr(
+        "sever.workers.watermark_worker.get_render_profile", fake_get_render_profile
+    )
+
+    stage_input = await worker.load_input({"job_id": "job-1", "item_id": "job-1"})
+    output = await worker.execute_stage(stage_input)
+    await worker.persist_done(output)
+
+    # Detector must not have been invoked.
+    assert detector.calls == []
+    stored = await redis.hget(job_key("job-1"), "watermark_blur_regions")
+    assert json.loads(stored.decode()) == []
