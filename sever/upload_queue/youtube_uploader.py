@@ -233,10 +233,11 @@ class YouTubeManifestUploader:
 
         YouTube Studio sometimes flashes this banner after a fast upload,
         which obscures the metadata editor and stops the title textbox
-        from being found. Click the refresh button if visible; otherwise
-        reload the page and wait for the editor to come back. Returns
-        True when a recovery action was taken, False when no popup was
-        detected (so the caller does not waste another retry).
+        from being found. Try to click any visible close/dismiss button
+        on the dialog without refreshing the whole page (a refresh would
+        drop the upload). If no button is reachable, just wait — the
+        popup typically self-dismisses after a few seconds. Returns True
+        when this routine ran, False when no popup was detected.
         """
         if self.page is None:
             return False
@@ -253,23 +254,28 @@ class YouTubeManifestUploader:
         )
         if not any(marker in text for marker in markers):
             return False
-        self.logger.info("YouTube already-granted popup detected — attempting recovery")
-        if self._click_first(
-            (
-                "text:Làm mới trang",
-                "text:Refresh",
-                "text:Refresh page",
-            ),
-            "refresh page",
-        ):
-            time.sleep(2)
+        self.logger.info("YouTube already-granted popup detected — attempting in-page dismiss")
+        # Try to close the dialog without losing the upload session.
+        dismiss_attempts = (
+            "xpath://ytcp-dialog//ytcp-button[@id='dismiss-button']",
+            "xpath://ytcp-dialog//ytcp-button[contains(., 'Đóng')]",
+            "xpath://ytcp-dialog//ytcp-button[contains(., 'Close')]",
+            "xpath://ytcp-dialog//tp-yt-paper-dialog//iron-icon[@icon='close']",
+            "xpath://*[@aria-label='Close']",
+            "xpath://*[@aria-label='Đóng']",
+            "tp-yt-paper-icon-button#close-button",
+        )
+        if self._click_first(dismiss_attempts, "dismiss popup"):
+            time.sleep(1)
         else:
+            # Fallback: send Escape to dismiss generic dialogs.
             try:
-                self.page.refresh()
+                self.page.actions.key_down("Escape").key_up("Escape")
             except Exception:
                 pass
-            time.sleep(3)
-        # Wait for the editor to reappear before letting the caller retry.
+            time.sleep(2)
+        # The metadata editor may still need a moment to render after
+        # dismissal; wait briefly for it before letting the caller retry.
         self._wait_for(
             (
                 "xpath://ytcp-uploads-dialog//div[@id='textbox']",
@@ -277,7 +283,7 @@ class YouTubeManifestUploader:
                 "ytcp-video-metadata-editor",
                 "ytcp-video-metadata-editor-basics",
             ),
-            timeout=20,
+            timeout=15,
         )
         return True
 
