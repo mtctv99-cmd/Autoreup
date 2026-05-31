@@ -729,6 +729,55 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         return f"crop={width}:{height}:{crop_x}:{crop_y},scale={target_w}:{target_h}"
 
     @staticmethod
+    def _transform_source_box_to_output(
+        box: dict[str, Any], src_w: int, src_h: int, config: dict[str, Any]
+    ) -> dict[str, int]:
+        """Map a box from source pixels into output-frame pixels.
+
+        The reframe (manual crop, or zoom + centre-crop) moves every source
+        pixel, so a blur box detected on the source must be projected through
+        the exact same transform before it can drive subtitle placement on the
+        output canvas. Without this projection the auto-positioned subtitle
+        drifts whenever the output dimensions or zoom differ from the source.
+        """
+        target_w, target_h = OverlayRenderService._target_dimensions(config)
+        bx = float(box.get("x", 0))
+        by = float(box.get("y", 0))
+        bw = float(box.get("w", 0))
+        bh = float(box.get("h", 0))
+
+        crop_w = config.get("crop_w")
+        crop_h = config.get("crop_h")
+        if crop_w not in (None, "") and crop_h not in (None, "") and int(crop_w) > 0 and int(crop_h) > 0:
+            cw = int(crop_w)
+            ch = int(crop_h)
+            cx = int(config.get("crop_x") or 0)
+            cy = int(config.get("crop_y") or 0)
+            sx = target_w / cw
+            sy = target_h / ch
+            out_x = (bx - cx) * sx
+            out_y = (by - cy) * sy
+            out_w = bw * sx
+            out_h = bh * sy
+        else:
+            zoom = float(config.get("zoom", 1.0)) or 1.0
+            scale_factor = max(target_w * zoom / src_w, target_h * zoom / src_h)
+            scaled_w = src_w * scale_factor
+            scaled_h = src_h * scale_factor
+            crop_off_x = (scaled_w - target_w) / 2.0
+            crop_off_y = (scaled_h - target_h) / 2.0
+            out_x = bx * scale_factor - crop_off_x
+            out_y = by * scale_factor - crop_off_y
+            out_w = bw * scale_factor
+            out_h = bh * scale_factor
+        return {
+            "x": int(round(out_x)),
+            "y": int(round(out_y)),
+            "w": int(round(out_w)),
+            "h": int(round(out_h)),
+        }
+
+    @staticmethod
     def _logo_filter_chain(config: dict[str, Any], video_label: str = "[vbase]") -> tuple[str, str]:
         logo_config = config.get("logo", {})
         if not isinstance(logo_config, dict) or not logo_config.get("enabled", False):
@@ -792,6 +841,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if not isinstance(subtitle_config, dict):
                 subtitle_config = {}
             subtitle_enabled = bool(subtitle_config.get("enabled", True))
+            # Auto-position the subtitle inside the detected blur box. The
+            # box was detected on the *source* frame, so before the ASS
+            # builder uses it as a target rectangle on the output canvas we
+            # must project it through the same reframe transform that the
+            # video filter chain applies (manual crop, or zoom + centre-crop).
+            auto_box_src = render_config.get("_subtitle_auto_box")
+            if isinstance(auto_box_src, dict) and auto_box_src.get("h"):
+                get_dims = getattr(self._ffmpeg, "get_dimensions", None)
+                src_w, src_h = (await get_dims(source_video)) if get_dims else (0, 0)
+                if src_w > 0 and src_h > 0:
+                    projected = self._transform_source_box_to_output(
+                        auto_box_src, src_w, src_h, render_config
+                    )
+                    render_config = {**render_config, "_subtitle_auto_box": projected}
             if subtitle_enabled:
                 ass_success = self._build_ass_subtitle(plan, render_config, ass_path)
                 if not ass_success:
@@ -816,18 +879,79 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             else:
                 mute_filter = "anull"
 
-            # Step 5: Build visual filter chain (zoom + flip + blur + crop + logo)
+            # Step 5: Build visual filter chain (blur source → zoom + flip + crop + logo)
             target_w, target_h = self._target_dimensions(render_config)
             zoom = float(render_config.get("zoom", 1.0))
             flip_enabled = bool(render_config.get("flip", False))
             bg_blur = bool(render_config.get("background_blur", True))
             blur_regions = render_config.get("blur_regions", [])
 
-            vis_filters: list[str] = []
             vis_parts: list[str] = []
             video_label_in = "[0:v]"
             video_label_out = "[vbase]"
 
+            # Step 5a: Burn-in box blur over watermark / old-subtitle regions
+            # FIRST, on the untouched source frame. The watermark detector
+            # reports coordinates in *source* pixels, so blurring before the
+            # portrait reframe (zoom + crop + flip) keeps each box aligned with
+            # what it was detected on. The previous order blurred *after* the
+            # reframe, which shifted the boxes off the watermark and silently
+            # dropped any wide subtitle box that overflowed the target frame.
+            if isinstance(blur_regions, list) and blur_regions:
+                get_dims = getattr(self._ffmpeg, "get_dimensions", None)
+                if get_dims is not None:
+                    src_w, src_h = await get_dims(source_video)
+                else:
+                    src_w, src_h = 0, 0
+                current = video_label_in
+                emitted = 0
+                for region in blur_regions:
+                    try:
+                        rx = int(region.get("x", 0))
+                        ry = int(region.get("y", 0))
+                        rw = int(region.get("w", region.get("width", 0)))
+                        rh = int(region.get("h", region.get("height", 0)))
+                        sigma = int(region.get("sigma", 10))
+                    except (TypeError, ValueError):
+                        continue
+                    # Clamp to the source frame so FFmpeg never crops out of bounds.
+                    if rx < 0:
+                        rw += rx
+                        rx = 0
+                    if ry < 0:
+                        rh += ry
+                        ry = 0
+                    if src_w > 0 and src_h > 0:
+                        if rx >= src_w or ry >= src_h:
+                            logger.info(
+                                "overlay_render: skipping blur region (%s,%s,%sx%s) — "
+                                "outside source %sx%s frame",
+                                rx, ry, rw, rh, src_w, src_h,
+                            )
+                            continue
+                        rw = min(rw, src_w - rx)
+                        rh = min(rh, src_h - ry)
+                    if rw < 2 or rh < 2:
+                        continue
+                    sigma = max(0, min(sigma, rw // 4, rh // 4))
+                    tag = f"blur{emitted}"
+                    nxt = f"[vsrcblur{emitted}]"
+                    vis_parts.append(f"{current}split=2[{tag}_base][{tag}_src]")
+                    vis_parts.append(
+                        f"[{tag}_src]crop={rw}:{rh}:{rx}:{ry},boxblur={sigma}:{sigma}[{tag}_ov]"
+                    )
+                    vis_parts.append(f"[{tag}_base][{tag}_ov]overlay={rx}:{ry}{nxt}")
+                    current = nxt
+                    emitted += 1
+                if emitted:
+                    # Feed the region-blurred source into the reframe chain.
+                    video_label_in = current
+
+            # Step 5b: Reframe (zoom + crop + flip), optionally with a blurred
+            # background fill. ``video_label_in`` may now be a filter output
+            # (after region blur), which can only be consumed once, so every
+            # branch is fed via an explicit split.
+            vis_filters: list[str] = []
             manual_crop = self._manual_crop_filter(render_config)
 
             if manual_crop:
@@ -843,59 +967,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if flip_enabled:
                 vis_filters.append("hflip")
 
-            # Background blur: fill frame then overlay main video centered
             use_bg_blur = bg_blur and not manual_crop
             if use_bg_blur:
                 main_filter = ",".join(vis_filters) if vis_filters else "null"
-                scale_label = f"{video_label_in}{main_filter}"
-                bg_label = f"{video_label_in}scale={target_w}:{target_h},boxblur=20:10"
+                vis_parts.append(f"{video_label_in}split=2[reframe_main][reframe_bg]")
+                vis_parts.append(f"[reframe_main]{main_filter}[main_fill]")
+                bg_chain = f"[reframe_bg]scale={target_w}:{target_h},boxblur=20:10"
                 if flip_enabled:
-                    bg_label += ",hflip"
-                vis_parts.append(f"{scale_label}[main_fill]")
-                vis_parts.append(f"{bg_label}[bg]")
+                    bg_chain += ",hflip"
+                vis_parts.append(f"{bg_chain}[bg]")
                 vis_parts.append(f"[bg][main_fill]overlay=(W-w)/2:(H-h)/2{video_label_out}")
             elif vis_filters:
-                chain = video_label_in + ",".join(vis_filters)
-                vis_parts.append(f"{chain}{video_label_out}")
+                vis_parts.append(f"{video_label_in}{','.join(vis_filters)}{video_label_out}")
             else:
                 vis_parts.append(f"{video_label_in}null{video_label_out}")
-
-            # Blur regions overlay (burn-in box blur). Coordinates are in
-            # source space, so we drop any region that overflows the
-            # post-transform frame: the watermark detector reports source
-            # pixels and a portrait reframe (1080×1920 from 1920×1080) makes
-            # a wide subtitle box impossible to draw without FFmpeg crashing.
-            if isinstance(blur_regions, list):
-                emitted = 0
-                for region in blur_regions:
-                    rx = int(region.get("x", 0))
-                    ry = int(region.get("y", 0))
-                    rw = int(region.get("w", 100))
-                    rh = int(region.get("h", 100))
-                    sigma = int(region.get("sigma", 10))
-                    if rw < 2 or rh < 2:
-                        continue
-                    if rx < 0 or ry < 0 or rx + rw > target_w or ry + rh > target_h:
-                        logger.info(
-                            "overlay_render: skipping blur region (%s,%s,%sx%s) — "
-                            "outside target %sx%s frame",
-                            rx, ry, rw, rh, target_w, target_h,
-                        )
-                        continue
-                    sigma = max(0, min(sigma, rw // 4, rh // 4))
-                    tag = f"blur{emitted}"
-                    base_label = f"[{tag}_base]"
-                    source_label = f"[{tag}_src]"
-                    vis_parts.append(f"{video_label_out}split=2{base_label}{source_label}")
-                    vis_parts.append(
-                        f"{source_label}drawbox=x={rx}:y={ry}:w={rw}:h={rh}:color=black@0:t=fill,"
-                        f"crop={rw}:{rh}:{rx}:{ry},boxblur={sigma}:{sigma}[{tag}_tmp];"
-                        f"[{tag}_tmp]scale={rw}:{rh}[{tag}_ov]"
-                    )
-                    next_video_label = f"[v_after_blur{emitted}]"
-                    vis_parts.append(f"{base_label}[{tag}_ov]overlay={rx}:{ry}{next_video_label}")
-                    video_label_out = next_video_label
-                    emitted += 1
 
             logo_source, logo_overlay = self._logo_filter_chain(render_config, video_label_out)
             escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")

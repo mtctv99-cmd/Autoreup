@@ -166,6 +166,9 @@ class OverlayChunkWorker(StageWorkerBase):
             profile_regions = []
         detected_regions = self._parse_blur_regions(job_data.get("watermark_blur_regions") or "[]")
         config["blur_regions"] = [*profile_regions, *detected_regions]
+        if detected_regions:
+            bottom = max(detected_regions, key=lambda r: int(r.get("y", 0)) + int(r.get("h", 0)))
+            config["_subtitle_auto_box"] = {"y": int(bottom.get("y", 0)), "h": int(bottom.get("h", 0))}
         return config
 
     def _parse_blur_regions(self, raw: str) -> list[dict[str, Any]]:
