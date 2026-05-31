@@ -169,7 +169,12 @@ class RecoveryWorker(WorkerRuntimeBase):
                             exc_info=True,
                         )
 
-                logger.info(
+                cycle_has_activity = (
+                    cycle_counts["scanned"] > 0
+                    or cycle_counts["errors"] > 0
+                )
+                log_cycle = logger.info if cycle_has_activity else logger.debug
+                log_cycle(
                     "RecoveryWorker cycle: scanned=%d skipped=%d requeue=%d rollback=%d "
                     "defer=%d terminal=%d cleanup=%d errors=%d",
                     cycle_counts["scanned"],

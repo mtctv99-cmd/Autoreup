@@ -547,6 +547,6 @@ class DownloadAdapter:
 
         duration_minutes = estimated_duration / 60.0
         base = 120 + int(duration_minutes * 60)
-        total_timeout = max(300, min(5400, int(base * 1.5)))
+        total_timeout = max(300, min(1800, int(base * 1.5)))
         stall_timeout = 60
         return total_timeout, stall_timeout
