@@ -110,24 +110,15 @@ class YouTubeManifestUploader:
 
     def _open_upload_dialog(self) -> bool:
         assert self.page is not None
-        create_selectors = (
-            "xpath:/html/body/ytcp-app/ytcp-entity-page/div/ytcp-header/header/div/div/ytcp-button",
-            "@aria-label=Tạo",
-            "@aria-label=Create",
-            "ytcp-button#create-icon",
-            "#create-icon",
-        )
-        upload_selectors = (
-            "xpath:/html/body/ytcp-text-menu/tp-yt-paper-dialog/div/tp-yt-paper-listbox/tp-yt-paper-item[1]/ytcp-ve/tp-yt-paper-item-body/div",
-            "text:Tải video lên",
-            "text:Upload videos",
-            "xpath://tp-yt-paper-item[.//*[contains(text(), 'Upload') or contains(text(), 'Tải')]]",
-        )
-        if self._click_first(create_selectors, "Create"):
-            time.sleep(1)
-            if self._click_first(upload_selectors, "Upload video"):
-                return self._wait_for(("xpath://input[@type='file']", "tag:input"), timeout=20)
-        self.page.get("https://studio.youtube.com/channel/upload/videos", timeout=30)
+        # Always navigate to a clean upload page first. Reusing the previous
+        # session's open dialog led to YouTube refusing the new file with
+        # "you already have access" / "please refresh" because the old upload
+        # dialog still believed it was attached to the prior video.
+        try:
+            self.page.get("https://studio.youtube.com/channel/upload/videos", timeout=30)
+        except Exception:
+            pass
+        time.sleep(2)
         return self._wait_for(("xpath://input[@type='file']", "tag:input"), timeout=20)
 
     def _upload_file(self, video_path: str) -> bool:
@@ -175,11 +166,14 @@ class YouTubeManifestUploader:
         title = str(metadata.get("title") or "").strip()
         if title:
             title_box = self._find_title_box()
-            if title_box is None and self._dismiss_already_granted_popup():
-                # Studio sometimes hides the metadata editor behind an
-                # "you already have access" popup right after a fast upload.
-                # Dismiss it (or reload) and retry the title selectors.
+            for attempt in range(3):
+                if title_box is not None:
+                    break
+                if not self._dismiss_already_granted_popup():
+                    break
                 title_box = self._find_title_box()
+            if title_box is None:
+                self._dump_dom_for_debug("title_not_found")
 
         description = str(metadata.get("description") or "")[:4500]
         if description:
@@ -233,11 +227,16 @@ class YouTubeManifestUploader:
 
         YouTube Studio sometimes flashes this banner after a fast upload,
         which obscures the metadata editor and stops the title textbox
-        from being found. Try to click any visible close/dismiss button
-        on the dialog without refreshing the whole page (a refresh would
-        drop the upload). If no button is reachable, just wait — the
-        popup typically self-dismisses after a few seconds. Returns True
-        when this routine ran, False when no popup was detected.
+        from being found. Try several strategies in order:
+
+        1. Click any visible close/dismiss button on the dialog.
+        2. Send Escape to dismiss generic dialogs.
+        3. As a last resort, run JS to forcibly remove the popup DOM
+           overlay so the underlying editor becomes interactive again.
+
+        Refresh is intentionally NOT used — refreshing drops the upload.
+        Returns True when this routine ran, False when no popup was
+        detected.
         """
         if self.page is None:
             return False
@@ -268,14 +267,43 @@ class YouTubeManifestUploader:
         if self._click_first(dismiss_attempts, "dismiss popup"):
             time.sleep(1)
         else:
-            # Fallback: send Escape to dismiss generic dialogs.
             try:
                 self.page.actions.key_down("Escape").key_up("Escape")
             except Exception:
                 pass
             time.sleep(2)
-        # The metadata editor may still need a moment to render after
-        # dismissal; wait briefly for it before letting the caller retry.
+        # If the popup still occludes the editor, force-remove the
+        # blocking overlay nodes via JS so the metadata editor becomes
+        # interactive again. The upload itself stays in the same page
+        # session — only the visual blocker is removed.
+        try:
+            self.page.run_js(
+                """
+                (() => {
+                    const markers = [
+                        'Bạn đã có quyền sử dụng',
+                        'Hãy thử làm mới trang',
+                        'You already have access',
+                        'please refresh',
+                    ];
+                    const all = document.querySelectorAll('ytcp-dialog, tp-yt-paper-dialog, ytcp-confirmation-dialog, ytcp-banner');
+                    let removed = 0;
+                    all.forEach((node) => {
+                        const text = (node.innerText || node.textContent || '');
+                        if (markers.some((m) => text.includes(m))) {
+                            node.remove();
+                            removed++;
+                        }
+                    });
+                    document.querySelectorAll('tp-yt-iron-overlay-backdrop, .backdrop, .modal-backdrop').forEach((n) => n.remove());
+                    return removed;
+                })();
+                """
+            )
+        except Exception:
+            pass
+        time.sleep(1)
+        # Wait briefly for the editor to render before the caller retries.
         self._wait_for(
             (
                 "xpath://ytcp-uploads-dialog//div[@id='textbox']",
@@ -286,6 +314,24 @@ class YouTubeManifestUploader:
             timeout=15,
         )
         return True
+
+    def _dump_dom_for_debug(self, label: str) -> None:
+        """Persist current page HTML for offline inspection when title fill fails."""
+        if self.page is None:
+            return
+        try:
+            html = self.page.html or ""
+        except Exception:
+            return
+        try:
+            from datetime import datetime
+            ts = datetime.utcnow().strftime("%Y%m%dT%H%M%S")
+            out = Path("data/wm_preview") / f"yt_dom_{label}_{ts}.html"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(html[:500000], encoding="utf-8")
+            self.logger.info("YouTube uploader: dumped DOM to %s", out)
+        except Exception:
+            pass
 
     def _set_not_for_kids(self) -> bool:
         if self._click_first((
