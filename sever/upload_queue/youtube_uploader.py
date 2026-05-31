@@ -174,15 +174,12 @@ class YouTubeManifestUploader:
     def _fill_details(self, metadata: dict[str, Any]) -> None:
         title = str(metadata.get("title") or "").strip()
         if title:
-            title_box = self._find((
-                "xpath://ytcp-social-suggestions-textbox//div[@id='textbox']",
-                "xpath://ytcp-video-metadata-editor-basics//div[@id='textbox']",
-                "xpath://ytcp-uploads-dialog//div[@id='textbox']",
-                "xpath://div[@id='title-description-container']//div[@id='textbox']",
-                "@aria-label=Add a title that describes your video",
-                "@aria-label=Thêm tiêu đề để mô tả video của bạn (nhập ký tự @ để đề cập tên một kênh)",
-                "#textbox",
-            ), timeout=8)
+            title_box = self._find_title_box()
+            if title_box is None and self._dismiss_already_granted_popup():
+                # Studio sometimes hides the metadata editor behind an
+                # "you already have access" popup right after a fast upload.
+                # Dismiss it (or reload) and retry the title selectors.
+                title_box = self._find_title_box()
 
         description = str(metadata.get("description") or "")[:4500]
         if description:
@@ -216,6 +213,73 @@ class YouTubeManifestUploader:
         if not self._set_not_for_kids():
             raise RuntimeError("YouTube audience could not be selected")
         self._fill_tags(metadata.get("tags") or [])
+
+    def _find_title_box(self):
+        return self._find(
+            (
+                "xpath://ytcp-social-suggestions-textbox//div[@id='textbox']",
+                "xpath://ytcp-video-metadata-editor-basics//div[@id='textbox']",
+                "xpath://ytcp-uploads-dialog//div[@id='textbox']",
+                "xpath://div[@id='title-description-container']//div[@id='textbox']",
+                "@aria-label=Add a title that describes your video",
+                "@aria-label=Thêm tiêu đề để mô tả video của bạn (nhập ký tự @ để đề cập tên một kênh)",
+                "#textbox",
+            ),
+            timeout=8,
+        )
+
+    def _dismiss_already_granted_popup(self) -> bool:
+        """Close the "you already have access — please refresh" popup.
+
+        YouTube Studio sometimes flashes this banner after a fast upload,
+        which obscures the metadata editor and stops the title textbox
+        from being found. Click the refresh button if visible; otherwise
+        reload the page and wait for the editor to come back. Returns
+        True when a recovery action was taken, False when no popup was
+        detected (so the caller does not waste another retry).
+        """
+        if self.page is None:
+            return False
+        try:
+            body = self.page.ele("tag:body", timeout=0.3)
+            text = (body.text or "") if body else ""
+        except Exception:
+            text = ""
+        markers = (
+            "Bạn đã có quyền sử dụng tính năng này rồi",
+            "Hãy thử làm mới trang",
+            "You already have access",
+            "please refresh",
+        )
+        if not any(marker in text for marker in markers):
+            return False
+        self.logger.info("YouTube already-granted popup detected — attempting recovery")
+        if self._click_first(
+            (
+                "text:Làm mới trang",
+                "text:Refresh",
+                "text:Refresh page",
+            ),
+            "refresh page",
+        ):
+            time.sleep(2)
+        else:
+            try:
+                self.page.refresh()
+            except Exception:
+                pass
+            time.sleep(3)
+        # Wait for the editor to reappear before letting the caller retry.
+        self._wait_for(
+            (
+                "xpath://ytcp-uploads-dialog//div[@id='textbox']",
+                "xpath://ytcp-video-metadata-editor",
+                "ytcp-video-metadata-editor",
+                "ytcp-video-metadata-editor-basics",
+            ),
+            timeout=20,
+        )
+        return True
 
     def _set_not_for_kids(self) -> bool:
         if self._click_first((

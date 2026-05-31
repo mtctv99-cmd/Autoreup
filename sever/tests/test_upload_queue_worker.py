@@ -852,6 +852,75 @@ def test_youtube_uploader_fails_when_required_title_is_not_filled(monkeypatch: p
     assert closed == [True]
 
 
+def test_youtube_uploader_dismisses_already_granted_popup_before_filling_title(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The post-upload "you already have access" popup blocks the editor.
+
+    YouTube Studio occasionally surfaces a banner saying ``Bạn đã có quyền
+    sử dụng tính năng này rồi. Hãy thử làm mới trang.`` after a fast upload.
+    The metadata editor is hidden behind it, so the title textbox cannot be
+    found and the upload fails. The uploader must dismiss the popup (or
+    reload) and retry the title selectors before giving up.
+    """
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+    uploader = YouTubeManifestUploader(str(tmp_path / "profile"))
+
+    fake_textbox = type("FakeBox", (), {})()
+    fake_textbox.input_calls: list[str] = []
+
+    def _input(box, value, label):
+        if box is fake_textbox:
+            fake_textbox.input_calls.append((label, value))
+            return True
+        return False
+
+    refresh_called: list[bool] = []
+
+    def _dismiss_popup() -> bool:
+        refresh_called.append(True)
+        return True
+
+    state = {"after_dismiss": False}
+
+    def _find(selectors, timeout=5):
+        if not state["after_dismiss"]:
+            return None
+        return fake_textbox
+
+    monkeypatch.setattr(uploader, "_open_page", lambda: None)
+    monkeypatch.setattr(uploader, "_open_studio", lambda: True)
+    monkeypatch.setattr(uploader, "_open_upload_dialog", lambda: True)
+    monkeypatch.setattr(uploader, "_upload_file", lambda path: True)
+    monkeypatch.setattr(uploader, "_input", _input)
+    monkeypatch.setattr(uploader, "_set_not_for_kids", lambda: True)
+    monkeypatch.setattr(uploader, "_fill_tags", lambda tags: None)
+    monkeypatch.setattr(uploader, "_advance_to_visibility", lambda: True)
+    monkeypatch.setattr(uploader, "_normalize_privacy", lambda value: "public")
+    monkeypatch.setattr(uploader, "_set_visibility", lambda privacy: True)
+    monkeypatch.setattr(uploader, "_publish_and_confirm", lambda: "https://yt/x")
+    monkeypatch.setattr(uploader, "_close_page", lambda: None)
+
+    def _find_with_dismiss(selectors, timeout=5):
+        result = _find(selectors, timeout)
+        if result is None and not state["after_dismiss"]:
+            # Simulate the dismiss handler running once on first miss.
+            if _dismiss_popup():
+                state["after_dismiss"] = True
+                return _find(selectors, timeout)
+        return result
+
+    monkeypatch.setattr(uploader, "_find", _find_with_dismiss)
+    monkeypatch.setattr(uploader, "_dismiss_already_granted_popup", _dismiss_popup)
+
+    result = uploader.upload(str(video_path), {"title": "Video title"})
+
+    assert refresh_called, "uploader must attempt to dismiss the access-granted popup"
+    assert fake_textbox.input_calls, "title textbox should have been filled after dismissing the popup"
+    assert result["ok"] is True
+
+
 def _write_manifest(base: Path, *, job_id: str = "job-1", platform: str = "tiktok") -> Path:
     entry_dir = base / "channel-1" / "pending" / f"{job_id}_final"
     entry_dir.mkdir(parents=True)
@@ -980,6 +1049,27 @@ async def test_upload_queue_worker_reuses_facebook_parent_browser_before_upload(
     queued = await redis.lrange("sv2:browser-controller:commands", 0, -1)
     commands = [json.loads(item.decode()) for item in queued]
     assert commands == []
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_browser_open_command_preserves_platform(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+    checks = iter([False, True])
+    monkeypatch.setattr("sever.upload_queue.worker._check_port", lambda port: next(checks, True))
+
+    await worker._ensure_browser_open(
+        "tt-main",
+        str(tmp_path / "profiles" / "tt-main"),
+        40435,
+        "https://www.tiktok.com/upload",
+        platform="tiktok",
+    )
+
+    queued = await redis.lrange("sv2:browser-controller:commands", 0, -1)
+    commands = [json.loads(item.decode()) for item in queued]
+    assert commands[0]["platform"] == "tiktok"
 
 
 @pytest.mark.asyncio
@@ -1129,7 +1219,7 @@ async def test_upload_queue_worker_moves_failed_manifest_to_failed(monkeypatch: 
     assert result["error"] == "not logged in"
     stored = await redis.hgetall("job:job-1")
     assert stored[b"status"] == b"upload_failed"
-    assert stored[b"upload_state"] == b"failed"
+    assert stored[b"upload_state"] == b"failed_pending_retry"
     assert stored[b"upload_error"] == b"not logged in"
 
 
@@ -1211,7 +1301,7 @@ async def test_upload_queue_worker_does_not_crash_when_entry_is_removed_during_u
 
 
 @pytest.mark.asyncio
-async def test_upload_queue_worker_does_not_auto_retry_failed_manifest(tmp_path: Path) -> None:
+async def test_upload_queue_worker_requeues_failed_manifest_to_pending(tmp_path: Path) -> None:
     redis = _FakeRedis()
     base = tmp_path / "upload_queue"
     failed_entry = _write_manifest(base)
@@ -1235,7 +1325,11 @@ async def test_upload_queue_worker_does_not_auto_retry_failed_manifest(tmp_path:
 
     assert processed == 0
     assert uploads == []
-    assert (base / "channel-1" / "failed" / "job-1_final" / "manifest.json").exists()
+    pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
+    assert pending_manifest.exists()
+    stored_manifest = json.loads(pending_manifest.read_text(encoding="utf-8"))
+    assert stored_manifest["status"] == "pending"
+    assert stored_manifest["upload_retry_count"] == "1"
 
 
 @pytest.mark.asyncio
@@ -1355,3 +1449,158 @@ async def test_upload_queue_worker_does_not_advance_later_series_episode_while_e
     assert processed == 0
     assert uploads == []
     assert (base / "channel-1" / "pending" / "episode-2_final" / "manifest.json").exists()
+
+def test_recover_failed_entry_marks_retry_exhausted_after_max_retries(tmp_path: Path) -> None:
+    """Entries past _MAX_UPLOAD_RETRY_COUNT should mark themselves once and stay quiet.
+
+    Regression for the spam loop documented in roadmap §3 vấn đề #3:
+    repeated polls used to log "exceeded max retry count" every cycle.
+    """
+    from sever.upload_queue.worker import UploadQueueWorker, _MAX_UPLOAD_RETRY_COUNT
+
+    redis = _FakeRedis()
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
+
+    failed_dir = tmp_path / "uq" / "channel-x" / "failed" / "job-1_final"
+    failed_dir.mkdir(parents=True)
+    manifest = {
+        "job_id": "job-1",
+        "platform": "tiktok",
+        "channel_id": "channel-x",
+        "upload_retry_count": str(_MAX_UPLOAD_RETRY_COUNT),
+    }
+    (failed_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    asyncio.run(worker.process_once())
+    written = json.loads((failed_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert written.get("retry_exhausted") == "true"
+
+    # Run again; manifest must not be rewritten or re-classified.
+    mtime_before = (failed_dir / "manifest.json").stat().st_mtime_ns
+    asyncio.run(worker.process_once())
+    mtime_after = (failed_dir / "manifest.json").stat().st_mtime_ns
+    assert mtime_before == mtime_after
+
+def test_move_conflict_is_marked_once_and_skipped_thereafter(tmp_path: Path) -> None:
+    """When the uploading/ slot is occupied, the worker should warn once and skip silently.
+
+    Regression for the post-restart spam:
+    "upload queue move skipped because target exists" repeated every 10s.
+    """
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
+
+    pending_dir = tmp_path / "uq" / "channel-x" / "pending" / "job-1_final"
+    uploading_dir = tmp_path / "uq" / "channel-x" / "uploading" / "job-1_final"
+    pending_dir.mkdir(parents=True)
+    uploading_dir.mkdir(parents=True)
+    manifest = {
+        "job_id": "job-1",
+        "platform": "tiktok",
+        "channel_id": "channel-x",
+        "upload_immediately": True,
+    }
+    (pending_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (uploading_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    asyncio.run(worker.process_once())
+    written = json.loads((pending_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert written.get("move_conflict") == "true"
+    assert written.get("move_conflict_target", "").endswith("uploading/job-1_final")
+
+    # Subsequent passes must not rewrite the manifest or move the entry.
+    mtime_before = (pending_dir / "manifest.json").stat().st_mtime_ns
+    asyncio.run(worker.process_once())
+    asyncio.run(worker.process_once())
+    mtime_after = (pending_dir / "manifest.json").stat().st_mtime_ns
+    assert mtime_before == mtime_after
+    # Pending dir must still exist (we did not move it).
+    assert pending_dir.exists()
+
+def test_recover_stale_uploading_handles_missing_started_at(tmp_path: Path) -> None:
+    """Legacy uploading entries with no uploading_started_at must still age out.
+
+    Regression for the deadlock where a missing timestamp would pin the slot
+    forever, blocking series_order downstream entries on the same channel.
+    """
+    import os, time
+    from sever.upload_queue.worker import UploadQueueWorker, STALE_UPLOADING_TIMEOUT_SECONDS
+
+    redis = _FakeRedis()
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
+
+    uploading_dir = tmp_path / "uq" / "channel-x" / "uploading" / "job-old_final"
+    uploading_dir.mkdir(parents=True)
+    manifest = {
+        "job_id": "job-old",
+        "platform": "tiktok",
+        "channel_id": "channel-x",
+        # uploading_started_at intentionally missing
+    }
+    manifest_path = uploading_dir / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    # Backdate the manifest mtime past the stale threshold.
+    old_ts = time.time() - STALE_UPLOADING_TIMEOUT_SECONDS - 60
+    os.utime(manifest_path, (old_ts, old_ts))
+
+    asyncio.run(worker.process_once())
+
+    # Entry should have been moved back to pending.
+    assert not uploading_dir.exists()
+    pending_dir = tmp_path / "uq" / "channel-x" / "pending" / "job-old_final"
+    assert pending_dir.exists()
+    written = json.loads((pending_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert "uploading_started_at" not in written
+    assert "stale uploading recovered" in (written.get("last_error") or "")
+
+def test_recover_stale_uploading_skips_recent_legacy_entry(tmp_path: Path) -> None:
+    """A legacy entry younger than the stale timeout must stay in uploading."""
+    import os, time
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
+
+    uploading_dir = tmp_path / "uq" / "channel-y" / "uploading" / "job-recent_final"
+    uploading_dir.mkdir(parents=True)
+    manifest = {
+        "job_id": "job-recent",
+        "platform": "tiktok",
+        "channel_id": "channel-y",
+    }
+    manifest_path = uploading_dir / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    # mtime = now (well within the 2h window).
+    asyncio.run(worker.process_once())
+    assert uploading_dir.exists()
+    pending_dir = tmp_path / "uq" / "channel-y" / "pending" / "job-recent_final"
+    assert not pending_dir.exists()
+
+def test_set_job_upload_state_skips_terminal_status_transition(tmp_path: Path) -> None:
+    """Worker must not crash when re-classifying an already-uploaded job.
+
+    Regression: re-picking up a duplicate manifest after an operator unstuck
+    move_conflict made the worker call set_job_status('uploaded', 'uploading')
+    which violates the transition matrix.
+    """
+    from sever.core.enums import JobStatus
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
+
+    # Pretend the job is already uploaded.
+    asyncio.run(redis.hset("job:job-x", mapping={"status": JobStatus.UPLOADED.value}))
+
+    manifest = {"job_id": "job-x", "channel_id": "ch", "platform": "tiktok"}
+
+    # Should not raise and should not crash on the transition matrix.
+    asyncio.run(worker._set_job_upload_state(manifest, "uploading"))
+    asyncio.run(worker._set_job_upload_state(manifest, "failed", {"error": "oops"}))
+
+    # Status remains UPLOADED.
+    status = asyncio.run(redis.hget("job:job-x", "status"))
+    assert (status.decode() if isinstance(status, bytes) else status) == JobStatus.UPLOADED.value
+
