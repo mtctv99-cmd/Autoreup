@@ -730,6 +730,32 @@ export const SettingsPage: React.FC = () => {
         <SkeletonPanel lines={6} />
       ) : null}
 
+      {!loading ? (
+        <div className="no-scrollbar flex w-full gap-2 overflow-x-auto rounded-2xl border border-border bg-surface-muted/70 p-1 shadow-sm">
+          {[
+            ['workers', 'Workers'],
+            ['tiers', 'Tiers'],
+            ['tts', 'TTS Voices'],
+            ['render_studio', 'Render Studio'],
+            ['browser_identities', 'Browser Identities'],
+            ['history', 'Settings History'],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActiveSection(key as SettingsSection)}
+              className={`shrink-0 rounded-xl px-4 py-2 text-[13px] font-semibold transition-all ${
+                activeSection === key
+                  ? 'bg-surface text-content shadow-sm ring-1 ring-border'
+                  : 'text-content-muted hover:bg-surface/70 hover:text-content'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {!loading && activeSection === 'workers' ? (
         <div className="space-y-6">
           <section className="space-y-4">
