@@ -9,6 +9,7 @@ node_modules/
 dist/
 
 # Runtime/local state
+.vscode/
 .claude/settings.local.json
 .claude/
 .commandcode/
@@ -17,6 +18,7 @@ dist/
 .playwright-mcp/
 .superpowers/
 scratch/
+data/
 data/browser_profiles/
 data/config/runtime_settings_activation*.json
 data/config/config_active.json
@@ -40,9 +42,14 @@ venv/
 # Output / generated
 output/
 output.backup-*/
+output_smoke_gap_manifest*/
 backups/
 dump.rdb
 logs/
+tts/
+
+# Ad-hoc shell/stdout scratch files
+-
 
 # AI agent metadata
 *.rvf
