@@ -111,6 +111,13 @@ _WORKER_RESPONSIBILITY_MATRIX: dict[str, dict[str, str]] = {
         "config_resolution": "voice/profile fields are loaded as job/segment input only",
         "supervisory_recovery": "forbidden",
     },
+    "watermark_worker.py": {
+        "business_logic": "video preconditions, watermark region detection, blur region persistence, audio_chunk handoff",
+        "storage_query_glue": "job reader helper plus BlackboardClient job writes",
+        "adapter_bridge": "watermark_vision_service owns detection mechanics",
+        "config_resolution": "detector implementation owns model/device lookup",
+        "supervisory_recovery": "forbidden",
+    },
     "watcher_worker.py": {
         "business_logic": "watcher queue/periodic command handling, source scanning, drip feed, and job creation trigger",
         "storage_query_glue": "BlackboardClient job creation/enqueue plus WatcherStateClient source queue writes",

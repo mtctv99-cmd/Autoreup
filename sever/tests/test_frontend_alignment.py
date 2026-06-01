@@ -318,6 +318,8 @@ def test_upload_queue_reads_manifest_folders(tmp_path: Path) -> None:
             "video_path": str(video_path),
             "queue_status": "pending",
             "queue_dir": str(video_path.parent),
+            "uploaded_video_url": "",
+            "channel_url": "https://studio.youtube.com/channel/UC/videos/upload",
         }
     ]
     assert stats == {"totals": {"pending": 1, "uploading": 0, "done": 0, "failed": 0, "cancelled": 0}}

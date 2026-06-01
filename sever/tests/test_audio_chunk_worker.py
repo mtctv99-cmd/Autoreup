@@ -32,7 +32,7 @@ def _worker(redis: _FakeRedis) -> AudioChunkWorker:
     worker = AudioChunkWorker.__new__(AudioChunkWorker)
     worker._blackboard = BlackboardClient(redis)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
-    worker._inflight = type("Inflight", (), {"claim": AsyncMock(return_value=True), "release": AsyncMock()})()
+    worker._inflight = type("Inflight", (), {"claim": AsyncMock(return_value=True), "release": AsyncMock(), "renew": AsyncMock(return_value=True)})()
     worker._heartbeat = AsyncMock()
     worker.queue_name = "queue:stt"
     worker._metrics = type(

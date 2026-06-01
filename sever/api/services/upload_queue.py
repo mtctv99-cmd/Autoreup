@@ -27,11 +27,48 @@ def _read_manifest(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _uploaded_video_url(manifest: dict[str, Any]) -> str:
+    result = manifest.get("upload_result")
+    if isinstance(result, str):
+        try:
+            result = json.loads(result)
+        except json.JSONDecodeError:
+            result = {}
+    if not isinstance(result, dict):
+        return ""
+    url = str(result.get("url") or "").strip()
+    if not url:
+        return ""
+    platform = str(manifest.get("platform") or "").lower()
+    if platform == "facebook" and "reels_composer" in url:
+        return ""
+    return url
+
+
+def _channel_url(manifest: dict[str, Any]) -> str:
+    platform = str(manifest.get("platform") or "").lower()
+    if platform == "facebook":
+        return str(manifest.get("page_url") or "").strip()
+    if platform == "tiktok":
+        return "https://www.tiktok.com/tiktokstudio/content"
+    if platform == "youtube":
+        return "https://studio.youtube.com/channel/UC/videos/upload"
+    return ""
+
+
 def read_upload_queue_entries(base_dir: str | Path = "data/upload_queue") -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for status, job_dir in _manifest_dirs(Path(base_dir)):
         manifest = _read_manifest(job_dir / "manifest.json")
-        entries.append({**manifest, "queue_status": status, "queue_dir": str(job_dir)})
+        entries.append(
+            {
+                **manifest,
+                "queue_status": status,
+                "queue_dir": str(job_dir),
+                "uploaded_video_url": _uploaded_video_url(manifest),
+                "channel_url": str(manifest.get("channel_url") or _channel_url(manifest)),
+            }
+        )
     return entries
 
 

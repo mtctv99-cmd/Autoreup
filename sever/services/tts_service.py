@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,9 +24,11 @@ from sever.config.static import (
     get_f5_tts_root,
     get_f5_tts_voice,
     get_omnivoice_device,
+    get_omnivoice_guidance_scale,
     get_omnivoice_model,
+    get_omnivoice_num_step,
     get_omnivoice_root,
-    get_omnivoice_timeout_seconds,
+    get_omnivoice_speed,
     get_project_root,
     resolve_ffmpeg_path,
 )
@@ -528,7 +531,7 @@ class TTSService:
         self._edge = EdgeTTSEngine()
         self._gtts = GTTSEngine()
         self._f5 = F5TTSEngine(redis=redis)
-        self._omnivoice = OmniVoiceTTSEngine()
+        self._omnivoice = OmniVoiceTTSEngine(redis=redis)
 
     async def generate(self, text: str, voice_id: str, engine: str, output_path: str) -> bool:
         logger.info("tts_service: generating speech using engine [%s], voice [%s]", engine, voice_id)
@@ -549,9 +552,27 @@ class TTSService:
 
 
 class OmniVoiceTTSEngine:
-    """OmniVoice Studio subprocess adapter for zero-shot voice cloning."""
+    """OmniVoice Studio zero-shot voice cloning engine (persistent mode)."""
+
+    LOCK_KEY = "tts:omnivoice:gpu_lock"
+    LOCK_TTL_SECONDS = 900
+
+    def __init__(self, *, redis: Any | None = None) -> None:
+        self._redis = redis
+        self._local_lock = asyncio.Lock()
+        self._model: Any | None = None
+        self._model_key: tuple[str, str, str] | None = None
 
     async def generate(self, text: str, voice_id: str, output_path: str, language: str | None = None) -> bool:
+        async with self._local_lock:
+            token = await self._acquire_redis_lock()
+            try:
+                return await self._generate_locked(text, voice_id, output_path, language=language)
+            finally:
+                if token is not None:
+                    await self._release_redis_lock(token)
+
+    async def _generate_locked(self, text: str, voice_id: str, output_path: str, language: str | None = None) -> bool:
         root = Path(get_omnivoice_root()).resolve()
         ref_dir = root / "voice_refs" / voice_id
         ref_audio = ref_dir / "ref.wav"
@@ -563,60 +584,110 @@ class OmniVoiceTTSEngine:
         if not ref_text.exists():
             raise RuntimeError(f"OmniVoice reference text missing: {ref_text}")
 
+        try:
+            return await asyncio.to_thread(
+                self._generate_sync,
+                text,
+                output_path,
+                language,
+                ref_audio,
+                ref_text,
+            )
+        except ModuleNotFoundError as exc:
+            if exc.name in {"omnivoice", "torchaudio", "torch", "soundfile"}:
+                raise RuntimeError(
+                    f"OmniVoice dependency missing: {exc.name}. Install OmniVoice runtime dependencies in backend environment."
+                ) from exc
+            raise
+
+    def _generate_sync(
+        self,
+        text: str,
+        output_path: str,
+        language: str | None,
+        ref_audio: Path,
+        ref_text: Path,
+    ) -> bool:
+        import soundfile as sf
+        import torch
+        from omnivoice.models.omnivoice import OmniVoice
+
+        start = time.perf_counter()
+        model = self._get_model(OmniVoice, torch)
+        load_done = time.perf_counter()
+        audios = model.generate(
+            text=text,
+            language=language,
+            ref_audio=str(ref_audio),
+            ref_text=ref_text.read_text(encoding="utf-8").strip(),
+            num_step=get_omnivoice_num_step(),
+            guidance_scale=get_omnivoice_guidance_scale(),
+            speed=get_omnivoice_speed(),
+            denoise=True,
+            postprocess_output=True,
+        )
+        infer_done = time.perf_counter()
+        audio = audios[0].detach().cpu()
+        if audio.ndim == 2:
+            audio = audio.squeeze(0)
+
         tmp_wav = Path(output_path).with_suffix(".omnivoice.wav")
         tmp_wav.parent.mkdir(parents=True, exist_ok=True)
-        command = [
-            sys.executable,
-            "-m",
-            "sever.tools.omnivoice_infer",
-            "--model",
-            get_omnivoice_model(),
-            "--text",
-            text,
-            "--ref_audio",
-            str(ref_audio),
-            "--ref_text",
-            ref_text.read_text(encoding="utf-8").strip(),
-            "--output",
-            str(tmp_wav),
-        ]
-        device = get_omnivoice_device().strip().lower()
-        if device and device != "auto":
-            command.extend(["--device", device])
-        if language and language.strip():
-            command.extend(["--language", language.strip().lower()])
-
-        env = dict(os.environ)
-        python_paths = [str(root), str(get_project_root())]
-        if env.get("PYTHONPATH"):
-            python_paths.append(env["PYTHONPATH"])
-        env["PYTHONPATH"] = os.pathsep.join(python_paths)
-        ffmpeg_dir = str(Path(resolve_ffmpeg_path()).resolve().parent)
-        env["PATH"] = f"{ffmpeg_dir}:{env.get('PATH', '')}" if env.get("PATH") else ffmpeg_dir
-        proc = await asyncio.create_subprocess_exec(
-            *command,
-            cwd=str(root),
-            env=env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
         try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=get_omnivoice_timeout_seconds())
-        except asyncio.TimeoutError as exc:
-            proc.kill()
-            await proc.communicate()
-            raise RuntimeError("OmniVoice generation timed out") from exc
-
-        if proc.returncode != 0:
-            message = stderr.decode("utf-8", errors="replace") or stdout.decode("utf-8", errors="replace")
-            raise RuntimeError(f"OmniVoice generation failed: {message.strip()}")
-        if not tmp_wav.exists():
-            raise RuntimeError("OmniVoice generation finished without output audio")
-        try:
+            sf.write(str(tmp_wav), audio.numpy(), int(model.sampling_rate))
             F5TTSEngine._convert_wav_to_output(tmp_wav, Path(output_path))
+            convert_done = time.perf_counter()
+            logger.info(
+                "omnivoice: generated %s in %.2fs (load/cache %.2fs, infer %.2fs, convert %.2fs)",
+                output_path,
+                convert_done - start,
+                load_done - start,
+                infer_done - load_done,
+                convert_done - infer_done,
+            )
             return Path(output_path).exists()
         finally:
             tmp_wav.unlink(missing_ok=True)
+
+    def _get_model(self, omnivoice_class: Any, torch_module: Any) -> Any:
+        device = self._resolve_device(torch_module)
+        model_name = get_omnivoice_model()
+        model_key = (model_name, device, "float16")
+        if self._model is not None and self._model_key == model_key:
+            return self._model
+        logger.info("omnivoice: loading model %s on %s", model_name, device)
+        self._model = omnivoice_class.from_pretrained(model_name, device_map=device, dtype=torch_module.float16)
+        self._model_key = model_key
+        return self._model
+
+    def _resolve_device(self, torch_module: Any) -> str:
+        device = get_omnivoice_device().strip().lower()
+        if device and device != "auto":
+            return device
+        if torch_module.cuda.is_available():
+            return "cuda"
+        if torch_module.backends.mps.is_available():
+            return "mps"
+        return "cpu"
+
+    async def _acquire_redis_lock(self) -> str | None:
+        if self._redis is None:
+            return None
+        token = uuid.uuid4().hex
+        while True:
+            acquired = await self._redis.set(self.LOCK_KEY, token, nx=True, ex=self.LOCK_TTL_SECONDS)
+            if acquired:
+                return token
+            await asyncio.sleep(1)
+
+    async def _release_redis_lock(self, token: str) -> None:
+        if self._redis is None:
+            return
+        current = await self._redis.get(self.LOCK_KEY)
+        if isinstance(current, bytes):
+            current = current.decode()
+        if current == token:
+            await self._redis.delete(self.LOCK_KEY)
 
 # Singleton
 _TTS_SERVICE: Optional[TTSService] = None

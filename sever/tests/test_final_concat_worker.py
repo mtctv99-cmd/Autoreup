@@ -15,7 +15,7 @@ def _worker(redis: _FakeRedis) -> FinalConcatWorker:
     worker = FinalConcatWorker.__new__(FinalConcatWorker)
     worker._blackboard = BlackboardClient(redis)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
-    worker._inflight = type("Inflight", (), {"claim": AsyncMock(return_value=True), "release": AsyncMock()})()
+    worker._inflight = type("Inflight", (), {"claim": AsyncMock(return_value=True), "release": AsyncMock(), "renew": AsyncMock(return_value=True)})()
     worker._metrics = type("Metrics", (), {"record_stage_duration": AsyncMock(), "record_stage_error": AsyncMock()})()
     worker._heartbeat = AsyncMock()
     worker._event_emitter = None

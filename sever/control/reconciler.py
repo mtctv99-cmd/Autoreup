@@ -6,7 +6,11 @@ from typing import TYPE_CHECKING, Optional
 
 import redis.asyncio as aioredis
 
-from sever.control.registry import WORKER_TYPE_NAMES, get_worker_type_definition
+from sever.control.registry import (
+    WORKER_TYPE_NAMES,
+    enforce_singleton_scale,
+    get_worker_type_definition,
+)
 from sever.core.keys import worker_control_key
 
 _ALLOWED_DESIRED_STATES = frozenset({"running", "stopped"})
@@ -139,6 +143,7 @@ class WorkerControlReconciler:
             raise ValueError(f"Unknown worker type: {worker_name}")
         desired_state = parse_desired_state(desired_state, worker_name=worker_name)
         desired_scale = parse_desired_scale(desired_scale, worker_name=worker_name)
+        enforce_singleton_scale(worker_name, desired_scale)
         updated_at = datetime.now(tz=timezone.utc).isoformat()
         await write_worker_control_fields(
             self._redis,
@@ -166,7 +171,13 @@ class WorkerControlReconciler:
                     desired_state="running" if desired_scale > 0 else "stopped",
                     desired_scale=desired_scale,
                 )
-            desired_map[worker_name] = 0 if state.desired_state == "stopped" else state.desired_scale
+            target_scale = 0 if state.desired_state == "stopped" else state.desired_scale
+            # Defense-in-depth: clamp legacy/manually-edited control hashes that
+            # carry a desired_scale > 1 for a singleton worker.
+            defn = get_worker_type_definition(worker_name)
+            if defn is not None and defn.singleton and target_scale > 1:
+                target_scale = 1
+            desired_map[worker_name] = target_scale
         return desired_map
 
     async def reconcile_all_control_state(self) -> list[dict[str, int | str]]:

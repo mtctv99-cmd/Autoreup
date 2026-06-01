@@ -70,6 +70,10 @@ class RecoverySnapshot:
     job_retry_count: int = 0
     blocked_by_terminal_dependency: bool = False
     terminal_dependency: str | None = None
+    waiting_for_dependency: bool = False
+    waiting_for_reason: str | None = None
+    waiting_for_job_id: str | None = None
+    dependency_target_status: str | None = None
     artifacts: tuple[ArtifactSignal, ...] = ()
     warnings: tuple[str, ...] = field(default_factory=tuple)
 
@@ -103,6 +107,10 @@ class RecoverySnapshot:
             job_retry_count=self.job_retry_count,
             blocked_by_terminal_dependency=self.blocked_by_terminal_dependency,
             terminal_dependency=self.terminal_dependency,
+            waiting_for_dependency=self.waiting_for_dependency,
+            waiting_for_reason=self.waiting_for_reason,
+            waiting_for_job_id=self.waiting_for_job_id,
+            dependency_target_status=self.dependency_target_status,
         )
 
 
@@ -158,6 +166,18 @@ class RecoverySnapshotBuilder:
         job_is_authoritative = await self._blackboard.job_is_authoritative(candidate.job_id)
         terminal_dependency = await self._terminal_dependency(candidate.job_id, candidate.stage, readiness)
 
+        # Series-order / dependency wait observation. Publish writes these
+        # fields when an earlier episode is not yet ready for upload; recovery
+        # promotes the job back into the queue once the dependency resolves.
+        waiting_for_dependency = job_fields.get("waiting_for_dependency") == "true"
+        waiting_for_reason = job_fields.get("waiting_for_reason") if waiting_for_dependency else None
+        waiting_for_job_id = job_fields.get("waiting_for_job_id") if waiting_for_dependency else None
+        dependency_target_status: str | None = None
+        if waiting_for_dependency and waiting_for_job_id:
+            target_fields = await self._blackboard.get_job_fields(waiting_for_job_id)
+            if target_fields:
+                dependency_target_status = target_fields.get("status") or None
+
         return RecoverySnapshot(
             job_id=candidate.job_id,
             item_id=candidate.item_id,
@@ -186,6 +206,10 @@ class RecoverySnapshotBuilder:
             job_retry_count=_parse_int(job_fields.get("retry_count")),
             blocked_by_terminal_dependency=terminal_dependency is not None,
             terminal_dependency=terminal_dependency,
+            waiting_for_dependency=waiting_for_dependency,
+            waiting_for_reason=waiting_for_reason,
+            waiting_for_job_id=waiting_for_job_id,
+            dependency_target_status=dependency_target_status,
             artifacts=self._inspect_artifacts(scope, job_fields, chunk_fields, segment_fields),
             warnings=self._warnings(
                 job_status=job_status,

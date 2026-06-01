@@ -92,6 +92,9 @@ class _DummyStageWorker(StageWorkerBase):
         self._blackboard.get_chunk_fields = AsyncMock(return_value={})
         self._blackboard.get_segment_fields = AsyncMock(return_value={})
         self._blackboard.clear_chunk_fields = AsyncMock()
+        # CAS-based mark_running uses this; default to True so happy paths
+        # transition cleanly. Tests asserting stale behaviour override.
+        self._blackboard.cas_stage_state_for_item = AsyncMock(return_value=True)
         self._queue_consumer = MagicMock()
         self._queue_consumer.enqueue = AsyncMock()
         self._heartbeat = AsyncMock()
@@ -107,6 +110,7 @@ class _DummyStageWorker(StageWorkerBase):
 
         self._inflight.claim = AsyncMock(return_value=True)
         self._inflight.release = AsyncMock()
+        self._inflight.renew = AsyncMock()
         self._metrics.record_stage_duration = AsyncMock()
         self._metrics.record_stage_error = AsyncMock()
 
@@ -312,9 +316,9 @@ def test_metadata_worker_execute_stage_delegates_to_adapter() -> None:
         job_id="job-1",
         original_title="Original",
         translated_title="Translated",
-        output_dir="/tmp/Translated",
+        output_dir="/tmp/job-1_Translated",
         duration=125,
-        thumbnail_path="/tmp/Translated/cover.jpg",
+        thumbnail_path="/tmp/job-1_Translated/cover.jpg",
         raw_metadata={"id": "abc", "description": "desc"},
         cookie_path=None,
         profile_id=None,
@@ -322,6 +326,10 @@ def test_metadata_worker_execute_stage_delegates_to_adapter() -> None:
 
 
 def test_metadata_worker_persists_done_via_blackboard_job_fields() -> None:
+    """``persist_done`` writes durable metadata fields but MUST NOT touch
+    ``metadata_state`` — the transition RUNNING → DONE is owned by
+    StageWorkerBase and must go through the transition matrix.
+    """
     redis = _FakeRedis()
     worker = _worker_without_init(MetadataWorker, redis)
 
@@ -344,10 +352,16 @@ def test_metadata_worker_persists_done_via_blackboard_job_fields() -> None:
 
     stored = asyncio.run(redis.hgetall(job_key("job-1")))
     assert stored[b"title"] == b"Original"
-    assert stored[b"metadata_state"] == b"done"
+    assert stored[b"translated_title"] == b"Translated"
+    assert stored[b"output_dir"] == b"/tmp/out"
+    # Stage state must remain owned by the matrix transition path.
+    assert b"metadata_state" not in stored
 
 
 def test_download_worker_persist_done_via_blackboard_job_fields() -> None:
+    """Same invariant for download: ``persist_done`` writes the artifact path
+    only; transition matrix owns ``download_state``.
+    """
     redis = _FakeRedis()
     worker = _worker_without_init(DownloadWorker, redis)
 
@@ -356,7 +370,8 @@ def test_download_worker_persist_done_via_blackboard_job_fields() -> None:
 
     stored = asyncio.run(redis.hgetall(job_key("job-1")))
     assert stored[b"video_path"] == b"/tmp/video.mp4"
-    assert stored[b"download_state"] == b"done"
+    assert stored[b"duration"] == b"125"
+    assert b"download_state" not in stored
 
 
 class _FakeDownloadFFmpeg:
@@ -845,6 +860,9 @@ def test_stage_worker_base_marks_running_and_done_during_process() -> None:
 
 
 def test_stage_worker_base_writes_chunk_scope_stage_state() -> None:
+    """``_mark_stage_running`` now goes through CAS; ``_mark_stage_done`` still
+    uses the scope-routed setter. Together they must hit chunk scope.
+    """
     worker = _RuntimeStageWorker()
 
     item = {"job_id": "job-1", "chunk_index": 0, "item_id": "job-1:chunk:0"}
@@ -853,10 +871,11 @@ def test_stage_worker_base_writes_chunk_scope_stage_state() -> None:
     asyncio.run(worker._mark_stage_running(item))
     asyncio.run(worker._mark_stage_done(item))
 
-    assert worker._blackboard.set_chunk_stage_state.await_count == 2
-    worker._blackboard.set_chunk_stage_state.assert_any_await(
-        "job-1", 0, "stt", StageState.PENDING, StageState.RUNNING
+    # _mark_stage_running uses CAS via the item-scope helper.
+    worker._blackboard.cas_stage_state_for_item.assert_any_await(
+        item, "stt", StageState.PENDING, StageState.RUNNING
     )
+    # _mark_stage_done writes through the scope-routed setter.
     worker._blackboard.set_chunk_stage_state.assert_any_await(
         "job-1", 0, "stt", StageState.RUNNING, StageState.DONE
     )

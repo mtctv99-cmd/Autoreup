@@ -77,7 +77,7 @@ _STAGE_INFLIGHT_TTL_OVERRIDES = {"download": 300}
 # should have already intervened by this point, but this prevents runaway
 # infinite retry loops (e.g. merge worker requeuing faster than recovery
 # can scan).
-_MAX_CONTROLLED_RETRY: int = 50
+_MAX_CONTROLLED_RETRY: int = 5
 
 
 class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
@@ -496,15 +496,43 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 pass
 
     async def _renew_inflight_until_done(self, item_id: str) -> None:
+        """Periodically extend the inflight TTL while the worker holds the item.
+
+        Exits silently the first time the inflight key is gone (e.g. handler
+        released it during a controlled defer): there is nothing to renew, and
+        retrying every cycle only spams ``inflight renew failed (key expired?)``
+        warnings until the outer ``finally`` cancels the task.
+        """
         while True:
             await asyncio.sleep(max(1, self._inflight_ttl // 3))
-            await self._inflight.renew(self.stage, item_id, self._inflight_ttl)
+            renewed = await self._inflight.renew(self.stage, item_id, self._inflight_ttl)
+            if not renewed:
+                return
 
     async def _job_is_terminal(self, job_id: str) -> bool:
         fields = await self._blackboard.get_job_fields(job_id)
         return fields.get("status") in TERMINAL_JOB_STATUSES
 
     async def _mark_stage_running(self, item: dict) -> bool:
+        """Atomically transition this stage to RUNNING using CAS.
+
+        Two workers can race the same queue item if BLPOP and inflight claim
+        leak — without CAS, both could observe ``pending`` and both transition
+        to ``running``. We use Lua-backed CAS so only one HSET wins; the loser
+        sees ``False`` and treats the item as stale.
+        """
+        # Try the two legitimate starting states in order. CAS guarantees that
+        # only one transition succeeds even when racing another worker or the
+        # recovery worker. ``RETRY_SCHEDULED`` is checked second so a fresh
+        # ``PENDING`` item never accidentally consumes a retry slot.
+        for expected in (StageState.PENDING, StageState.RETRY_SCHEDULED):
+            applied = await self._blackboard.cas_stage_state_for_item(
+                item, self.stage, expected, StageState.RUNNING,
+            )
+            if applied:
+                return True
+
+        # Neither CAS matched — read once for diagnostics and skip.
         job_id = item["job_id"]
         chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
         segment_index = int(item["segment_index"]) if item.get("segment_index") is not None else (
@@ -518,51 +546,13 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             chunk_index=chunk_index,
             segment_index=segment_index,
         )
-        if current not in {StageState.PENDING, StageState.RETRY_SCHEDULED}:
-            logger.info(
-                "skipping stale queue item: stage=%s item_id=%s current_state=%s",
-                self.stage,
-                item.get("item_id", "unknown"),
-                current.value if isinstance(current, StageState) else current,
-            )
-            return False
-
-        if item.get("no_transcript_index") is not None and chunk_index is not None:
-            await self._blackboard.set_stage_state(
-                job_id,
-                self.stage,
-                current,
-                StageState.RUNNING,
-                chunk_index=chunk_index,
-                segment_index=segment_index,
-            )
-            return True
-        if segment_index is not None and chunk_index is not None:
-            await self._blackboard.set_segment_stage_state(
-                job_id,
-                chunk_index,
-                segment_index,
-                self.stage,
-                current,
-                StageState.RUNNING,
-            )
-            return True
-        if chunk_index is not None:
-            await self._blackboard.set_chunk_stage_state(
-                job_id,
-                chunk_index,
-                self.stage,
-                current,
-                StageState.RUNNING,
-            )
-            return True
-        await self._blackboard.set_job_stage_state(
-            job_id,
+        logger.info(
+            "skipping stale queue item: stage=%s item_id=%s current_state=%s",
             self.stage,
-            current,
-            StageState.RUNNING,
+            item.get("item_id", "unknown"),
+            current.value if isinstance(current, StageState) else current,
         )
-        return True
+        return False
 
     async def _clear_error_fields(self, item: dict) -> None:
         job_id = item["job_id"]

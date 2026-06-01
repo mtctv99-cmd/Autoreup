@@ -23,6 +23,7 @@ STAGES: list[str] = [
     "job_init",
     "metadata",
     "download",
+    "watermark",
     "audio_chunk",
     "stt",
     "translate",
@@ -55,7 +56,6 @@ def build_create_job_fields(
     target_channels: list[str] | None = None,
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
-    remove_vocals: bool | None = None,
 ) -> dict[str, str]:
     fields: dict[str, str] = {
         "status": JobStatus.PENDING.value,
@@ -77,8 +77,6 @@ def build_create_job_fields(
         fields["upload_immediately"] = str(upload_immediately).lower()
     if series_title_reuse is not None:
         fields["series_title_reuse"] = str(series_title_reuse).lower()
-    if remove_vocals is not None:
-        fields["remove_vocals"] = str(remove_vocals).lower()
     for stage in STAGES:
         fields[f"{stage}_state"] = StageState.PENDING.value
     return fields
@@ -353,7 +351,6 @@ async def create_job_payload(
     target_channels: list[str] | None = None,
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
-    remove_vocals: bool | None = None,
 ) -> dict[str, object]:
     """Create a new job record on the Blackboard."""
     job_id = str(uuid4())
@@ -372,7 +369,6 @@ async def create_job_payload(
             target_channels=target_channels,
             upload_immediately=upload_immediately,
             series_title_reuse=series_title_reuse,
-            remove_vocals=remove_vocals,
         ),
     )
     await blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
@@ -384,13 +380,11 @@ async def create_legacy_job_payload(
     *,
     source_url: str,
     title: str | None,
-    remove_vocals: bool | None = None,
 ) -> dict[str, object]:
     return await create_job_payload(
         redis,
         source_url=source_url,
         title=title,
-        remove_vocals=remove_vocals,
     )
 
 

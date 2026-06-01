@@ -1604,3 +1604,151 @@ def test_set_job_upload_state_skips_terminal_status_transition(tmp_path: Path) -
     status = asyncio.run(redis.hget("job:job-x", "status"))
     assert (status.decode() if isinstance(status, bytes) else status) == JobStatus.UPLOADED.value
 
+
+
+def test_youtube_upload_file_waits_before_sending_to_avoid_trust_tiers_wizard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The file must be sent only after the dialog settles.
+
+    Regression: attaching the video immediately after the uploads dialog
+    opened raced YouTube's initialisation and triggered the
+    "Bạn đã có quyền sử dụng tính năng này rồi / Hãy thử làm mới trang"
+    trust-tiers wizard, which silently dropped the upload. We now sleep
+    ``YOUTUBE_UPLOAD_DIALOG_SETTLE_SECONDS`` before sending.
+    """
+    import sever.upload_queue.youtube_uploader as yt
+
+    class FakeInput:
+        def __init__(self) -> None:
+            self.value: str | None = None
+
+        def attr(self, _name: str) -> str:
+            return ""
+
+        def input(self, value: str) -> None:
+            self.value = value
+
+    uploader = yt.YouTubeManifestUploader(str(tmp_path / "profile"))
+    fake_input = FakeInput()
+    events: list[str] = []
+
+    monkeypatch.setattr(uploader, "_video_file_input", lambda: fake_input)
+    monkeypatch.setattr(uploader, "_wait_for_editor_or_wizard", lambda timeout: True)
+    monkeypatch.setattr(yt.time, "sleep", lambda seconds: events.append(f"sleep:{seconds}"))
+
+    assert uploader._upload_file("/tmp/video.mp4") is True
+    assert fake_input.value == "/tmp/video.mp4"
+    # The settle sleep must have happened before the file was sent.
+    assert f"sleep:{yt.YOUTUBE_UPLOAD_DIALOG_SETTLE_SECONDS}" in events
+
+
+def test_youtube_upload_file_recovers_by_reopening_dialog_after_wizard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """If the wizard appears, reopen a clean dialog and retry the upload."""
+    import sever.upload_queue.youtube_uploader as yt
+
+    class FakeInput:
+        def attr(self, _name: str) -> str:
+            return ""
+
+        def input(self, value: str) -> None:  # noqa: D401 - test stub
+            return None
+
+    uploader = yt.YouTubeManifestUploader(str(tmp_path / "profile"))
+    # First attempt sees the wizard (False); second attempt succeeds (True).
+    results = iter([False, True])
+    reopened: list[bool] = []
+
+    monkeypatch.setattr(uploader, "_video_file_input", lambda: FakeInput())
+    monkeypatch.setattr(uploader, "_wait_for_editor_or_wizard", lambda timeout: next(results))
+    monkeypatch.setattr(uploader, "_reopen_upload_dialog", lambda: reopened.append(True) or True)
+    monkeypatch.setattr(yt.time, "sleep", lambda seconds: None)
+
+    assert uploader._upload_file("/tmp/video.mp4") is True
+    assert reopened == [True]
+
+
+def test_youtube_wait_for_editor_or_wizard_bails_when_wizard_present(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import sever.upload_queue.youtube_uploader as yt
+
+    uploader = yt.YouTubeManifestUploader(str(tmp_path / "profile"))
+    monkeypatch.setattr(uploader, "_find", lambda selectors, timeout=1: None)
+    monkeypatch.setattr(uploader, "_already_granted_wizard_present", lambda: True)
+    monkeypatch.setattr(yt.time, "sleep", lambda seconds: None)
+
+    assert uploader._wait_for_editor_or_wizard(timeout=5) is False
+
+
+@pytest.mark.asyncio
+async def test_recover_failed_entry_defers_retry_to_next_schedule_slot(tmp_path: Path) -> None:
+    """A scheduled upload that failed must wait for the next valid slot.
+
+    Regression: failed entries kept their (now past) ``scheduled_time`` so the
+    worker re-attempted every cycle and burned the whole retry budget within a
+    minute. The retry should instead move to the next allowed window.
+    """
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    failed_entry = _write_manifest(base)
+    failed_dir = base / "channel-1" / "failed" / failed_entry.name
+    failed_dir.parent.mkdir(parents=True)
+    failed_entry.rename(failed_dir)
+
+    manifest_path = failed_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["status"] = "failed"
+    manifest["video_path"] = str((failed_dir / "video.mp4").absolute())
+    manifest["upload_immediately"] = False
+    manifest["scheduled_time"] = "2026-05-31T10:00:00+07:00"  # already in the past
+    manifest["upload_window"] = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 2,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+    moved = worker._recover_failed_entry(failed_dir, manifest)
+
+    assert moved is True
+    pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
+    stored = json.loads(pending_manifest.read_text(encoding="utf-8"))
+    assert stored["upload_retry_count"] == "1"
+    # The new scheduled time must be in the future and align to a valid slot.
+    new_dt = datetime.fromisoformat(stored["scheduled_time"])
+    assert new_dt > datetime.now(tz=timezone.utc)
+    assert new_dt.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).strftime("%H:%M") in {"10:00", "18:00"}
+
+
+@pytest.mark.asyncio
+async def test_recover_failed_entry_keeps_immediate_retry_for_upload_immediately(tmp_path: Path) -> None:
+    """``upload_immediately`` jobs keep retrying right away (no slot deferral)."""
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    failed_entry = _write_manifest(base)
+    failed_dir = base / "channel-1" / "failed" / failed_entry.name
+    failed_dir.parent.mkdir(parents=True)
+    failed_entry.rename(failed_dir)
+
+    manifest_path = failed_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["status"] = "failed"
+    manifest["video_path"] = str((failed_dir / "video.mp4").absolute())
+    manifest["upload_immediately"] = True
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+    assert worker._recover_failed_entry(failed_dir, manifest) is True
+
+    pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
+    stored = json.loads(pending_manifest.read_text(encoding="utf-8"))
+    assert "scheduled_time" not in stored or not stored.get("scheduled_time")

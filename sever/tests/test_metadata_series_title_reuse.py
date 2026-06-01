@@ -72,3 +72,52 @@ def test_metadata_worker_caches_first_series_title_when_enabled() -> None:
 
     assert output.translated_title == "Bản dịch mới không nên dùng"
     assert cached[b"translated_title"] == "Bản dịch mới không nên dùng".encode()
+
+
+def test_move_output_dir_keeps_job_id_prefix_to_prevent_collisions(tmp_path) -> None:
+    """Two jobs with the same translated title must not share an output dir.
+
+    Regression: multi-part videos often resolve to the same (truncated) title.
+    Renaming the output dir to a title-only folder made several jobs share one
+    directory and overwrite each other's chunks/audio/subtitles. The renamed
+    directory must keep the unique job_id prefix.
+    """
+    from sever.workers.metadata_worker import MetadataWorker
+
+    worker = MetadataWorker.__new__(MetadataWorker)
+
+    title = "Thần Hào Quy Lai- Bị sỉ nhục tại yến hội"
+
+    src_a = tmp_path / "jobA_old"
+    src_a.mkdir()
+    out_a = worker._move_output_dir_to_title(str(src_a), title, "jobA")
+
+    src_b = tmp_path / "jobB_old"
+    src_b.mkdir()
+    out_b = worker._move_output_dir_to_title(str(src_b), title, "jobB")
+
+    # Distinct directories, each carrying its own job_id.
+    assert out_a != out_b
+    from pathlib import Path
+    assert Path(out_a).name.startswith("jobA_")
+    assert Path(out_b).name.startswith("jobB_")
+    # Both directories actually exist on disk (renamed, not collided).
+    assert Path(out_a).is_dir()
+    assert Path(out_b).is_dir()
+
+
+def test_move_output_dir_is_idempotent_when_prefix_already_present(tmp_path) -> None:
+    """Re-running rename on an already-prefixed dir must be a no-op."""
+    from pathlib import Path
+    from sever.workers.metadata_worker import MetadataWorker, _safe_output_title
+
+    worker = MetadataWorker.__new__(MetadataWorker)
+    title = "Tập 1 xin chào"
+    safe = _safe_output_title(title, fallback="x")
+
+    src = tmp_path / f"job1_{safe}"
+    src.mkdir()
+    out = worker._move_output_dir_to_title(str(src), title, "job1")
+
+    assert Path(out) == src
+    assert Path(out).is_dir()

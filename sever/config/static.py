@@ -17,7 +17,7 @@ _DEFAULT_REDIS_PORT = 6379
 _DEFAULT_REDIS_DB = 0
 _DEFAULT_RENDER_TIMEOUT = 600
 _DEFAULT_MERGE_TIMEOUT = 1800
-_ALLOWED_STT_DEVICES = {"auto", "cpu", "cuda"}
+_ALLOWED_STT_DEVICES = {"cpu", "cuda"}
 _ALLOWED_LOG_LEVELS = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"}
 
 
@@ -72,6 +72,21 @@ def _get_positive_int_env(name: str, default: int) -> int:
         return default
     if value <= 0:
         logger.warning("non-positive %s=%r; falling back to %d", name, raw, default)
+        return default
+    return value
+
+
+def _get_positive_float_env(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        logger.warning("invalid %s=%r; falling back to %.3f", name, raw, default)
+        return default
+    if value <= 0:
+        logger.warning("non-positive %s=%r; falling back to %.3f", name, raw, default)
         return default
     return value
 
@@ -188,15 +203,9 @@ def get_browser_headless_mode() -> bool:
 
 
 def get_stt_device() -> str:
-    device = os.getenv("STT_DEVICE", "auto").strip().lower()
+    device = os.getenv("STT_DEVICE", "cpu").strip().lower()
     if device not in _ALLOWED_STT_DEVICES:
         raise ValueError(f"Invalid STT_DEVICE={device!r}; expected one of {sorted(_ALLOWED_STT_DEVICES)}")
-    if device == "auto":
-        try:
-            import torch  # type: ignore
-            return "cuda" if torch.cuda.is_available() else "cpu"
-        except ImportError:
-            return "cpu"
     return device
 
 
@@ -270,6 +279,18 @@ def get_omnivoice_device() -> str:
 
 def get_omnivoice_timeout_seconds() -> int:
     return _get_positive_int_env("SEVER_OMNIVOICE_TIMEOUT_SECONDS", 900)
+
+
+def get_omnivoice_num_step() -> int:
+    return _get_positive_int_env("SEVER_OMNIVOICE_NUM_STEP", 16)
+
+
+def get_omnivoice_guidance_scale() -> float:
+    return _get_positive_float_env("SEVER_OMNIVOICE_GUIDANCE_SCALE", 2.0)
+
+
+def get_omnivoice_speed() -> float:
+    return _get_positive_float_env("SEVER_OMNIVOICE_SPEED", 1.0)
 
 
 def get_sever_ffmpeg_path() -> str:

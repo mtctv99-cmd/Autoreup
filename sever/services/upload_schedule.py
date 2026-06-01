@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_UPLOAD_SCHEDULE: dict[str, Any] = {
     "mode": "weekly",
@@ -10,6 +12,8 @@ DEFAULT_UPLOAD_SCHEDULE: dict[str, Any] = {
     "max_per_day": 2,
     "timezone": "Asia/Ho_Chi_Minh",
 }
+
+_WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
 def default_upload_schedule() -> dict[str, Any]:
@@ -48,3 +52,67 @@ def apply_default_schedule(config: dict[str, Any] | None) -> dict[str, Any]:
     next_config["schedule"] = deepcopy(schedule)
     next_config["upload_window"] = deepcopy(schedule)
     return next_config
+
+
+def _schedule_timezone(schedule: dict[str, Any]) -> Any:
+    name = str(schedule.get("timezone") or DEFAULT_UPLOAD_SCHEDULE["timezone"])
+    try:
+        return ZoneInfo(name)
+    except ZoneInfoNotFoundError:
+        return timezone.utc
+
+
+def _slot_times(schedule: dict[str, Any]) -> list[time]:
+    parsed: list[time] = []
+    for raw in schedule.get("times") or []:
+        try:
+            hour, minute = str(raw).split(":", 1)
+            parsed.append(time(int(hour), int(minute)))
+        except (TypeError, ValueError):
+            continue
+    return sorted(parsed)
+
+
+def _allowed_weekdays(schedule: dict[str, Any]) -> set[int]:
+    """Return the set of allowed weekday indexes (Mon=0..Sun=6).
+
+    Daily mode and weekly mode with no/invalid days fall back to all 7 days.
+    """
+    if str(schedule.get("mode") or "").lower() != "weekly":
+        return set(range(7))
+    days = schedule.get("days")
+    if not isinstance(days, list) or not days:
+        return set(range(7))
+    allowed = {_WEEKDAY_NAMES.index(str(d)) for d in days if str(d) in _WEEKDAY_NAMES}
+    return allowed or set(range(7))
+
+
+def next_slot_after(
+    schedule: dict[str, Any] | None,
+    after: datetime,
+    *,
+    search_days: int = 21,
+) -> str | None:
+    """Return the next valid schedule slot strictly after ``after``.
+
+    Honors ``times``, weekly ``days`` and ``timezone``. Returns an ISO 8601
+    timestamp (in the schedule timezone) or ``None`` when the schedule has no
+    usable slot times. Used to push a failed upload to the next allowed window
+    instead of retrying immediately.
+    """
+    schedule = normalize_upload_schedule(schedule)
+    slot_times = _slot_times(schedule)
+    if not slot_times:
+        return None
+    tz = _schedule_timezone(schedule)
+    local_after = after.astimezone(tz) if after.tzinfo else after.replace(tzinfo=timezone.utc).astimezone(tz)
+    allowed_weekdays = _allowed_weekdays(schedule)
+    for day_offset in range(search_days):
+        day = local_after.date() + timedelta(days=day_offset)
+        if day.weekday() not in allowed_weekdays:
+            continue
+        for slot in slot_times:
+            candidate = datetime.combine(day, slot, tzinfo=tz)
+            if candidate > local_after:
+                return candidate.isoformat()
+    return None

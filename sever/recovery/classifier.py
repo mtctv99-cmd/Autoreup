@@ -35,6 +35,7 @@ class ClassifierDecisionType(str, Enum):
     DEFER_WAITING_PREREQUISITE = "defer_waiting_prerequisite"
     TERMINAL_FAILURE = "terminal_failure"
     CLEANUP_STALE_QUEUE_STATE = "cleanup_stale_queue_state"
+    PROMOTE_FROM_DEPENDENCY = "promote_from_dependency"
 
 
 @dataclass
@@ -86,6 +87,11 @@ class ClassifierInput:
     job_retry_count: int = 0
     blocked_by_terminal_dependency: bool = False
     terminal_dependency: Optional[str] = None
+    # ── Series order / dependency wait ─────────────────────────────────
+    waiting_for_dependency: bool = False
+    waiting_for_reason: Optional[str] = None
+    waiting_for_job_id: Optional[str] = None
+    dependency_target_status: Optional[str] = None
 
 
 @dataclass
@@ -113,6 +119,7 @@ class ClassifierDecision:
 
 RETRY_BUDGETS: dict[str, int] = {
     "download": 3,
+    "watermark": 3,
     "audio_chunk": 2,
     "stt": 3,
     "translate": 3,
@@ -144,6 +151,7 @@ PIPELINE_STAGES: list[str] = [
     "job_init",
     "metadata",
     "download",
+    "watermark",
     "audio_chunk",
     "stt",
     "translate",
@@ -204,6 +212,52 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
             ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
             input.stage,
             f"recovery_terminal=true for stage {input.stage} — removing stale queue item and skipping",
+        )
+
+    # ── Dependency wait (e.g. publish series order) ────────────────────
+    # The publish worker writes ``waiting_for_dependency=true`` when an
+    # earlier series episode has not finished uploading yet. Recovery is
+    # responsible for promoting the job back into ``queue:publish`` once the
+    # dependency is satisfied — workers must not sleep-and-requeue.
+    #
+    # This branch must run BEFORE the terminal-job branch because publish
+    # jobs in the defer state typically still carry ``job_status="completed"``
+    # (pipeline finished, only upload is pending). Without this ordering,
+    # terminal-job SKIP would short-circuit the promote signal forever.
+    #
+    # Scope guard: the waiting flag lives on the job hash (which all stages
+    # share), so we must restrict the branch to the writer's stage. Only the
+    # publish worker writes ``waiting_for_dependency`` today; other stages on
+    # the same job follow normal classification.
+    if input.waiting_for_dependency and input.stage == "publish":
+        target_status = (input.dependency_target_status or "").lower()
+        target_id = input.waiting_for_job_id or "<unknown>"
+        if target_status in {"uploaded", "ready_for_upload", "completed"}:
+            return ClassifierDecision(
+                ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY,
+                input.stage,
+                (
+                    f"dependency target {target_id} reached terminal-success "
+                    f"({target_status}) — promoting {input.stage}"
+                ),
+            )
+        if target_status in {"failed", "cancelled", "upload_failed"}:
+            return ClassifierDecision(
+                ClassifierDecisionType.TERMINAL_FAILURE,
+                input.stage,
+                (
+                    f"dependency target {target_id} reached terminal-failure "
+                    f"({target_status}) — cascading terminal dependency"
+                ),
+            )
+        # Target still running / pending / unknown — keep waiting silently.
+        return ClassifierDecision(
+            ClassifierDecisionType.SKIP,
+            input.stage,
+            (
+                f"waiting for dependency target {target_id} "
+                f"(status={target_status or 'unknown'}) — skipping"
+            ),
         )
 
     # ── Terminal job ──────────────────────────────────────────────────
@@ -375,7 +429,7 @@ def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
     """Classify a failed item whose prerequisites are ready."""
     budget = get_stage_retry_budget(input.stage)
 
-    if input.retry_count <= budget:
+    if input.retry_count < budget:
         return ClassifierDecision(
             ClassifierDecisionType.REQUEUE_SAME_STAGE,
             input.stage,
@@ -395,14 +449,17 @@ def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
         return ClassifierDecision(
             ClassifierDecisionType.ROLLBACK_TO_STAGE,
             rollback_target,
-            f"stage {input.stage} exhausted retry budget ({input.retry_count}>={budget}) — rolling back to {rollback_target}",
+            f"stage {input.stage} exhausted retry budget ({input.retry_count}>={budget}, strict) — rolling back to {rollback_target}",
             rollback_target=rollback_target,
         )
 
+    # At pipeline floor with no rollback target — keep retrying the same
+    # stage indefinitely. The only terminal escape from a floor stage is
+    # ``job_retry_count`` exceeding ``MAX_ESCALATION_COUNT`` (handled above).
     return ClassifierDecision(
-        ClassifierDecisionType.TERMINAL_FAILURE,
+        ClassifierDecisionType.REQUEUE_SAME_STAGE,
         input.stage,
-        f"stage {input.stage} exhausted retry budget ({input.retry_count}>={budget}) with no rollback target — terminal failure",
+        f"stage {input.stage} exhausted retry budget ({input.retry_count}>={budget}, strict) but at pipeline floor — requeueing same stage",
     )
 
 
@@ -411,9 +468,15 @@ def _upstream_target_for_missing_prerequisite(input: ClassifierInput) -> Optiona
     missing = set(input.readiness_missing)
     message = input.error_message or ""
 
+    if input.stage == "watermark":
+        if "video_path" in missing:
+            return "download"
+        if "output_dir" in missing:
+            return "metadata"
+
     if input.stage == "audio_chunk":
         if "audio_source" in missing:
-            return "download"
+            return "watermark"
         if "output_dir" in missing:
             return "metadata"
 

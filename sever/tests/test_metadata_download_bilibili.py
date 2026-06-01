@@ -76,15 +76,6 @@ class _FFmpeg:
         return True
 
 
-class _VocalRemoval:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, str]] = []
-
-    async def remove_vocals(self, input_path: str, output_path: str) -> bool:
-        self.calls.append((input_path, output_path))
-        Path(output_path).write_bytes(b"background")
-        return True
-
 
 def _metadata_worker(redis: _FakeRedis) -> MetadataWorker:
     worker = MetadataWorker.__new__(MetadataWorker)
@@ -100,7 +91,6 @@ def _download_worker(redis: _FakeRedis) -> DownloadWorker:
     worker._downloader = _DownloadAdapter()
     worker._bili_service = _BilibiliService()
     worker._ffmpeg = _FFmpeg()
-    worker._vocal_removal = _VocalRemoval()
     return worker
 
 
@@ -149,7 +139,7 @@ async def test_metadata_renames_output_dir_to_final_reused_series_title(tmp_path
     output = await worker.execute_stage(stage_input)
     await worker.persist_done(output)
 
-    expected_dir = tmp_path / "output" / "Series title"
+    expected_dir = tmp_path / "output" / "job-1_Series title"
     stored = await redis.hgetall(job_key("job-1"))
     assert output.translated_title == "Series title"
     assert output.output_dir == str(expected_dir)
@@ -265,7 +255,6 @@ async def test_download_applies_default_speed_after_fetch(tmp_path: Path) -> Non
         cookie_path=None,
         profile_id=None,
         estimated_duration=None,
-        remove_vocals=False,
     )
 
     output = await worker.execute_stage(stage_input)
@@ -276,29 +265,6 @@ async def test_download_applies_default_speed_after_fetch(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
-async def test_download_removes_vocals_when_requested(tmp_path: Path) -> None:
-    redis = _FakeRedis()
-    worker = _download_worker(redis)
-    stage_input = SimpleNamespace(
-        job_id="job-1",
-        video_url="https://www.bilibili.com/video/BV1234567890",
-        output_dir=str(tmp_path),
-        download_type="video",
-        cookie_path=None,
-        profile_id=None,
-        estimated_duration=None,
-        remove_vocals=True,
-    )
-
-    output = await worker.execute_stage(stage_input)
-
-    assert output.video_path == str(tmp_path / "video.speed0.9.mp4")
-    assert output.background_video_path == str(tmp_path / "video.speed0.9.background.mp4")
-    assert worker._vocal_removal.calls == [
-        (str(tmp_path / "video.speed0.9.mp4"), str(tmp_path / "video.speed0.9.background.mp4"))
-    ]
-
-
 async def _run_bbdown_command_for_url(
     video_url: str,
     tmp_path: Path,

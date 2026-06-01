@@ -9,6 +9,21 @@ from sever.services.tts_service import get_tts_service
 class TTSAdapter:
     def __init__(self, *, redis: Any | None = None) -> None:
         self._redis = redis
+        self._service: Any | None = None
+
+    def _tts_service(self) -> Any:
+        """Return a per-adapter TTSService, reused across calls.
+
+        ``get_tts_service(redis=...)`` builds a fresh service (and thus fresh
+        engine instances) on every call. For GPU engines (omnivoice/f5) the
+        model is cached on the engine instance, so creating a new service per
+        segment reloads the multi-GB model every time and exhausts VRAM. The
+        adapter lives for the worker's lifetime, so caching the service here
+        keeps the engine model cache effective.
+        """
+        if self._service is None:
+            self._service = get_tts_service(redis=self._redis)
+        return self._service
 
     async def generate_audio(self, *, text: str, voice_id: str, output_path: str, engine: str, language: str | None = None) -> bool:
         generator, resolved_voice = self._resolve_generator(engine, voice_id)
@@ -45,13 +60,13 @@ class TTSAdapter:
         return resolver(voice_id)
 
     def _resolve_tiktok(self, voice_id: str) -> tuple[Any, str]:
-        return get_tts_service(redis=self._redis)._tiktok, voice_id
+        return self._tts_service()._tiktok, voice_id
 
     def _resolve_edge(self, voice_id: str) -> tuple[Any, str]:
         try:
             from workers.tts.edge_tts_worker import EdgeTTSWorker  # type: ignore
         except ImportError:
-            return get_tts_service()._edge, voice_id
+            return self._tts_service()._edge, voice_id
         return EdgeTTSWorker(), voice_id
 
     def _resolve_gtts(self, voice_id: str) -> tuple[Any, str]:
@@ -59,14 +74,14 @@ class TTSAdapter:
         try:
             from workers.tts.gtts_worker import GTTSWorker  # type: ignore
         except ImportError:
-            return get_tts_service()._gtts, language
+            return self._tts_service()._gtts, language
         return GTTSWorker(), language
 
     def _resolve_f5(self, voice_id: str) -> tuple[Any, str]:
-        return get_tts_service(redis=self._redis)._f5, voice_id or "ngoc_huyen"
+        return self._tts_service()._f5, voice_id or "ngoc_huyen"
 
     def _resolve_omnivoice(self, voice_id: str) -> tuple[Any, str]:
-        return get_tts_service(redis=self._redis)._omnivoice, voice_id
+        return self._tts_service()._omnivoice, voice_id
 
     def _gtts_language_from_voice(self, voice_id: str) -> str:
         normalized = (voice_id or "vi").lower()

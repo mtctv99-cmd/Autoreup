@@ -29,6 +29,9 @@ from sever.config.static import (
     get_ffmpeg_path,
     get_ffprobe_path,
     get_merge_timeout,
+    get_omnivoice_guidance_scale,
+    get_omnivoice_num_step,
+    get_omnivoice_speed,
     get_redis_url,
     get_render_timeout,
     get_required_bool_env,
@@ -173,9 +176,9 @@ def test_config_policy_contract_rejects_unknown_class() -> None:
 
 
 def test_get_stt_device_returns_explicit_env_value(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("STT_DEVICE", "cpu")
+    monkeypatch.setenv("STT_DEVICE", "cuda")
 
-    assert get_stt_device() == "cpu"
+    assert get_stt_device() == "cuda"
 
 
 def test_get_stt_device_rejects_unknown_explicit_env_value(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -185,16 +188,8 @@ def test_get_stt_device_rejects_unknown_explicit_env_value(monkeypatch: pytest.M
         get_stt_device()
 
 
-def test_get_stt_device_auto_without_torch_falls_back_to_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("STT_DEVICE", "auto")
-    original_import = __import__
-
-    def _fake_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if name == "torch":
-            raise ImportError("torch unavailable")
-        return original_import(name, globals, locals, fromlist, level)
-
-    monkeypatch.setattr("builtins.__import__", _fake_import)
+def test_get_stt_device_defaults_to_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("STT_DEVICE", raising=False)
 
     assert get_stt_device() == "cpu"
 
@@ -219,7 +214,6 @@ def test_get_required_bool_env_invalid_value_fails_fast(monkeypatch: pytest.Monk
 
     with pytest.raises(ValueError, match="Invalid TEST_BOOL"):
         get_required_bool_env("TEST_BOOL", True)
-
 
 def test_static_tool_helpers_read_current_env_after_import(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FFMPEG_PATH", raising=False)
@@ -1015,3 +1009,58 @@ async def test_bilibili_tier_config_defaults_and_overrides(monkeypatch: pytest.M
         "download": "master",
         "source_scan": "vip",
     }
+
+@pytest.mark.asyncio
+async def test_get_engine_for_voice_resolves_provider_from_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.data.db import TTSVoicesDB
+    from sever.config.runtime_settings import get_engine_for_voice, reset_voice_engine_cache
+
+    reset_voice_engine_cache()
+    monkeypatch.setattr(
+        TTSVoicesDB,
+        "list",
+        staticmethod(
+            lambda provider=None: [
+                {"voice_id": "BV074_streaming", "provider": "tiktok"},
+                {"voice_id": "ngoc_huyen_omni", "provider": "omnivoice"},
+                {"voice_id": "ngoc_huyen", "provider": "f5"},
+            ]
+        ),
+    )
+
+    assert await get_engine_for_voice("ngoc_huyen_omni") == "omnivoice"
+    assert await get_engine_for_voice("BV074_streaming") == "tiktok"
+    assert await get_engine_for_voice("ngoc_huyen") == "f5"
+    reset_voice_engine_cache()
+
+@pytest.mark.asyncio
+async def test_get_engine_for_voice_returns_none_for_unknown_or_auto(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.data.db import TTSVoicesDB
+    from sever.config.runtime_settings import get_engine_for_voice, reset_voice_engine_cache
+
+    reset_voice_engine_cache()
+    monkeypatch.setattr(
+        TTSVoicesDB,
+        "list",
+        staticmethod(lambda provider=None: [{"voice_id": "BV074_streaming", "provider": "tiktok"}]),
+    )
+
+    assert await get_engine_for_voice("auto") is None
+    assert await get_engine_for_voice("") is None
+    assert await get_engine_for_voice("voice_not_in_registry") is None
+    reset_voice_engine_cache()
+
+@pytest.mark.asyncio
+async def test_get_engine_for_voice_reloads_registry_on_cache_miss(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.data.db import TTSVoicesDB
+    from sever.config.runtime_settings import get_engine_for_voice, reset_voice_engine_cache
+
+    reset_voice_engine_cache()
+    rows = [{"voice_id": "BV074_streaming", "provider": "tiktok"}]
+    monkeypatch.setattr(TTSVoicesDB, "list", staticmethod(lambda provider=None: list(rows)))
+
+    assert await get_engine_for_voice("BV074_streaming") == "tiktok"
+    # A voice added after the first load should still resolve without restart.
+    rows.append({"voice_id": "new_omni_voice", "provider": "omnivoice"})
+    assert await get_engine_for_voice("new_omni_voice") == "omnivoice"
+    reset_voice_engine_cache()

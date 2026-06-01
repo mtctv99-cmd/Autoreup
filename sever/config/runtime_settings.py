@@ -296,6 +296,56 @@ async def get_tts_voice_for_profile(profile_id: str) -> str:
     return "female_soft"
 
 
+_VOICE_ENGINE_CACHE: dict[str, str] = {}
+
+
+def _build_voice_engine_map() -> dict[str, str]:
+    """Map voice_id -> engine from the tts_voices registry.
+
+    The ``provider`` column of ``tts_voices`` is the source of truth linking a
+    voice to its TTS engine (``tiktok``/``edge``/``gtts``/``f5``/``omnivoice``).
+    Without this link a non-default voice (e.g. an OmniVoice clone) is routed to
+    whatever engine the profile/default config carries, which sends the voice to
+    the wrong backend.
+    """
+    from sever.data.db import TTSVoicesDB
+
+    mapping: dict[str, str] = {}
+    for row in TTSVoicesDB.list():
+        voice_id = (row.get("voice_id") or "").strip()
+        provider = (row.get("provider") or "").strip()
+        if voice_id and provider:
+            mapping[voice_id] = provider
+    return mapping
+
+
+async def get_engine_for_voice(voice_id: str) -> str | None:
+    """Resolve the TTS engine that owns ``voice_id`` via the voice registry.
+
+    Returns ``None`` when the voice is unknown so callers can fall back to the
+    profile/default engine instead of guessing.
+    """
+    normalized = (voice_id or "").strip()
+    if not normalized or normalized == "auto":
+        return None
+    if normalized in _VOICE_ENGINE_CACHE:
+        return _VOICE_ENGINE_CACHE[normalized]
+    # Cache miss: (re)load the registry once so voices added after this worker
+    # started are still resolved without requiring a restart.
+    try:
+        _VOICE_ENGINE_CACHE.clear()
+        _VOICE_ENGINE_CACHE.update(_build_voice_engine_map())
+    except Exception:  # pragma: no cover - registry read is best-effort
+        logger.warning("voice_engine: failed to load tts_voices registry", exc_info=True)
+        return None
+    return _VOICE_ENGINE_CACHE.get(normalized)
+
+
+def reset_voice_engine_cache() -> None:
+    """Clear the cached voice->engine map (used after voice CRUD/tests)."""
+    _VOICE_ENGINE_CACHE.clear()
+
+
 def _normalize_render_profile_config(config: dict[str, Any]) -> dict[str, Any]:
     normalized = dict(config)
     video = config.get("video") if isinstance(config.get("video"), dict) else {}

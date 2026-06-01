@@ -333,8 +333,11 @@ async def test_short_film_non_tiktok_uploads_one_full_series_manifest(monkeypatc
     redis = _FakeRedis()
     ep1 = tmp_path / "ep1.mp4"
     ep2 = tmp_path / "ep2.mp4"
+    full_series_path = str(tmp_path / "episode-2-output" / "short-series-1_full_series.mp4")
     ep1.write_bytes(b"episode-1")
     ep2.write_bytes(b"episode-2")
+    Path(full_series_path).parent.mkdir(parents=True)
+    Path(full_series_path).write_bytes(b"full-series")
     await redis.hset(
         job_key("short-1"),
         mapping={"final_video_path": str(ep1), "source_id": "short-series-1", "episode_number": "1", "source_type": "short_film"},
@@ -343,6 +346,7 @@ async def test_short_film_non_tiktok_uploads_one_full_series_manifest(monkeypatc
         job_key("short-2"),
         mapping={
             "final_video_path": str(ep2),
+            "full_series_video_path": full_series_path,
             "title": "Short film series",
             "target_channels": json.dumps(["yt-main"]),
             "source_id": "short-series-1",
@@ -362,10 +366,10 @@ async def test_short_film_non_tiktok_uploads_one_full_series_manifest(monkeypatc
     output = await worker.execute_stage(stage_input)
 
     assert output.published_dirs == ["/queue/yt-main/short-series-1_full_series"]
-    assert worker._ffmpeg.calls == [([str(ep1), str(ep2)], str(tmp_path / "episode-2-output" / "short-series-1_full_series.mp4"), True)]
+    assert worker._ffmpeg.calls == []
     assert len(worker._service.calls) == 1
     assert worker._service.calls[0]["job_id"] == "short-series-1_full_series"
-    assert worker._service.calls[0]["video_path"] == str(tmp_path / "episode-2-output" / "short-series-1_full_series.mp4")
+    assert worker._service.calls[0]["video_path"] == full_series_path
     assert worker._service.calls[0]["channel_id"] == "yt-main"
     assert worker._service.calls[0]["platform"] == "youtube"
     assert worker._service.calls[0]["artifact_kind"] == "full_series"
@@ -378,13 +382,17 @@ async def test_short_film_mixed_targets_upload_tiktok_episode_and_non_tiktok_ful
     redis = _FakeRedis()
     ep1 = tmp_path / "ep1.mp4"
     ep2 = tmp_path / "ep2.mp4"
+    full_series_path = str(tmp_path / "episode-2-output" / "short-series-1_full_series.mp4")
     ep1.write_bytes(b"episode-1")
     ep2.write_bytes(b"episode-2")
+    Path(full_series_path).parent.mkdir(parents=True)
+    Path(full_series_path).write_bytes(b"full-series")
     await redis.hset(job_key("short-1"), mapping={"final_video_path": str(ep1), "source_id": "short-series-1", "episode_number": "1", "source_type": "short_film"})
     await redis.hset(
         job_key("short-2"),
         mapping={
             "final_video_path": str(ep2),
+            "full_series_video_path": full_series_path,
             "title": "Short film series",
             "target_channels": json.dumps(["tt-main", "yt-main"]),
             "source_id": "short-series-1",
@@ -409,11 +417,11 @@ async def test_short_film_mixed_targets_upload_tiktok_episode_and_non_tiktok_ful
     assert worker._service.calls[0]["artifact_kind"] == "final"
     assert worker._service.calls[1]["job_id"] == "short-series-1_full_series"
     assert worker._service.calls[1]["artifact_kind"] == "full_series"
-    assert worker._ffmpeg.calls == [([str(ep1), str(ep2)], str(tmp_path / "episode-2-output" / "short-series-1_full_series.mp4"), True)]
+    assert worker._ffmpeg.calls == []
 
 
 @pytest.mark.asyncio
-async def test_short_film_non_tiktok_waits_until_series_is_ready(monkeypatch, tmp_path: Path) -> None:
+async def test_short_film_non_tiktok_skips_full_series_when_no_series_video(monkeypatch, tmp_path: Path) -> None:
     redis = _FakeRedis()
     ep2 = tmp_path / "ep2.mp4"
     ep2.write_bytes(b"episode-2")
@@ -446,7 +454,7 @@ async def test_short_film_non_tiktok_waits_until_series_is_ready(monkeypatch, tm
 
 
 @pytest.mark.asyncio
-async def test_short_film_non_tiktok_waits_for_all_queued_episodes_to_exist(monkeypatch, tmp_path: Path) -> None:
+async def test_short_film_non_tiktok_skips_when_no_full_series_video(monkeypatch, tmp_path: Path) -> None:
     redis = _FakeRedis()
     ep1 = tmp_path / "ep1.mp4"
     ep1.write_bytes(b"episode-1")
@@ -463,11 +471,6 @@ async def test_short_film_non_tiktok_waits_for_all_queued_episodes_to_exist(monk
         },
     )
     await redis.sadd("jobs:all", "short-1")
-    await redis.rpush(
-        "source:playlist:short-series-1:queue",
-        json.dumps({"identity": "ep1", "episode": 1, "job_id": "short-1", "watcher_status": "running"}),
-        json.dumps({"identity": "ep2", "episode": 2, "watcher_status": "queued"}),
-    )
     monkeypatch.setattr(
         "sever.workers.publish_worker.get_upload_target",
         lambda channel_id: {"platform": "youtube", "channel_name": "YouTube Main"},
@@ -482,17 +485,21 @@ async def test_short_film_non_tiktok_waits_for_all_queued_episodes_to_exist(monk
 
 
 @pytest.mark.asyncio
-async def test_short_film_non_tiktok_does_not_enqueue_full_series_twice(monkeypatch, tmp_path: Path) -> None:
+async def test_short_film_non_tiktok_writes_full_series_manifest(monkeypatch, tmp_path: Path) -> None:
     redis = _FakeRedis()
     ep1 = tmp_path / "ep1.mp4"
     ep2 = tmp_path / "ep2.mp4"
+    full_series_path = str(tmp_path / "episode-2-output" / "short-series-1_full_series.mp4")
     ep1.write_bytes(b"episode-1")
     ep2.write_bytes(b"episode-2")
+    Path(full_series_path).parent.mkdir(parents=True)
+    Path(full_series_path).write_bytes(b"full-series")
     await redis.hset(job_key("short-1"), mapping={"final_video_path": str(ep1), "source_id": "short-series-1", "episode_number": "1", "source_type": "short_film"})
     await redis.hset(
         job_key("short-2"),
         mapping={
             "final_video_path": str(ep2),
+            "full_series_video_path": full_series_path,
             "title": "Short film series",
             "target_channels": json.dumps(["yt-main"]),
             "source_id": "short-series-1",
@@ -501,7 +508,6 @@ async def test_short_film_non_tiktok_does_not_enqueue_full_series_twice(monkeypa
             "output_dir": str(tmp_path / "episode-2-output"),
         },
     )
-    await redis.hset(job_key("short-series-1_full_series"), mapping={"queued_for_upload": "true"})
     await redis.sadd("jobs:all", "short-1", "short-2")
     monkeypatch.setattr(
         "sever.workers.publish_worker.get_upload_target",
@@ -512,7 +518,9 @@ async def test_short_film_non_tiktok_does_not_enqueue_full_series_twice(monkeypa
 
     await worker.execute_stage(stage_input)
 
-    assert worker._service.calls == []
+    assert len(worker._service.calls) == 1
+    assert worker._service.calls[0]["video_path"] == full_series_path
+    assert worker._service.calls[0]["artifact_kind"] == "full_series"
     assert worker._ffmpeg.calls == []
 
 
@@ -621,12 +629,18 @@ async def test_publish_worker_waits_for_earlier_series_episode_before_upload_que
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "episode-2", "item_id": "episode-2"})
 
-    with pytest.raises(PublishOrderBlocked, match="Earlier series episode is not ready for upload"):
+    with pytest.raises(PublishOrderBlocked, match="Earlier series episode .* is not ready for upload"):
         await worker.validate_preconditions(stage_input)
 
 
 @pytest.mark.asyncio
-async def test_publish_order_block_requeues_without_retry_budget(tmp_path: Path) -> None:
+async def test_publish_order_block_writes_waiting_fields_without_requeueing(tmp_path: Path) -> None:
+    """Order-block defer must write ``waiting_for_*`` fields and not re-enqueue.
+
+    Recovery is responsible for promoting the job back into ``queue:publish`` once
+    the dependency target reaches a terminal-success status. The worker must
+    not sleep or push to the queue itself.
+    """
     redis = _FakeRedis()
     video_path = tmp_path / "final.mp4"
     video_path.write_bytes(b"final")
@@ -638,7 +652,7 @@ async def test_publish_order_block_requeues_without_retry_budget(tmp_path: Path)
         job_key("episode-2"),
         mapping={
             "status": "completed",
-            "publish_state": "pending",
+            "publish_state": "running",
             "final_video_path": str(video_path),
             "target_channels": json.dumps(["yt-main"]),
             "series_key": "series-1",
@@ -646,20 +660,28 @@ async def test_publish_order_block_requeues_without_retry_budget(tmp_path: Path)
             "retry_count": "0",
         },
     )
+    await redis.zadd(
+        "series:series-1:episodes", {"episode-1": 1, "episode-2": 2}
+    )
     await redis.sadd("jobs:all", "episode-1", "episode-2")
     worker = _worker(redis)
 
     await worker.handle_controlled_error(
         {"job_id": "episode-2", "item_id": "episode-2"},
-        PublishOrderBlocked("Earlier series episode is not ready for upload"),
+        PublishOrderBlocked("Earlier series episode episode-1 (ep=1) is not ready for upload"),
     )
 
     stored = await redis.hgetall(job_key("episode-2"))
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:publish", 0, -1)]
-    assert stored[b"publish_state"] == b"pending"
-    assert stored[b"retry_count"] == b"0"
+    assert queued == [], "publish worker must not re-enqueue itself; recovery owns promotion"
+    # CAS rolled the publish_state from running -> retry_scheduled
+    assert stored[b"publish_state"] == b"retry_scheduled"
+    assert stored[b"waiting_for_dependency"] == b"true"
+    assert stored[b"waiting_for_reason"] == b"series_order"
+    assert stored[b"waiting_for_job_id"] == b"episode-1"
+    assert stored[b"waiting_for_episode"] == b"1"
     assert stored.get(b"error_code", b"") == b""
-    assert queued == [{"job_id": "episode-2", "item_id": "episode-2"}]
+    assert b"waiting_since" in stored
 
 
 @pytest.mark.asyncio
@@ -688,7 +710,7 @@ async def test_publish_worker_waits_for_earlier_source_episode_without_series_ke
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "episode-2", "item_id": "episode-2"})
 
-    with pytest.raises(PublishOrderBlocked, match="Earlier series episode is not ready for upload"):
+    with pytest.raises(PublishOrderBlocked, match="Earlier series episode .* is not ready for upload"):
         await worker.validate_preconditions(stage_input)
 
 

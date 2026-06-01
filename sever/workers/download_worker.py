@@ -24,12 +24,10 @@ from typing import Optional
 from sever.adapters import DownloadAdapter
 from sever.config.dynamic import get_worker_bilibili_profile_override
 from sever.config.runtime_settings import get_bilibili_tier_config
-from sever.core.enums import StageState
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.data.db import BilibiliAccountDB
 from sever.services.bilibili_service import BilibiliService
-from sever.services.vocal_removal_service import VocalRemovalService
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +43,6 @@ class DownloadInput:
     platform: str
     profile_name: str
     estimated_duration: Optional[float]
-    remove_vocals: bool = False
 
 
 @dataclass
@@ -53,7 +50,6 @@ class DownloadOutput:
     job_id: str
     video_path: str
     duration: float
-    background_video_path: str = ""
 
 
 class DownloadWorker(StageWorkerBase):
@@ -64,7 +60,6 @@ class DownloadWorker(StageWorkerBase):
         self._downloader = downloader or DownloadAdapter()
         self._bili_service = BilibiliService()
         self._ffmpeg = FFmpegRunner()
-        self._vocal_removal = VocalRemovalService(self._ffmpeg)
 
     # ------------------------------------------------------------------
     # Interface methods
@@ -127,7 +122,6 @@ class DownloadWorker(StageWorkerBase):
             platform=platform,
             profile_name=profile_name,
             estimated_duration=estimated_duration,
-            remove_vocals=job_data.get("remove_vocals", "false").lower() == "true",
         )
 
     async def validate_preconditions(self, stage_input: DownloadInput) -> None:
@@ -156,28 +150,11 @@ class DownloadWorker(StageWorkerBase):
             estimated_duration=stage_input.estimated_duration,
         )
         video_path, duration = await self._apply_default_speed(result.video_path, job_id=stage_input.job_id)
-        background_video_path = ""
-        if stage_input.remove_vocals:
-            if not await self._ffmpeg.has_video_stream(video_path):
-                logger.warning("remove_vocals: %s has no video stream, skipping", video_path)
-            else:
-                background_video_path = await self._remove_vocals(video_path)
         return DownloadOutput(
             job_id=stage_input.job_id,
             video_path=video_path,
             duration=duration,
-            background_video_path=background_video_path,
         )
-
-    async def _remove_vocals(self, video_path: str) -> str:
-        source = Path(video_path)
-        output_path = source.with_name(f"{source.stem}.background{source.suffix}")
-        if output_path.exists():
-            logger.info("remove_vocals: reuse existing %s", output_path)
-            return str(output_path)
-        if not await self._vocal_removal.remove_vocals(video_path, str(output_path)):
-            raise RuntimeError(f"Vocal removal failed for {video_path}")
-        return str(output_path)
 
     async def _apply_default_speed(self, video_path: str, job_id: str = "") -> tuple[str, float]:
         speed = 0.9  # default only when profile not found
@@ -204,16 +181,17 @@ class DownloadWorker(StageWorkerBase):
         return str(output_path), duration
 
     async def persist_done(self, output: DownloadOutput) -> None:
-        """Ghi video_path và duration lên Redis."""
+        """Ghi video_path và duration lên Redis.
+
+        KHÔNG ghi ``download_state`` ở đây — base ``StageWorkerBase`` tự
+        transition RUNNING → DONE qua matrix sau khi persist_done() trả về.
+        """
         now = datetime.now(tz=timezone.utc).isoformat()
         fields = {
             "video_path": output.video_path,
             "duration": str(int(output.duration)),
-            "download_state": StageState.DONE.value,
             "updated_at": now,
         }
-        if output.background_video_path:
-            fields["background_video_path"] = output.background_video_path
         await self._blackboard.set_job_fields(output.job_id, fields)
 
 
@@ -221,8 +199,8 @@ class DownloadWorker(StageWorkerBase):
         return None
 
     async def emit_next(self, output: DownloadOutput) -> None:
-        """Push job sang queue:audio_chunk."""
+        """Push job sang queue:watermark."""
         item = {"job_id": output.job_id, "item_id": output.job_id}
-        await self._queue_consumer.enqueue("queue:audio_chunk", item)
-        logger.info("download: job_id=%s pushed to queue:audio_chunk", output.job_id)
+        await self._queue_consumer.enqueue("queue:watermark", item)
+        logger.info("download: job_id=%s pushed to queue:watermark", output.job_id)
 

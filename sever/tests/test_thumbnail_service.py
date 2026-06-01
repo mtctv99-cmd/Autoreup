@@ -227,6 +227,8 @@ def test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable(monkeyp
 
 def test_local_detection_finds_existing_subtitle_band_on_real_cover() -> None:
     cover = Path("output/Tông Môn Thực Thần Tập 3/cover.jpg")
+    if not cover.exists():
+        pytest.skip("local real-cover fixture is not present")
     image = Image.open(cover).convert("RGB")
     service = ThumbnailService()
 

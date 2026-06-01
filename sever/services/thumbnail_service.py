@@ -120,10 +120,23 @@ class ThumbnailService:
 
         rgb = np.array(image.convert("RGB"))
         height, width = rgb.shape[:2]
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+
+        # Phase 1: Bottom-third edge detection (standard cover subtitles)
+        bottom_box = self._detect_cv_bottom_text(gray, height, width)
+        if bottom_box is not None:
+            return bottom_box
+
+        # Phase 2: Full-image color entropy (special fonts, non-standard layouts)
+        return self._detect_cv_color_entropy_text(rgb, height, width)
+
+    def _detect_cv_bottom_text(self, gray: np.ndarray, height: int, width: int) -> TextBox | None:
+        import cv2
+        import numpy as np
+
         top = int(height * 0.66)
-        crop = rgb[top:height]
-        gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
-        edges = cv2.Canny(gray, 80, 180)
+        crop = gray[top:height]
+        edges = cv2.Canny(crop, 80, 180)
         kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 3))
         dense = cv2.dilate(edges, kernel, iterations=2)
         row_scores = dense.mean(axis=1)
@@ -136,10 +149,10 @@ class ThumbnailService:
         clusters = [cluster for cluster in clusters if 18 <= cluster[-1] - cluster[0] + 1 <= int(height * 0.22)]
         if not clusters:
             return None
-        best = max(clusters, key=lambda cluster: float(row_scores[cluster[0] : cluster[-1] + 1].mean()) * len(cluster))
+        best = max(clusters, key=lambda cluster: float(row_scores[cluster[0]: cluster[-1] + 1].mean()) * len(cluster))
         y1, y2 = best[0], best[-1]
 
-        band = dense[max(0, y1 - 8) : min(dense.shape[0], y2 + 9)]
+        band = dense[max(0, y1 - 8): min(dense.shape[0], y2 + 9)]
         col_scores = band.mean(axis=0)
         cols = np.where(col_scores > max(3.0, float(col_scores.mean() + col_scores.std() * 0.7)))[0]
         if cols.size == 0:
@@ -153,9 +166,115 @@ class ThumbnailService:
         right = min(width, right + pad_x)
         y = max(0, top + int(y1) - pad_y)
         bottom = min(height, top + int(y2) + pad_y)
-        if right - left < width * 0.28 or bottom - y < height * 0.06:
+        if right - left < width * 0.50 or bottom - y < height * 0.07:
             return None
         return TextBox(left, y, right - left, bottom - y)
+
+    def _detect_cv_color_entropy_text(self, rgb: np.ndarray, height: int, width: int) -> TextBox | None:
+        import cv2
+        import numpy as np
+
+        # Edge density (full image)
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        edges = cv2.Canny(gray, 80, 180)
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 3))
+        edge_density = cv2.dilate(edges, kernel, iterations=2).astype(np.float64) / 255.0
+
+        # Color entropy: local hue + saturation variance
+        hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+        h_norm = hsv[:, :, 0].astype(np.float64) / 179.0
+        s_norm = hsv[:, :, 1].astype(np.float64) / 255.0
+        ws = 11
+        k = np.ones((ws, ws), np.float64) / (ws * ws)
+
+        def _local_var(ch: np.ndarray) -> np.ndarray:
+            mean = cv2.filter2D(ch, -1, k)
+            mean_sq = cv2.filter2D(ch ** 2, -1, k)
+            return np.sqrt(np.maximum(mean_sq - mean ** 2, 0))
+
+        h_var = _local_var(h_norm)
+        s_var = _local_var(s_norm)
+        color_entropy = h_var * s_var
+        ce_max = color_entropy.max()
+        if ce_max > 0:
+            color_entropy /= ce_max
+
+        # Combined score: edges + color entropy
+        text_score = edge_density * 0.5 + color_entropy * 0.5
+
+        # Mask out top 25% and bottom 12% (decorative borders / logos / watermarks)
+        excl_top = int(height * 0.25)
+        excl_bot = int(height * 0.12)
+
+        # Process only the middle band where text is expected
+        mid_start = int(height * 0.25)
+        mid_end = height - int(height * 0.12)
+        mid_text_score = text_score[mid_start:mid_end, :]
+        mid_h = mid_end - mid_start
+
+        # Row projection within the middle band
+        row_scores = mid_text_score.mean(axis=1)
+        local_mean = self._gaussian_smooth(row_scores, sigma=25)
+        local_var_sm = self._gaussian_smooth((row_scores - local_mean) ** 2, sigma=25)
+        local_std = np.sqrt(np.maximum(local_var_sm, 1e-6))
+        z_scores = (row_scores - local_mean) / local_std
+
+        for z_threshold in (0.8, 0.5):
+            rows = np.where(z_scores > z_threshold)[0]
+            if rows.size == 0:
+                continue
+            clusters = self._clusters(rows.tolist(), max_gap=10)
+            clusters = [c for c in clusters if 18 <= c[-1] - c[0] + 1 <= int(mid_h * 0.35)]
+            if not clusters:
+                continue
+
+            best_cluster, best_score = None, -1.0
+            best_y1, best_y2 = 0, 0
+            best_left, best_right = 0, 0
+            for c in clusters:
+                y1, y2 = c[0], c[-1]
+                density = float(row_scores[y1: y2 + 1].mean())
+                band = mid_text_score[y1: y2 + 1, :]
+                col_mean = band.mean(axis=0)
+                col_thresh = max(0.01, float(np.percentile(col_mean, 30)))
+                cols_above = np.where(col_mean > col_thresh)[0]
+                if cols_above.size < 10:
+                    continue
+                col_width = cols_above[-1] - cols_above[0]
+                score = density * (y2 - y1 + 1) * col_width
+                if score > best_score:
+                    best_score = score
+                    best_cluster = c
+                    best_y1, best_y2 = y1, y2
+                    best_left, best_right = int(cols_above[0]), int(cols_above[-1])
+
+            if best_cluster is None:
+                continue
+
+            # Map back to full image coordinates
+            y1_full = mid_start + best_y1
+            y2_full = mid_start + best_y2
+
+            pad_x = int(width * 0.06)
+            pad_y = int(height * 0.04)
+            left = max(0, best_left - pad_x)
+            right = min(width, best_right + pad_x)
+            y = max(0, y1_full - pad_y)
+            bottom = min(height, y2_full + pad_y)
+            if right - left < width * 0.30 or bottom - y < height * 0.07:
+                continue
+            return TextBox(left, y, right - left, bottom - y)
+
+        return None
+
+    def _gaussian_smooth(self, arr: np.ndarray, sigma: float) -> np.ndarray:
+        try:
+            from scipy.ndimage import gaussian_filter1d
+            return gaussian_filter1d(arr, sigma)
+        except Exception:
+            kernel_size = int(sigma * 4) | 1
+            kernel = cv2.getGaussianKernel(kernel_size, sigma).ravel()
+            return np.convolve(arr, kernel, mode="same")
 
     def _clusters(self, values: list[int], *, max_gap: int) -> list[list[int]]:
         if not values:

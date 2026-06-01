@@ -23,7 +23,6 @@ from typing import Any, Optional
 from sever.adapters import MetadataAdapter
 from sever.config.dynamic import get_worker_bilibili_profile_override
 from sever.config.runtime_settings import get_bilibili_tier_config
-from sever.core.enums import StageState
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.services.bilibili_service import BilibiliService
 
@@ -134,10 +133,16 @@ class MetadataWorker(StageWorkerBase):
         await self._blackboard.set_series_title(series_key, translated_title)
         return translated_title
 
-    def _move_output_dir_to_title(self, output_dir: str, translated_title: str) -> str:
+    def _move_output_dir_to_title(self, output_dir: str, translated_title: str, job_id: str) -> str:
         source = Path(output_dir)
         safe_title = _safe_output_title(translated_title, fallback=source.name)
-        target = source.with_name(safe_title)
+        # Keep the job_id prefix on the renamed directory. Multi-part videos
+        # frequently resolve to the same (100-char truncated) title, so a
+        # title-only folder name made several jobs share one directory and
+        # overwrite each other's chunks/audio/subtitles. Prefixing with the
+        # globally-unique job_id guarantees one directory per job, matching the
+        # collision-free name the download adapter originally created.
+        target = source.with_name(f"{job_id}_{safe_title}")
         if source == target:
             return str(source)
         if not source.exists():
@@ -162,7 +167,7 @@ class MetadataWorker(StageWorkerBase):
         """Fetch metadata, dịch tiêu đề, tạo output dir, download thumbnail."""
         result = await self._metadata.prepare_metadata(stage_input)
         translated_title = await self._resolve_series_title(stage_input.job_id, result.translated_title)
-        output_dir = self._move_output_dir_to_title(result.output_dir, translated_title)
+        output_dir = self._move_output_dir_to_title(result.output_dir, translated_title, stage_input.job_id)
         thumbnail_path = self._relocate_thumbnail(result.thumbnail_path, result.output_dir, output_dir)
         return MetadataOutput(
             job_id=stage_input.job_id,
@@ -177,7 +182,12 @@ class MetadataWorker(StageWorkerBase):
         )
 
     async def persist_done(self, output: MetadataOutput) -> None:
-        """Ghi metadata lên Redis job hash."""
+        """Ghi metadata lên Redis job hash.
+
+        KHÔNG ghi ``metadata_state`` ở đây — base ``StageWorkerBase`` sẽ tự
+        transition RUNNING → DONE qua transition matrix sau khi persist_done()
+        trả về. Ghi raw state ở đây sẽ bypass invariant đó.
+        """
         now = datetime.now(tz=timezone.utc).isoformat()
         await self._blackboard.set_job_fields(
             output.job_id,
@@ -189,7 +199,6 @@ class MetadataWorker(StageWorkerBase):
                 "thumbnail_path": output.thumbnail_path or "",
                 "cookie_path": output.cookie_path or "",
                 "profile_id": output.profile_id or "",
-                "metadata_state": StageState.DONE.value,
                 "updated_at": now,
             },
         )

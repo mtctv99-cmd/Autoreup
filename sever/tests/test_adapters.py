@@ -114,10 +114,17 @@ def test_publish_bridge_resolves_upload_target_from_browser_upload_profile(monke
         "platform": "tiktok",
         "channel_name": "TikTok Main",
         "profile_path": "data/browser_profiles/tiktok-main",
-        "upload_window": {"mode": "weekly", "times": ["10:00"], "max_per_day": 2},
+        "upload_window": {
+            "mode": "weekly",
+            "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+            "times": ["10:00"],
+            "max_per_day": 2,
+            "timezone": "Asia/Ho_Chi_Minh",
+        },
         "privacy": "public",
         "tiktok_mode": "browser",
         "facebook_mode": "placeholder",
+        "browser_profile_id": "tiktok-main",
     }
 
 
@@ -337,7 +344,7 @@ def test_tts_adapter_resolver_table_stays_explicit_and_narrow() -> None:
     adapter = TTSAdapter()
     resolvers = adapter._engine_resolvers()
 
-    assert set(resolvers) == {"tiktok", "edge", "gtts", "f5"}
+    assert set(resolvers) == {"tiktok", "edge", "gtts", "f5", "omnivoice"}
     assert all(isinstance(resolve, Callable) for resolve in resolvers.values())
 
 
@@ -523,3 +530,34 @@ def test_tts_adapter_f5_uses_in_repo_service_engine() -> None:
 
     assert resolved_voice == "ngoc_huyen"
     assert generator is not None
+
+def test_tts_adapter_reuses_single_tts_service_across_resolves(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression: a fresh TTSService per call reloads GPU models every segment.
+
+    The adapter must build the service once and reuse it so engine-level model
+    caches (omnivoice/f5) survive across segments instead of reloading multi-GB
+    weights and exhausting VRAM.
+    """
+    import sever.adapters_tts as adapters_tts
+
+    calls = {"count": 0}
+
+    class _FakeService:
+        def __init__(self) -> None:
+            self._tiktok = object()
+            self._f5 = object()
+            self._omnivoice = object()
+
+    def _fake_get_tts_service(*, redis=None):
+        calls["count"] += 1
+        return _FakeService()
+
+    monkeypatch.setattr(adapters_tts, "get_tts_service", _fake_get_tts_service)
+    adapter = TTSAdapter()
+
+    first = adapter._resolve_generator("omnivoice", "ngoc_huyen_omni")[0]
+    second = adapter._resolve_generator("omnivoice", "ngoc_huyen_omni")[0]
+    third = adapter._resolve_generator("tiktok", "BV074_streaming")[0]
+
+    assert calls["count"] == 1
+    assert first is second

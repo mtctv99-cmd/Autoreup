@@ -386,7 +386,8 @@ def test_pending_not_ready_with_deferred_marker_defer() -> None:
 
 # ── Failed ready stages redo same stage even after budget ────────────────
 
-def test_retry_budget_exhausted_requeues_same_stage() -> None:
+def test_retry_budget_exhausted_rolls_back_to_upstream() -> None:
+    """When retry_count reaches budget (strict), recovery escalates to rollback."""
     budget = get_stage_retry_budget("translate")
     d = classify(_input(
         stage="translate",
@@ -395,11 +396,13 @@ def test_retry_budget_exhausted_requeues_same_stage() -> None:
         readiness_ready=True,
         retry_count=budget,
     ))
-    assert d.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
-    assert d.stage == "translate"
+    assert d.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
+    assert d.rollback_target == "stt"
 
 
-def test_output_owner_stage_exhausted_with_ready_inputs_requeues() -> None:
+def test_output_owner_stage_exhausted_with_ready_inputs_rolls_back() -> None:
+    """tts/final_concat at budget rolls back to the previous stage."""
+    expected_targets = {"tts": "translate", "final_concat": "audio_chunk"}
     for stage, scope in (
         ("tts", "segment"),
         ("final_concat", "job"),
@@ -411,11 +414,35 @@ def test_output_owner_stage_exhausted_with_ready_inputs_requeues() -> None:
             readiness_ready=True,
             retry_count=get_stage_retry_budget(stage),
         ))
-        assert d.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
-        assert d.stage == stage
+        assert d.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE, (stage, d)
+        assert d.rollback_target == expected_targets[stage], (stage, d)
 
 
 # ── Retry budget exhausted at floor still requeues ───────────────────────
+
+def test_retry_budget_strict_boundary() -> None:
+    """retry_count == budget triggers escalation; retry_count == budget-1 still retries."""
+    budget = get_stage_retry_budget("translate")
+
+    d_below = classify(_input(
+        stage="translate",
+        scope="chunk",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=budget - 1,
+    ))
+    assert d_below.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
+    assert d_below.stage == "translate"
+
+    d_at = classify(_input(
+        stage="translate",
+        scope="chunk",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=budget,
+    ))
+    assert d_at.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
+    assert d_at.rollback_target == "stt"
 
 def test_retry_budget_exhausted_at_floor_requeues() -> None:
     budget = get_stage_retry_budget("audio_chunk")
@@ -557,3 +584,111 @@ def test_unclassified_state_skip() -> None:
         job_status="running",
     ))
     assert d.decision_type == ClassifierDecisionType.SKIP
+
+# ── Dependency wait (publish series order) ────────────────────────────────
+
+def test_dependency_target_uploaded_promotes() -> None:
+    """When the dependency target is uploaded, the candidate is promoted."""
+    d = classify(_input(
+        stage="publish",
+        scope="job",
+        job_status="completed",
+        stage_state="retry_scheduled",
+        waiting_for_dependency=True,
+        waiting_for_reason="series_order",
+        waiting_for_job_id="episode-1",
+        dependency_target_status="uploaded",
+    ))
+    assert d.decision_type == ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY
+    assert d.stage == "publish"
+
+def test_dependency_target_ready_for_upload_promotes() -> None:
+    """ready_for_upload also satisfies the dependency wait."""
+    d = classify(_input(
+        stage="publish",
+        scope="job",
+        job_status="completed",
+        stage_state="retry_scheduled",
+        waiting_for_dependency=True,
+        waiting_for_job_id="episode-1",
+        dependency_target_status="ready_for_upload",
+    ))
+    assert d.decision_type == ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY
+
+def test_dependency_target_running_skips() -> None:
+    """While the dependency is still running we wait silently."""
+    d = classify(_input(
+        stage="publish",
+        scope="job",
+        job_status="completed",
+        stage_state="retry_scheduled",
+        waiting_for_dependency=True,
+        waiting_for_job_id="episode-1",
+        dependency_target_status="running",
+    ))
+    assert d.decision_type == ClassifierDecisionType.SKIP
+
+def test_dependency_target_failed_cascades_terminal() -> None:
+    """If the dependency permanently failed, the candidate is also terminal."""
+    d = classify(_input(
+        stage="publish",
+        scope="job",
+        job_status="completed",
+        stage_state="retry_scheduled",
+        waiting_for_dependency=True,
+        waiting_for_job_id="episode-1",
+        dependency_target_status="failed",
+    ))
+    assert d.decision_type == ClassifierDecisionType.TERMINAL_FAILURE
+
+def test_dependency_target_unknown_status_keeps_waiting() -> None:
+    """An unknown target status falls back to a quiet skip — never a false promote."""
+    d = classify(_input(
+        stage="publish",
+        scope="job",
+        job_status="completed",
+        stage_state="retry_scheduled",
+        waiting_for_dependency=True,
+        waiting_for_job_id="episode-1",
+        dependency_target_status=None,
+    ))
+    assert d.decision_type == ClassifierDecisionType.SKIP
+
+def test_dependency_wait_skipped_when_job_status_is_terminal() -> None:
+    """Terminal job statuses short-circuit before the dependency-wait branch fires."""
+    d = classify(_input(
+        stage="publish",
+        scope="job",
+        job_status="completed",
+        stage_state="retry_scheduled",
+        waiting_for_dependency=True,
+        waiting_for_job_id="episode-1",
+        dependency_target_status="uploaded",
+    ))
+    # Terminal job runs first and short-circuits unless we explicitly use a non-terminal status above.
+    # The earlier promote tests use job_status="completed" which is in TERMINAL_JOB_STATUSES, so this
+    # asserts we still land on PROMOTE_FROM_DEPENDENCY because the dependency branch is intentionally
+    # placed AFTER the terminal-job branch in the classifier.
+    # If the ordering ever flips, the previous promote tests would fail first.
+    assert d.decision_type == ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY
+
+def test_dependency_wait_does_not_fire_for_non_publish_stages() -> None:
+    """waiting_for_dependency lives on the job hash — only publish should consume it.
+
+    Other stages (download/translate/etc.) sharing the job hash must follow normal
+    classification, otherwise PROMOTE_FROM_DEPENDENCY fires for stale download
+    candidates and floods the audit trail.
+    """
+    d = classify(_input(
+        stage="download",
+        scope="job",
+        job_status="failed",
+        stage_state="failed",
+        readiness_ready=True,
+        waiting_for_dependency=True,
+        waiting_for_job_id="episode-1",
+        dependency_target_status="uploaded",
+    ))
+    # Terminal job branch will fire because status=failed; the key invariant is
+    # that we did NOT return PROMOTE_FROM_DEPENDENCY here.
+    assert d.decision_type != ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY

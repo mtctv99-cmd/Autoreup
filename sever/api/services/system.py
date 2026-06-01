@@ -5,7 +5,11 @@ from typing import TYPE_CHECKING
 import redis.asyncio as aioredis
 from fastapi import HTTPException
 
-from sever.control.registry import get_worker_type_definition
+from sever.control.registry import (
+    SingletonScaleViolation,
+    get_worker_type_definition,
+    is_singleton_worker,
+)
 from sever.api.services.workers import build_worker_detail_payload, read_worker_control
 
 if TYPE_CHECKING:
@@ -62,6 +66,16 @@ def build_invalid_scale_error() -> HTTPException:
     return HTTPException(status_code=400, detail="desired_scale must be >= 0")
 
 
+def build_singleton_scale_error(worker_name: str, desired_scale: int) -> HTTPException:
+    return HTTPException(
+        status_code=400,
+        detail=(
+            f"Worker {worker_name!r} is a singleton and may only run as 0 or 1 "
+            f"instance (got desired_scale={desired_scale})."
+        ),
+    )
+
+
 def build_unsupported_system_action_error(action: str) -> HTTPException:
     return HTTPException(status_code=404, detail=f"Unsupported system control action: {action}")
 
@@ -84,8 +98,12 @@ def desired_state_for_scale(desired_scale: int) -> str:
     return "running" if desired_scale > 0 else "stopped"
 
 
-def worker_start_target(control: dict[str, str]) -> tuple[str, int]:
+def worker_start_target(control: dict[str, str], worker_name: str | None = None) -> tuple[str, int]:
     desired_scale = desired_scale_for_start(control)
+    # Honour singleton invariant on start path even if the control hash carries
+    # a stale desired_scale > 1 from before the constraint existed.
+    if worker_name is not None and is_singleton_worker(worker_name) and desired_scale > 1:
+        desired_scale = 1
     return desired_state_for_scale(desired_scale), desired_scale
 
 
@@ -143,7 +161,8 @@ async def build_worker_start_detail_payload(
 ) -> dict[str, object]:
     ensure_known_worker(worker_name)
     desired_state, desired_scale = worker_start_target(
-        await read_worker_control(redis, worker_name, runtime_manager)
+        await read_worker_control(redis, worker_name, runtime_manager),
+        worker_name=worker_name,
     )
     return await reconcile_worker_and_fetch_detail_payload(
         worker_name,
@@ -201,6 +220,8 @@ async def build_worker_scale_detail_payload(
     ensure_known_worker(worker_name)
     if desired_scale < 0:
         raise ValueError("desired_scale must be >= 0")
+    if is_singleton_worker(worker_name) and desired_scale > 1:
+        raise SingletonScaleViolation(worker_name, desired_scale)
     desired_state, desired_scale = worker_scale_target(desired_scale)
     return await reconcile_worker_and_fetch_detail_payload(
         worker_name,
@@ -221,6 +242,8 @@ async def build_worker_scale_detail_payload_or_error(
         return await build_worker_scale_detail_payload(worker_name, desired_scale, redis, runtime_manager)
     except KeyError:
         raise build_missing_worker_error(worker_name) from None
+    except SingletonScaleViolation as exc:
+        raise build_singleton_scale_error(exc.worker_name, exc.desired_scale) from None
     except ValueError:
         raise build_invalid_scale_error() from None
 

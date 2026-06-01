@@ -19,6 +19,7 @@ from sever.telemetry.delivery_worker import TelemetryDeliveryWorker
 from sever.upload_queue.worker import UploadQueueWorker
 from sever.workers.audio_chunk_worker import AudioChunkWorker
 from sever.workers.download_worker import DownloadWorker
+from sever.workers.watermark_worker import WatermarkWorker
 from sever.workers.job_init_worker import JobInitWorker
 from sever.workers.final_concat_worker import FinalConcatWorker
 from sever.workers.metadata_worker import MetadataWorker
@@ -34,6 +35,7 @@ STAGE_WORKER_CLASSES = {
     "job_init": JobInitWorker,
     "metadata": MetadataWorker,
     "download": DownloadWorker,
+    "watermark": WatermarkWorker,
     "audio_chunk": AudioChunkWorker,
     "stt": STTWorker,
     "translate": TranslateWorker,

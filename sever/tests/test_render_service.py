@@ -72,11 +72,13 @@ async def test_overlay_render_blur_region_uses_valid_filter_labels(tmp_path: Pat
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "boxblur=3:3[blur0_tmp]" in filter_complex
-    assert ";[blur0_tmp]scale=30:12[blur0_ov]" in filter_complex
-    assert "[blur0_ov]overlay=10:20[v_after_blur0]" in filter_complex
-    assert filter_complex.count("[blur0_ov]") == 2
-    assert "boxblur=18:18,blur0_tmp" not in filter_complex
+    # Blur is applied on the untouched source ([0:v]) BEFORE the reframe, so
+    # the detector coordinates stay aligned with the watermark.
+    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
+    assert "[blur0_src]crop=30:12:10:20,boxblur=3:3[blur0_ov]" in filter_complex
+    assert "[blur0_base][blur0_ov]overlay=10:20[vsrcblur0]" in filter_complex
+    # Radius clamps to the region size; raw sigma 18 must not survive.
+    assert "boxblur=18:18" not in filter_complex
 
 
 @pytest.mark.asyncio
@@ -114,29 +116,32 @@ async def test_overlay_render_multiple_blur_regions_chain_sequentially(tmp_path:
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "[vbase]split=2[blur0_base][blur0_src]" in filter_complex
-    assert "[blur0_base][blur0_ov]overlay=10:20[v_after_blur0]" in filter_complex
-    assert "[v_after_blur0]split=2[blur1_base][blur1_src]" in filter_complex
-    assert "[blur1_base][blur1_ov]overlay=40:50[v_after_blur1]" in filter_complex
-    # After blur regions the chain feeds into the scale/crop transform; the
-    # final ass overlay sits at the end of the post-transform pipeline.
+    # Region blur happens on the source first and chains sequentially.
+    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
+    assert "[blur0_base][blur0_ov]overlay=10:20[vsrcblur0]" in filter_complex
+    assert "[vsrcblur0]split=2[blur1_base][blur1_src]" in filter_complex
+    assert "[blur1_base][blur1_ov]overlay=40:50[vsrcblur1]" in filter_complex
+    # The blurred source then feeds the scale/crop transform and ass overlay.
     assert "ass=" in filter_complex
 
 
 @pytest.mark.asyncio
 async def test_overlay_render_applies_blur_to_source_frame_before_transform(tmp_path: Path) -> None:
-    """Blur regions that overflow the target frame are skipped, not rendered.
+    """Wide subtitle boxes are blurred on the source, not dropped.
 
     Regression: the watermark detector reports coordinates in source space.
-    With a portrait render profile (target 1080×1920 from a 1920×1080
-    source) a region like ``x=576,w=1344`` overflows the target width and
-    FFmpeg crashed with "Invalid too big". Skip such regions silently —
-    subtitles still render as configured, blur just falls off.
+    With a portrait render profile (target 1080×1920 from a 1920×1080 source)
+    a wide region like ``x=576,w=1344`` overflowed the *target* width, so the
+    old code dropped it and the burned-in subtitle stayed visible. Applying the
+    blur on the source frame first (where the region fits) keeps it covered.
     """
     calls: list[list[str]] = []
 
     class _Runner:
         ffmpeg_path = "ffmpeg"
+
+        async def get_dimensions(self, path: str) -> tuple[int, int]:
+            return 1920, 1080
 
         async def _run_command(self, cmd: list[str], timeout: int) -> None:
             calls.append(cmd)
@@ -170,10 +175,12 @@ async def test_overlay_render_applies_blur_to_source_frame_before_transform(tmp_
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
 
-    # The overflowing blur region must NOT appear in the filter graph.
-    assert "blur0" not in filter_complex
-    assert "drawbox" not in filter_complex
-    # Subtitles still render; the post-transform [vbase] still feeds ass / logo.
+    # The wide region fits the 1920-wide source, so it IS blurred — on [0:v]
+    # before the portrait reframe — and clamped to fit the source height.
+    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
+    assert "[blur0_src]crop=1344:63:576:747,boxblur=" in filter_complex
+    assert "[blur0_base][blur0_ov]overlay=576:747[vsrcblur0]" in filter_complex
+    # Reframe + subtitles still run afterwards.
     assert "[vbase]" in filter_complex
     assert "ass=" in filter_complex
 
@@ -211,7 +218,7 @@ async def test_overlay_render_keeps_blur_when_region_fits_target_frame(tmp_path:
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "[blur0_ov]overlay=10:20" in filter_complex
+    assert "[blur0_base][blur0_ov]overlay=10:20[vsrcblur0]" in filter_complex
 
 
 
@@ -288,9 +295,10 @@ async def test_overlay_render_logo_uses_current_video_label(tmp_path: Path) -> N
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    # Blur runs on [vbase] after transform; logo overlays after blur chain.
-    assert "[v_after_blur0][logo]overlay=" in filter_complex
-    assert "[vbase][logo]overlay=" not in filter_complex
+    # Region blur runs on the source first; the reframe output is [vbase] and
+    # the logo overlays on that post-transform label.
+    assert "[vbase][logo]overlay=" in filter_complex
+    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
 
 
 @pytest.mark.asyncio
@@ -322,8 +330,9 @@ async def test_overlay_render_clamps_blur_radius_to_region_size(tmp_path: Path) 
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "boxblur=2:2[blur0_tmp]" in filter_complex
-    assert "boxblur=14:14[blur0_tmp]" not in filter_complex
+    # Radius clamps to min(sigma, w//4, h//4) = min(14, 125, 2) = 2.
+    assert "boxblur=2:2[blur0_ov]" in filter_complex
+    assert "boxblur=14:14" not in filter_complex
 
 
 @pytest.mark.asyncio
@@ -355,9 +364,11 @@ async def test_overlay_render_splits_video_label_before_blur_region_reuse(tmp_pa
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "[vbase]split=2[blur0_base][blur0_src]" in filter_complex
-    assert "[blur0_src]drawbox=" in filter_complex
-    assert "[blur0_base][blur0_ov]overlay=10:20[v_after_blur0]" in filter_complex
+    # Source is split so the base and the cropped/blurred copy each consume
+    # the stream exactly once before being recombined.
+    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
+    assert "[blur0_src]crop=30:12:10:20,boxblur=" in filter_complex
+    assert "[blur0_base][blur0_ov]overlay=10:20[vsrcblur0]" in filter_complex
 
 
 @pytest.mark.asyncio

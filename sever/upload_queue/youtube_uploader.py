@@ -16,6 +16,12 @@ logger = logging.getLogger(__name__)
 YOUTUBE_CONFIRM_TIMEOUT_SECONDS = 30 * 60
 YOUTUBE_PROCESSING_FALLBACK_SECONDS = 60
 YOUTUBE_VIDEOS_PAGE_POLL_SECONDS = 60
+# YouTube shows the "Bạn đã có quyền sử dụng tính năng này rồi / Hãy thử làm
+# mới trang" trust-tiers wizard (which silently drops the upload) when the
+# video file is attached before the uploads dialog has finished initializing.
+# Letting the dialog settle for a few seconds before sending avoids the race.
+YOUTUBE_UPLOAD_DIALOG_SETTLE_SECONDS = 8
+YOUTUBE_UPLOAD_MAX_ATTEMPTS = 4
 
 
 class YouTubeManifestUploader:
@@ -110,39 +116,132 @@ class YouTubeManifestUploader:
 
     def _open_upload_dialog(self) -> bool:
         assert self.page is not None
-        # Always navigate to a clean upload page first. Reusing the previous
-        # session's open dialog led to YouTube refusing the new file with
-        # "you already have access" / "please refresh" because the old upload
-        # dialog still believed it was attached to the prior video.
+        # Prefer the in-app "Create -> Upload videos" flow. The plain URL
+        # navigation to /channel/upload/videos lands on the content list (and
+        # exposes no file input) whenever a draft upload already exists, so it
+        # is only a last-resort fallback.
+        file_input_selectors = (
+            "xpath://ytcp-uploads-dialog//input[@type='file']",
+            "xpath://input[@type='file']",
+        )
+        create_selectors = (
+            "xpath:/html/body/ytcp-app/ytcp-entity-page/div/ytcp-header/header/div/div/ytcp-button",
+            "@aria-label=Tạo",
+            "@aria-label=Create",
+            "ytcp-button#create-icon",
+            "#create-icon",
+        )
+        upload_selectors = (
+            "xpath:/html/body/ytcp-text-menu/tp-yt-paper-dialog/div/tp-yt-paper-listbox/tp-yt-paper-item[1]/ytcp-ve/tp-yt-paper-item-body/div",
+            "text:Tải video lên",
+            "text:Upload videos",
+            "xpath://tp-yt-paper-item[.//*[contains(text(), 'Upload') or contains(text(), 'Tải')]]",
+        )
+        if self._click_first(create_selectors, "Create"):
+            time.sleep(1)
+            if self._click_first(upload_selectors, "Upload video"):
+                if self._wait_for(file_input_selectors, timeout=20):
+                    return True
+        # Fallback: hard-navigate to the upload page.
         try:
             self.page.get("https://studio.youtube.com/channel/upload/videos", timeout=30)
         except Exception:
             pass
         time.sleep(2)
-        return self._wait_for(("xpath://input[@type='file']", "tag:input"), timeout=20)
+        return self._wait_for(file_input_selectors, timeout=20)
 
     def _upload_file(self, video_path: str) -> bool:
-        file_input = self._video_file_input()
-        if not file_input:
-            self.logger.info("YouTube video file input not found before upload")
-            return False
-        try:
+        # Attaching the file too early races YouTube's dialog initialisation
+        # and triggers the "Bạn đã có quyền sử dụng tính năng này rồi / Hãy
+        # thử làm mới trang" trust-tiers wizard, which silently drops the
+        # upload (the dialog reverts to the "Chọn tệp" picker). The fix is to
+        # let the dialog settle before sending, then verify the metadata
+        # editor actually rendered. If the wizard appears anyway, re-open a
+        # clean upload dialog and try again.
+        for attempt in range(1, YOUTUBE_UPLOAD_MAX_ATTEMPTS + 1):
+            if attempt > 1 and not self._reopen_upload_dialog():
+                self.logger.info("YouTube upload retry %d: could not reopen upload dialog", attempt)
+                continue
+            file_input = self._video_file_input()
+            if not file_input:
+                self.logger.info("YouTube video file input not found before upload (attempt %d)", attempt)
+                continue
+            try:
+                self.logger.info(
+                    "YouTube video file input found: type=%r name=%r accept=%r id=%r",
+                    file_input.attr("type"),
+                    file_input.attr("name"),
+                    file_input.attr("accept"),
+                    file_input.attr("id"),
+                )
+            except Exception:
+                pass
+            # Let the freshly opened dialog settle so the file is accepted
+            # instead of triggering the trust-tiers wizard.
+            time.sleep(YOUTUBE_UPLOAD_DIALOG_SETTLE_SECONDS)
+            file_input.input(video_path)
+            if self._wait_for_editor_or_wizard(timeout=90):
+                return True
             self.logger.info(
-                "YouTube video file input found: type=%r name=%r accept=%r id=%r",
-                file_input.attr("type"),
-                file_input.attr("name"),
-                file_input.attr("accept"),
-                file_input.attr("id"),
+                "YouTube upload attempt %d hit the trust-tiers wizard — retrying with a clean dialog",
+                attempt,
             )
+        return False
+
+    def _reopen_upload_dialog(self) -> bool:
+        """Reset Studio to a clean upload dialog after the trust-tiers wizard.
+
+        The wizard leaves the uploads dialog in a dead state, so dismissing it
+        in place does not recover the upload. Navigating back to Studio and
+        re-opening the upload page reliably produces a fresh, working dialog.
+        """
+        assert self.page is not None
+        try:
+            self.page.get(self.studio_url, timeout=30)
         except Exception:
             pass
-        file_input.input(video_path)
-        return self._wait_for((
+        time.sleep(3)
+        return self._open_upload_dialog()
+
+    def _wait_for_editor_or_wizard(self, timeout: float) -> bool:
+        """Wait for the metadata editor, bailing early if the wizard appears.
+
+        Returns True once the metadata editor is ready, False if the
+        "already granted / please refresh" trust-tiers wizard is detected
+        (signalling the upload was dropped) or the timeout elapses.
+        """
+        editor_selectors = (
             "xpath://ytcp-uploads-dialog//div[@id='textbox']",
             "xpath://ytcp-video-metadata-editor",
             "ytcp-video-metadata-editor",
             "ytcp-video-metadata-editor-basics",
-        ), timeout=90)
+        )
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self._find(editor_selectors, timeout=1):
+                return True
+            if self._already_granted_wizard_present():
+                return False
+            time.sleep(1)
+        return False
+
+    def _already_granted_wizard_present(self) -> bool:
+        assert self.page is not None
+        try:
+            present = self.page.run_js(
+                r"""
+                return (() => {
+                    if (document.querySelector('yt-trust-tiers-wizard-dialog')) return true;
+                    const text = document.body ? document.body.innerText || '' : '';
+                    return text.includes('Bạn đã có quyền sử dụng tính năng này rồi')
+                        || text.includes('Hãy thử làm mới trang')
+                        || text.includes('You already have access');
+                })()
+                """
+            )
+        except Exception:
+            return False
+        return bool(present)
 
     def _video_file_input(self):
         assert self.page is not None

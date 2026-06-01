@@ -45,6 +45,9 @@ class ConcreteTestWorker(StageWorkerBase):
 def mock_deps():
     blackboard = AsyncMock()
     blackboard.get_job_fields.return_value = {}
+    # Default to a successful CAS so happy-path tests don't have to wire it
+    # explicitly. Tests asserting stale behaviour set this to False.
+    blackboard.cas_stage_state_for_item.return_value = True
     return {
         "redis": AsyncMock(),
         "blackboard": blackboard,
@@ -249,6 +252,9 @@ async def test_process_item_skips_terminal_job(worker, mock_deps):
 @pytest.mark.asyncio
 async def test_process_item_skips_stale_queue_item_for_done_stage(worker, mock_deps):
     item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0}
+    # Both CAS attempts (PENDING, RETRY_SCHEDULED) miss because the stage is
+    # already DONE — _mark_stage_running must return False and skip.
+    mock_deps["blackboard"].cas_stage_state_for_item.return_value = False
     mock_deps["blackboard"].get_stage_state.return_value = StageState.DONE
     mock_deps["inflight"].claim.return_value = True
 
@@ -263,6 +269,7 @@ async def test_process_item_skips_stale_queue_item_for_done_stage(worker, mock_d
 @pytest.mark.asyncio
 async def test_process_item_skips_stale_queue_item_for_running_stage(worker, mock_deps):
     item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0}
+    mock_deps["blackboard"].cas_stage_state_for_item.return_value = False
     mock_deps["blackboard"].get_stage_state.return_value = StageState.RUNNING
     mock_deps["inflight"].claim.return_value = True
 
@@ -378,35 +385,39 @@ async def test_worker_run_loop_termination(worker, mock_deps):
 
 @pytest.mark.asyncio
 async def test_mark_stage_running_accepts_retry_scheduled_job(worker, mock_deps):
+    """When CAS from PENDING fails but RETRY_SCHEDULED succeeds, the worker
+    must still claim the item — recovery requeues land in RETRY_SCHEDULED."""
     item = {"job_id": "job-1"}
-    mock_deps["blackboard"].get_stage_state.return_value = StageState.RETRY_SCHEDULED
+    # First CAS (PENDING) misses, second CAS (RETRY_SCHEDULED) succeeds.
+    mock_deps["blackboard"].cas_stage_state_for_item.side_effect = [False, True]
 
-    await worker._mark_stage_running(item)
+    result = await worker._mark_stage_running(item)
 
-    mock_deps["blackboard"].set_job_stage_state.assert_called_once_with(
-        "job-1", "translate", StageState.RETRY_SCHEDULED, StageState.RUNNING
-    )
+    assert result is True
+    calls = mock_deps["blackboard"].cas_stage_state_for_item.call_args_list
+    assert len(calls) == 2
+    assert calls[0].args == (item, "translate", StageState.PENDING, StageState.RUNNING)
+    assert calls[1].args == (item, "translate", StageState.RETRY_SCHEDULED, StageState.RUNNING)
 
 
 @pytest.mark.asyncio
 async def test_mark_stage_helpers(worker, mock_deps):
-    """Test that stage state helpers call the correct blackboard methods."""
-    # Job scope
+    """Stage state helpers must reach the right CAS / set_*_state path per scope."""
+    # Job scope — first CAS attempt (PENDING) succeeds.
     item_job = {"job_id": "job-1"}
-    mock_deps["blackboard"].get_stage_state.return_value = StageState.PENDING
     await worker._mark_stage_running(item_job)
-    mock_deps["blackboard"].set_job_stage_state.assert_called_with(
-        "job-1", "translate", StageState.PENDING, StageState.RUNNING
+    mock_deps["blackboard"].cas_stage_state_for_item.assert_called_with(
+        item_job, "translate", StageState.PENDING, StageState.RUNNING
     )
 
-    # Chunk scope
+    # Chunk scope (mark_done remains scope-routed but is non-CAS for now).
     item_chunk = {"job_id": "job-1", "chunk_index": "2"}
     await worker._mark_stage_done(item_chunk)
     mock_deps["blackboard"].set_chunk_stage_state.assert_called_with(
         "job-1", 2, "translate", StageState.RUNNING, StageState.DONE
     )
 
-    # Segment scope
+    # Segment scope.
     item_segment = {"job_id": "job-1", "chunk_index": "2", "segment_index": "3"}
     await worker._mark_stage_failed(item_segment)
     mock_deps["blackboard"].set_segment_stage_state.assert_called_with(
@@ -416,6 +427,7 @@ async def test_mark_stage_helpers(worker, mock_deps):
 
 @pytest.mark.asyncio
 async def test_no_transcript_index_zero_marks_running(mock_deps):
+    """no_transcript_index=0 must still be routed correctly via CAS."""
     worker = ConcreteTestWorker(
         redis=mock_deps["redis"],
         blackboard=mock_deps["blackboard"],
@@ -428,17 +440,11 @@ async def test_no_transcript_index_zero_marks_running(mock_deps):
         worker_id="worker-1",
         event_emitter=mock_deps["event_emitter"],
     )
-    mock_deps["blackboard"].get_stage_state.return_value = StageState.PENDING
 
-    await worker._mark_stage_running(
-        {"job_id": "job-1", "chunk_index": 2, "no_transcript_index": 0}
-    )
+    item = {"job_id": "job-1", "chunk_index": 2, "no_transcript_index": 0}
+    result = await worker._mark_stage_running(item)
 
-    mock_deps["blackboard"].set_stage_state.assert_called_once_with(
-        "job-1",
-        "no_transcript_render",
-        StageState.PENDING,
-        StageState.RUNNING,
-        chunk_index=2,
-        segment_index=0,
+    assert result is True
+    mock_deps["blackboard"].cas_stage_state_for_item.assert_called_with(
+        item, "no_transcript_render", StageState.PENDING, StageState.RUNNING
     )

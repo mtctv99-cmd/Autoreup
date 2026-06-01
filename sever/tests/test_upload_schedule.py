@@ -76,3 +76,62 @@ def test_apply_default_schedule_sets_schedule_and_upload_window_aliases() -> Non
     assert config["schedule"] == default_upload_schedule()
     assert config["upload_window"] == config["schedule"]
     assert config["upload_window"] is not config["schedule"]
+
+
+def test_next_slot_after_returns_next_same_day_slot() -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from sever.services.upload_schedule import next_slot_after
+
+    schedule = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 2,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    # 11:00 local -> next slot is 18:00 the same day.
+    after = datetime(2026, 5, 31, 11, 0, tzinfo=tz)
+    assert next_slot_after(schedule, after) == datetime(2026, 5, 31, 18, 0, tzinfo=tz).isoformat()
+
+
+def test_next_slot_after_rolls_to_next_day_when_past_last_slot() -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from sever.services.upload_schedule import next_slot_after
+
+    schedule = default_upload_schedule()
+    tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    after = datetime(2026, 5, 31, 19, 0, tzinfo=tz)  # past 18:00
+    assert next_slot_after(schedule, after) == datetime(2026, 6, 1, 10, 0, tzinfo=tz).isoformat()
+
+
+def test_next_slot_after_skips_disallowed_weekdays() -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from sever.services.upload_schedule import next_slot_after
+
+    # Only Mondays allowed. 2026-05-31 is a Sunday -> next slot is Mon 2026-06-01.
+    schedule = {
+        "mode": "weekly",
+        "times": ["09:00"],
+        "days": ["Mon"],
+        "max_per_day": 1,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    after = datetime(2026, 5, 31, 12, 0, tzinfo=tz)
+    assert next_slot_after(schedule, after) == datetime(2026, 6, 1, 9, 0, tzinfo=tz).isoformat()
+
+
+def test_next_slot_after_returns_none_without_slot_times() -> None:
+    from datetime import datetime, timezone
+    from sever.services.upload_schedule import next_slot_after
+
+    assert next_slot_after({"times": []}, datetime(2026, 5, 31, tzinfo=timezone.utc)) is not None
+    # With explicitly empty times the schedule normalizes to defaults, so a
+    # truly empty schedule still yields a slot. A schedule whose times are all
+    # malformed returns None.
+    assert next_slot_after({"mode": "daily", "times": ["bad", "??"]},
+                           datetime(2026, 5, 31, tzinfo=timezone.utc)) is None

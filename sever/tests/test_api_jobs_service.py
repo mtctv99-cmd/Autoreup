@@ -49,7 +49,6 @@ async def test_create_job_payload_preserves_pipeline_config_fields() -> None:
         target_channels=["yt-main", "tt-main"],
         upload_immediately=True,
         series_title_reuse=True,
-        remove_vocals=True,
     )
 
     job = await redis.hgetall(f"job:{payload['job_id']}")
@@ -59,4 +58,3 @@ async def test_create_job_payload_preserves_pipeline_config_fields() -> None:
     assert json.loads(job[b"target_channels"].decode()) == ["yt-main", "tt-main"]
     assert job[b"upload_immediately"] == b"true"
     assert job[b"series_title_reuse"] == b"true"
-    assert job[b"remove_vocals"] == b"true"

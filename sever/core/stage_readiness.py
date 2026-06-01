@@ -159,12 +159,10 @@ async def choose_artifact_resume_target(
         return ResumeTarget("publish", "job", "final video exists; resuming publish", source_stage=stage)
 
     video_exists = _has_file(job.get("video_path") or job.get("vocals_path"))
-    if video_exists and stage in {"download", "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:
-        if job.get("remove_vocals", "").lower() == "true" and not _has_file(job.get("background_video_path")):
-            return ResumeTarget("download", "job", "background video missing; re-running download", source_stage=stage, missing_artifacts=("background_video_path",))
-        return ResumeTarget("audio_chunk", "job", "source video exists; restarting processing after download", source_stage=stage)
+    if video_exists and stage in {"download", "watermark", "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:
+        return ResumeTarget("watermark", "job", "source video exists; resuming from watermark", source_stage=stage)
 
-    if not video_exists and stage in {"audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:
+    if not video_exists and stage in {"watermark", "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:
         return ResumeTarget("download", "job", "source video missing; restarting from download", source_stage=stage, missing_artifacts=("video_path",))
 
     return _fallback_target(stage, reason=f"keeping requested stage {stage}")
@@ -195,6 +193,14 @@ async def check_stage_readiness(
         if not job.get("output_dir"):
             missing.append("output_dir")
         return _not_ready(*missing) if missing else _ready()
+    if stage == "watermark":
+        missing = []
+        if not (job.get("video_path") or job.get("vocals_path")):
+            missing.append("video_path")
+        if not _done(job, "download"):
+            missing.append("download_state")
+        return _not_ready(*missing) if missing else _ready()
+
     if stage == "audio_chunk":
         if job.get("output_dir") and (job.get("video_path") or job.get("vocals_path")):
             return _ready()

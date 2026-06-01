@@ -80,8 +80,14 @@ class FacebookManifestUploader:
             # Step 7 — dismiss post-publish notification popup
             self._dismiss_processing_notification()
 
-            # Extra safety delay before disconnecting to ensure FB backend has received the publish
-            time.sleep(3)
+            # If no post URL was extracted yet, wait 20s and retry extraction
+            # Facebook sometimes needs extra time before the post URL appears in the page
+            if not published_url:
+                self.logger.info("facebook_uploader: no post URL yet, waiting 20s before retrying...")
+                time.sleep(20)
+                published_url = self._extract_post_url(page_target)
+                if published_url:
+                    self.logger.info("facebook_uploader: post URL found after 20s wait: %s", published_url)
 
             return {
                 "ok": True,

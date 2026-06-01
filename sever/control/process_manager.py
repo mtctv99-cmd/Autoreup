@@ -208,8 +208,20 @@ class ProcessWorkerManager:
         return self._terminate_and_remove(managed, worker_name)
 
     def reconcile(self, worker_name: str, desired_scale: int) -> dict[str, int | str]:
-        if get_worker_type_definition(worker_name) is None:
+        defn = get_worker_type_definition(worker_name)
+        if defn is None:
             raise ValueError(f"Unknown worker type: {worker_name}")
+
+        # Singleton invariant — last line of defence after reconciler/API. We
+        # clamp instead of raise so an out-of-band write to the control hash
+        # cannot wedge reconcile_all().
+        if defn.singleton and desired_scale > 1:
+            logger.warning(
+                "Singleton clamp: %s requested desired_scale=%d, forcing 1",
+                worker_name,
+                desired_scale,
+            )
+            desired_scale = 1
 
         self._reap_dead(worker_name)
         self._kill_terminating(worker_name)

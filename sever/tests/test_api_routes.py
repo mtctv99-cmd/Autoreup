@@ -1873,7 +1873,13 @@ async def test_api_retry_job_enqueues_payload() -> None:
 
 
 @pytest.mark.asyncio
-async def test_api_retry_download_with_existing_video_queues_audio_chunk(tmp_path) -> None:
+async def test_api_retry_download_with_existing_video_queues_watermark(tmp_path) -> None:
+    """When download has already produced a video, retry should resume at watermark.
+
+    The pipeline order is download → watermark → audio_chunk; the watermark stage
+    sits between download and audio_chunk, so a retry that bypasses download
+    should land on watermark, not skip ahead to audio_chunk.
+    """
     redis = _FakeRedis()
     video_path = tmp_path / "source.mp4"
     video_path.write_bytes(b"video")
@@ -1881,6 +1887,7 @@ async def test_api_retry_download_with_existing_video_queues_audio_chunk(tmp_pat
         job_key("job-1"),
         mapping={
             "download_state": StageState.FAILED.value,
+            "watermark_state": StageState.FAILED.value,
             "audio_chunk_state": StageState.FAILED.value,
             "video_path": str(video_path),
             "recovery_terminal": "true",
@@ -1895,9 +1902,9 @@ async def test_api_retry_download_with_existing_video_queues_audio_chunk(tmp_pat
         redis=redis,
     )
 
-    assert response.data["stage"] == "audio_chunk"
+    assert response.data["stage"] == "watermark"
     assert await redis.llen(queue_key("download")) == 0
-    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("audio_chunk"), 0, -1)]
+    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("watermark"), 0, -1)]
     assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
     assert await redis.hget(job_key("job-1"), "recovery_terminal") is None
 

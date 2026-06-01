@@ -106,6 +106,24 @@ class FFmpegRunner:
             logger.warning("Failed to get video stream duration for %s: %s", path, e)
             return await self.get_duration(path)
 
+    async def get_dimensions(self, path: str) -> Tuple[int, int]:
+        """Return ``(width, height)`` of the first video stream, or ``(0, 0)``."""
+        cmd = [
+            self.ffprobe_path, "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=width,height",
+            "-of", "csv=s=x:p=0",
+            path,
+        ]
+        try:
+            stdout, _ = await self._run_command(cmd, timeout=30)
+            value = stdout.decode(errors="replace").strip()
+            width_str, height_str = value.split("x", 1)
+            return int(width_str), int(height_str)
+        except Exception as e:
+            logger.warning("Failed to get dimensions for %s: %s", path, e)
+            return 0, 0
+
     async def _get_duration_with_ffmpeg(self, path: str) -> float:
         try:
             proc = await asyncio.wait_for(

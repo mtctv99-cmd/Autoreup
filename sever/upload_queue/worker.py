@@ -19,6 +19,7 @@ from sever.core.enums import JobStatus
 from sever.core.keys import browser_controller_commands_key, browser_profile_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.services.browser_profile_sessions import browser_profile_devtools_port, tiktok_browser_profile_has_session
+from sever.services.upload_schedule import next_slot_after
 from sever.telemetry.client import track
 from sever.upload_queue.facebook_uploader import FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
@@ -249,6 +250,19 @@ class UploadQueueWorker(WorkerRuntimeBase):
         manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
         manifest["status"] = "pending"
         manifest["upload_retry_count"] = str(retry_count + 1)
+        # Defer the retry to the next valid schedule slot instead of retrying
+        # immediately. A failed upload keeps its (now past) ``scheduled_time``,
+        # so without this the worker would re-attempt every ~10s and burn the
+        # whole retry budget within a minute. Scheduled uploads should instead
+        # wait for the next allowed window; ``upload_immediately`` jobs keep
+        # retrying right away.
+        if manifest.get("upload_immediately") is not True:
+            next_slot = next_slot_after(
+                manifest.get("upload_window") or manifest.get("schedule"),
+                datetime.now(tz=timezone.utc),
+            )
+            if next_slot:
+                manifest["scheduled_time"] = next_slot
         (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return True
 

@@ -113,7 +113,11 @@ class InflightService:
         if result:
             logger.debug("inflight renewed: stage=%s item_id=%s ttl=%ds", stage, item_id, ttl)
         else:
-            logger.warning(
+            # Deferred items (e.g. publish series-order block) intentionally
+            # release inflight before the renewal task next ticks. Logging at
+            # DEBUG keeps the defer path quiet while still flagging unexpected
+            # renew misses for operators inspecting at higher verbosity.
+            logger.debug(
                 "inflight renew failed (key expired?): stage=%s item_id=%s", stage, item_id
             )
         return result

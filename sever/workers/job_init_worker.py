@@ -162,12 +162,40 @@ class JobInitWorker(StageWorkerBase):
             # Luồng Playlist / Short Film: Đăng ký vào Watcher
             logger.info("job_init: job_id=%s (%s) delegating to Watcher", job_id, detected_type.upper())
             await self._delegate_to_watcher(job_id, source_url, stage_input.job_data, detected_type.value)
-            
-            # Kết thúc Job điều hướng
+
+            # Kết thúc Job điều hướng — chuyển status qua transition matrix.
+            # Job có thể đến đây ở PENDING (chưa có ai mark RUNNING) hoặc RUNNING.
+            # Cần tới đích COMPLETED nhưng phải qua RUNNING.
+            current_status = await self._blackboard.get_job_status(job_id)
+            if current_status is None:
+                # Hash thiếu status (test path hoặc job đặc biệt) — set RUNNING trực tiếp
+                # qua set_job_fields, không có gì để CAS từ.
+                await self._blackboard.set_job_fields(
+                    job_id, {"status": JobStatus.RUNNING.value}
+                )
+                current_status = JobStatus.RUNNING
+            elif current_status != JobStatus.RUNNING:
+                # PENDING / WAITING_RETRY → RUNNING qua CAS để giữ invariant.
+                if not await self._blackboard.set_job_status_cas(
+                    job_id, current_status, JobStatus.RUNNING
+                ):
+                    logger.warning(
+                        "job_init: could not transition job %s %s → RUNNING — abort completion",
+                        job_id, current_status.value,
+                    )
+                    return JobInitOutput(job_id=job_id, source_type=detected_type)
+
+            if not await self._blackboard.set_job_status_cas(
+                job_id, JobStatus.RUNNING, JobStatus.COMPLETED
+            ):
+                logger.warning(
+                    "job_init: could not transition job %s RUNNING → COMPLETED "
+                    "(another worker won the race or status diverged)",
+                    job_id,
+                )
             await self._blackboard.set_job_fields(
                 job_id,
                 {
-                    "status": JobStatus.COMPLETED.value,
                     "notes": f"Delegated to Watcher as {detected_type.value}",
                     "updated_at": datetime.now(tz=timezone.utc).isoformat(),
                 },

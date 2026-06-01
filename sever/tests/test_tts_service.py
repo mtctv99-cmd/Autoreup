@@ -306,7 +306,7 @@ def test_tts_service_with_redis_uses_redis_backed_tiktok_engine():
 
 
 @pytest.mark.asyncio
-async def test_omnivoice_engine_invokes_cli_with_reference_voice(monkeypatch, tmp_path):
+async def test_omnivoice_engine_generates_speech(monkeypatch, tmp_path):
     from sever.services import tts_service
     from sever.services.tts_service import OmniVoiceTTSEngine
 
@@ -316,48 +316,24 @@ async def test_omnivoice_engine_invokes_cli_with_reference_voice(monkeypatch, tm
     (ref_dir / "ref.wav").write_bytes(b"ref")
     (ref_dir / "ref.txt").write_text("reference text", encoding="utf-8")
     output = tmp_path / "out.mp3"
-    commands = []
 
-    class FakeProcess:
-        returncode = 0
+    calls = []
 
-        async def communicate(self):
-            output.with_suffix(".omnivoice.wav").write_bytes(b"wav")
-            return b"", b""
-
-        def kill(self):
-            pass
-
-    async def fake_create_subprocess_exec(*command, **kwargs):
-        commands.append((command, kwargs))
-        return FakeProcess()
-
-    def fake_convert(wav_path: Path, output_path: Path) -> None:
-        assert wav_path == output.with_suffix(".omnivoice.wav")
-        output_path.write_bytes(b"mp3")
+    def fake_generate_sync(self, text, output_path, language, ref_audio, ref_text):
+        calls.append((text, output_path, language, ref_audio, ref_text))
+        self._model = object()
+        Path(output_path).write_bytes(b"mp3")
+        return True
 
     monkeypatch.setattr(tts_service, "get_omnivoice_root", lambda: str(root))
-    monkeypatch.setattr(tts_service, "get_omnivoice_model", lambda: "test/model")
-    monkeypatch.setattr(tts_service, "get_omnivoice_device", lambda: "cpu")
-    monkeypatch.setattr(tts_service, "get_omnivoice_timeout_seconds", lambda: 30)
-    monkeypatch.setattr(tts_service.asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
-    monkeypatch.setattr(tts_service.F5TTSEngine, "_convert_wav_to_output", staticmethod(fake_convert))
+    monkeypatch.setattr(OmniVoiceTTSEngine, "_generate_sync", fake_generate_sync)
 
-    result = await OmniVoiceTTSEngine().generate("hello", "voice-a", str(output))
+    engine = OmniVoiceTTSEngine()
+    result = await engine.generate("hello", "voice-a", str(output), language="vi")
 
     assert result is True
     assert output.read_bytes() == b"mp3"
-    command, kwargs = commands[0]
-    assert command[:3] == (tts_service.sys.executable, "-m", "sever.tools.omnivoice_infer")
-    assert "--model" in command
-    assert "test/model" in command
-    assert "--ref_audio" in command
-    assert str(ref_dir / "ref.wav") in command
-    assert "reference text" in command
-    assert "--device" in command
-    assert "cpu" in command
-    assert kwargs["cwd"] == str(root)
-    assert str(root) in kwargs["env"]["PYTHONPATH"]
+    assert calls == [("hello", str(output), "vi", ref_dir / "ref.wav", ref_dir / "ref.txt")]
 
 
 def test_tts_worker_constructs_default_adapter_with_redis():
