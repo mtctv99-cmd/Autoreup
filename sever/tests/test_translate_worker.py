@@ -647,6 +647,19 @@ async def test_translation_service_ollama_payload_sets_num_predict(monkeypatch: 
     assert options["num_predict"] >= 2048
 
 
+def test_translation_parser_extracts_json_from_copilot_prefix() -> None:
+    service = TranslationService(tier_configs=[])
+    original = [TranslationSegment(index=0, text="你好"), TranslationSegment(index=1, text="吃饭")]
+
+    parsed = service._parse_json(
+        'Generating response [{"index":0,"translated":"Xin chào"},{"index":1,"translated":"Ăn cơm"}] done',
+        original,
+        "copilot",
+    )
+
+    assert parsed is not None
+    assert [item.translated for item in parsed] == ["Xin chào", "Ăn cơm"]
+
 @pytest.mark.asyncio
 async def test_translate_worker_handle_controlled_error_does_not_silently_keep_chinese() -> None:
     """When all translation tiers fail, the chunk must fail loudly.

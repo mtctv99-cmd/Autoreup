@@ -366,9 +366,7 @@ class TranslationService:
 
     def _parse_json(self, content: str, original: List[TranslationSegment], tier_name: str) -> Optional[List[TranslatedSegment]]:
         try:
-            clean_content = content.strip()
-            clean_content = re.sub(r'^```(?:json)?\s*', '', clean_content, flags=re.IGNORECASE)
-            clean_content = re.sub(r'\s*```$', '', clean_content)
+            clean_content = self._extract_json_payload(content)
             data = json.loads(clean_content)
 
             # Handle wrapped format {"translations": [...]}
@@ -418,6 +416,26 @@ class TranslationService:
                         )
                     ]
             return None
+
+    def _extract_json_payload(self, content: str) -> str:
+        clean_content = content.strip()
+        clean_content = re.sub(r'^```(?:json)?\s*', '', clean_content, flags=re.IGNORECASE)
+        clean_content = re.sub(r'\s*```$', '', clean_content)
+        if clean_content.startswith(("[", "{")):
+            try:
+                json.JSONDecoder().raw_decode(clean_content)
+                return clean_content
+            except json.JSONDecodeError:
+                pass
+
+        decoder = json.JSONDecoder()
+        for start in (idx for idx, char in enumerate(clean_content) if char in "[{"):
+            try:
+                _value, end = decoder.raw_decode(clean_content[start:])
+            except json.JSONDecodeError:
+                continue
+            return clean_content[start : start + end]
+        return clean_content
 
     @staticmethod
     def _recover_complete_translation(content: str) -> Optional[str]:
