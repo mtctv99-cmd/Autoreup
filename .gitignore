@@ -51,6 +51,23 @@ tts/
 # Ad-hoc shell/stdout scratch files
 -
 
+# Local audit/debug notes and one-off maintenance probes
+AGENTS.md
+GEMINI.md
+REPORT.md
+check_all_dbs.py
+check_job_redis.py
+check_profile.py
+check_status.py
+cleanup.sh
+force_recovery.py
+redis_cleanup.py
+docs/audio_video_pipeline_debug.md
+docs/recovery-runtime-audit-2026-05-13.md
+docs/sever-v2-review-and-roadmap-2026-05-28.md
+docs/worker_migration_risk_report.md
+scripts/
+
 # AI agent metadata
 *.rvf
 *.rvf.lock
