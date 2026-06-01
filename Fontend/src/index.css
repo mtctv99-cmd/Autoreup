@@ -1,48 +1,50 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@import './styles/fonts.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/*
+  Single source of truth for theme tokens. RGB channel triples so Tailwind's
+  <alpha-value> works. Dark theme is driven purely by [data-theme='dark'] —
+  no per-utility !important overrides.
+*/
 @layer base {
   :root {
-    --app-background: #f7f7fa;
-    --app-surface: #ffffff;
-    --app-surface-elevated: #fcfcfd;
-    --app-surface-muted: #f4f6f9;
-    --app-sidebar: #f2f4f8;
-    --app-sidebar-accent: rgba(244, 63, 94, 0.06);
-    --app-text: #0f172a;
-    --app-muted: #55657d;
-    --app-border: rgba(226, 232, 240, 0.82);
-    --app-border-strong: rgba(203, 213, 225, 0.84);
-    --app-overlay: rgba(15, 23, 42, 0.28);
-    --app-primary-soft: rgba(244, 63, 94, 0.09);
-    --app-primary-strong: #f43f5e;
-    --app-card-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 1px 1px 0 rgba(15, 23, 42, 0.02);
-    --app-card-shadow-hover: 0 8px 18px -12px rgba(15, 23, 42, 0.1), 0 4px 8px -8px rgba(15, 23, 42, 0.05);
-    --app-shell-gradient: radial-gradient(circle at top, rgba(244, 63, 94, 0.06), transparent 32%),
-      linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(247, 247, 250, 0.98));
+    --bg: 249 250 251;            /* #f9fafb */
+    --surface: 255 255 255;       /* #ffffff */
+    --surface-elevated: 252 252 253;
+    --surface-muted: 244 246 249;
+    --sidebar: 248 249 251;
+    --border: 226 232 240;        /* slate-200 */
+    --border-strong: 203 213 225; /* slate-300 */
+    --text: 15 23 42;             /* slate-900 */
+    --text-muted: 71 85 105;      /* slate-600 */
+    --text-subtle: 100 116 139;   /* slate-500 */
+    --overlay: 15 23 42;
+    /* Deep Rose accent, desaturated below 80% */
+    --accent: 219 78 98;
+    --accent-soft: 253 235 238;
+    --accent-contrast: 255 255 255;
+    --shadow: 15 23 42;
   }
 
-  html[data-theme='dark'] {
-    --app-background: #0a1420;
-    --app-surface: #13202f;
-    --app-surface-elevated: #182637;
-    --app-surface-muted: #0f1a28;
-    --app-sidebar: #0d1826;
-    --app-sidebar-accent: rgba(251, 113, 133, 0.08);
-    --app-text: #e6eef9;
-    --app-muted: #9aaec7;
-    --app-border: rgba(49, 66, 88, 0.86);
-    --app-border-strong: rgba(66, 84, 108, 0.9);
-    --app-overlay: rgba(2, 6, 23, 0.58);
-    --app-primary-soft: rgba(251, 113, 133, 0.11);
-    --app-primary-strong: #fb7185;
-    --app-card-shadow: 0 18px 34px -28px rgba(2, 6, 23, 0.76), inset 0 1px 0 rgba(255, 255, 255, 0.02);
-    --app-card-shadow-hover: 0 24px 42px -30px rgba(2, 6, 23, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.03);
-    --app-shell-gradient: radial-gradient(circle at top, rgba(251, 113, 133, 0.08), transparent 32%),
-      linear-gradient(180deg, rgba(10, 20, 32, 0.98), rgba(8, 17, 28, 0.98));
+  [data-theme='dark'] {
+    --bg: 9 14 23;
+    --surface: 18 27 40;
+    --surface-elevated: 25 36 52;
+    --surface-muted: 15 23 36;
+    --sidebar: 13 20 32;
+    --border: 39 52 71;
+    --border-strong: 55 71 95;
+    --text: 226 232 240;
+    --text-muted: 148 163 184;
+    --text-subtle: 120 137 161;
+    --overlay: 2 6 23;
+    --accent: 236 110 130;
+    --accent-soft: 47 28 34;
+    --accent-contrast: 255 255 255;
+    --shadow: 0 0 0;
   }
 
   html {
@@ -50,171 +52,26 @@
   }
 
   body {
-    @apply min-h-full bg-background text-slate-800 font-sans antialiased;
-    background-image: var(--app-shell-gradient);
+    @apply min-h-full bg-background font-sans text-content antialiased;
   }
 
   #root {
-    @apply min-h-screen;
+    @apply min-h-[100dvh];
   }
 
-  body,
-  .bg-background {
-    background-color: var(--app-background) !important;
-  }
-
-  .bg-surface,
-  .bg-white,
-  .card {
-    background-color: var(--app-surface) !important;
-  }
-
-  .bg-app-elevated {
-    background-color: var(--app-surface-elevated) !important;
-  }
-
-  .bg-app-muted {
-    background-color: var(--app-surface-muted) !important;
-  }
-
-  .bg-sidebar {
-    background-color: var(--app-sidebar) !important;
-  }
-
-  .card {
-    border-color: var(--app-border) !important;
-    box-shadow: var(--app-card-shadow);
-  }
-
-  .card:hover {
-    box-shadow: var(--app-card-shadow-hover);
-  }
-
-  html[data-theme='dark'] .border-slate-100,
-  html[data-theme='dark'] .border-slate-200,
-  html[data-theme='dark'] .border-slate-200\/50,
-  html[data-theme='dark'] .border-slate-200\/60,
-  html[data-theme='dark'] .border-slate-200\/70 {
-    border-color: var(--app-border) !important;
-  }
-
-  html[data-theme='dark'] .bg-slate-50,
-  html[data-theme='dark'] .bg-slate-50\/50,
-  html[data-theme='dark'] .bg-slate-100,
-  html[data-theme='dark'] .bg-slate-100\/80 {
-    background-color: var(--app-surface-muted) !important;
-  }
-
-  html[data-theme='dark'] .bg-slate-900,
-  html[data-theme='dark'] .bg-slate-900\/50,
-  html[data-theme='dark'] .bg-slate-950 {
-    background-color: #08111d !important;
-  }
-
-  html[data-theme='dark'] .text-slate-900,
-  html[data-theme='dark'] .text-slate-800,
-  html[data-theme='dark'] .text-slate-700 {
-    color: var(--app-text) !important;
-  }
-
-  html[data-theme='dark'] .text-slate-600,
-  html[data-theme='dark'] .text-slate-500,
-  html[data-theme='dark'] .text-slate-400 {
-    color: var(--app-muted) !important;
-  }
-
-  html[data-theme='dark'] .hover\:bg-slate-50:hover,
-  html[data-theme='dark'] .hover\:bg-slate-100:hover,
-  html[data-theme='dark'] .hover\:bg-slate-200:hover {
-    background-color: rgba(29, 44, 64, 0.95) !important;
-  }
-
-  html[data-theme='dark'] .shadow-sm,
-  html[data-theme='dark'] .shadow-card,
-  html[data-theme='dark'] .shadow-soft {
-    box-shadow: var(--app-card-shadow) !important;
-  }
-
-  html[data-theme='dark'] .bg-primary\/10 {
-    background-color: var(--app-primary-soft) !important;
-  }
-
-  html[data-theme='dark'] .text-primary {
-    color: var(--app-primary-strong) !important;
-  }
-
-  html[data-theme='dark'] .ring-primary\/10,
-  html[data-theme='dark'] .ring-primary\/20,
-  html[data-theme='dark'] .focus\:ring-primary\/20:focus,
-  html[data-theme='dark'] .focus-visible\:ring-primary\/20:focus-visible,
-  html[data-theme='dark'] .focus-visible\:ring-primary\/30:focus-visible {
-    --tw-ring-color: rgba(251, 113, 133, 0.2) !important;
-  }
-
-  html[data-theme='dark'] input,
-  html[data-theme='dark'] select,
-  html[data-theme='dark'] textarea {
-    background-color: var(--app-surface-elevated) !important;
-    border-color: var(--app-border) !important;
-    color: var(--app-text) !important;
-  }
-
-  html[data-theme='dark'] input::placeholder,
-  html[data-theme='dark'] textarea::placeholder {
-    color: rgba(142, 163, 191, 0.72) !important;
-  }
-
-  html[data-theme='dark'] table thead,
-  html[data-theme='dark'] table tbody {
-    background-color: transparent !important;
-  }
-
-  html[data-theme='dark'] tr:hover {
-    background-color: rgba(20, 34, 54, 0.66) !important;
-  }
-
-  html[data-theme='dark'] .bg-emerald-50,
-  html[data-theme='dark'] .bg-blue-50,
-  html[data-theme='dark'] .bg-indigo-50,
-  html[data-theme='dark'] .bg-orange-50,
-  html[data-theme='dark'] .bg-rose-50,
-  html[data-theme='dark'] .bg-violet-50 {
-    filter: saturate(0.85) brightness(0.72);
-  }
-
-  html[data-theme='dark'] .app-shell-panel {
-    background: linear-gradient(180deg, rgba(15, 26, 42, 0.88), rgba(10, 20, 34, 0.92)) !important;
-    border-color: var(--app-border-strong) !important;
-    box-shadow: 0 24px 48px -32px rgba(2, 6, 23, 0.92), inset 0 1px 0 rgba(255, 255, 255, 0.03);
-    backdrop-filter: blur(16px);
-  }
-
-  html[data-theme='dark'] .app-shell-nav-active {
-    background: linear-gradient(135deg, rgba(251, 113, 133, 0.16), rgba(59, 130, 246, 0.08)) !important;
-    border: 1px solid rgba(251, 113, 133, 0.18) !important;
-    color: var(--app-text) !important;
-  }
-
-  html[data-theme='dark'] .app-shell-nav-idle:hover {
-    background-color: rgba(20, 34, 54, 0.9) !important;
-    color: var(--app-text) !important;
-  }
-
-  html[data-theme='dark'] .app-shell-header {
-    background: rgba(7, 17, 29, 0.78) !important;
-    border-color: var(--app-border) !important;
-    backdrop-filter: blur(16px);
+  /* Tabular numerals for all monospace data readouts */
+  .font-mono {
+    font-variant-numeric: tabular-nums;
   }
 }
 
 @layer components {
-  /* Class dùng chung cho các thẻ card (Dashboard Widget) */
-  .card {
-    @apply bg-surface rounded-xl shadow-card border border-slate-200/60 p-6 transition-shadow duration-200 hover:shadow-soft;
-  }
-  
-  /* Class dùng cho các title chính để có độ nhấn vừa phải */
   .heading-1 {
-    @apply text-2xl font-semibold text-slate-900 tracking-tight;
+    @apply text-2xl font-semibold tracking-tight text-content;
+  }
+
+  /* Token-backed surface card. Elevation only where hierarchy needs it. */
+  .card {
+    @apply rounded-card border border-border bg-surface p-6 shadow-diffuse transition-shadow duration-300 hover:shadow-diffuse-lg;
   }
 }

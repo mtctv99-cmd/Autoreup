@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
+import { SkeletonTable } from '../components/ui';
 import {
   ExternalLink,
-  LoaderCircle,
   RefreshCw,
   Search,
   Trash2,
   UploadCloud,
-} from 'lucide-react';
+} from '../components/icons';
 import { API_BASE_URL, apiRequest, getApiKey, statusClassName, toVietnamTime } from '../lib/api';
 import { useInvalidateQuery, useQuery } from '../lib/query';
 
@@ -313,27 +313,27 @@ export const UploadQueuePage: React.FC = () => {
     {
       label: 'Pending',
       value: loading ? '...' : String(pendingCount),
-      tone: 'text-amber-700 bg-amber-50/70 border-amber-200/70',
+      tone: 'text-amber-600 dark:text-amber-300 bg-amber-500/10 border-amber-500/40',
     },
     {
       label: 'Uploading',
       value: loading ? '...' : String(uploadingCount),
-      tone: 'text-blue-700 bg-blue-50/70 border-blue-200/70',
+      tone: 'text-sky-600 dark:text-sky-300 bg-sky-500/10 border-sky-500/40',
     },
     {
       label: 'Done',
       value: loading ? '...' : String(successCount),
-      tone: 'text-emerald-700 bg-emerald-50/70 border-emerald-200/70',
+      tone: 'text-emerald-600 dark:text-emerald-300 bg-emerald-500/10 border-emerald-500/40',
     },
     {
       label: 'Failed',
       value: loading ? '...' : String(failedCount),
-      tone: 'text-rose-700 bg-rose-50/70 border-rose-200/70',
+      tone: 'text-rose-600 dark:text-rose-300 bg-rose-500/10 border-rose-500/40',
     },
     {
       label: 'Sẵn sàng tạo lượt upload',
       value: loading ? '...' : String(completedJobsCount),
-      tone: 'text-violet-700 bg-violet-50/70 border-violet-200/70',
+      tone: 'text-violet-700 dark:text-violet-300 bg-violet-500/10 border-violet-200/70',
     },
   ];
   const showExecutionSection = activeTab !== 'completed';
@@ -341,12 +341,12 @@ export const UploadQueuePage: React.FC = () => {
 
   const renderExecutionTable = (items: DisplayEntry[]) => (
     <div className="card overflow-hidden p-0">
-      <div className="flex flex-col gap-3 border-b border-slate-100 bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 border-b border-border bg-surface p-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <div className="text-sm font-medium text-slate-700">
+          <div className="text-sm font-medium text-content">
             {loading ? 'Syncing upload tasks...' : `${items.length} upload task(s)`}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-1 text-xs text-content-subtle">
             Retry, cancel và mở local output chỉ áp dụng cho các execution entry đang có trong queue.
           </div>
         </div>
@@ -354,61 +354,55 @@ export const UploadQueuePage: React.FC = () => {
           <label htmlFor="queue-search" className="sr-only">
             Search titles or IDs
           </label>
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-content-subtle" />
           <input
             id="queue-search"
             type="text"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search upload execution..."
-            className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-9 pr-4 text-sm shadow-inner transition-all outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/20 sm:w-72"
+            className="w-full rounded-lg border border-border bg-surface py-1.5 pl-9 pr-4 text-sm shadow-inner transition-all outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/20 sm:w-72"
           />
         </div>
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center px-6 py-12 text-sm text-slate-500">
-          <LoaderCircle size={18} className="mr-2 animate-spin" />
-          Loading queue entries...
-        </div>
+        <SkeletonTable rows={6} cols={6} />
       ) : (
-        <div className="w-full overflow-x-auto">
-          <table className="w-full min-w-[980px] border-collapse text-left">
+        <div className="w-full">
+          <table className="w-full table-fixed border-collapse text-left">
             <thead>
-              <tr className="bg-slate-50/50">
-                <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr className="bg-surface-muted">
+                <th className="w-[38%] border-b border-border px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                   Video / Title
                 </th>
-                <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="w-[17%] border-b border-border px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                   Channel
                 </th>
-                <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="w-[12%] border-b border-border px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                   Status
                 </th>
-                <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Schedule
+                <th className="w-[21%] border-b border-border px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
+                  Timing
                 </th>
-                <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Time
-                </th>
-                <th className="border-b border-slate-200 px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="w-[12%] border-b border-border px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                   Actions
                 </th>
               </tr>
             </thead>
-            <tbody className="bg-white">
+            <tbody className="bg-surface">
               {items.map((entry) => {
                 const title = entry.translated_title || entry.title || 'Untitled upload';
                 const status = entry.queue_status || 'unknown';
                 return (
                   <tr
                     key={`${entry.kind}-${entry.channel_id || 'none'}-${entry.job_id}`}
-                    className="group border-b border-slate-100 transition-colors last:border-0 hover:bg-primary/5"
+                    className="group border-b border-border transition-colors last:border-0 hover:bg-primary/5"
                   >
-                    <td className="px-5 py-3.5">
-                      <div className="flex flex-col">
-                        <span className="font-mono text-xs text-blue-500">{entry.job_id}</span>
-                        <span className="max-w-[320px] truncate text-sm font-medium text-slate-800">
+                    <td className="px-4 py-3.5 align-top">
+                      <div className="min-w-0 space-y-1">
+                        <span className="block font-mono text-xs text-sky-500">{entry.job_id}</span>
+                        <span className="block overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium text-content" title={title}>
                           {title}
                         </span>
                         {entry.source_url ? (
@@ -416,40 +410,49 @@ export const UploadQueuePage: React.FC = () => {
                             href={entry.source_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="truncate text-xs text-slate-500 hover:text-primary"
+                            className="block overflow-hidden text-ellipsis whitespace-nowrap text-xs text-content-subtle hover:text-primary"
+                            title={entry.source_url}
                           >
                             {entry.source_url}
                           </a>
                         ) : null}
                       </div>
                     </td>
-                    <td className="px-5 py-3.5 text-sm text-slate-600">
-                      {entry.channel_name || entry.channel_id || 'No channel selected'}
+                    <td className="px-3 py-3.5 align-top text-sm text-content-muted">
+                      <span className="line-clamp-2 break-words" title={entry.channel_name || entry.channel_id || 'No channel selected'}>
+                        {entry.channel_name || entry.channel_id || 'No channel selected'}
+                      </span>
                     </td>
-                    <td className="px-5 py-3.5">
+                    <td className="px-3 py-3.5 align-top">
                       <span
-                        className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${statusClassName(status)}`}
+                        className={`inline-flex max-w-full items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${statusClassName(status)}`}
                       >
                         {status}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5 text-sm text-slate-500">
-                      {entry.scheduled_time
-                        ? toVietnamTime(entry.scheduled_time)
-                        : entry.channel_name
-                          ? 'Immediate'
-                          : '—'}
+                    <td className="px-3 py-3.5 align-top text-xs text-content-subtle">
+                      <div className="space-y-1">
+                        <div>
+                          <span className="text-content-muted">Schedule: </span>
+                          {entry.scheduled_time
+                            ? toVietnamTime(entry.scheduled_time)
+                            : entry.channel_name
+                              ? 'Immediate'
+                              : '—'}
+                        </div>
+                        <div>
+                          <span className="text-content-muted">Created: </span>
+                          {toVietnamTime(entry.created_at || entry.updated_at)}
+                        </div>
+                      </div>
                     </td>
-                    <td className="px-5 py-3.5 text-sm text-slate-500">
-                      {toVietnamTime(entry.created_at || entry.updated_at)}
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
+                    <td className="px-3 py-3.5 text-right align-top">
                       <div className="inline-flex items-center gap-1">
                         {entry.channel_id ? (
                           <button
                             type="button"
                             onClick={() => openVideo(entry)}
-                            className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-primary/10 hover:text-primary"
+                            className="rounded-md p-1.5 text-content-subtle transition-colors hover:bg-primary/10 hover:text-primary"
                             title="Open local video"
                           >
                             <ExternalLink size={16} />
@@ -459,7 +462,7 @@ export const UploadQueuePage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void retryUpload(entry)}
-                            className="rounded-md p-1.5 text-amber-500 transition-colors hover:bg-amber-50"
+                            className="rounded-md p-1.5 text-amber-500 transition-colors hover:bg-amber-500/10"
                             title="Retry upload"
                           >
                             <RefreshCw size={16} />
@@ -469,7 +472,7 @@ export const UploadQueuePage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void cancelUpload(entry)}
-                            className="rounded-md p-1.5 text-rose-500 transition-colors hover:bg-rose-50"
+                            className="rounded-md p-1.5 text-rose-500 transition-colors hover:bg-rose-500/10"
                             title="Cancel upload"
                           >
                             <Trash2 size={16} />
@@ -482,7 +485,7 @@ export const UploadQueuePage: React.FC = () => {
                               setRequeueJobId(entry.job_id || null);
                               setSelectedChannels([]);
                             }}
-                            className="rounded-md p-1.5 text-emerald-600 transition-colors hover:bg-emerald-50"
+                            className="rounded-md p-1.5 text-emerald-600 dark:text-emerald-300 transition-colors hover:bg-emerald-500/10"
                             title="Requeue to channels"
                           >
                             <UploadCloud size={16} />
@@ -492,7 +495,7 @@ export const UploadQueuePage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void deleteUpload(entry)}
-                            className="rounded-md p-1.5 text-rose-600 transition-colors hover:bg-rose-50"
+                            className="rounded-md p-1.5 text-rose-600 dark:text-rose-300 transition-colors hover:bg-rose-500/10"
                             title="Delete upload video"
                             aria-label="Delete upload video"
                           >
@@ -506,7 +509,7 @@ export const UploadQueuePage: React.FC = () => {
               })}
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={5} className="px-5 py-10 text-center text-sm text-content-subtle">
                     Không có upload task phù hợp filter hiện tại.
                   </td>
                 </tr>
@@ -520,12 +523,12 @@ export const UploadQueuePage: React.FC = () => {
 
   const renderReadyToRequeueTable = (items: DisplayEntry[]) => (
     <div className="card overflow-hidden p-0">
-      <div className="flex flex-col gap-3 border-b border-slate-100 bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 border-b border-border bg-surface p-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <div className="text-sm font-medium text-slate-700">
+          <div className="text-sm font-medium text-content">
             {loading ? 'Syncing ready jobs...' : `${items.length} job(s) ready to requeue`}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-1 text-xs text-content-subtle">
             Đây là các job đã xử lý xong nhưng chưa có upload execution tương ứng trong queue hiện tại.
           </div>
         </div>
@@ -533,65 +536,62 @@ export const UploadQueuePage: React.FC = () => {
           <label htmlFor="requeue-search" className="sr-only">
             Search completed jobs
           </label>
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-content-subtle" />
           <input
             id="requeue-search"
             type="text"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search ready jobs..."
-            className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-9 pr-4 text-sm shadow-inner transition-all outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/20 sm:w-72"
+            className="w-full rounded-lg border border-border bg-surface py-1.5 pl-9 pr-4 text-sm shadow-inner transition-all outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/20 sm:w-72"
           />
         </div>
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center px-6 py-12 text-sm text-slate-500">
-          <LoaderCircle size={18} className="mr-2 animate-spin" />
-          Loading ready jobs...
-        </div>
+        <SkeletonTable rows={5} cols={5} />
       ) : (
-        <div className="w-full overflow-x-auto">
-          <table className="w-full min-w-[860px] border-collapse text-left">
+        <div className="w-full">
+          <table className="w-full table-fixed border-collapse text-left">
             <thead>
-              <tr className="bg-slate-50/50">
-                <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr className="bg-surface-muted">
+                <th className="w-[42%] border-b border-border px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                   Job / Title
                 </th>
-                <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="w-[34%] border-b border-border px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                   Source
                 </th>
-                <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Completed At
+                <th className="w-[16%] border-b border-border px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
+                  Completed
                 </th>
-                <th className="border-b border-slate-200 px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Actions
+                <th className="w-[8%] border-b border-border px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
+                  Act
                 </th>
               </tr>
             </thead>
-            <tbody className="bg-white">
+            <tbody className="bg-surface">
               {items.map((entry) => {
                 const title = entry.translated_title || entry.title || 'Untitled job';
                 return (
                   <tr
                     key={`${entry.kind}-${entry.job_id}`}
-                    className="group border-b border-slate-100 transition-colors last:border-0 hover:bg-primary/5"
+                    className="group border-b border-border transition-colors last:border-0 hover:bg-primary/5"
                   >
-                    <td className="px-5 py-3.5">
-                      <div className="flex flex-col">
-                        <span className="font-mono text-xs text-blue-500">{entry.job_id}</span>
-                        <span className="max-w-[420px] truncate text-sm font-medium text-slate-800">
+                    <td className="px-4 py-3.5 align-top">
+                      <div className="min-w-0 space-y-1">
+                        <span className="block font-mono text-xs text-sky-500">{entry.job_id}</span>
+                        <span className="block overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium text-content" title={title}>
                           {title}
                         </span>
                       </div>
                     </td>
-                    <td className="px-5 py-3.5 text-sm text-slate-500">
+                    <td className="px-3 py-3.5 align-top text-sm text-content-subtle">
                       {entry.source_url ? (
                         <a
                           href={entry.source_url}
                           target="_blank"
                           rel="noreferrer"
-                          className="truncate text-xs text-slate-500 hover:text-primary"
+                          className="block overflow-hidden text-ellipsis whitespace-nowrap text-xs text-content-subtle hover:text-primary"
                         >
                           {entry.source_url}
                         </a>
@@ -599,10 +599,10 @@ export const UploadQueuePage: React.FC = () => {
                         '—'
                       )}
                     </td>
-                    <td className="px-5 py-3.5 text-sm text-slate-500">
+                    <td className="px-3 py-3.5 align-top text-xs text-content-subtle">
                       {toVietnamTime(entry.created_at || entry.updated_at)}
                     </td>
-                    <td className="px-5 py-3.5 text-right">
+                    <td className="px-3 py-3.5 text-right align-top">
                       {entry.job_id ? (
                         <button
                           type="button"
@@ -610,7 +610,7 @@ export const UploadQueuePage: React.FC = () => {
                             setRequeueJobId(entry.job_id || null);
                             setSelectedChannels([]);
                           }}
-                          className="rounded-md p-1.5 text-emerald-600 transition-colors hover:bg-emerald-50"
+                          className="rounded-md p-1.5 text-emerald-600 dark:text-emerald-300 transition-colors hover:bg-emerald-500/10"
                           title="Requeue to channels"
                         >
                           <UploadCloud size={16} />
@@ -622,7 +622,7 @@ export const UploadQueuePage: React.FC = () => {
               })}
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-5 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={4} className="px-5 py-10 text-center text-sm text-content-subtle">
                     No completed jobs are waiting for requeue.
                   </td>
                 </tr>
@@ -635,47 +635,39 @@ export const UploadQueuePage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-3">
-          <div>
-          <h1 className="heading-1">Upload Queue</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Theo dõi và điều khiển upload execution: retry, cancel, open local output, và requeue job đã xử lý xong sang channel khác.
-          </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {headerStats.map(({ label, value, tone }) => (
-              <div
-                key={label}
-                className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm shadow-sm ${tone}`}
-              >
-                <span className="font-medium">{label}</span>
-                <span className="rounded-full bg-white/80 px-2 py-0.5 text-xs font-semibold text-slate-900">
-                  {value}
-                </span>
-              </div>
-            ))}
-          </div>
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 rounded-card border border-border bg-surface px-4 py-3 shadow-diffuse lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 flex-wrap gap-2">
+          {headerStats.map(({ label, value, tone }) => (
+            <div
+              key={label}
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs shadow-sm ${tone}`}
+            >
+              <span className="font-medium">{label}</span>
+              <span className="rounded-full bg-surface/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-content">
+                {value}
+              </span>
+            </div>
+          ))}
         </div>
         <button
           type="button"
           onClick={() => void uploadQueueQuery.refetch()}
-          className="flex items-center gap-2 self-start rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+          className="flex shrink-0 items-center gap-2 self-start rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-content transition-all hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 lg:self-auto"
         >
-          <RefreshCw size={16} />
+          <RefreshCw size={15} />
           Refresh
         </button>
       </div>
 
       {error || uploadQueueQuery.isError ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600 dark:text-rose-300">
           {error || uploadQueueQuery.error?.message || 'Failed to load upload queue'}
         </div>
       ) : null}
 
       {message ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-300">
           {message}
         </div>
       ) : null}
@@ -694,7 +686,7 @@ export const UploadQueuePage: React.FC = () => {
             type="button"
             onClick={() => setActiveTab(key as ActiveTab)}
             className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-              activeTab === key ? 'bg-primary text-white' : 'bg-white text-slate-600 hover:bg-slate-100'
+              activeTab === key ? 'bg-primary text-white' : 'bg-surface text-content-muted hover:bg-surface-muted'
             }`}
           >
             {label} <span className="ml-1 text-xs opacity-80">{count}</span>
@@ -704,12 +696,12 @@ export const UploadQueuePage: React.FC = () => {
 
       {showExecutionSection && channelList.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-slate-500">Filter channel:</span>
+          <span className="text-sm text-content-subtle">Filter channel:</span>
           <button
             type="button"
             onClick={() => setChannelFilter('')}
             className={`rounded-lg px-3 py-1 text-xs ${
-              channelFilter === '' ? 'bg-primary text-white' : 'bg-white text-slate-600'
+              channelFilter === '' ? 'bg-primary text-white' : 'bg-surface text-content-muted'
             }`}
           >
             All
@@ -720,7 +712,7 @@ export const UploadQueuePage: React.FC = () => {
               type="button"
               onClick={() => setChannelFilter(channel.id)}
               className={`rounded-lg px-3 py-1 text-xs ${
-                channelFilter === channel.id ? 'bg-primary text-white' : 'bg-white text-slate-600'
+                channelFilter === channel.id ? 'bg-primary text-white' : 'bg-surface text-content-muted'
               }`}
             >
               {channel.name}
@@ -737,8 +729,8 @@ export const UploadQueuePage: React.FC = () => {
         <div className="card">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-base font-semibold text-slate-800">Requeue To Channels</h2>
-              <p className="mt-1 text-sm text-slate-500">
+              <h2 className="text-base font-semibold text-content">Requeue To Channels</h2>
+              <p className="mt-1 text-sm text-content-subtle">
                 Tạo upload execution mới từ job đã hoàn tất. Job ID: {requeueJobId}
               </p>
             </div>
@@ -748,7 +740,7 @@ export const UploadQueuePage: React.FC = () => {
                 setRequeueJobId(null);
                 setSelectedChannels([]);
               }}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"
+              className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-content"
             >
               Close
             </button>
@@ -767,7 +759,7 @@ export const UploadQueuePage: React.FC = () => {
                   className={`rounded-xl border px-4 py-3 text-left transition-all ${
                     selected
                       ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      : 'border-border bg-surface text-content hover:bg-surface-muted'
                   } ${disabled ? 'cursor-not-allowed opacity-50' : ''}`}
                 >
                   <div className="flex items-center justify-between">
@@ -775,7 +767,7 @@ export const UploadQueuePage: React.FC = () => {
                     <span className="text-xs uppercase">{profile.platform}</span>
                   </div>
                   {profile.schedule?.times?.length ? (
-                    <div className="mt-1 text-xs text-slate-500">
+                    <div className="mt-1 text-xs text-content-subtle">
                       {profile.schedule.times.join(', ')}
                       {profile.schedule.max_per_day ? ` (max ${profile.schedule.max_per_day}/day)` : ''}
                     </div>
@@ -783,7 +775,7 @@ export const UploadQueuePage: React.FC = () => {
                   {profile.platform === 'facebook' ? (
                     <div
                       className={`mt-1 text-[10px] ${
-                        profile.fanpage_ready ? 'text-emerald-600' : 'text-rose-600'
+                        profile.fanpage_ready ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'
                       }`}
                     >
                       {profile.fanpage_ready ? 'Fanpage-ready' : 'Thiếu page_target'}
@@ -795,7 +787,7 @@ export const UploadQueuePage: React.FC = () => {
           </div>
 
           <div className="mt-5 flex items-center justify-between">
-            <p className="text-sm text-slate-500">Selected: {selectedChannels.length} channel(s)</p>
+            <p className="text-sm text-content-subtle">Selected: {selectedChannels.length} channel(s)</p>
             <button
               type="button"
               disabled={saving || selectedChannels.length === 0}

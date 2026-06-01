@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, TrendingUp, Activity, CheckCircle, XCircle } from 'lucide-react';
+import { BarChart3, TrendingUp, Activity, CheckCircle, XCircle } from '../components/icons';
 import { useQuery } from '../lib/query';
 import { apiRequest } from '../lib/api';
 
@@ -31,23 +31,17 @@ export const LogsPage: React.FC = () => {
   const metrics = metricsQuery.data || {};
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="heading-1">Analytics</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Xem metrics và thống kê về jobs, stages, và uploads.
-        </p>
-      </div>
-
+    <div className="space-y-4">
+      <span className="sr-only">Analytics</span>
       {/* Quick Stats */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="card p-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-100 rounded-lg">
-              <BarChart3 className="w-5 h-5 text-blue-600" />
+            <div className="p-2 bg-sky-500/15 rounded-lg">
+              <BarChart3 className="w-5 h-5 text-sky-600 dark:text-sky-300" />
             </div>
             <div>
-              <p className="text-sm text-slate-500">Total Jobs</p>
+              <p className="text-sm text-content-subtle">Total Jobs</p>
               <p className="text-2xl font-semibold">{metrics.total_jobs || 0}</p>
             </div>
           </div>
@@ -56,10 +50,10 @@ export const LogsPage: React.FC = () => {
         <div className="card p-4">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-green-100 rounded-lg">
-              <CheckCircle className="w-5 h-5 text-green-600" />
+              <CheckCircle className="w-5 h-5 text-green-600 dark:text-emerald-300" />
             </div>
             <div>
-              <p className="text-sm text-slate-500">Completed</p>
+              <p className="text-sm text-content-subtle">Completed</p>
               <p className="text-2xl font-semibold">{metrics.completed_jobs || 0}</p>
             </div>
           </div>
@@ -68,10 +62,10 @@ export const LogsPage: React.FC = () => {
         <div className="card p-4">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-purple-100 rounded-lg">
-              <Activity className="w-5 h-5 text-purple-600" />
+              <Activity className="w-5 h-5 text-purple-600 dark:text-fuchsia-300" />
             </div>
             <div>
-              <p className="text-sm text-slate-500">Running</p>
+              <p className="text-sm text-content-subtle">Running</p>
               <p className="text-2xl font-semibold">{metrics.running_jobs || 0}</p>
             </div>
           </div>
@@ -80,10 +74,10 @@ export const LogsPage: React.FC = () => {
         <div className="card p-4">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-red-100 rounded-lg">
-              <XCircle className="w-5 h-5 text-red-600" />
+              <XCircle className="w-5 h-5 text-red-600 dark:text-rose-300" />
             </div>
             <div>
-              <p className="text-sm text-slate-500">Failed</p>
+              <p className="text-sm text-content-subtle">Failed</p>
               <p className="text-2xl font-semibold">{metrics.failed_jobs || 0}</p>
             </div>
           </div>
@@ -94,16 +88,16 @@ export const LogsPage: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="card p-6">
           <div className="flex items-center gap-3 mb-4">
-            <TrendingUp className="w-5 h-5 text-green-600" />
+            <TrendingUp className="w-5 h-5 text-green-600 dark:text-emerald-300" />
             <h2 className="text-lg font-semibold">Job Success Rate</h2>
           </div>
           <div className="text-center">
-            <p className="text-4xl font-bold text-green-600">
+            <p className="text-4xl font-bold text-green-600 dark:text-emerald-300">
               {metrics.success_rate !== undefined
                 ? `${Math.round(metrics.success_rate * 100)}%`
                 : 'N/A'}
             </p>
-            <p className="text-sm text-slate-500 mt-2">
+            <p className="text-sm text-content-subtle mt-2">
               {metrics.completed_jobs || 0} completed / {metrics.total_jobs || 0} total
             </p>
           </div>
@@ -111,16 +105,16 @@ export const LogsPage: React.FC = () => {
 
         <div className="card p-6">
           <div className="flex items-center gap-3 mb-4">
-            <TrendingUp className="w-5 h-5 text-blue-600" />
+            <TrendingUp className="w-5 h-5 text-sky-600 dark:text-sky-300" />
             <h2 className="text-lg font-semibold">Upload Success Rate</h2>
           </div>
           <div className="text-center">
-            <p className="text-4xl font-bold text-blue-600">
+            <p className="text-4xl font-bold text-sky-600 dark:text-sky-300">
               {metrics.upload_success_rate !== undefined
                 ? `${Math.round(metrics.upload_success_rate * 100)}%`
                 : 'N/A'}
             </p>
-            <p className="text-sm text-slate-500 mt-2">
+            <p className="text-sm text-content-subtle mt-2">
               {metrics.total_uploads || 0} total uploads
             </p>
           </div>
@@ -128,12 +122,12 @@ export const LogsPage: React.FC = () => {
       </div>
 
       {/* Info Card */}
-      <div className="card p-6 bg-slate-50">
+      <div className="card p-6 bg-surface-muted">
         <h2 className="text-lg font-semibold mb-4">Về Analytics</h2>
-        <p className="text-sm text-slate-600 mb-4">
+        <p className="text-sm text-content-muted mb-4">
           Trang này hiển thị metrics cơ bản từ Redis. Dữ liệu được tự động refresh mỗi 10 giây.
         </p>
-        <ul className="list-disc list-inside space-y-2 text-sm text-slate-700">
+        <ul className="list-disc list-inside space-y-2 text-sm text-content">
           <li><strong>Total Jobs:</strong> Tổng số jobs trong hệ thống</li>
           <li><strong>Completed:</strong> Jobs đã hoàn thành thành công</li>
           <li><strong>Running:</strong> Jobs đang xử lý</li>

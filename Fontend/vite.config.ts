@@ -7,6 +7,19 @@ const backendWsTarget = backendTarget.replace(/^http/, 'ws')
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        // Split heavy third-party libraries into long-lived vendor chunks so
+        // the main app bundle stays lean and caches well across deploys.
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-motion': ['framer-motion'],
+          'vendor-icons': ['@phosphor-icons/react'],
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': {

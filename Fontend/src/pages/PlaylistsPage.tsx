@@ -1,16 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SkeletonTable, SkeletonText } from '../components/ui';
 import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
   ListVideo,
-  LoaderCircle,
   Plus,
   RefreshCw,
   RotateCw,
   Trash2,
   UploadCloud,
-} from 'lucide-react';
+} from '../components/icons';
 import { apiRequest, toVietnamTime } from '../lib/api';
 
 type PlaylistItem = {
@@ -338,66 +338,58 @@ export const PlaylistsPage: React.FC = () => {
     {
       label: 'Playlists',
       value: loading ? '...' : String(playlists.length),
-      tone: 'text-slate-700 bg-surface border-slate-200',
+      tone: 'text-content bg-surface border-border',
     },
     {
       label: 'Active',
       value: loading ? '...' : String(activePlaylists),
-      tone: 'text-emerald-700 bg-emerald-50/70 border-emerald-200/70',
+      tone: 'text-emerald-600 dark:text-emerald-300 bg-emerald-500/10 border-emerald-500/40',
     },
     {
       label: 'Videos',
       value: loading ? '...' : String(totalVideos),
-      tone: 'text-blue-700 bg-blue-50/70 border-blue-200/70',
+      tone: 'text-sky-600 dark:text-sky-300 bg-sky-500/10 border-sky-500/40',
     },
     {
       label: 'Pending',
       value: loading ? '...' : String(pendingVideos),
-      tone: 'text-amber-700 bg-amber-50/70 border-amber-200/70',
+      tone: 'text-amber-600 dark:text-amber-300 bg-amber-500/10 border-amber-500/40',
     },
   ];
 
   return (
-    <div className="flex min-h-0 flex-col space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-3">
-          <div>
-          <h1 className="heading-1">Playlists</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Quản lý playlist source đã có, video queue bên trong playlist, và các quyết định reup theo từng video.
-          </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
+    <div className="flex min-h-0 flex-col space-y-4">
+      <div className="flex flex-col gap-3 rounded-card border border-border bg-surface px-4 py-3 shadow-diffuse sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-wrap gap-2">
             {headerStats.map(({ label, value, tone }) => (
               <div
                 key={label}
-                className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm shadow-sm ${tone}`}
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs shadow-sm ${tone}`}
               >
                 <span className="font-medium">{label}</span>
-                <span className="rounded-full bg-white/80 px-2 py-0.5 text-xs font-semibold text-slate-900">
+                <span className="rounded-full bg-surface/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-content">
                   {value}
                 </span>
               </div>
             ))}
-          </div>
         </div>
         <button
           type="button"
           onClick={() => void refreshAll()}
-          className="flex items-center gap-2 self-start rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+          className="flex shrink-0 items-center gap-2 self-start rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-content transition-all hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:self-auto"
         >
-          <RefreshCw size={16} /> Refresh
+          <RefreshCw size={15} /> Refresh
         </button>
       </div>
 
       {error ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600 dark:text-rose-300">
           {error}
         </div>
       ) : null}
 
       {message ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-300">
           {message}
         </div>
       ) : null}
@@ -405,10 +397,10 @@ export const PlaylistsPage: React.FC = () => {
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
         <div className="space-y-6">
           <div className="card p-0">
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <div className="flex items-center justify-between border-b border-border px-4 py-3">
               <div>
-                <div className="text-sm font-medium text-slate-700">Playlist Sources</div>
-                <div className="mt-1 text-xs text-slate-500">
+                <div className="text-sm font-medium text-content">Playlist Sources</div>
+                <div className="mt-1 text-xs text-content-subtle">
                   Chọn một playlist để chỉnh queue video và cấu hình reup cho từng item.
                 </div>
               </div>
@@ -421,25 +413,25 @@ export const PlaylistsPage: React.FC = () => {
               </button>
             </div>
             {showAddForm ? (
-              <form onSubmit={handleAddLink} className="border-b border-slate-100 bg-slate-50/50 p-4">
+              <form onSubmit={handleAddLink} className="border-b border-border bg-surface-muted p-4">
                 <div className="space-y-3">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600">URL</label>
+                    <label className="mb-1 block text-xs font-medium text-content-muted">URL</label>
                     <input
                       type="url"
                       value={addLinkUrl}
                       onChange={(e) => setAddLinkUrl(e.target.value)}
                       placeholder="https://space.bilibili.com/.../seriesdetail?sid=..."
-                      className="w-full rounded border border-slate-200 px-2.5 py-2 text-sm"
+                      className="w-full rounded border border-border px-2.5 py-2 text-sm"
                       required
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600">Profile</label>
+                    <label className="mb-1 block text-xs font-medium text-content-muted">Profile</label>
                     <select
                       value={addLinkProfileId}
                       onChange={(e) => setAddLinkProfileId(e.target.value)}
-                      className="w-full rounded border border-slate-200 px-2.5 py-2 text-sm"
+                      className="w-full rounded border border-border px-2.5 py-2 text-sm"
                     >
                       {renderProfiles.length === 0 ? (
                         <option value="">Chưa có render profile</option>
@@ -453,11 +445,11 @@ export const PlaylistsPage: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-600">Upload channel</label>
+                    <label className="mb-1 block text-xs font-medium text-content-muted">Upload channel</label>
                     <select
                       value={addLinkChannelId}
                       onChange={(e) => setAddLinkChannelId(e.target.value)}
-                      className="w-full rounded border border-slate-200 px-2.5 py-2 text-sm"
+                      className="w-full rounded border border-border px-2.5 py-2 text-sm"
                     >
                       {channels.length === 0 ? (
                         <option value="">Chưa có kênh upload</option>
@@ -470,16 +462,16 @@ export const PlaylistsPage: React.FC = () => {
                       )}
                     </select>
                   </div>
-                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-content">
                     <input
                       type="checkbox"
                       checked={addLinkSeriesReuse}
                       onChange={(e) => setAddLinkSeriesReuse(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-primary"
+                      className="mt-0.5 h-4 w-4 rounded border-border-strong text-primary"
                     />
                     <span>
                       <span className="font-medium">Seri — dịch tiêu đề một lần</span>
-                      <span className="mt-0.5 block text-xs text-slate-500">
+                      <span className="mt-0.5 block text-xs text-content-subtle">
                         Các tập sau chỉ dùng lại tiêu đề đã dịch; số tập do hệ thống khi đăng (TikTok/YouTube).
                       </span>
                     </span>
@@ -495,15 +487,12 @@ export const PlaylistsPage: React.FC = () => {
               </form>
             ) : null}
             {loading ? (
-              <div className="flex items-center justify-center px-6 py-10 text-sm text-slate-500">
-                <LoaderCircle size={18} className="mr-2 animate-spin" />
-                Loading playlists...
-              </div>
+              <div className="space-y-2 p-3"><SkeletonText lines={6} /></div>
             ) : (
               <div className="space-y-1 p-2">
                 {playlists.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
-                    <p className="font-semibold text-slate-700">Chưa có playlist nào</p>
+                  <div className="rounded-xl border border-dashed border-border bg-surface px-4 py-8 text-center text-sm text-content-subtle">
+                    <p className="font-semibold text-content">Chưa có playlist nào</p>
                     <p className="mt-1">Thêm playlist source để hệ thống quét video và đưa vào queue xử lý.</p>
                   </div>
                 ) : null}
@@ -514,18 +503,18 @@ export const PlaylistsPage: React.FC = () => {
                     onClick={() => setSelectedId(playlist.id)}
                     className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-all ${
                       playlist.id === selectedId
-                        ? 'border-primary/40 bg-white shadow-sm ring-1 ring-primary/10'
-                        : 'border-transparent bg-transparent hover:bg-slate-100/60'
+                        ? 'border-primary/40 bg-surface shadow-sm ring-1 ring-primary/10'
+                        : 'border-transparent bg-transparent hover:bg-surface-muted/60'
                     }`}
                   >
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-500 outline outline-1 outline-indigo-200">
                       <ListVideo size={20} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h4 className="truncate text-sm font-medium text-slate-700">
+                      <h4 className="truncate text-sm font-medium text-content">
                         {playlist.title || playlist.url || playlist.id}
                       </h4>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
+                      <p className="mt-0.5 text-[11px] text-content-subtle">
                         {toCount(playlist.video_count)} videos • {toCount(playlist.pending_count)} pending
                       </p>
                     </div>
@@ -536,17 +525,17 @@ export const PlaylistsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="card flex min-h-[320px] flex-col overflow-hidden border border-slate-200 p-0 shadow-sm">
-          <div className="flex flex-col gap-4 border-b border-slate-100 bg-white p-4 md:flex-row md:items-center md:justify-between">
+        <div className="card flex min-h-[320px] flex-col overflow-hidden border border-border p-0 shadow-sm">
+          <div className="flex flex-col gap-4 border-b border-border bg-surface p-4 md:flex-row md:items-center md:justify-between">
             <div className="flex items-start gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-100/50 bg-indigo-50 text-indigo-500 shadow-sm">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-100/50 bg-indigo-500/10 text-indigo-500 shadow-sm">
                 <ListVideo size={24} />
               </div>
               <div>
-                <h2 className="text-base font-bold text-slate-800">
+                <h2 className="text-base font-bold text-content">
                   {selectedPlaylist?.title || selectedPlaylist?.url || (playlists.length === 0 ? 'Chưa có playlist nào' : 'Select a playlist')}
                 </h2>
-                <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-medium text-slate-500">
+                <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-medium text-content-subtle">
                   {selectedPlaylist?.url ? (
                     <a
                       href={selectedPlaylist.url}
@@ -568,21 +557,21 @@ export const PlaylistsPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void togglePlaylist(selectedPlaylist)}
-                  className="rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-700 transition-colors hover:bg-slate-200"
+                  className="rounded-lg border border-border bg-surface-muted px-4 py-2 text-xs font-semibold uppercase tracking-wide text-content transition-colors hover:bg-surface-muted"
                 >
                   {selectedPlaylist.active ? 'Disable' : 'Enable'}
                 </button>
                 <button
                   type="button"
                   onClick={() => void rescanPlaylist(selectedPlaylist.id)}
-                  className="rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-700 transition-colors hover:bg-slate-200"
+                  className="rounded-lg border border-border bg-surface-muted px-4 py-2 text-xs font-semibold uppercase tracking-wide text-content transition-colors hover:bg-surface-muted"
                 >
                   <RotateCw size={12} className="mr-1 inline-block" /> Rescan
                 </button>
                 <button
                   type="button"
                   onClick={() => void deletePlaylist(selectedPlaylist.id)}
-                  className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-rose-700 transition-colors hover:bg-rose-100"
+                  className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-rose-600 dark:text-rose-300 transition-colors hover:bg-rose-500/15"
                 >
                   <Trash2 size={12} className="mr-1 inline-block" /> Delete
                 </button>
@@ -590,50 +579,47 @@ export const PlaylistsPage: React.FC = () => {
             ) : null}
           </div>
 
-          <div className="flex-1 overflow-y-auto bg-slate-50/50">
+          <div className="flex-1 overflow-y-auto bg-surface-muted">
             {loadingVideos ? (
-              <div className="flex items-center justify-center px-6 py-12 text-sm text-slate-500">
-                <LoaderCircle size={18} className="mr-2 animate-spin" />
-                Loading playlist queue...
-              </div>
+              <SkeletonTable rows={6} cols={5} />
             ) : selectedPlaylist ? (
               <div className="w-full overflow-x-auto">
                 <table className="w-full min-w-[980px] border-collapse text-left">
-                  <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0px_rgba(0,0,0,0.05)]">
+                  <thead className="sticky top-0 z-10 bg-surface shadow-[0_1px_0px_rgba(0,0,0,0.05)]">
                     <tr>
-                      <th className="border-b border-slate-200 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="border-b border-border px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                         Order
                       </th>
-                      <th className="border-b border-slate-200 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="border-b border-border px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                         Video
                       </th>
-                      <th className="border-b border-slate-200 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="border-b border-border px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                         Render Profile
                       </th>
-                      <th className="border-b border-slate-200 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="border-b border-border px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                         Channel
                       </th>
-                      <th className="border-b border-slate-200 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="border-b border-border px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                         Voice
                       </th>
-                      <th className="border-b border-slate-200 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="border-b border-border px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                         Status
                       </th>
-                      <th className="border-b border-slate-200 px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="border-b border-border px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                         Actions
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="bg-white">
+                  <tbody className="bg-surface">
                     {videos.map((video, index) => (
-                      <tr key={video.id} className="border-b border-slate-100 last:border-0">
+                      <tr key={video.id} className="border-b border-border last:border-0">
                         <td className="px-4 py-3.5">
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               disabled={index === 0}
                               onClick={() => void moveVideo(video.id, -1)}
-                              className="rounded border border-slate-200 p-1 text-slate-500 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                              className="rounded border border-border p-1 text-content-subtle hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               <ChevronUp size={12} />
                             </button>
@@ -641,19 +627,19 @@ export const PlaylistsPage: React.FC = () => {
                               type="button"
                               disabled={index === videos.length - 1}
                               onClick={() => void moveVideo(video.id, 1)}
-                              className="rounded border border-slate-200 p-1 text-slate-500 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                              className="rounded border border-border p-1 text-content-subtle hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               <ChevronDown size={12} />
                             </button>
-                            <span className="ml-2 text-xs font-mono text-slate-400">#{index + 1}</span>
+                            <span className="ml-2 text-xs font-mono text-content-subtle">#{index + 1}</span>
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="max-w-[280px]">
-                            <p className="truncate text-sm font-medium text-slate-700">
+                            <p className="truncate text-sm font-medium text-content">
                               {video.translated_title || video.title || video.id}
                             </p>
-                            <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                            <p className="mt-0.5 font-mono text-[11px] text-content-subtle">
                               {video.id} • {toVietnamTime(video.created_at)}
                             </p>
                           </div>
@@ -664,7 +650,7 @@ export const PlaylistsPage: React.FC = () => {
                             onChange={(event) =>
                               void updateVideoConfig(video.id, { profile_id: event.target.value })
                             }
-                            className="w-full max-w-[150px] rounded border border-slate-200 bg-white px-2 py-1 text-xs shadow-sm"
+                            className="w-full max-w-[150px] rounded border border-border bg-surface px-2 py-1 text-xs shadow-sm"
                           >
                             {renderProfiles.map((profile) => (
                               <option key={String(profile.id ?? profile.name)} value={String(profile.id ?? '')}>
@@ -679,7 +665,7 @@ export const PlaylistsPage: React.FC = () => {
                             onChange={(event) =>
                               void updateVideoConfig(video.id, { channel_id: event.target.value })
                             }
-                            className="w-full max-w-[150px] rounded border border-slate-200 bg-white px-2 py-1 text-xs shadow-sm"
+                            className="w-full max-w-[150px] rounded border border-border bg-surface px-2 py-1 text-xs shadow-sm"
                           >
                             <option value="">Select...</option>
                             {channels.map((channel) => (
@@ -695,7 +681,7 @@ export const PlaylistsPage: React.FC = () => {
                             onChange={(event) =>
                               void updateVideoConfig(video.id, { voice_id: event.target.value })
                             }
-                            className="w-full max-w-[150px] rounded border border-slate-200 bg-white px-2 py-1 text-xs shadow-sm"
+                            className="w-full max-w-[150px] rounded border border-border bg-surface px-2 py-1 text-xs shadow-sm"
                           >
                             <option value="auto">Auto</option>
                             {voices.map((voice) => (
@@ -706,7 +692,7 @@ export const PlaylistsPage: React.FC = () => {
                           </select>
                         </td>
                         <td className="px-4 py-3.5 text-sm">
-                          <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                          <span className="rounded border border-border bg-surface-muted px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-content-muted">
                             {pipelineStatus(video)}
                           </span>
                         </td>
@@ -718,14 +704,14 @@ export const PlaylistsPage: React.FC = () => {
                                 setReupVideoId(video.id);
                                 setSelectedReupChannels([]);
                               }}
-                              className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
+                              className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300 transition-colors hover:bg-emerald-500/15"
                             >
                               <UploadCloud size={12} className="inline-block" /> Reup
                             </button>
                             <button
                               type="button"
                               onClick={() => void removeVideo(video.id)}
-                              className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-100"
+                              className="rounded border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-xs font-semibold text-rose-600 dark:text-rose-300 transition-colors hover:bg-rose-500/15"
                             >
                               <Trash2 size={12} className="inline-block" /> Remove
                             </button>
@@ -735,7 +721,7 @@ export const PlaylistsPage: React.FC = () => {
                     ))}
                     {videos.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-4 py-12 text-center text-sm text-slate-500">
+                        <td colSpan={7} className="px-4 py-12 text-center text-sm text-content-subtle">
                           Playlist queue is empty.
                         </td>
                       </tr>
@@ -744,8 +730,8 @@ export const PlaylistsPage: React.FC = () => {
                 </table>
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center px-6 py-16 text-center text-sm text-slate-500">
-                <p className="font-semibold text-slate-700">{playlists.length === 0 ? 'Chưa có playlist nào' : 'Select a playlist'}</p>
+              <div className="flex flex-col items-center justify-center px-6 py-16 text-center text-sm text-content-subtle">
+                <p className="font-semibold text-content">{playlists.length === 0 ? 'Chưa có playlist nào' : 'Select a playlist'}</p>
                 <p className="mt-1">{playlists.length === 0 ? 'Thêm playlist source để hệ thống quét video và đưa vào queue xử lý.' : 'Select a playlist to inspect and manage its queued videos.'}</p>
               </div>
             )}
@@ -757,8 +743,8 @@ export const PlaylistsPage: React.FC = () => {
         <div className="card">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-base font-semibold text-slate-800">Reup Video To Channels</h2>
-              <p className="mt-1 text-sm text-slate-500">
+              <h2 className="text-base font-semibold text-content">Reup Video To Channels</h2>
+              <p className="mt-1 text-sm text-content-subtle">
                 Tạo upload execution mới cho video đã chọn. Video ID: {reupVideoId}
               </p>
             </div>
@@ -768,7 +754,7 @@ export const PlaylistsPage: React.FC = () => {
                 setReupVideoId(null);
                 setSelectedReupChannels([]);
               }}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"
+              className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-content"
             >
               Close
             </button>
@@ -785,7 +771,7 @@ export const PlaylistsPage: React.FC = () => {
                   className={`rounded-xl border px-4 py-3 text-left transition-all ${
                     selected
                       ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      : 'border-border bg-surface text-content hover:bg-surface-muted'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -798,7 +784,7 @@ export const PlaylistsPage: React.FC = () => {
           </div>
 
           <div className="mt-5 flex items-center justify-between">
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-content-subtle">
               Selected: {selectedReupChannels.length} channel(s)
             </p>
             <button

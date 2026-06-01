@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { SkeletonPanel } from '../components/ui';
 import { useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -9,7 +10,7 @@ import {
   RefreshCw,
   Trash2,
   XCircle,
-} from 'lucide-react';
+} from '../components/icons';
 import { cancelJob, deleteJob, getJobAudit, getJobDetail, statusClassName, toVietnamTime } from '../lib/api';
 import type { JobDetailResponse, AuditRecord } from '../lib/api';
 import { useQuery } from '../lib/query';
@@ -33,7 +34,7 @@ function StageIcon({ state }: { state: string }) {
     return <CheckCircle2 size={18} className="text-emerald-500 shrink-0" />;
   }
   if (s === 'running' || s === 'processing') {
-    return <LoaderCircle size={18} className="animate-spin text-blue-500 shrink-0" />;
+    return <LoaderCircle size={18} className="animate-spin text-sky-500 shrink-0" />;
   }
   if (s === 'pending' || s === 'idle' || s === 'queued') {
     return <Circle size={18} className="text-amber-400 shrink-0" />;
@@ -42,9 +43,9 @@ function StageIcon({ state }: { state: string }) {
     return <XCircle size={18} className="text-rose-500 shrink-0" />;
   }
   if (s === 'skipped') {
-    return <MinusCircle size={18} className="text-slate-400 shrink-0" />;
+    return <MinusCircle size={18} className="text-content-subtle shrink-0" />;
   }
-  return <Circle size={18} className="text-slate-300 shrink-0" />;
+  return <Circle size={18} className="text-primary-contrast shrink-0" />;
 }
 
 export const JobDetailPage: React.FC = () => {
@@ -125,7 +126,7 @@ export const JobDetailPage: React.FC = () => {
   if (!jobId) {
     return (
       <div className="space-y-4">
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600 dark:text-rose-300">
           No job ID provided.
         </div>
       </div>
@@ -163,7 +164,7 @@ export const JobDetailPage: React.FC = () => {
         <div className="flex items-start gap-3">
           <Link
             to="/"
-            className="mt-0.5 rounded-lg border border-slate-200 bg-white p-2 text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700"
+            className="mt-0.5 rounded-lg border border-border bg-surface p-2 text-content-subtle transition-colors hover:bg-surface-muted hover:text-content"
           >
             <ArrowLeft size={18} />
           </Link>
@@ -193,7 +194,7 @@ export const JobDetailPage: React.FC = () => {
         <button
           type="button"
           onClick={() => { void detailQuery.refetch(); void auditQuery.refetch(); }}
-          className="flex items-center gap-2 self-start rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+          className="flex items-center gap-2 self-start rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
         >
           <RefreshCw size={16} />
           Refresh
@@ -201,27 +202,24 @@ export const JobDetailPage: React.FC = () => {
       </div>
 
       {queryError || actionError ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600 dark:text-rose-300">
           {queryError?.message || actionError}
         </div>
       ) : null}
 
       {actionMessage ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-300">
           {actionMessage}
         </div>
       ) : null}
 
       {loading ? (
-        <div className="card flex items-center justify-center py-12 text-sm text-slate-500">
-          <LoaderCircle size={18} className="mr-2 animate-spin" />
-          Loading job details...
-        </div>
+        <SkeletonPanel lines={6} />
       ) : job ? (
         <>
           {/* Job Info */}
           <section className="card p-4">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">Job Info</h2>
+            <h2 className="mb-3 text-sm font-semibold text-content">Job Info</h2>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
               <InfoItem label="Title" value={job.title} />
               <InfoItem label="Created" value={toVietnamTime(job.created_at)} />
@@ -242,15 +240,15 @@ export const JobDetailPage: React.FC = () => {
 
           {/* Pipeline Stages */}
           <section className="card p-4">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">Pipeline Stages</h2>
+            <h2 className="mb-3 text-sm font-semibold text-content">Pipeline Stages</h2>
             <div className="space-y-1">
               {pipelineStages.map((stage) => (
                 <div
                   key={stage.name}
-                  className="flex items-center gap-3 rounded-lg border border-slate-100 bg-white px-4 py-2.5 transition-colors hover:bg-slate-50"
+                  className="flex items-center gap-3 rounded-lg border border-border bg-surface px-4 py-2.5 transition-colors hover:bg-surface-muted"
                 >
                   <StageIcon state={stage.state} />
-                  <span className="flex-1 text-sm font-medium text-slate-800">
+                  <span className="flex-1 text-sm font-medium text-content">
                     {stageLabel(stage.name)}
                   </span>
                   <span
@@ -265,23 +263,23 @@ export const JobDetailPage: React.FC = () => {
 
           {/* Audit Trail */}
           <section className="card p-4">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">Audit Trail</h2>
+            <h2 className="mb-3 text-sm font-semibold text-content">Audit Trail</h2>
             {auditRecords.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-sm text-slate-500">
+              <div className="rounded-xl border border-dashed border-border py-6 text-center text-sm text-content-subtle">
                 No audit records found.
               </div>
             ) : (
               <div className="space-y-0">
                 {auditRecords.map((record, index) => (
                   <div key={`${record.timestamp}-${index}`} className="relative flex gap-4 pb-4 pl-6 last:pb-0">
-                    <div className="absolute left-2 top-2 h-full w-px bg-slate-200 last:hidden" />
-                    <div className="absolute left-1.5 top-2 h-2.5 w-2.5 rounded-full border-2 border-slate-300 bg-white" />
+                    <div className="absolute left-2 top-2 h-full w-px bg-surface-muted last:hidden" />
+                    <div className="absolute left-1.5 top-2 h-2.5 w-2.5 rounded-full border-2 border-border-strong bg-surface" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs text-slate-400">
+                        <span className="font-mono text-xs text-content-subtle">
                           {toVietnamTime(record.timestamp)}
                         </span>
-                        <span className="text-xs font-semibold text-slate-700">
+                        <span className="text-xs font-semibold text-content">
                           {record.stage}
                         </span>
                         <span
@@ -290,13 +288,13 @@ export const JobDetailPage: React.FC = () => {
                           {record.status}
                         </span>
                       </div>
-                      <div className="mt-0.5 text-xs text-slate-600">
+                      <div className="mt-0.5 text-xs text-content-muted">
                         {record.actor ? <span className="font-medium">{record.actor}</span> : null}
                         {record.message ? <span> — {record.message}</span> : null}
                         {record.decision ? <span className="ml-1 italic">({record.decision})</span> : null}
                       </div>
                       {record.error ? (
-                        <div className="mt-1 whitespace-pre-wrap break-all rounded-md bg-rose-50 px-2 py-1 font-mono text-xs text-rose-700">
+                        <div className="mt-1 whitespace-pre-wrap break-all rounded-md bg-rose-500/10 px-2 py-1 font-mono text-xs text-rose-600 dark:text-rose-300">
                           {record.error}
                         </div>
                       ) : null}
@@ -309,26 +307,26 @@ export const JobDetailPage: React.FC = () => {
 
           {/* Actions */}
           <section className="card p-4">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">Actions</h2>
+            <h2 className="mb-3 text-sm font-semibold text-content">Actions</h2>
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"
                 onClick={() => setConfirmCancel(true)}
-                className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 transition-colors hover:bg-rose-100"
+                className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-600 dark:text-rose-300 transition-colors hover:bg-rose-500/15"
               >
                 Cancel Job
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 transition-colors hover:bg-rose-100"
+                className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-600 dark:text-rose-300 transition-colors hover:bg-rose-500/15"
               >
                 <Trash2 size={16} />
                 Delete Job
               </button>
               <Link
                 to={`/logs?job_id=${encodeURIComponent(jobId)}`}
-                className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                className="flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content transition-colors hover:bg-surface-muted"
               >
                 View Logs
               </Link>
@@ -344,8 +342,8 @@ function InfoItem({ label, value, mono }: { label: string; value?: string | null
   if (!value) return null;
   return (
     <div>
-      <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</dt>
-      <dd className={`mt-0.5 break-all text-sm text-slate-800 ${mono ? 'font-mono text-xs' : ''}`}>
+      <dt className="text-xs font-semibold uppercase tracking-wider text-content-subtle">{label}</dt>
+      <dd className={`mt-0.5 break-all text-sm text-content ${mono ? 'font-mono text-xs' : ''}`}>
         {value}
       </dd>
     </div>

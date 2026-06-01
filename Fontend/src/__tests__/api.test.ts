@@ -61,7 +61,7 @@ describe('render profile normalization', () => {
       lip_sync: { enabled: false, model: 'wav2lip_gan', resize_factor: 1 },
       tts: { voice_id: 'auto', engine: 'tiktok', rate: '+0%', volume: '+0%' },
       translation: { target_lang: 'vi', tiers: [], tier_configs: [] },
-    } as any);
+    } as unknown as Parameters<typeof ensureRenderProfile>[0]);
 
     expect(profile.video.crop_w).toBe(720);
     expect(profile.video.blur_regions[0].sigma).toBe(18);
@@ -270,30 +270,30 @@ describe('API Client', () => {
     it('returns emerald classes for emerald status', () => {
       const result = statusClassName('completed');
       expect(result).toContain('emerald');
-      expect(result).toContain('border-emerald-100');
+      expect(result).toContain('border-emerald-500/25');
     });
 
-    it('returns blue classes for blue status', () => {
+    it('returns sky classes for blue status', () => {
       const result = statusClassName('processing');
-      expect(result).toContain('blue');
-      expect(result).toContain('border-blue-100');
+      expect(result).toContain('sky');
+      expect(result).toContain('border-sky-500/25');
     });
 
     it('returns amber classes for amber status', () => {
       const result = statusClassName('pending');
       expect(result).toContain('amber');
-      expect(result).toContain('border-amber-100');
+      expect(result).toContain('border-amber-500/25');
     });
 
     it('returns rose classes for rose status', () => {
       const result = statusClassName('failed');
       expect(result).toContain('rose');
-      expect(result).toContain('border-rose-100');
+      expect(result).toContain('border-rose-500/25');
     });
 
-    it('returns slate classes for unknown status', () => {
+    it('returns neutral token classes for unknown status', () => {
       const result = statusClassName('unknown');
-      expect(result).toContain('slate');
+      expect(result).toContain('bg-surface-muted');
     });
   });
 

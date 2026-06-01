@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { LoaderCircle, RefreshCw, RotateCcw } from 'lucide-react';
+import { SkeletonTable } from '../components/ui';
+import { RefreshCw, RotateCcw } from '../components/icons';
 import { getSettingsHistory, rollbackSettings, toVietnamTime } from '../lib/api';
 import { useInvalidateQuery, useQuery } from '../lib/query';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -62,77 +63,70 @@ export const SettingsHistoryPage: React.FC = () => {
         onCancel={() => setRollbackTarget(null)}
       />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="heading-1">Settings History</h1>
-          <p className="mt-1 text-sm text-slate-500">View and rollback settings changes.</p>
-        </div>
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={() => void historyQuery.refetch()}
-          className="flex items-center gap-2 self-start rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+          className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-content transition-all hover:bg-surface-muted"
         >
-          <RefreshCw size={16} />
+          <RefreshCw size={15} />
           Refresh
         </button>
       </div>
 
       {actionError ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600 dark:text-rose-300">
           {actionError}
         </div>
       ) : null}
 
       {actionMessage ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-300">
           {actionMessage}
         </div>
       ) : null}
 
       {loading ? (
-        <div className="card flex items-center justify-center py-12 text-sm text-slate-500">
-          <LoaderCircle size={18} className="mr-2 animate-spin" />
-          Loading history...
-        </div>
+        <SkeletonTable rows={6} cols={5} />
       ) : (
         <div className="card overflow-hidden p-0">
           <div className="w-full overflow-x-auto">
             <table className="w-full min-w-[640px] border-collapse text-left">
               <thead>
-                <tr className="bg-slate-50/50">
-                  <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr className="bg-surface-muted">
+                  <th className="border-b border-border px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                     Version
                   </th>
-                  <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="border-b border-border px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                     Timestamp
                   </th>
-                  <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="border-b border-border px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                     Actor
                   </th>
-                  <th className="border-b border-slate-200 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="border-b border-border px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                     Reason
                   </th>
-                  <th className="border-b border-slate-200 px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="border-b border-border px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
                     Actions
                   </th>
                 </tr>
               </thead>
-              <tbody className="bg-white">
+              <tbody className="bg-surface">
                 {entries.map((entry, index) => (
                   <tr
                     key={entry.version_id || index}
-                    className="group border-b border-slate-100 transition-colors last:border-0 hover:bg-primary/5"
+                    className="group border-b border-border transition-colors last:border-0 hover:bg-primary/5"
                   >
-                    <td className="font-mono px-5 py-3.5 text-xs text-slate-600">
+                    <td className="font-mono px-5 py-3.5 text-xs text-content-muted">
                       {entry.version_id || '—'}
                     </td>
-                    <td className="px-5 py-3.5 text-sm text-slate-600">
+                    <td className="px-5 py-3.5 text-sm text-content-muted">
                       {toVietnamTime(new Date(entry.activated_at * 1000).toISOString())}
                     </td>
-                    <td className="px-5 py-3.5 text-sm text-slate-600">
+                    <td className="px-5 py-3.5 text-sm text-content-muted">
                       {entry.actor || '—'}
                     </td>
-                    <td className="max-w-[300px] truncate px-5 py-3.5 text-sm text-slate-600">
+                    <td className="max-w-[300px] truncate px-5 py-3.5 text-sm text-content-muted">
                       {entry.reason || '—'}
                     </td>
                     <td className="px-5 py-3.5 text-right">
@@ -140,7 +134,7 @@ export const SettingsHistoryPage: React.FC = () => {
                         type="button"
                         onClick={() => setRollbackTarget(entry.version_id || null)}
                         disabled={!entry.version_id}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-content transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <RotateCcw size={14} />
                         Rollback
@@ -150,7 +144,7 @@ export const SettingsHistoryPage: React.FC = () => {
                 ))}
                 {entries.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-5 py-10 text-center text-sm text-slate-500">
+                    <td colSpan={5} className="px-5 py-10 text-center text-sm text-content-subtle">
                       No settings history found.
                     </td>
                   </tr>

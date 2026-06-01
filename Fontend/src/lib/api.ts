@@ -225,17 +225,18 @@ export function statusTone(status?: string | null): string {
 }
 
 export function statusClassName(status?: string | null): string {
+  // Alpha-based tints so badges adapt to both light and dark themes.
   switch (statusTone(status)) {
     case 'emerald':
-      return 'border-emerald-100 bg-emerald-50 text-emerald-600';
+      return 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300';
     case 'blue':
-      return 'border-blue-100 bg-blue-50 text-blue-600';
+      return 'border-sky-500/25 bg-sky-500/10 text-sky-600 dark:text-sky-300';
     case 'amber':
-      return 'border-amber-100 bg-amber-50 text-amber-600';
+      return 'border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-300';
     case 'rose':
-      return 'border-rose-100 bg-rose-50 text-rose-600';
+      return 'border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-300';
     default:
-      return 'border-slate-200 bg-slate-100 text-slate-600';
+      return 'border-border bg-surface-muted text-content-muted';
   }
 }
 
@@ -340,17 +341,17 @@ export async function clearLogs(confirm: boolean = false): Promise<{ deleted_key
 export function logLevelColor(level?: string): string {
   switch (level) {
     case 'E':
-      return 'text-red-600 bg-red-50';
+      return 'text-rose-300 bg-rose-500/15';
     case 'W':
-      return 'text-amber-600 bg-amber-50';
+      return 'text-amber-300 bg-amber-500/15';
     case 'I':
-      return 'text-blue-600 bg-blue-50';
+      return 'text-sky-300 bg-sky-500/15';
     case 'D':
-      return 'text-slate-600 bg-slate-50';
+      return 'text-zinc-300 bg-zinc-500/20';
     case 'C':
-      return 'text-purple-600 bg-purple-50';
+      return 'text-fuchsia-300 bg-fuchsia-500/15';
     default:
-      return 'text-slate-600 bg-slate-50';
+      return 'text-zinc-300 bg-zinc-500/20';
   }
 }
 

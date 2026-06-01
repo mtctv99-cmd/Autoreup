@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CREATE_PIPELINE_JOB_ENDPOINT, createJobPayload } from '../pages/DashboardPage';
+import { CREATE_PIPELINE_JOB_ENDPOINT, createJobPayload } from '../lib/dashboardPayload';
 
 describe('Dashboard create job payload', () => {
   it('uses the v2 pipeline job endpoint for every dashboard job type', () => {

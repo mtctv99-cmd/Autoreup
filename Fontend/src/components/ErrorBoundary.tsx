@@ -33,9 +33,9 @@ export class ErrorBoundary extends Component<Props, State> {
         return this.props.fallback;
       }
       return (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-lg">
+        <div className="p-4 bg-rose-500/10 border border-red-200 rounded-lg">
           <h3 className="text-lg font-semibold text-red-800">Something went wrong</h3>
-          <p className="text-red-600 mt-2">{this.state.error?.message}</p>
+          <p className="text-rose-600 dark:text-rose-300 mt-2">{this.state.error?.message}</p>
           <button
             onClick={() => this.setState({ hasError: false, error: null })}
             className="mt-3 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"

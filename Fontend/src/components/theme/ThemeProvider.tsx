@@ -13,11 +13,15 @@ const STORAGE_KEY = 'agstudio-v3-theme-mode';
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function getSystemTheme(): ResolvedTheme {
-  if (typeof window === 'undefined') {
-    return 'light';
+function prefersDarkMedia(): MediaQueryList | null {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return null;
   }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return window.matchMedia('(prefers-color-scheme: dark)');
+}
+
+function getSystemTheme(): ResolvedTheme {
+  return prefersDarkMedia()?.matches ? 'dark' : 'light';
 }
 
 export const ThemeProvider: React.FC<React.PropsWithChildren> = ({ children }) => {
@@ -31,7 +35,7 @@ export const ThemeProvider: React.FC<React.PropsWithChildren> = ({ children }) =
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(getSystemTheme);
 
   useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const media = prefersDarkMedia();
     const syncTheme = () => {
       const nextResolved = themeMode === 'system' ? getSystemTheme() : themeMode;
       setResolvedTheme(nextResolved);
@@ -40,10 +44,14 @@ export const ThemeProvider: React.FC<React.PropsWithChildren> = ({ children }) =
     };
 
     syncTheme();
-    media.addEventListener('change', syncTheme);
-    window.localStorage.setItem(STORAGE_KEY, themeMode);
+    media?.addEventListener('change', syncTheme);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, themeMode);
+    } catch {
+      // localStorage may be unavailable (private mode, SSR, tests)
+    }
 
-    return () => media.removeEventListener('change', syncTheme);
+    return () => media?.removeEventListener('change', syncTheme);
   }, [themeMode]);
 
   const value = useMemo(
@@ -65,4 +73,11 @@ export function useTheme(): ThemeContextValue {
     throw new Error('useTheme must be used within ThemeProvider');
   }
   return context;
+}
+
+// Non-throwing variant for leaf widgets (e.g. a theme toggle) that may be
+// rendered in isolation. Returns null when no ThemeProvider is mounted.
+// eslint-disable-next-line react-refresh/only-export-components
+export function useOptionalTheme(): ThemeContextValue | null {
+  return useContext(ThemeContext);
 }

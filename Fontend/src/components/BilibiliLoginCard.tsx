@@ -10,7 +10,7 @@ import {
   Timer,
   X,
   XCircle,
-} from 'lucide-react';
+} from './icons';
 import { apiRequest } from '../lib/api';
 import { cn } from '../lib/utils';
 
@@ -238,15 +238,15 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
   const statusColor = (s: number) => {
     switch (s) {
       case QR_STATUS.NOT_SCANNED:
-        return 'border-amber-200 bg-amber-50 text-amber-700';
+        return 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300';
       case QR_STATUS.SCANNED:
-        return 'border-blue-200 bg-blue-50 text-blue-700';
+        return 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-300';
       case QR_STATUS.EXPIRED:
-        return 'border-rose-200 bg-rose-50 text-rose-700';
+        return 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300';
       case QR_STATUS.SUCCESS:
-        return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+        return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300';
       default:
-        return 'border-slate-200 bg-slate-50 text-slate-600';
+        return 'border-border bg-surface-muted text-content-muted';
     }
   };
 
@@ -266,19 +266,19 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
         <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
           <div
             className={cn(
-              'shrink-0 rounded-lg bg-pink-50 text-pink-600',
+              'shrink-0 rounded-lg bg-pink-500/10 text-pink-600 dark:text-pink-300',
               compact ? 'p-1.5' : 'p-2'
             )}
           >
             <QrCode size={compact ? 16 : 18} />
           </div>
           <div className="min-w-0">
-            <h2 className={cn('font-semibold text-slate-800', compact ? 'text-[13px]' : 'text-sm')}>
+            <h2 className={cn('font-semibold text-content', compact ? 'text-[13px]' : 'text-sm')}>
               Bilibili Login
             </h2>
             <p
               className={cn(
-                'text-slate-500',
+                'text-content-subtle',
                 compact ? 'line-clamp-2 text-[11px] leading-snug' : 'text-xs'
               )}
             >
@@ -293,7 +293,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
             type="button"
             onClick={() => void refreshStatus()}
             className={cn(
-              'rounded-lg border border-slate-200 font-medium text-slate-600 transition-colors hover:bg-slate-50',
+              'rounded-lg border border-border font-medium text-content-muted transition-colors hover:bg-surface-muted',
               compact ? 'px-2 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'
             )}
           >
@@ -307,7 +307,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
             type="button"
             onClick={() => setShowImport(!showImport)}
             className={cn(
-              'rounded-lg border border-slate-200 font-medium text-slate-600 transition-colors hover:bg-slate-50',
+              'rounded-lg border border-border font-medium text-content-muted transition-colors hover:bg-surface-muted',
               compact ? 'px-2 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'
             )}
           >
@@ -330,7 +330,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
             <div
               key={p.profile_name}
               className={cn(
-                'flex items-center justify-between rounded-xl border border-slate-200 bg-white',
+                'flex items-center justify-between rounded-xl border border-border bg-surface',
                 compact ? 'px-3 py-2' : 'px-4 py-3'
               )}
             >
@@ -343,13 +343,13 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
                 <div className="min-w-0">
                   <p
                     className={cn(
-                      'truncate font-semibold text-slate-800',
+                      'truncate font-semibold text-content',
                       compact ? 'text-xs' : 'text-sm'
                     )}
                   >
                     {p.profile_name}
                   </p>
-                  <p className="truncate text-[11px] text-slate-500">
+                  <p className="truncate text-[11px] text-content-subtle">
                     {p.logged_in
                       ? p.username || `UID ${p.dedeuserid || '?'}`
                       : 'Chưa đăng nhập'}
@@ -360,8 +360,8 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
                 <span
                   className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
                     p.logged_in && p.is_valid
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-600'
-                      : 'border-rose-200 bg-rose-50 text-rose-600'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                      : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300'
                   }`}
                 >
                   {p.logged_in && p.is_valid ? 'Active' : 'Expired'}
@@ -370,7 +370,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
                   type="button"
                   onClick={() => void forceRefresh(p.profile_name)}
                   title="Force refresh cookies"
-                  className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-pink-500"
+                  className="rounded-md p-1.5 text-content-subtle transition-colors hover:bg-surface-muted hover:text-pink-500"
                 >
                   <RefreshCw size={12} />
                 </button>
@@ -383,7 +383,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
       {profiles.length === 0 && !loading && (
         <div
           className={cn(
-            'rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center text-slate-500',
+            'rounded-xl border border-dashed border-border-strong bg-surface-muted text-center text-content-subtle',
             compact ? 'px-3 py-3 text-xs' : 'px-4 py-5 text-sm',
             !embedded && gapAfterHeader
           )}
@@ -416,7 +416,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
           Đăng nhập bằng QR Code
         </button>
         {successMsg && (
-          <span className="text-sm font-medium text-emerald-600">{successMsg}</span>
+          <span className="text-sm font-medium text-emerald-600 dark:text-emerald-300">{successMsg}</span>
         )}
       </div>
 
@@ -424,12 +424,12 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
       {qrUrl && (
         <div
           className={cn(
-            'flex flex-col items-center rounded-xl border border-slate-200 bg-white md:flex-row md:items-start',
+            'flex flex-col items-center rounded-xl border border-border bg-surface md:flex-row md:items-start',
             compact ? 'gap-3 p-3' : 'gap-5 p-5',
             !embedded && (compact ? 'mt-3' : 'mt-4')
           )}
         >
-          <div className="shrink-0 rounded-xl border border-slate-200 bg-white p-2">
+          <div className="shrink-0 rounded-xl border border-border bg-surface p-2">
             <img
               src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrUrl)}`}
               alt="Bilibili QR Code"
@@ -437,12 +437,12 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
             />
           </div>
           <div className="min-w-0">
-            <p className={cn('font-semibold text-slate-800', compact ? 'text-xs' : 'text-sm')}>
+            <p className={cn('font-semibold text-content', compact ? 'text-xs' : 'text-sm')}>
               Quét mã QR bằng app Bilibili
             </p>
             <ol
               className={cn(
-                'list-inside list-decimal text-slate-600',
+                'list-inside list-decimal text-content-muted',
                 compact ? 'mt-1 space-y-0.5 text-[11px]' : 'mt-2 space-y-1 text-sm'
               )}
             >
@@ -461,7 +461,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
                 {statusLabel(qrStatus)}
               </span>
               {countdown > 0 && (
-                <span className="font-mono text-xs text-slate-400">{countdown}s</span>
+                <span className="font-mono text-xs text-content-subtle">{countdown}s</span>
               )}
             </div>
           </div>
@@ -472,24 +472,24 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
       {showImport && (
         <div
           className={cn(
-            'rounded-xl border border-slate-200 bg-slate-50',
+            'rounded-xl border border-border bg-surface-muted',
             compact ? 'p-3' : 'p-4',
             !embedded && (compact ? 'mt-3' : 'mt-4')
           )}
         >
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-700">Import Cookies thủ công</h3>
+            <h3 className="text-sm font-semibold text-content">Import Cookies thủ công</h3>
             <button
               type="button"
               onClick={() => setShowImport(false)}
-              className="rounded-md p-1 text-slate-400 hover:text-slate-600"
+              className="rounded-md p-1 text-content-subtle hover:text-content-muted"
             >
               <X size={16} />
             </button>
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[12px] font-medium text-slate-600">
+              <label className="mb-1 block text-[12px] font-medium text-content-muted">
                 SESSDATA <span className="text-rose-500">*</span>
               </label>
               <input
@@ -498,11 +498,11 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
                   setImportForm((f) => ({ ...f, sessdata: e.target.value }))
                 }
                 placeholder="Paste SESSDATA cookie…"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs shadow-sm"
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-xs shadow-sm"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[12px] font-medium text-slate-600">
+              <label className="mb-1 block text-[12px] font-medium text-content-muted">
                 bili_jct
               </label>
               <input
@@ -511,11 +511,11 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
                   setImportForm((f) => ({ ...f, bili_jct: e.target.value }))
                 }
                 placeholder="CSRF token…"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs shadow-sm"
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-xs shadow-sm"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[12px] font-medium text-slate-600">
+              <label className="mb-1 block text-[12px] font-medium text-content-muted">
                 DedeUserID
               </label>
               <input
@@ -524,11 +524,11 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
                   setImportForm((f) => ({ ...f, dedeuserid: e.target.value }))
                 }
                 placeholder="User ID…"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs shadow-sm"
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-xs shadow-sm"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[12px] font-medium text-slate-600">
+              <label className="mb-1 block text-[12px] font-medium text-content-muted">
                 Profile name
               </label>
               <input
@@ -537,7 +537,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
                   setImportForm((f) => ({ ...f, profile_name: e.target.value }))
                 }
                 placeholder="default"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm"
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-sm"
               />
             </div>
           </div>
@@ -545,7 +545,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
             <button
               type="button"
               onClick={() => setShowImport(false)}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+              className="rounded-lg border border-border px-4 py-2 text-xs font-medium text-content-muted hover:bg-surface-muted"
             >
               Cancel
             </button>

@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { Plus, RefreshCw, Trash2, Wifi, WifiOff, ChevronDown, ChevronUp, Server } from 'lucide-react';
+import { Plus, RefreshCw, Trash2, Wifi, WifiOff, ChevronDown, ChevronUp, Server } from './icons';
 import { apiRequest } from '../lib/api';
 import type { AIProviderConfig } from '../lib/renderStudio';
 
@@ -132,29 +132,29 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
     <div className="card">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-sm font-semibold text-slate-800">AI Providers</h3>
-          <p className="mt-1 text-xs text-slate-500">
+          <h3 className="text-sm font-semibold text-content">AI Providers</h3>
+          <p className="mt-1 text-xs text-content-subtle">
             Đăng ký các endpoint AI, nhấn Connect để tải danh sách model.
           </p>
         </div>
         <button
           type="button"
           onClick={() => { setShowAddForm(!showAddForm); clearMessages(); }}
-          className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-content transition-colors hover:bg-surface-muted"
         >
           <Plus size={14} className="mr-1 inline-block" />
           Add Provider
         </button>
       </div>
 
-      {error && <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>}
-      {successMsg && <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{successMsg}</div>}
+      {error && <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">{error}</div>}
+      {successMsg && <div className="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-600 dark:text-emerald-300">{successMsg}</div>}
 
       {showAddForm && (
-        <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/50 p-4">
+        <div className="mt-4 rounded-xl border border-sky-500/30 bg-sky-500/10 p-4">
           {/* Preset selector */}
           <div className="mb-3">
-            <label className="mb-1.5 block text-xs font-medium text-slate-600">Chọn provider</label>
+            <label className="mb-1.5 block text-xs font-medium text-content-muted">Chọn provider</label>
             <div className="flex flex-wrap gap-1.5">
               {PROVIDER_PRESETS.map((p) => (
                 <button
@@ -163,8 +163,8 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
                   onClick={() => handlePresetChange(p.value)}
                   className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-all ${
                     selectedPreset === p.value
-                      ? 'border-blue-400 bg-blue-100 text-blue-800 shadow-sm'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                      ? 'border-sky-400 bg-sky-500/15 text-sky-700 dark:text-sky-200 shadow-sm'
+                      : 'border-border bg-surface text-content-muted hover:border-border-strong hover:bg-surface-muted'
                   }`}
                 >
                   {p.label}
@@ -176,20 +176,20 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {/* Name */}
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-500">Tên hiển thị</label>
+              <label className="mb-1 block text-xs font-medium text-content-subtle">Tên hiển thị</label>
               <input
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder={isCustom ? 'Tên provider (vd: My ProxyAPI)' : currentPreset.label}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-500">
+              <label className="mb-1 block text-xs font-medium text-content-subtle">
                 Base URL
                 {!isCustom && newUrl && (
-                  <span className="ml-1 text-emerald-600">(auto-filled)</span>
+                  <span className="ml-1 text-emerald-600 dark:text-emerald-300">(auto-filled)</span>
                 )}
               </label>
               <input
@@ -198,15 +198,15 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
                 placeholder={isCustom ? 'https://your-api.com/v1' : 'URL will be auto-filled'}
                 className={`w-full rounded-lg border px-3 py-2 text-sm shadow-sm ${
                   !isCustom && newUrl
-                    ? 'border-emerald-200 bg-emerald-50/50'
-                    : 'border-slate-200 bg-white'
+                    ? 'border-emerald-500/30 bg-emerald-500/10'
+                    : 'border-border bg-surface'
                 }`}
               />
             </div>
 
             {(currentPreset.needsKey || isCustom) && (
               <div className={isCustom ? '' : 'md:col-span-2'}>
-                <label className="mb-1 block text-xs font-medium text-slate-500">
+                <label className="mb-1 block text-xs font-medium text-content-subtle">
                   API Key {!currentPreset.needsKey && '(optional)'}
                 </label>
                 <input
@@ -214,22 +214,22 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
                   onChange={(e) => setNewKey(e.target.value)}
                   placeholder={currentPreset.needsKey ? 'sk-... hoặc API key của bạn' : 'API Key (optional)'}
                   type="password"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
                 />
               </div>
             )}
           </div>
 
           {/* Provider type badge */}
-          <div className="mt-2 text-xs text-slate-400">
-            Type: <span className="font-medium text-slate-500">{PROVIDER_TYPE_LABELS[currentPreset.provider_type] ?? currentPreset.provider_type}</span>
+          <div className="mt-2 text-xs text-content-subtle">
+            Type: <span className="font-medium text-content-subtle">{PROVIDER_TYPE_LABELS[currentPreset.provider_type] ?? currentPreset.provider_type}</span>
           </div>
 
           <div className="mt-3 flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => { setShowAddForm(false); setSelectedPreset('openai'); setNewName(''); setNewUrl(''); setNewKey(''); }}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-content-muted hover:bg-surface-muted"
             >
               Hủy
             </button>
@@ -253,30 +253,30 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
           const typeLabel = PROVIDER_TYPE_LABELS[p.provider_type] ?? p.provider_type;
 
           return (
-            <div key={p.id} className="rounded-xl border border-slate-200 bg-slate-50 transition-all">
+            <div key={p.id} className="rounded-xl border border-border bg-surface-muted transition-all">
               <div
                 className="flex cursor-pointer items-center gap-3 px-4 py-3"
                 onClick={() => setExpandedId(isExpanded ? null : p.id)}
               >
-                <Server size={16} className="flex-shrink-0 text-slate-400" />
+                <Server size={16} className="flex-shrink-0 text-content-subtle" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-slate-800">{p.name}</span>
-                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                    <span className="text-sm font-medium text-content">{p.name}</span>
+                    <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-medium text-content-muted">
                       {typeLabel}
                     </span>
                     {modelCount > 0 ? (
-                      <span className="flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                      <span className="flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-300">
                         <Wifi size={10} /> {modelCount} models
                       </span>
                     ) : (
-                      <span className="flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                      <span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">
                         <WifiOff size={10} /> chưa kết nối
                       </span>
                     )}
                   </div>
                   {p.base_url && (
-                    <p className="mt-0.5 truncate text-xs text-slate-500">{p.base_url}</p>
+                    <p className="mt-0.5 truncate text-xs text-content-subtle">{p.base_url}</p>
                   )}
                 </div>
                 <div className="flex items-center gap-1">
@@ -284,7 +284,7 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
                     type="button"
                     disabled={isConnecting}
                     onClick={(e) => { e.stopPropagation(); void handleConnect(p.id); }}
-                    className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60"
+                    className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-600 dark:text-sky-300 transition-colors hover:bg-sky-500/15 disabled:opacity-60"
                   >
                     {isConnecting ? (
                       <RefreshCw size={12} className="inline-block animate-spin" />
@@ -295,20 +295,20 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); void handleDelete(p.id, p.name); }}
-                    className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50"
+                    className="rounded-lg border border-rose-500/30 px-2.5 py-1.5 text-xs font-semibold text-rose-600 dark:text-rose-300 transition-colors hover:bg-rose-500/10"
                   >
                     <Trash2 size={12} />
                   </button>
-                  {isExpanded ? <ChevronUp size={14} className="text-slate-400" /> : <ChevronDown size={14} className="text-slate-400" />}
+                  {isExpanded ? <ChevronUp size={14} className="text-content-subtle" /> : <ChevronDown size={14} className="text-content-subtle" />}
                 </div>
               </div>
 
               {isExpanded && modelCount > 0 && (
-                <div className="border-t border-slate-200 px-4 py-3">
-                  <p className="mb-2 text-xs font-medium text-slate-600">Available Models ({modelCount}):</p>
+                <div className="border-t border-border px-4 py-3">
+                  <p className="mb-2 text-xs font-medium text-content-muted">Available Models ({modelCount}):</p>
                   <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto">
                     {p.cached_models.map((m) => (
-                      <span key={m} className="rounded-md bg-white px-2 py-1 text-[11px] text-slate-700 shadow-sm">
+                      <span key={m} className="rounded-md bg-surface px-2 py-1 text-[11px] text-content shadow-sm">
                         {m}
                       </span>
                     ))}
@@ -320,7 +320,7 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
         })}
 
         {providers.length === 0 && !showAddForm && (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-center text-sm text-slate-500">
+          <div className="rounded-xl border border-dashed border-border-strong bg-surface-muted px-4 py-5 text-center text-sm text-content-subtle">
             Chưa có provider nào. Thêm provider mới để bắt đầu.
           </div>
         )}

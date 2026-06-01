@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { CheckSquare, ExternalLink, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
+import { Check, CheckSquare, ExternalLink, LoaderCircle, Plus, RefreshCw } from '../components/icons';
 import { apiRequest, extractWorkerItems, normalizeWorkerItem, type WorkersResponse } from '../lib/api';
+import { CREATE_PIPELINE_JOB_ENDPOINT, createJobPayload, type CreateJobFormState } from '../lib/dashboardPayload';
 import { WorkerProgress } from '../components/WorkerProgress';
+import { StatTiles } from '../components/dashboard/StatTiles';
+import { Button } from '../components/ui';
 import { useInvalidateQuery, useQuery } from '../lib/query';
 
 type RenderProfile = {
@@ -24,6 +27,7 @@ type BrowserProfile = {
   group_name?: string;
   channel_name?: string;
   fanpage_ready?: boolean;
+  facebook_role?: 'login' | 'page' | string;
   type?: string;
 };
 
@@ -75,7 +79,7 @@ function normalizeDashboardWorker(raw: unknown): WorkerData {
   };
 }
 
-type JobFormState = {
+type JobFormState = CreateJobFormState & {
   url: string;
   render_profile_id: string;
   voice_id: string;
@@ -98,6 +102,10 @@ const initialForm: JobFormState = {
 };
 
 const platformOrder = ['youtube', 'tiktok', 'facebook', 'bilibili', 'other'];
+const EMPTY_WORKERS: WorkerData[] = [];
+const EMPTY_RENDER_PROFILES: RenderProfile[] = [];
+const EMPTY_VOICES: VoiceItem[] = [];
+const EMPTY_BROWSER_PROFILES: BrowserProfile[] = [];
 
 function normalizePlatform(platform?: string | null): string {
   const value = (platform || '').toLowerCase();
@@ -107,30 +115,20 @@ function normalizePlatform(platform?: string | null): string {
   return 'other';
 }
 
+function isFacebookLoginIdentity(profile: BrowserProfile): boolean {
+  return (profile.platform || '').toLowerCase() === 'facebook' && profile.facebook_role === 'login';
+}
+
 function groupProfiles(profiles: BrowserProfile[]): Record<string, BrowserProfile[]> {
   return profiles.reduce<Record<string, BrowserProfile[]>>((accumulator, profile) => {
+    if (isFacebookLoginIdentity(profile)) {
+      return accumulator;
+    }
     const key = normalizePlatform(profile.platform);
     accumulator[key] = accumulator[key] || [];
     accumulator[key].push(profile);
     return accumulator;
   }, {});
-}
-
-export const CREATE_PIPELINE_JOB_ENDPOINT = '/api/v2/jobs';
-
-export function createJobPayload(form: JobFormState, sourceUrl: string, renderProfileId: string) {
-  const voiceId = form.voice_id && form.voice_id !== 'auto' ? form.voice_id : undefined;
-
-  return {
-    source_url: sourceUrl,
-    download_type: form.download_type,
-    render_profile_id: renderProfileId,
-    ...(voiceId ? { voice_id: voiceId } : {}),
-    target_channels: form.target_channels,
-    upload_immediately: form.upload_immediately,
-    series_title_reuse: form.series_title_reuse,
-    remove_vocals: form.remove_vocals,
-  };
 }
 
 export const DashboardPage: React.FC = () => {
@@ -161,10 +159,11 @@ export const DashboardPage: React.FC = () => {
     { staleTime: 15_000, initialData: { workers: [], renderProfiles: [], voices: [], uploadProfiles: [] } }
   );
 
-  const workers = dashboardQuery.data?.workers || [];
-  const renderProfiles = dashboardQuery.data?.renderProfiles || [];
-  const voices = dashboardQuery.data?.voices || [];
-  const uploadProfiles = dashboardQuery.data?.uploadProfiles || [];
+  const workers = dashboardQuery.data?.workers ?? EMPTY_WORKERS;
+  const runningWorkerCount = workers.filter((worker) => worker.running > 0).length;
+  const renderProfiles = dashboardQuery.data?.renderProfiles ?? EMPTY_RENDER_PROFILES;
+  const voices = dashboardQuery.data?.voices ?? EMPTY_VOICES;
+  const uploadProfiles = dashboardQuery.data?.uploadProfiles ?? EMPTY_BROWSER_PROFILES;
   const hasRenderProfiles = renderProfiles.some((profile) => profile.id != null);
 
   const groupedProfiles = useMemo(() => groupProfiles(uploadProfiles), [uploadProfiles]);
@@ -257,71 +256,82 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="heading-1">Jobs</h1>
-        <button
-          type="button"
-          onClick={() => void dashboardQuery.refetch()}
-          className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-        >
-          <RefreshCw size={16} />
+      <div className="flex justify-end">
+        <Button variant="secondary" size="sm" onClick={() => void dashboardQuery.refetch()}>
+          <RefreshCw size={15} />
           Refresh
-        </button>
+        </Button>
       </div>
 
       {error || dashboardQuery.isError ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600 dark:text-rose-300">
           {error || dashboardQuery.error?.message || 'Failed to load dashboard'}
         </div>
       ) : null}
 
       {successMessage ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-300">
           {successMessage}
         </div>
       ) : null}
 
-      <section className="card p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-slate-800">System readiness</h2>
-            <p className="mt-1 text-sm text-slate-500">Kiểm tra cấu hình tối thiểu trước khi tạo job pipeline.</p>
+      <section className="space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="max-w-[60ch]">
+            <h2 className="text-lg font-semibold tracking-tight text-content">System readiness</h2>
+            <p className="mt-1 text-sm leading-relaxed text-content-subtle">
+              Kiểm tra cấu hình tối thiểu trước khi tạo job pipeline.
+            </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <a href="/browser-identities" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Create Browser Identity</a>
-            <a href="/render-studio/new" className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/20">Create Render Profile</a>
-            <a href="/settings" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Open Worker Settings</a>
+            <a href="/browser-identities" className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-content transition-colors hover:bg-surface-muted">Create Browser Identity</a>
+            <a href="/render-studio/new" className="rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/15">Create Render Profile</a>
+            <a href="/settings" className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-content transition-colors hover:bg-surface-muted">Open Worker Settings</a>
           </div>
         </div>
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div className={`rounded-xl border px-4 py-3 ${hasRenderProfiles ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>
-            <p className="text-xs font-semibold uppercase tracking-wide">Render profiles</p>
-            <p className="mt-1 text-sm font-medium">{hasRenderProfiles ? `${renderProfiles.length} ready` : 'Missing required profile'}</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-slate-700">
-            <p className="text-xs font-semibold uppercase tracking-wide">Upload targets</p>
-            <p className="mt-1 text-sm font-medium">{uploadProfiles.length} configured</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-slate-700">
-            <p className="text-xs font-semibold uppercase tracking-wide">Workers</p>
-            <p className="mt-1 text-sm font-medium">{workers.filter((worker) => worker.running > 0).length}/{workers.length} running</p>
-          </div>
-        </div>
+        <StatTiles
+          tiles={[
+            {
+              key: 'render',
+              label: 'Render profiles',
+              value: hasRenderProfiles ? String(renderProfiles.length) : '0',
+              hint: hasRenderProfiles ? 'Ready to assign' : 'Missing required profile',
+              tone: hasRenderProfiles ? 'ok' : 'warn',
+              feature: true,
+              pulse: !hasRenderProfiles,
+            },
+            {
+              key: 'upload',
+              label: 'Upload targets',
+              value: String(uploadProfiles.length),
+              hint: 'Configured channels',
+              tone: 'neutral',
+            },
+            {
+              key: 'workers',
+              label: 'Workers running',
+              value: `${runningWorkerCount}/${workers.length}`,
+              hint: runningWorkerCount > 0 ? 'Pipeline active' : 'All idle',
+              tone: runningWorkerCount > 0 ? 'ok' : 'neutral',
+              pulse: runningWorkerCount > 0,
+            },
+          ]}
+        />
       </section>
 
       <form onSubmit={handleSubmit} className="card overflow-hidden p-0">
-        <div className="border-b border-slate-100 bg-white px-4 py-3">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-slate-800">
+        <div className="border-b border-border bg-surface px-4 py-3">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-content">
             <Plus size={18} className="text-primary" /> Create New Job
           </h2>
         </div>
 
-        <div className="bg-slate-50/30 p-4">
+        <div className="bg-surface-muted/30 p-4">
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,36%)]">
             <div className="min-w-0 space-y-4">
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_200px]">
             <div>
-              <label htmlFor="source-url" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="source-url" className="mb-1 block text-xs font-medium text-content">
                 Source URL
               </label>
               <input
@@ -331,7 +341,7 @@ export const DashboardPage: React.FC = () => {
                 value={form.url}
                 onChange={(event) => setForm((current) => ({ ...current, url: event.target.value }))}
                 placeholder="Bilibili video/channel/series, YouTube video/playlist..."
-                className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 shadow-sm transition-all placeholder:text-slate-400 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-content shadow-sm transition-all placeholder:text-content-subtle focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
             </div>
             <div className="flex items-end">
@@ -348,7 +358,7 @@ export const DashboardPage: React.FC = () => {
 
           <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
             <div>
-              <label htmlFor="job-type" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="job-type" className="mb-1 block text-xs font-medium text-content">
                 Type
               </label>
               <select
@@ -360,7 +370,7 @@ export const DashboardPage: React.FC = () => {
                     download_type: event.target.value as JobFormState['download_type'],
                   }))
                 }
-                className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 shadow-sm transition-all focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-content shadow-sm transition-all focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
                 <option value="video">Video</option>
                 <option value="playlist">Playlist</option>
@@ -368,7 +378,7 @@ export const DashboardPage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label htmlFor="render-profile" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="render-profile" className="mb-1 block text-xs font-medium text-content">
                 Render Profile
               </label>
               <select
@@ -377,7 +387,7 @@ export const DashboardPage: React.FC = () => {
                 onChange={(event) =>
                   setForm((current) => ({ ...current, render_profile_id: event.target.value }))
                 }
-                className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 shadow-sm transition-all focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-content shadow-sm transition-all focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">Default Profile</option>
                 {renderProfiles.map((profile) => (
@@ -388,14 +398,14 @@ export const DashboardPage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label htmlFor="voice-id" className="mb-1 block text-xs font-medium text-slate-700">
+              <label htmlFor="voice-id" className="mb-1 block text-xs font-medium text-content">
                 Voice (TTS)
               </label>
               <select
                 id="voice-id"
                 value={form.voice_id}
                 onChange={(event) => setForm((current) => ({ ...current, voice_id: event.target.value }))}
-                className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 shadow-sm transition-all focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
+                className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-content shadow-sm transition-all focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
                 <option value="auto">Auto (use render profile default)</option>
                 {voices.map((voice) => {
@@ -412,7 +422,7 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-start gap-2 rounded-md border border-blue-100 bg-blue-50/50 p-2">
+          <div className="flex items-start gap-2 rounded-md border border-sky-500/25 bg-sky-500/10 p-2">
             <input
               type="checkbox"
               id="upload-immediately"
@@ -420,18 +430,18 @@ export const DashboardPage: React.FC = () => {
               onChange={(event) =>
                 setForm((current) => ({ ...current, upload_immediately: event.target.checked }))
               }
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-2 focus:ring-blue-500/20"
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-border-strong text-sky-600 dark:text-sky-300 focus:ring-2 focus:ring-sky-500/20"
             />
-            <label htmlFor="upload-immediately" className="min-w-0 flex-1 cursor-pointer text-[13px] leading-snug text-slate-700">
+            <label htmlFor="upload-immediately" className="min-w-0 flex-1 cursor-pointer text-[13px] leading-snug text-content">
               <span className="font-semibold">Upload ngay sau khi xử lý xong</span>
-              <span className="block text-[11px] font-normal text-slate-500">
+              <span className="block text-[11px] font-normal text-content-subtle">
                 Bỏ qua khung giờ upload, upload ngay khi xong.
               </span>
             </label>
           </div>
 
           {form.download_type === 'playlist' || form.download_type === 'short_film' ? (
-            <div className="flex items-start gap-2 rounded-md border border-emerald-100 bg-emerald-50/50 p-2">
+            <div className="flex items-start gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/10 p-2">
               <input
                 type="checkbox"
                 id="series-title-reuse"
@@ -439,18 +449,18 @@ export const DashboardPage: React.FC = () => {
                 onChange={(event) =>
                   setForm((current) => ({ ...current, series_title_reuse: event.target.checked }))
                 }
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-border-strong text-emerald-600 dark:text-emerald-300 focus:ring-2 focus:ring-emerald-500/20"
               />
-              <label htmlFor="series-title-reuse" className="min-w-0 flex-1 cursor-pointer text-[13px] leading-snug text-slate-700">
+              <label htmlFor="series-title-reuse" className="min-w-0 flex-1 cursor-pointer text-[13px] leading-snug text-content">
                 <span className="font-semibold">Seri — dịch tiêu đề một lần</span>
-                <span className="block text-[11px] font-normal text-slate-500">
+                <span className="block text-[11px] font-normal text-content-subtle">
                   Tập 1 cache; tập sau tái dùng. Số tập do hệ thống.
                 </span>
               </label>
             </div>
           ) : null}
 
-          <div className="flex items-start gap-2 rounded-md border border-purple-100 bg-purple-50/50 p-2">
+          <div className="flex items-start gap-2 rounded-md border border-purple-100 bg-fuchsia-500/10 p-2">
             <input
               type="checkbox"
               id="remove-vocals"
@@ -458,11 +468,11 @@ export const DashboardPage: React.FC = () => {
               onChange={(event) =>
                 setForm((current) => ({ ...current, remove_vocals: event.target.checked }))
               }
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-purple-600 focus:ring-2 focus:ring-purple-500/20"
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-border-strong text-purple-600 dark:text-fuchsia-300 focus:ring-2 focus:ring-purple-500/20"
             />
-            <label htmlFor="remove-vocals" className="min-w-0 flex-1 cursor-pointer text-[13px] leading-snug text-slate-700">
+            <label htmlFor="remove-vocals" className="min-w-0 flex-1 cursor-pointer text-[13px] leading-snug text-content">
               <span className="font-semibold">Bỏ giọng gốc, giữ âm nền</span>
-              <span className="block text-[11px] font-normal text-slate-500">
+              <span className="block text-[11px] font-normal text-content-subtle">
                 Giảm vocal trong audio gốc trước khi overlay TTS (Demucs).
               </span>
             </label>
@@ -472,11 +482,11 @@ export const DashboardPage: React.FC = () => {
             </div>
 
             <div className="min-w-0">
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+            <label className="mb-1.5 block text-sm font-medium text-content">
               Upload Profiles
             </label>
-            <div className="rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm">
-              <p className="mb-2 text-xs leading-snug text-slate-500">
+            <div className="rounded-lg border border-border bg-surface p-2.5 shadow-sm">
+              <p className="mb-2 text-xs leading-snug text-content-subtle">
                 Chọn targets · Facebook thiếu page_target bị khóa
               </p>
                 {platformOrder.map((platform) => {
@@ -488,15 +498,17 @@ export const DashboardPage: React.FC = () => {
                   return (
                     <div key={platform} className="mb-2 last:mb-0">
                       <div className="mb-1 flex items-center justify-between px-0.5">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
                           {platform}
                         </span>
-                        <span className="text-[10px] text-slate-400">{profiles.length}</span>
+                        <span className="text-[10px] text-content-subtle">{profiles.length}</span>
                       </div>
                       <div className="flex flex-col gap-1">
                         {profiles.map((profile) => {
                           const selected = form.target_channels.includes(profile.id);
-                          const disabled = false;
+                          const isFacebookPage =
+                            (profile.platform || '').toLowerCase() === 'facebook' && profile.facebook_role === 'page';
+                          const disabled = isFacebookPage && !profile.fanpage_ready;
                           const displayName = (profile.name || '').trim() || profile.id;
                           const metaBits: string[] = [];
                           if (profile.group_name) metaBits.push(`Nhóm: ${profile.group_name}`);
@@ -509,8 +521,8 @@ export const DashboardPage: React.FC = () => {
                               key={profile.id}
                               className={`flex w-full items-stretch gap-0 overflow-hidden rounded-md border transition-all ${
                                 selected
-                                  ? 'border-blue-500 bg-blue-50 text-slate-900 shadow-sm'
-                                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+                                  ? 'border-sky-500 bg-sky-500/10 text-content shadow-sm'
+                                  : 'border-border bg-surface-muted text-content hover:border-border-strong'
                               }`}
                             >
                               <button
@@ -518,51 +530,51 @@ export const DashboardPage: React.FC = () => {
                                 disabled={disabled}
                                 onClick={() => toggleChannel(profile.id)}
                                 className={`flex min-w-0 flex-1 items-start gap-2 px-2.5 py-1.5 text-left transition-colors ${
-                                  disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-white/60'
+                                  disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-surface/70'
                                 }`}
                               >
                                 <div className="min-w-0 flex-1 space-y-0.5 text-left">
                                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                    <span className="min-w-0 break-words text-[13px] font-semibold leading-snug text-slate-900">
+                                    <span className="min-w-0 break-words text-[13px] font-semibold leading-snug text-content">
                                       {displayName}
                                     </span>
-                                    <span className="shrink-0 rounded-md bg-slate-200/80 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-600">
+                                    <span className="shrink-0 rounded-md bg-surface-muted px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-content-muted">
                                       {profile.platform || '—'}
                                     </span>
                                     {profile.platform === 'facebook' ? (
                                       <span
                                         className={`shrink-0 text-[9px] font-medium ${
-                                          profile.fanpage_ready ? 'text-emerald-600' : 'text-rose-600'
+                                          profile.fanpage_ready ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'
                                         }`}
                                       >
                                         {profile.fanpage_ready ? 'Fanpage OK' : 'Thiếu page'}
                                       </span>
                                     ) : null}
                                   </div>
-                                  <p className="text-[10px] leading-tight text-slate-500">{metaLine}</p>
+                                  <p className="text-[10px] leading-tight text-content-subtle">{metaLine}</p>
                                 </div>
                                 <span
-                                  className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[9px] ${
+                                  className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
                                     selected
-                                      ? 'border-blue-500 bg-blue-500 text-white'
-                                      : 'border-slate-300 bg-white text-transparent'
+                                      ? 'border-primary bg-primary text-primary-contrast'
+                                      : 'border-border-strong bg-surface text-transparent'
                                   }`}
                                   aria-hidden
                                 >
-                                  ✓
+                                  <Check size={11} weight="bold" />
                                 </span>
                               </button>
                               <button
                                 type="button"
                                 disabled={openingBrowserProfileId === profile.id}
                                 onClick={() => void openBrowserProfile(profile.id)}
-                                className="flex w-[3.25rem] shrink-0 flex-col items-center justify-center gap-0.5 border-l border-slate-200/90 bg-white/90 px-1 py-1 text-[9px] font-semibold uppercase tracking-wide text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-wait sm:w-14 sm:flex-row sm:gap-1 sm:px-2 sm:text-[10px] sm:normal-case sm:tracking-normal"
+                                className="flex w-[3.25rem] shrink-0 flex-col items-center justify-center gap-0.5 border-l border-border bg-surface/90 px-1 py-1 text-[9px] font-semibold uppercase tracking-wide text-content-muted transition-colors hover:bg-surface-muted disabled:cursor-wait sm:w-14 sm:flex-row sm:gap-1 sm:px-2 sm:text-[10px] sm:normal-case sm:tracking-normal"
                                 title="Mở Chromium với profile này"
                               >
                                 {openingBrowserProfileId === profile.id ? (
-                                  <LoaderCircle size={13} className="animate-spin text-slate-500" />
+                                  <LoaderCircle size={13} className="animate-spin text-content-subtle" />
                                 ) : (
-                                  <ExternalLink size={13} className="shrink-0 text-slate-500" />
+                                  <ExternalLink size={13} className="shrink-0 text-content-subtle" />
                                 )}
                                 <span className="leading-tight">Mở</span>
                               </button>
@@ -575,7 +587,7 @@ export const DashboardPage: React.FC = () => {
                 })}
 
                 {uploadProfiles.length === 0 ? (
-                  <div className="rounded-md border border-dashed border-slate-200 py-4 text-center text-xs text-slate-500">
+                  <div className="rounded-md border border-dashed border-border py-4 text-center text-xs text-content-subtle">
                     No upload profiles found. Create them in Browser Identities.
                   </div>
                 ) : null}
@@ -584,11 +596,11 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-slate-100 bg-slate-50/50 px-4 py-2.5 sm:flex-row sm:justify-end">
+        <div className="flex flex-col gap-2 border-t border-border bg-surface-muted px-4 py-2.5 sm:flex-row sm:justify-end">
           <button
             type="button"
             onClick={() => setForm(initialForm)}
-            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+            className="rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-content-muted shadow-sm transition-colors hover:bg-surface-muted hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
           >
             Reset Form
           </button>

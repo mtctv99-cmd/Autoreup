@@ -1,387 +1,28 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SkeletonPanel } from '../components/ui';
 import {
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
-  Globe,
-  LoaderCircle,
-  Plus,
-  RefreshCw,
   Save,
   ShieldCheck,
   Trash2,
-} from 'lucide-react';
+} from '../components/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiRequest, statusClassName, toVietnamTime } from '../lib/api';
-import { BilibiliLoginCard } from '../components/BilibiliLoginCard';
-
-type ScheduleSettings = {
-  mode: 'daily' | 'weekly';
-  times: string[];
-  days: string[];
-  max_per_day: number;
-};
-
-type BrowserProfile = {
-  id: string;
-  name?: string;
-  platform?: string;
-  type?: 'upload' | 'system';
-  group_name?: string;
-  path?: string;
-  health?: string;
-  has_cookies?: boolean;
-  cookies_valid?: boolean;
-  channel_name?: string;
-  schedule?: ScheduleSettings | null;
-  page_target?: string | null;
-  facebook_role?: 'login' | 'page' | string | null;
-  parent_profile_id?: string | null;
-  page_id?: string | null;
-  page_name?: string | null;
-  page_url?: string | null;
-  fanpage_ready?: boolean;
-  last_used?: string | null;
-  tts_profile_id?: number | string | null;
-};
-
-type BrowserProfilePayload = {
-  platform: string;
-  type: 'upload' | 'system';
-  page_target?: string;
-};
-
-type BrowserProfilesResponse = {
-  upload_profiles: BrowserProfile[];
-  system_profiles: BrowserProfile[];
-};
-
-type FacebookReadinessResponse = {
-  status: string;
-  logged_in: boolean;
-  page_target_configured?: boolean;
-  page_ready: boolean;
-  message?: string;
-};
-
-type FacebookPageCandidate = {
-  page_id: string;
-  page_name: string;
-  page_url: string;
-  page_target: string;
-};
-
-type FacebookPageScanResponse = {
-  status: string;
-  message?: string;
-  pages: FacebookPageCandidate[];
-};
-
-type IdentityEditorTab = 'general' | 'schedule' | 'publishing' | 'health';
-
-const weekdayOptions = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-const initialBrowserForm: BrowserProfilePayload = {
-  platform: 'youtube',
-  type: 'upload',
-  page_target: '',
-};
-
-function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function updateSchedule(schedule: ScheduleSettings | null | undefined, patch: Partial<ScheduleSettings>): ScheduleSettings {
-  return {
-    mode: patch.mode ?? schedule?.mode ?? 'weekly',
-    times: patch.times ?? schedule?.times ?? [],
-    days: patch.days ?? schedule?.days ?? [],
-    max_per_day: patch.max_per_day ?? schedule?.max_per_day ?? 1,
-  };
-}
-
-async function fetchBrowserProfiles(): Promise<BrowserProfilesResponse> {
-  const browserData = await apiRequest<BrowserProfilesResponse>('/api/profiles/browser');
-  return {
-    upload_profiles: (browserData.upload_profiles || []).map((item) => ({ ...item, type: 'upload' })),
-    system_profiles: (browserData.system_profiles || []).map((item) => ({ ...item, type: 'system' })),
-  };
-}
-
-export const BrowserIdentityListPage: React.FC<{
-  onSelectProfile?: (id: string) => void;
-}> = ({ onSelectProfile }) => {
-  const navigate = useNavigate();
-  const [uploadProfiles, setUploadProfiles] = useState<BrowserProfile[]>([]);
-  const [browserForm, setBrowserForm] = useState<BrowserProfilePayload>(initialBrowserForm);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const loadProfiles = async () => {
-    setLoading(true);
-    setError(null);
-
-    try {
-      const browserData = await fetchBrowserProfiles();
-      setUploadProfiles(browserData.upload_profiles);
-    } catch (fetchError) {
-      setError(fetchError instanceof Error ? fetchError.message : 'Failed to load browser identities');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadProfiles();
-  }, []);
-
-  const loadProfilesRef = React.useRef(loadProfiles);
-  loadProfilesRef.current = loadProfiles;
-  useEffect(() => {
-    const handleRefresh = () => void loadProfilesRef.current();
-    window.addEventListener('browser-identities:refresh', handleRefresh);
-    return () => window.removeEventListener('browser-identities:refresh', handleRefresh);
-  }, []);
-
-  const identityStats = useMemo(
-    () => ({
-      total: uploadProfiles.length,
-      healthy: uploadProfiles.filter((profile) => profile.cookies_valid || profile.health === 'healthy').length,
-    }),
-    [uploadProfiles]
-  );
-
-  const platformGroups = useMemo(() => {
-    const labels: Record<string, string> = {
-      youtube: 'YouTube',
-      tiktok: 'TikTok',
-      facebook: 'Facebook',
-      bilibili: 'Bilibili',
-    };
-
-    return Object.entries(labels).map(([platform, title]) => ({
-      platform,
-      title,
-      subtitle: platform === 'facebook' ? 'Accounts đăng nhập và Page upload targets' : undefined,
-      profiles: uploadProfiles.filter((profile) => profile.platform === platform),
-    }));
-  }, [uploadProfiles]);
-
-  const createBrowserProfile = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setSaving(true);
-    setMessage(null);
-    setError(null);
-
-    try {
-      const response = await apiRequest<{ id: string }>('/api/profiles/browser', {
-        method: 'POST',
-        body: {
-          platform: browserForm.platform,
-          type: browserForm.type,
-          page_target: browserForm.platform === 'facebook' && browserForm.page_target
-            ? browserForm.page_target
-            : null,
-        },
-      });
-      setBrowserForm(initialBrowserForm);
-      setMessage('Browser identity created successfully.');
-      
-      if (onSelectProfile && response?.id) {
-        onSelectProfile(response.id);
-      } else {
-        await loadProfiles();
-      }
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Failed to create browser identity');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="heading-1">Browser Identities</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Quản lý tài khoản upload/system, schedule và publishing target. Chọn một profile để mở màn hình cấu hình riêng.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadProfiles()}
-          className="flex items-center gap-2 self-start rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-        >
-          <RefreshCw size={16} />
-          Refresh
-        </button>
-      </div>
-
-      {error ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {error}
-        </div>
-      ) : null}
-
-      {message ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {message}
-        </div>
-      ) : null}
-
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
-        <form onSubmit={createBrowserProfile} className="card space-y-4">
-          <div className="flex items-center gap-2">
-            <Plus size={16} className="text-primary" />
-            <div>
-              <h2 className="text-sm font-semibold text-slate-800">New Browser Identity</h2>
-              <p className="text-xs text-slate-500">Tạo profile trước, mở web đăng nhập, rồi đặt tên trong trang riêng.</p>
-            </div>
-          </div>
-
-
-          <div>
-            <label htmlFor="browser-profile-platform" className="mb-1.5 block text-[13px] font-medium text-slate-700">Platform</label>
-            <select
-              id="browser-profile-platform"
-              value={browserForm.platform}
-              onChange={(event) =>
-                setBrowserForm((current) => ({
-                  ...current,
-                  platform: event.target.value,
-                  type: 'upload',
-                  page_target: event.target.value === 'facebook' ? current.page_target : '',
-                }))
-              }
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
-            >
-              <option value="youtube">YouTube</option>
-              <option value="tiktok">TikTok</option>
-              <option value="facebook">Facebook</option>
-              <option value="bilibili">Bilibili</option>
-            </select>
-          </div>
-
-          {browserForm.platform === 'facebook' ? (
-            <div>
-              <label htmlFor="browser-profile-page-target" className="mb-1.5 block text-[13px] font-medium text-slate-700">Page Target</label>
-              <input
-                id="browser-profile-page-target"
-                value={browserForm.page_target}
-                onChange={(event) =>
-                  setBrowserForm((current) => ({ ...current, page_target: event.target.value }))
-                }
-                placeholder="Facebook page ID or URL"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
-              />
-            </div>
-          ) : null}
-
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-slate-800 disabled:opacity-70"
-          >
-            {saving ? <LoaderCircle size={16} className="animate-spin" /> : <Globe size={16} />}
-            Create Identity
-          </button>
-        </form>
-
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            {[
-              ['Total', identityStats.total],
-              ['Platforms', platformGroups.filter((group) => group.profiles.length > 0).length],
-              ['Healthy', identityStats.healthy],
-            ].map(([label, value]) => (
-              <div key={label} className="card px-4 py-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">{label}</p>
-                <p className="mt-2 text-xl font-semibold text-slate-900">{value}</p>
-              </div>
-            ))}
-          </div>
-
-          <BilibiliLoginCard />
-
-          {platformGroups.map(({ platform, title, subtitle, profiles }) => (
-            <div key={platform} className="card p-0">
-              <div className="border-b border-slate-100 px-4 py-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
-                    {subtitle ? <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p> : null}
-                  </div>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
-                    {profiles.length}
-                  </span>
-                </div>
-              </div>
-
-              {loading ? (
-                <div className="flex items-center justify-center px-6 py-10 text-sm text-slate-500">
-                  <LoaderCircle size={18} className="mr-2 animate-spin" />
-                  Loading identities...
-                </div>
-              ) : profiles.length === 0 ? (
-                <div className="px-6 py-8 text-sm text-slate-500">Chưa có profile upload cho platform này.</div>
-              ) : (
-                <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 xl:grid-cols-3">
-                  {profiles.map((profile) => (
-                    <button
-                      key={profile.id}
-                      type="button"
-                      onClick={() =>
-                        onSelectProfile
-                          ? onSelectProfile(profile.id)
-                          : navigate(`/browser-identities/${profile.id}`)
-                      }
-                      className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-slate-300 hover:bg-slate-50"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-sm font-semibold text-slate-900">{profile.name || profile.id}</p>
-                          <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-slate-500">
-                            {profile.platform} • {profile.facebook_role === 'login' ? 'login' : profile.facebook_role === 'page' ? 'page upload' : 'upload'}
-                          </p>
-                        </div>
-                        <span
-                          className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${statusClassName(
-                            profile.health
-                          )}`}
-                        >
-                          {profile.health || 'unknown'}
-                        </span>
-                      </div>
-
-                      <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
-                        <span>
-                          {profile.platform === 'tiktok' && profile.tts_profile_id
-                            ? `TTS #${profile.tts_profile_id}`
-                            : profile.platform === 'facebook' && profile.facebook_role === 'login'
-                              ? 'login identity'
-                              : profile.page_name
-                                ? profile.page_name
-                                : profile.page_target
-                                  ? 'page target set'
-                                  : 'no page target'}
-                        </span>
-                        <span>{toVietnamTime(profile.last_used)}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-};
-
+import { BrowserIdentityListPage } from './browser-identities/BrowserIdentityListPage';
+import {
+  clone,
+  fetchBrowserProfiles,
+  updateSchedule,
+  weekdayOptions,
+  type BrowserProfile,
+  type ScheduleSettings,
+  type FacebookPageCandidate,
+  type FacebookPageScanResponse,
+  type FacebookReadinessResponse,
+  type IdentityEditorTab,
+} from './browser-identities/types';
 export const BrowserIdentityEditorPage: React.FC<{
   profileId?: string;
   onBack?: () => void;
@@ -590,10 +231,7 @@ export const BrowserIdentityEditorPage: React.FC<{
 
   if (loading) {
     return (
-      <div className="card flex items-center justify-center py-12 text-sm text-slate-500">
-        <LoaderCircle size={18} className="mr-2 animate-spin" />
-        Loading browser identity...
-      </div>
+      <SkeletonPanel lines={6} />
     );
   }
 
@@ -603,12 +241,12 @@ export const BrowserIdentityEditorPage: React.FC<{
         <button
           type="button"
           onClick={() => (onBack ? onBack() : navigate('/browser-identities'))}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+          className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
         >
           <ArrowLeft size={16} />
           Back to Browser Identities
         </button>
-        <div className="card px-6 py-10 text-sm text-slate-500">Profile not found.</div>
+        <div className="card px-6 py-10 text-sm text-content-subtle">Profile not found.</div>
       </div>
     );
   }
@@ -620,13 +258,13 @@ export const BrowserIdentityEditorPage: React.FC<{
           <button
             type="button"
             onClick={() => (onBack ? onBack() : navigate('/browser-identities'))}
-            className="mb-3 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+            className="mb-3 inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
           >
             <ArrowLeft size={16} />
             Back to Browser Identities
           </button>
           <h1 className="heading-1">{editingProfile.name || editingProfile.id}</h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-content-subtle">
             Trang thiết lập riêng cho profile, với panel tab bên trái và review bên phải.
           </p>
         </div>
@@ -634,7 +272,7 @@ export const BrowserIdentityEditorPage: React.FC<{
           <button
             type="button"
             onClick={() => void openBrowserProfile(editingProfile.id)}
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+            className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
           >
             <ExternalLink size={14} className="mr-2 inline-block" />
             Open
@@ -642,7 +280,7 @@ export const BrowserIdentityEditorPage: React.FC<{
           <button
             type="button"
             onClick={() => void checkBrowserHealth(editingProfile.id)}
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+            className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
           >
             <ShieldCheck size={14} className="mr-2 inline-block" />
             Health
@@ -651,7 +289,7 @@ export const BrowserIdentityEditorPage: React.FC<{
             <button
               type="button"
               onClick={() => void checkFacebookReadiness(editingProfile.id)}
-              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+              className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
             >
               <CheckCircle2 size={14} className="mr-2 inline-block" />
               Check Page
@@ -669,7 +307,7 @@ export const BrowserIdentityEditorPage: React.FC<{
           <button
             type="button"
             onClick={() => void deleteBrowserProfile(editingProfile.id)}
-            className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-700 transition-all hover:bg-rose-100"
+            className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-600 dark:text-rose-300 transition-all hover:bg-rose-500/15"
           >
             <Trash2 size={14} className="mr-2 inline-block" />
             Delete
@@ -678,13 +316,13 @@ export const BrowserIdentityEditorPage: React.FC<{
       </div>
 
       {error ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600 dark:text-rose-300">
           {error}
         </div>
       ) : null}
 
       {message ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-300">
           {message}
         </div>
       ) : null}
@@ -699,11 +337,11 @@ export const BrowserIdentityEditorPage: React.FC<{
               className={`w-full rounded-2xl border px-4 py-4 text-left transition-all ${
                 activeTab === tab.key
                   ? 'border-primary/30 bg-primary/10 shadow-sm'
-                  : 'border-slate-200 bg-white hover:bg-slate-50'
+                  : 'border-border bg-surface hover:bg-surface-muted'
               }`}
             >
-              <div className="text-sm font-semibold text-slate-800">{tab.label}</div>
-              <div className="mt-1 text-xs leading-5 text-slate-500">{tab.description}</div>
+              <div className="text-sm font-semibold text-content">{tab.label}</div>
+              <div className="mt-1 text-xs leading-5 text-content-subtle">{tab.description}</div>
             </button>
           ))}
         </div>
@@ -712,10 +350,10 @@ export const BrowserIdentityEditorPage: React.FC<{
           <div className="card">
             {activeTab === 'general' ? (
               <div className="space-y-4">
-                <h2 className="text-sm font-semibold text-slate-800">General</h2>
+                <h2 className="text-sm font-semibold text-content">General</h2>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Name</label>
+                    <label className="mb-1.5 block text-[13px] font-medium text-content">Name</label>
                     <input
                       value={editingProfile.name || ''}
                       onChange={(event) =>
@@ -723,11 +361,11 @@ export const BrowserIdentityEditorPage: React.FC<{
                           current ? { ...current, name: event.target.value } : current
                         )
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Channel Name</label>
+                    <label className="mb-1.5 block text-[13px] font-medium text-content">Channel Name</label>
                     <input
                       value={editingProfile.channel_name || ''}
                       onChange={(event) =>
@@ -735,27 +373,27 @@ export const BrowserIdentityEditorPage: React.FC<{
                           current ? { ...current, channel_name: event.target.value } : current
                         )
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-                  <div className="rounded-2xl border border-slate-200 bg-app-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Platform</p>
-                    <p className="mt-2 text-sm font-semibold text-slate-900">{editingProfile.platform || '-'}</p>
+                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Platform</p>
+                    <p className="mt-2 text-sm font-semibold text-content">{editingProfile.platform || '-'}</p>
                   </div>
-                  <div className="rounded-2xl border border-slate-200 bg-app-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Type</p>
-                    <p className="mt-2 text-sm font-semibold text-slate-900">{editingProfile.type || '-'}</p>
+                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Type</p>
+                    <p className="mt-2 text-sm font-semibold text-content">{editingProfile.type || '-'}</p>
                   </div>
-                  <div className="rounded-2xl border border-slate-200 bg-app-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Last Used</p>
-                    <p className="mt-2 text-sm font-semibold text-slate-900">{toVietnamTime(editingProfile.last_used)}</p>
+                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Last Used</p>
+                    <p className="mt-2 text-sm font-semibold text-content">{toVietnamTime(editingProfile.last_used)}</p>
                   </div>
                   {editingProfile.platform === 'tiktok' ? (
-                    <div className="rounded-2xl border border-slate-200 bg-app-muted px-4 py-3">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">TTS Profile</p>
-                      <p className="mt-2 text-sm font-semibold text-slate-900">
+                    <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">TTS Profile</p>
+                      <p className="mt-2 text-sm font-semibold text-content">
                         {editingProfile.tts_profile_id ? `TTS #${editingProfile.tts_profile_id}` : 'not linked'}
                       </p>
                     </div>
@@ -766,10 +404,10 @@ export const BrowserIdentityEditorPage: React.FC<{
 
             {activeTab === 'schedule' ? (
               <div className="space-y-4">
-                <h2 className="text-sm font-semibold text-slate-800">Schedule</h2>
+                <h2 className="text-sm font-semibold text-content">Schedule</h2>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Mode</label>
+                    <label className="mb-1.5 block text-[13px] font-medium text-content">Mode</label>
                     <select
                       value={editingProfile.schedule?.mode || 'daily'}
                       onChange={(event) =>
@@ -784,14 +422,14 @@ export const BrowserIdentityEditorPage: React.FC<{
                             : current
                         )
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
                     >
                       <option value="daily">Daily</option>
                       <option value="weekly">Weekly</option>
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Max / day</label>
+                    <label className="mb-1.5 block text-[13px] font-medium text-content">Max / day</label>
                     <input
                       type="number"
                       min={1}
@@ -809,13 +447,13 @@ export const BrowserIdentityEditorPage: React.FC<{
                             : current
                         )
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Times</label>
+                  <label className="mb-1.5 block text-[13px] font-medium text-content">Times</label>
                   <div className="space-y-2">
                     {(editingProfile.schedule?.times || []).map(
                       (t, idx) => (
@@ -836,7 +474,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                                 };
                               });
                             }}
-                            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                            className="rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
                           />
                           <button
                             type="button"
@@ -850,7 +488,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                                 };
                               })
                             }
-                            className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs text-slate-500 hover:bg-slate-100"
+                            className="rounded-lg border border-border px-2 py-1.5 text-xs text-content-subtle hover:bg-surface-muted"
                           >
                             Xóa
                           </button>
@@ -869,7 +507,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                           };
                         })
                       }
-                      className="rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      className="rounded-lg border border-dashed border-border-strong px-3 py-1.5 text-xs font-medium text-content-muted hover:bg-surface-muted"
                     >
                       + Thêm khung giờ
                     </button>
@@ -877,7 +515,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Days</label>
+                  <label className="mb-1.5 block text-[13px] font-medium text-content">Days</label>
                   <div className="flex flex-wrap gap-2">
                     {weekdayOptions.map((day) => {
                       const selected = editingProfile.schedule?.days?.includes(day);
@@ -905,7 +543,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                           className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
                             selected
                               ? 'border-primary bg-primary/10 text-primary'
-                              : 'border-slate-200 bg-white text-slate-600'
+                              : 'border-border bg-surface text-content-muted'
                           }`}
                         >
                           {day}
@@ -919,10 +557,10 @@ export const BrowserIdentityEditorPage: React.FC<{
 
             {activeTab === 'publishing' ? (
               <div className="space-y-4">
-                <h2 className="text-sm font-semibold text-slate-800">Publishing</h2>
+                <h2 className="text-sm font-semibold text-content">Publishing</h2>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Channel Name</label>
+                    <label className="mb-1.5 block text-[13px] font-medium text-content">Channel Name</label>
                     <input
                       value={editingProfile.channel_name || ''}
                       onChange={(event) =>
@@ -930,11 +568,11 @@ export const BrowserIdentityEditorPage: React.FC<{
                           current ? { ...current, channel_name: event.target.value } : current
                         )
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-slate-700">Page Target</label>
+                    <label className="mb-1.5 block text-[13px] font-medium text-content">Page Target</label>
                     <input
                       value={editingProfile.page_target || ''}
                       onChange={(event) =>
@@ -942,11 +580,11 @@ export const BrowserIdentityEditorPage: React.FC<{
                           current ? { ...current, page_target: event.target.value } : current
                         )
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
                     />
                   </div>
                 </div>
-                <div className="rounded-2xl border border-slate-200 bg-app-muted px-4 py-4 text-sm text-slate-600">
+                <div className="rounded-2xl border border-border bg-surface-muted px-4 py-4 text-sm text-content-muted">
                   Với Facebook upload profile, `page_target` nên được điền trước khi dùng ở `Jobs`.
                 </div>
               </div>
@@ -954,15 +592,15 @@ export const BrowserIdentityEditorPage: React.FC<{
 
             {activeTab === 'health' ? (
               <div className="space-y-4">
-                <h2 className="text-sm font-semibold text-slate-800">Cookies & Health</h2>
+                <h2 className="text-sm font-semibold text-content">Cookies & Health</h2>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <div className="rounded-2xl border border-slate-200 bg-app-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Health</p>
-                    <p className="mt-2 text-sm font-semibold text-slate-900">{editingProfile.health || 'unknown'}</p>
+                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Health</p>
+                    <p className="mt-2 text-sm font-semibold text-content">{editingProfile.health || 'unknown'}</p>
                   </div>
-                  <div className="rounded-2xl border border-slate-200 bg-app-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Cookies</p>
-                    <p className="mt-2 text-sm font-semibold text-slate-900">
+                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Cookies</p>
+                    <p className="mt-2 text-sm font-semibold text-content">
                       {editingProfile.cookies_valid
                         ? 'valid'
                         : editingProfile.has_cookies
@@ -970,26 +608,26 @@ export const BrowserIdentityEditorPage: React.FC<{
                           : 'missing'}
                     </p>
                   </div>
-                  <div className="rounded-2xl border border-slate-200 bg-app-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Fanpage</p>
-                    <p className="mt-2 text-sm font-semibold text-slate-900">
+                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Fanpage</p>
+                    <p className="mt-2 text-sm font-semibold text-content">
                       {editingProfile.fanpage_ready ? 'ready' : 'not ready'}
                     </p>
                   </div>
                 </div>
-                <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                <div className="rounded-2xl border border-border bg-surface p-4">
                   <div className="flex flex-wrap gap-3">
                     <button
                       type="button"
                       onClick={() => void openBrowserProfile(editingProfile.id)}
-                      className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                      className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-content transition-colors hover:bg-surface-muted"
                     >
                       Open Browser
                     </button>
                     <button
                       type="button"
                       onClick={() => void checkBrowserHealth(editingProfile.id)}
-                      className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                      className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-content transition-colors hover:bg-surface-muted"
                     >
                       Run Health Check
                     </button>
@@ -997,7 +635,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                       <button
                         type="button"
                         onClick={() => void checkFacebookReadiness(editingProfile.id)}
-                        className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                        className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-content transition-colors hover:bg-surface-muted"
                       >
                         Check Facebook Page
                       </button>
@@ -1005,11 +643,11 @@ export const BrowserIdentityEditorPage: React.FC<{
                   </div>
                 </div>
                 {editingProfile.platform === 'facebook' && editingProfile.facebook_role === 'login' ? (
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <div className="rounded-2xl border border-border bg-surface p-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
-                        <h3 className="text-sm font-semibold text-slate-800">Facebook Pages</h3>
-                        <p className="mt-1 text-xs leading-5 text-slate-500">
+                        <h3 className="text-sm font-semibold text-content">Facebook Pages</h3>
+                        <p className="mt-1 text-xs leading-5 text-content-subtle">
                           Scan Page từ browser account đang mở, rồi tạo upload target riêng cho từng Page.
                         </p>
                       </div>
@@ -1017,7 +655,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                         type="button"
                         disabled={scanningFacebookPages}
                         onClick={() => void scanFacebookPages(editingProfile.id)}
-                        className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-70"
+                        className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-content transition-colors hover:bg-surface-muted disabled:opacity-70"
                       >
                         {scanningFacebookPages ? 'Scanning...' : 'Scan Pages'}
                       </button>
@@ -1028,16 +666,16 @@ export const BrowserIdentityEditorPage: React.FC<{
                         {facebookPageCandidates.map((candidate) => {
                           const exists = existingFacebookPageTargets.has(candidate.page_target);
                           return (
-                            <div key={candidate.page_target} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-app-muted px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div key={candidate.page_target} className="flex flex-col gap-3 rounded-xl border border-border bg-surface-muted px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                               <div>
-                                <p className="text-sm font-semibold text-slate-900">{candidate.page_name}</p>
-                                <p className="mt-1 text-xs text-slate-500">{candidate.page_url}</p>
+                                <p className="text-sm font-semibold text-content">{candidate.page_name}</p>
+                                <p className="mt-1 text-xs text-content-subtle">{candidate.page_url}</p>
                               </div>
                               <button
                                 type="button"
                                 disabled={exists || creatingFacebookPageTarget === candidate.page_target}
                                 onClick={() => void createFacebookPageTarget(candidate)}
-                                className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:bg-slate-300"
+                                className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary disabled:opacity-60"
                               >
                                 {exists ? 'Already added' : creatingFacebookPageTarget === candidate.page_target ? 'Creating...' : 'Create upload target'}
                               </button>
@@ -1046,7 +684,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                         })}
                       </div>
                     ) : (
-                      <p className="mt-4 rounded-xl border border-dashed border-slate-200 px-4 py-3 text-xs text-slate-500">
+                      <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-3 text-xs text-content-subtle">
                         Chưa có Page candidate. Mở browser, vào khu vực Pages/switch profile của Facebook, rồi bấm Scan Pages.
                       </p>
                     )}
@@ -1056,11 +694,11 @@ export const BrowserIdentityEditorPage: React.FC<{
             ) : null}
           </div>
 
-          <aside className="card bg-app-elevated">
+          <aside className="card bg-surface-elevated">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-slate-800">Review</h2>
-                <p className="mt-1 text-xs text-slate-500">Nhìn nhanh trạng thái profile trước khi lưu.</p>
+                <h2 className="text-sm font-semibold text-content">Review</h2>
+                <p className="mt-1 text-xs text-content-subtle">Nhìn nhanh trạng thái profile trước khi lưu.</p>
               </div>
               <span
                 className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${statusClassName(
@@ -1071,19 +709,19 @@ export const BrowserIdentityEditorPage: React.FC<{
               </span>
             </div>
 
-            <div className="mt-5 overflow-hidden rounded-[28px] border border-slate-200 bg-[radial-gradient(circle_at_top,_rgba(59,130,246,0.16),_transparent_42%),linear-gradient(180deg,_rgba(255,255,255,0.98),_rgba(241,245,249,0.98))] p-4">
-              <div className="rounded-[24px] border border-slate-200/80 bg-slate-950 p-4 text-white">
-                <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.2em] text-slate-400">
+            <div className="mt-5 overflow-hidden rounded-[28px] border border-border bg-[radial-gradient(circle_at_top,_rgba(59,130,246,0.16),_transparent_42%),linear-gradient(180deg,_rgba(255,255,255,0.98),_rgba(241,245,249,0.98))] p-4">
+              <div className="rounded-[24px] border border-border bg-primary p-4 text-white">
+                <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.2em] text-content-subtle">
                   <span>{editingProfile.platform || 'platform'}</span>
                   <span>{editingProfile.type || 'profile'}</span>
                 </div>
                 <div className="mt-4 aspect-video rounded-[20px] border border-white/10 bg-[radial-gradient(circle_at_top,_rgba(244,63,94,0.18),_transparent_38%),linear-gradient(135deg,_#0f172a,_#020617)] p-5">
                   <div className="flex h-full flex-col justify-between">
-                    <div className="rounded-full border border-white/10 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/80">
+                    <div className="rounded-full border border-white/10 bg-surface/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/80">
                       {(editingProfile.name || editingProfile.id).slice(0, 32)}
                     </div>
                     <div className="space-y-2">
-                      <div className="rounded-2xl border border-white/10 bg-white/10 px-4 py-3">
+                      <div className="rounded-2xl border border-white/10 bg-surface/10 px-4 py-3">
                         <p className="text-[11px] uppercase tracking-[0.18em] text-white/60">Publishing</p>
                         <p className="mt-2 text-sm font-semibold text-white">
                           {editingProfile.channel_name || 'No channel name'}
@@ -1093,7 +731,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                         </p>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <div className="rounded-2xl border border-white/10 bg-white/10 px-3 py-3">
+                        <div className="rounded-2xl border border-white/10 bg-surface/10 px-3 py-3">
                           <p className="text-[10px] uppercase tracking-[0.18em] text-white/60">Cookies</p>
                           <p className="mt-2 text-sm font-semibold text-white">
                             {editingProfile.cookies_valid
@@ -1103,7 +741,7 @@ export const BrowserIdentityEditorPage: React.FC<{
                                 : 'Missing'}
                           </p>
                         </div>
-                        <div className="rounded-2xl border border-white/10 bg-white/10 px-3 py-3">
+                        <div className="rounded-2xl border border-white/10 bg-surface/10 px-3 py-3">
                           <p className="text-[10px] uppercase tracking-[0.18em] text-white/60">Schedule</p>
                           <p className="mt-2 text-sm font-semibold text-white">
                             {editingProfile.schedule?.times?.length || 0} slots
@@ -1125,10 +763,10 @@ export const BrowserIdentityEditorPage: React.FC<{
               ].map(([label, value]) => (
                 <div
                   key={label}
-                  className="flex items-center justify-between rounded-2xl border border-slate-200 bg-app-muted px-4 py-3 text-sm"
+                  className="flex items-center justify-between rounded-2xl border border-border bg-surface-muted px-4 py-3 text-sm"
                 >
-                  <span className="text-slate-500">{label}</span>
-                  <span className="font-semibold text-slate-900">{value}</span>
+                  <span className="text-content-subtle">{label}</span>
+                  <span className="font-semibold text-content">{value}</span>
                 </div>
               ))}
             </div>
