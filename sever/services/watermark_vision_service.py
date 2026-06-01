@@ -120,7 +120,7 @@ class WatermarkVisionService:
     def _detect_text_boxes(self, frame_path: str) -> list[dict[str, Any]]:
         ocr = self._get_ocr()
         if ocr is None:
-            return []
+            return self._detect_text_boxes_cv2(frame_path)
         try:
             result, _elapse = ocr(frame_path)
         except Exception as exc:  # noqa: BLE001
@@ -149,6 +149,51 @@ class WatermarkVisionService:
                     "text": str(text),
                 }
             )
+        return boxes
+
+    def _detect_text_boxes_cv2(self, frame_path: str) -> list[dict[str, Any]]:
+        """Best-effort text-like box detector when OCR runtime is unavailable.
+
+        It detects compact high-contrast glyph clusters (common for burned-in
+        subtitles/watermarks) and leaves temporal voting to filter scene noise.
+        """
+        try:
+            import cv2
+            import numpy as np
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("watermark vision: OpenCV fallback unavailable: %s", exc)
+            return []
+
+        image = cv2.imread(frame_path)
+        if image is None:
+            return []
+        height, width = image.shape[:2]
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+        bright = cv2.inRange(gray, 185, 255)
+        dark = cv2.inRange(gray, 0, 70)
+        edges = cv2.Canny(gray, 80, 180)
+        mask = cv2.bitwise_or(bright, cv2.bitwise_and(edges, cv2.dilate(dark, np.ones((3, 3), np.uint8))))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 9), np.uint8), iterations=1)
+        mask = cv2.dilate(mask, np.ones((3, 11), np.uint8), iterations=1)
+
+        contours, _hierarchy = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        boxes: list[dict[str, Any]] = []
+        frame_area = float(width * height)
+        for contour in contours:
+            x, y, w, h = cv2.boundingRect(contour)
+            area = float(w * h)
+            if w < width * 0.025 or h < height * 0.006:
+                continue
+            if area > frame_area * 0.08:
+                continue
+            aspect = w / max(h, 1)
+            if aspect < 0.7 and w < width * 0.12:
+                continue
+            density = cv2.countNonZero(mask[y : y + h, x : x + w]) / max(area, 1.0)
+            if density < 0.04:
+                continue
+            boxes.append({"x": int(x), "y": int(y), "w": int(w), "h": int(h), "score": 0.75, "text": ""})
         return boxes
 
     def _vote_regions(

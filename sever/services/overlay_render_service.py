@@ -589,10 +589,9 @@ class OverlayRenderService:
                 box_h = int(auto_box.get("h", 0))
                 if box_h > 0 and box_y + box_h // 2 > play_res_y * 0.55:
                     pad = max(4, box_h // 10)
-                    new_margin = play_res_y - (box_y + box_h - pad)
+                    new_margin = play_res_y - box_y + pad
                     if new_margin > 0:
                         margin_v = new_margin
-                        font_size = max(12, int((box_h - 2 * pad) * 0.7))
 
             content = f"""[Script Info]
 ScriptType: v4.00+

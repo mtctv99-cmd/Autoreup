@@ -1199,7 +1199,7 @@ def test_build_ass_subtitle_vertical_scales_font_and_manual_position(tmp_path: P
     assert "{\\pos(540,1260)}" in content
 
 
-def test_build_ass_subtitle_auto_position_inside_detected_blur_box(tmp_path: Path) -> None:
+def test_build_ass_subtitle_auto_position_above_detected_blur_box(tmp_path: Path) -> None:
     service = OverlayRenderService(_FFmpeg())
     ass_path = tmp_path / "subtitles.ass"
     plan = _single_entry_plan(0.0, 1000.0, 1000.0)
@@ -1211,10 +1211,10 @@ def test_build_ass_subtitle_auto_position_inside_detected_blur_box(tmp_path: Pat
     assert service._build_ass_subtitle(plan, config, str(ass_path)) is True
     content = ass_path.read_text(encoding="utf-8")
     assert "PlayResX: 1920" in content and "PlayResY: 1080" in content
-    # Blur box: y=980, h=80, bottom at 1060, pad=8, margin = 1080 - (980+80-8) = 28
-    assert "MarginV=28" in content or "MarginV=28," in content or ",28," in content
-    # font_size = max(12, int((80-16)*0.7)) = 44
-    assert "Fontsize=44," in content or "Arial,44," in content
+    # Blur box starts at y=980, pad=8, so margin = 1080 - 980 + 8 = 108.
+    assert "MarginV=108" in content or "MarginV=108," in content or ",108," in content
+    # Keep profile font size; the detected box height should not inflate subtitles.
+    assert "Fontsize=24," in content or "Arial,24," in content
 
 
 def test_build_ass_subtitle_auto_position_ignores_top_box(tmp_path: Path) -> None:
