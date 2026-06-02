@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
-from sever.workers.overlay_chunk_worker import OverlayChunkWorker
+import pytest
+
+from sever.workers.overlay_chunk_worker import OverlayChunkInput, OverlayChunkWorker
 
 
 def test_overlay_chunk_merges_detected_blur_regions_with_profile_regions() -> None:
@@ -31,3 +34,26 @@ def test_overlay_chunk_no_detected_regions_skips_auto_box() -> None:
     merged = worker._merge_detected_blur_regions(render_config, job_data)
     assert "_subtitle_auto_box" not in merged
     assert merged["blur_regions"] == []
+
+
+@pytest.mark.asyncio
+async def test_overlay_chunk_accepts_speechless_chunk(tmp_path: Path) -> None:
+    source_video = tmp_path / "source.mp4"
+    output_path = tmp_path / "overlay" / "chunk_0040.mp4"
+    source_video.write_bytes(b"speechless-video")
+    worker = OverlayChunkWorker.__new__(OverlayChunkWorker)
+    stage_input = OverlayChunkInput(
+        job_id="job-1",
+        chunk_index=40,
+        source_video=str(source_video),
+        segments=[],
+        output_path=str(output_path),
+        render_config={},
+        duration_ms=2360.0,
+    )
+
+    await worker.validate_preconditions(stage_input)
+    output = await worker.execute_stage(stage_input)
+
+    assert output.output_path == str(output_path)
+    assert output_path.read_bytes() == b"speechless-video"
