@@ -274,21 +274,11 @@ class WatcherWorker(WorkerRuntimeBase):
         # 4. Cập nhật trạng thái scan
         queue_len = await self._watcher_state.get_source_queue_length(source_id)
         seen_count = await self._watcher_state.get_seen_count(source_id)
-        source_updates = {
+        await self._watcher_state.update_source_metadata(source_id, {
             "last_scan": datetime.now(timezone.utc).isoformat(),
             "video_count": str(queue_len + seen_count),
             "pending_count": str(queue_len)
-        }
-        # Promote to short_film if multiple episodes discovered via HTML/Tier0
-        data = await self._redis.hgetall(playlist_source_key(source_id))
-        source = {k.decode(): v.decode() for k, v in data.items()} if data else {}
-        if source and not self._is_short_film_source(source):
-            stype = str(source.get("source_type", "")).lower()
-            if stype in {"", "playlist"} and source_id.startswith(("bili-video-", "bili-series-")) and len(videos_sorted) > 1:
-                source_updates["source_type"] = "short_film"
-                source_updates["short_film_mode"] = "true"
-                logger.info("Watcher: Source %s promoted to short_film because it has %d videos", source_id, len(videos_sorted))
-        await self._watcher_state.update_source_metadata(source_id, source_updates)
+        })
 
         logger.info("Watcher: Source %s found %d new videos (Total pending: %d)",
                     source_id, new_count, queue_len)

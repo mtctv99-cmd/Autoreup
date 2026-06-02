@@ -699,31 +699,6 @@ async def test_short_film_drip_propagates_content_type_and_series_key() -> None:
     assert stored[b"series_key"] == b"short-1"
 
 
-@pytest.mark.asyncio
-async def test_scan_promotes_bilibili_episode_source_to_short_film() -> None:
-    from sever.core.keys import playlist_source_key
-
-    redis = _FakeRedis()
-    worker = _worker(redis)
-    await redis.hset(
-        playlist_source_key("bili-video-BV1"),
-        mapping={
-            "id": "bili-video-BV1",
-            "url": "https://www.bilibili.com/video/BV1",
-            "source_type": "playlist",
-            "short_film_mode": "false",
-        },
-    )
-    worker._source_service.discover_videos = AsyncMock(return_value=[
-        {"bvid": "BV1", "url": "https://example/1", "title": "Episode 1", "identity": "BV1:p1", "episode": 1},
-        {"bvid": "BV1", "url": "https://example/2", "title": "Episode 2", "identity": "BV1:p2", "episode": 2},
-    ])
-
-    await worker._scan_source("bili-video-BV1")
-
-    stored = await redis.hgetall(playlist_source_key("bili-video-BV1"))
-    assert stored[b"source_type"] == b"short_film"
-    assert stored[b"short_film_mode"] == b"true"
 
 
 @pytest.mark.asyncio
