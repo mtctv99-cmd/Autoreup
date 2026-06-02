@@ -241,6 +241,10 @@ class WatcherService:
             "series_key": playlist_id,
             "download_type": "video",
         }
+        if str(source.get("short_film_mode", "false")).lower() == "true" or str(source.get("source_type", "")).lower() == "short_film":
+            updates["content_type"] = "short_film"
+            updates["source_type"] = "short_film"
+            updates["series_key"] = playlist_id
         if render_profile_id:
             updates["render_profile_id"] = str(render_profile_id)
         if voice_id:

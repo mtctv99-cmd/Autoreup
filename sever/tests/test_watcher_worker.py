@@ -354,6 +354,28 @@ async def test_create_reup_job_carries_playlist_series_title_reuse_context() -> 
 
 
 @pytest.mark.asyncio
+async def test_create_reup_job_carries_short_film_content_type() -> None:
+    from sever.services.watcher import WatcherService
+    from sever.core.keys import playlist_source_key
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    await redis.hset(
+        playlist_source_key("short-1"),
+        mapping={"source_type": "short_film", "short_film_mode": "true"},
+    )
+    await redis.hset("job:video-1", mapping={"title": "Episode 1"})
+
+    assert await service.create_reup_job("short-1", "video-1", ["tt-main"])
+
+    stored = await redis.hgetall("job:video-1")
+    assert stored[b"download_type"] == b"video"
+    assert stored[b"content_type"] == b"short_film"
+    assert stored[b"source_type"] == b"short_film"
+    assert stored[b"series_key"] == b"short-1"
+
+
+@pytest.mark.asyncio
 async def test_create_reup_job_carries_playlist_render_profile_context() -> None:
     from sever.services.watcher import WatcherService
     from sever.core.keys import playlist_source_key
@@ -637,6 +659,71 @@ async def test_drip_feed_source_creates_video_execution_job() -> None:
     assert stored[b"download_type"] == b"video"
     assert stored[b"source_kind"] == b"watcher"
     assert stored[b"episode_number"] == b"1"
+
+
+@pytest.mark.asyncio
+async def test_short_film_drip_propagates_content_type_and_series_key() -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(
+        playlist_source_key("short-1"),
+        mapping={
+            "id": "short-1",
+            "source_type": "short_film",
+            "short_film_mode": "true",
+            "render_profile_id": "render-1",
+            "target_channels": json.dumps(["upload-1"]),
+        },
+    )
+    await redis.rpush(
+        playlist_source_queue_key("short-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+        }),
+    )
+
+    await worker._drip_feed_source("short-1")
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    job_id = queued[0]["job_id"]
+    stored = await redis.hgetall(f"job:{job_id}")
+    assert stored[b"download_type"] == b"video"
+    assert stored[b"content_type"] == b"short_film"
+    assert stored[b"source_type"] == b"short_film"
+    assert stored[b"series_key"] == b"short-1"
+
+
+@pytest.mark.asyncio
+async def test_scan_promotes_bilibili_episode_source_to_short_film() -> None:
+    from sever.core.keys import playlist_source_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(
+        playlist_source_key("bili-video-BV1"),
+        mapping={
+            "id": "bili-video-BV1",
+            "url": "https://www.bilibili.com/video/BV1",
+            "source_type": "playlist",
+            "short_film_mode": "false",
+        },
+    )
+    worker._source_service.discover_videos = AsyncMock(return_value=[
+        {"bvid": "BV1", "url": "https://example/1", "title": "Episode 1", "identity": "BV1:p1", "episode": 1},
+        {"bvid": "BV1", "url": "https://example/2", "title": "Episode 2", "identity": "BV1:p2", "episode": 2},
+    ])
+
+    await worker._scan_source("bili-video-BV1")
+
+    stored = await redis.hgetall(playlist_source_key("bili-video-BV1"))
+    assert stored[b"source_type"] == b"short_film"
+    assert stored[b"short_film_mode"] == b"true"
 
 
 @pytest.mark.asyncio
@@ -1020,4 +1107,3 @@ async def test_queue_consumer_dispatches_json_scan_command(monkeypatch) -> None:
     await worker._handle_queue_command(json.dumps({"command": "SCAN", "args": "source-1", "payload": {}}))
 
     assert calls == [("source-1", False)]
-

@@ -274,11 +274,21 @@ class WatcherWorker(WorkerRuntimeBase):
         # 4. Cập nhật trạng thái scan
         queue_len = await self._watcher_state.get_source_queue_length(source_id)
         seen_count = await self._watcher_state.get_seen_count(source_id)
-        await self._watcher_state.update_source_metadata(source_id, {
+        source_updates = {
             "last_scan": datetime.now(timezone.utc).isoformat(),
             "video_count": str(queue_len + seen_count),
             "pending_count": str(queue_len)
-        })
+        }
+        # Promote to short_film if multiple episodes discovered via HTML/Tier0
+        data = await self._redis.hgetall(playlist_source_key(source_id))
+        source = {k.decode(): v.decode() for k, v in data.items()} if data else {}
+        if source and not self._is_short_film_source(source):
+            stype = str(source.get("source_type", "")).lower()
+            if stype in {"", "playlist"} and source_id.startswith(("bili-video-", "bili-series-")) and len(videos_sorted) > 1:
+                source_updates["source_type"] = "short_film"
+                source_updates["short_film_mode"] = "true"
+                logger.info("Watcher: Source %s promoted to short_film because it has %d videos", source_id, len(videos_sorted))
+        await self._watcher_state.update_source_metadata(source_id, source_updates)
 
         logger.info("Watcher: Source %s found %d new videos (Total pending: %d)",
                     source_id, new_count, queue_len)
@@ -357,8 +367,7 @@ class WatcherWorker(WorkerRuntimeBase):
             if not data: continue
             source = {k.decode(): v.decode() for k, v in data.items()}
 
-            is_short_film = source.get("short_film_mode", "false").lower() == "true" \
-                         or source.get("source_type", "") == "short_film"
+            is_short_film = self._is_short_film_source(source)
 
             if is_short_film:
                 await self._drip_feed_source(sid, limit=None)
@@ -390,6 +399,10 @@ class WatcherWorker(WorkerRuntimeBase):
             config["voice_id"] = str(voice_id)
         if target_channels:
             config["target_channels"] = json.dumps(target_channels) if isinstance(target_channels, list) else str(target_channels)
+        if self._is_short_film_source(source_data):
+            config["content_type"] = "short_film"
+            config["source_type"] = "short_film"
+            config["series_key"] = str(source_data.get("id") or video.get("source_id") or "")
         return config
 
     def _parse_target_channels(self, value: Any) -> list[str]:
@@ -504,6 +517,10 @@ class WatcherWorker(WorkerRuntimeBase):
                 "source_kind": "watcher",
                 "download_type": "video",
             })
+            if self._is_short_film_source(source_data):
+                job_fields["content_type"] = "short_film"
+                job_fields["source_type"] = "short_film"
+                job_fields["series_key"] = source_id
             job_fields.update(config)
             if source_options.get("series_title_reuse") is True:
                 job_fields["series_title_reuse"] = "true"
@@ -548,3 +565,10 @@ class WatcherWorker(WorkerRuntimeBase):
             "created_at": datetime.now(timezone.utc).isoformat()
         })
         await self._scan_source(source_id)
+
+
+    def _is_short_film_source(self, source: dict[str, Any]) -> bool:
+        return (
+            str(source.get("short_film_mode", "false")).lower() == "true"
+            or str(source.get("source_type", "")).lower() == "short_film"
+        )
