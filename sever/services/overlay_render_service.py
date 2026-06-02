@@ -548,9 +548,9 @@ class OverlayRenderService:
             margin_r = int(subtitle_config.get("margin_r") or 20)
             margin_v = int(subtitle_config.get("margin_v") or 50)
             bold = -1 if subtitle_config.get("bold", True) else 0
-            italic = -1 if subtitle_config.get("italic", False) else 0
-            underline = -1 if subtitle_config.get("underline", False) else 0
-            strikeout = -1 if subtitle_config.get("strikeout", False) else 0
+            italic = 0
+            underline = 0
+            strikeout = 0
             scale_x = int(subtitle_config.get("scale_x") or 100)
             scale_y = int(subtitle_config.get("scale_y") or 100)
             spacing = int(subtitle_config.get("spacing") or 0)

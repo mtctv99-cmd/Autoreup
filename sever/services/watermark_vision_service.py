@@ -231,8 +231,7 @@ class WatermarkVisionService:
             if region is not None:
                 regions.append(region)
 
-        regions.sort(key=lambda item: (item.pop("_votes"), item["w"]), reverse=True)
-        return regions[: self._max_regions]
+        return self._filter_target_regions(regions, width, height)[: self._max_regions]
 
     @staticmethod
     def _find_band(
@@ -295,3 +294,57 @@ class WatermarkVisionService:
             "label": label,
             "_votes": votes,
         }
+
+    def _filter_target_regions(
+        self, regions: list[dict[str, Any]], width: int, height: int
+    ) -> list[dict[str, Any]]:
+        """Keep only top-corner logos and one lower-centred subtitle band."""
+        subtitles: list[dict[str, Any]] = []
+        logos_by_side: dict[str, dict[str, Any]] = {}
+
+        for region in regions:
+            x = int(region.get("x", 0))
+            y = int(region.get("y", 0))
+            w = int(region.get("w", 0))
+            h = int(region.get("h", 0))
+            votes = int(region.get("_votes", 0))
+            label = str(region.get("label") or "")
+            y_center = y + h / 2.0
+
+            if label == "subtitle":
+                if y_center >= height * 0.60 and w >= width * self._subtitle_min_width_ratio:
+                    subtitles.append(region)
+                continue
+
+            is_top = y <= height * 0.22 and h <= height * 0.18
+            side = "left" if x <= width * 0.35 else "right" if x + w >= width * 0.65 else ""
+            if not is_top or not side:
+                continue
+
+            current = logos_by_side.get(side)
+            current_score = (
+                int(current.get("_votes", 0)),
+                int(current.get("w", 0)) * int(current.get("h", 0)),
+            ) if current is not None else (-1, -1)
+            new_score = (votes, w * h)
+            if new_score > current_score:
+                logos_by_side[side] = region
+
+        selected: list[dict[str, Any]] = []
+        for side in ("left", "right"):
+            region = logos_by_side.get(side)
+            if region is not None:
+                selected.append(region)
+
+        if subtitles:
+            subtitles.sort(
+                key=lambda item: (
+                    int(item.get("y", 0)) + int(item.get("h", 0)) / 2.0,
+                    int(item.get("_votes", 0)),
+                ),
+                reverse=True,
+            )
+            selected.append(subtitles[0])
+
+        selected.sort(key=lambda item: (item.pop("_votes", 0), item["w"]), reverse=True)
+        return selected
