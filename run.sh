@@ -254,6 +254,22 @@ cleanup() {
   if [[ -n "$frontend_pid" ]]; then
     kill "$frontend_pid" 2>/dev/null && killed=1
   fi
+  # Kill copilot server when sever shuts down
+  local copilot_server_pid
+  copilot_server_pid="$(lsof -tiTCP:"$COPILOT_PORT" -sTCP:LISTEN 2>/dev/null || true)"
+  if [[ -n "$copilot_server_pid" ]]; then
+    echo "Shutting down copilot server (pid=$copilot_server_pid)..."
+    kill -TERM "$copilot_server_pid" 2>/dev/null || true
+    sleep 1
+    copilot_server_pid="$(lsof -tiTCP:"$COPILOT_PORT" -sTCP:LISTEN 2>/dev/null || true)"
+    if [[ -n "$copilot_server_pid" ]]; then
+      kill -KILL "$copilot_server_pid" 2>/dev/null || true
+    fi
+  fi
+  # Close copilot terminal window
+  for wid in $(xdotool search --name "copilot-server" 2>/dev/null); do
+    xdotool windowclose "$wid" 2>/dev/null || true
+  done
   # Give processes time to shut down gracefully (worker kill timeout is 5s)
   [[ "$killed" -eq 1 ]] && sleep 3
   # Kill any lingering worker processes that survived parent shutdown

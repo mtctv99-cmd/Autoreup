@@ -113,7 +113,10 @@ class TranslationService:
         self.max_retries = 2
         self._local_tier_cooldowns: Dict[str, float] = {}
 
-    async def translate_batch(self, batch: TranslationBatch) -> TranslationResult:
+    async def translate_batch(
+        self, batch: TranslationBatch,
+        on_partial_success: Callable | None = None,
+    ) -> TranslationResult:
         if not batch.segments:
             return TranslationResult(segments=[])
 
@@ -143,6 +146,8 @@ class TranslationService:
                     if res:
                         for r in res:
                             all_translated_map[r.index] = r
+                        if on_partial_success:
+                            await on_partial_success(res)
                     else:
                         tier_successful = False
                 except Exception as exc:
