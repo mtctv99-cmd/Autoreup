@@ -238,6 +238,10 @@ def worker_should_install_signal_handlers() -> bool:
 
 # --- Thumbnail font ---
 
+def get_youtube_headless_mode() -> bool:
+    return get_bool_env("YOUTUBE_HEADLESS", False)
+
+
 def get_thumbnail_font_path() -> str:
     return _get_str_env("SEVER_THUMBNAIL_FONT", "")
 

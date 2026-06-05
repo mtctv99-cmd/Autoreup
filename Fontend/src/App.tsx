@@ -34,6 +34,15 @@ function RouteFallback() {
   );
 }
 
+function NotFound() {
+  return (
+    <div className="flex flex-col items-center justify-center py-20">
+      <h1 className="text-4xl font-bold text-gray-400">404</h1>
+      <p className="mt-2 text-gray-500">Page not found</p>
+    </div>
+  );
+}
+
 function AppRoutes() {
   usePageTracking();
 
@@ -52,6 +61,7 @@ function AppRoutes() {
           <Route path="render-studio/*" element={<Navigate to="/settings?section=render_studio" replace />} />
           <Route path="browser-identities" element={<BrowserIdentityRedirect />} />
           <Route path="browser-identities/:profileId" element={<BrowserIdentityRedirect />} />
+          <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
     </Suspense>

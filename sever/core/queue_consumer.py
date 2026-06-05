@@ -41,7 +41,7 @@ def _queue_stage_name(queue_name: str) -> str | None:
 
 
 def _canonical_queue_item(stage: str | None, item: dict) -> dict:
-    if stage in {"stt", "translate"}:
+    if stage in {"stt", "translate", "overlay_chunk"}:
         return {
             **item,
             "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}",
@@ -55,7 +55,7 @@ def _canonical_queue_item(stage: str | None, item: dict) -> dict:
 
 
 def _legacy_queue_item_variants(stage: str | None, item: dict) -> list[dict]:
-    if stage in {"stt", "translate"}:
+    if stage in {"stt", "translate", "overlay_chunk"}:
         return [
             {**item, "item_id": f"{item['job_id']}:chunk:{item['chunk_index']}"},
             {**item, "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}"},

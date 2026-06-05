@@ -23,6 +23,7 @@ from sever.config.activation import get_active_config
 from sever.api.routes import jobs, metrics, api, workers, crud, short_films
 from sever.config.static import get_sever_api_key
 from sever.services.admin_config import AdminConfigService, backfill_sqlite_from_active_settings
+from sever.api.services.profiles import ProfileService
 from sever.startup.resume import startup_resume
 from sever.startup.sanitize import startup_sanitize
 from sever.control.process_manager import adopt_orphan_workers
@@ -48,6 +49,12 @@ async def _run_startup_steps(
     if isinstance(active_settings, dict):
         backfill_sqlite_from_active_settings(active_settings)
     await AdminConfigService(redis).hydrate_redis_projection()
+
+    # Seed browser profiles from SQLite into Redis (idempotent)
+    profile_service = ProfileService(redis)
+    seeded = await profile_service.seed_browser_profiles()
+    if seeded:
+        logger.info("sever startup: seeded %d browser profiles from SQLite", seeded)
 
     if startup_sanitize_enabled:
         sanitize_result = await startup_sanitize(redis)

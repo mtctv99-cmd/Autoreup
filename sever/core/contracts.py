@@ -54,7 +54,7 @@ def build_job_creation_fields(source_url: str, title: str | None, now: str) -> d
     fields: dict[str, str] = {
         "status": JobStatus.PENDING.value,
         "source_url": source_url,
-        "video_url": source_url,
+        "video_url": source_url,  # DEPRECATED: alias for source_url; readers exist, do not remove
         "title": title or "",
         "created_at": now,
         "updated_at": now,

@@ -130,16 +130,20 @@ class ProfileService:
     def __init__(self, redis: aioredis.Redis):
         self.redis = redis
 
-    async def list_browser_profiles(self, type_filter: Optional[str] = None) -> List[Dict[str, Any]]:
-        """List browser profiles from Redis, falling back to SQLite if empty."""
+    async def seed_browser_profiles(self) -> int:
+        """Seed Redis browser profiles from SQLite (startup migration). No-op if Redis already has profiles."""
         all_ids = await self.redis.smembers(browser_profiles_all_key())
-        
-        if not all_ids:
-            # Migration/Fallback: Load from SQLite
-            legacy_profiles = BrowserProfilesDB.list(type_filter=type_filter)
-            for p in legacy_profiles:
-                await self.save_browser_profile(p)
-            return [flatten_browser_profile(p) for p in legacy_profiles]
+        if all_ids:
+            return 0
+        legacy_profiles = BrowserProfilesDB.list()
+        for p in legacy_profiles:
+            await self.save_browser_profile(p)
+        logger.info("Seeded %d browser profiles from SQLite into Redis", len(legacy_profiles))
+        return len(legacy_profiles)
+
+    async def list_browser_profiles(self, type_filter: Optional[str] = None) -> List[Dict[str, Any]]:
+        """List browser profiles from Redis. Returns empty list if none seeded yet."""
+        all_ids = await self.redis.smembers(browser_profiles_all_key())
 
         profiles = []
         for pid in all_ids:

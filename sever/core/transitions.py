@@ -53,7 +53,7 @@ VALID_JOB_TRANSITIONS: Dict[JobStatus, Set[JobStatus]] = {
         JobStatus.INTERRUPTED,
         JobStatus.READY_FOR_UPLOAD,
     },
-    JobStatus.WAITING_RETRY: {JobStatus.RUNNING, JobStatus.FAILED, JobStatus.CANCELLED},
+    JobStatus.WAITING_RETRY: {JobStatus.RUNNING, JobStatus.FAILED, JobStatus.CANCELLED, JobStatus.READY_FOR_UPLOAD},
     JobStatus.INTERRUPTED: {
         JobStatus.RUNNING,
         JobStatus.WAITING_RETRY,

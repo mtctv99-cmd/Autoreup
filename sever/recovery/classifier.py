@@ -427,6 +427,16 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
 
 def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
     """Classify a failed item whose prerequisites are ready."""
+    # Hard cap: FAILED stage with retry_count >= 5 -> terminal failure
+    # regardless of budget.  Prevents infinite requeue for stages with
+    # large budgets (e.g. publish=999) that otherwise loop forever.
+    if input.stage_state == StageState.FAILED.value and input.retry_count >= 5:
+        return ClassifierDecision(
+            ClassifierDecisionType.TERMINAL_FAILURE,
+            input.stage,
+            f"stage {input.stage} failed with retry_count={input.retry_count} >= 5 — terminal failure",
+        )
+
     budget = get_stage_retry_budget(input.stage)
 
     if input.retry_count < budget:

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import time
 from datetime import datetime
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from DrissionPage import ChromiumOptions, ChromiumPage
+from sever.config.static import get_youtube_headless_mode
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +86,7 @@ class YouTubeManifestUploader:
         options.set_argument("--no-default-browser-check")
         options.set_argument("--no-sandbox")
         options.set_argument("--disable-dev-shm-usage")
-        if os.getenv("YOUTUBE_HEADLESS", "").strip().lower() in {"1", "true", "yes", "on"}:
+        if get_youtube_headless_mode():
             options.headless(True)
             options.set_argument("--headless=new")
         self.page = ChromiumPage(options)

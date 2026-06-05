@@ -423,16 +423,18 @@ class F5TTSEngine:
         async with self._local_lock:
             token = await self._acquire_redis_lock()
             try:
-                return await asyncio.to_thread(self._generate_sync, text, voice_id or "ngoc_huyen", output_path)
+                wav_path = await asyncio.to_thread(self._generate_sync, text, voice_id or "ngoc_huyen")
+                try:
+                    return await self._convert_wav_to_output(wav_path, Path(output_path))
+                finally:
+                    wav_path.unlink(missing_ok=True)
             finally:
                 if token is not None:
                     await self._release_redis_lock(token)
 
-    def _generate_sync(self, text: str, voice_id: str, output_path: str) -> bool:
+    def _generate_sync(self, text: str, voice_id: str) -> Path:
         paths = self._resolve_paths(voice_id)
         model = self._get_model(paths)
-        output = Path(output_path)
-        output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temp_file:
             wav_path = Path(temp_file.name)
         try:
@@ -445,29 +447,36 @@ class F5TTSEngine:
                 nfe_step=get_f5_tts_nfe_step(),
                 remove_silence=False,
             )
-            self._convert_wav_to_output(wav_path, output)
-            return output.exists()
-        finally:
+            return wav_path
+        except BaseException:
             wav_path.unlink(missing_ok=True)
+            raise
 
     @staticmethod
-    def _convert_wav_to_output(wav_path: Path, output_path: Path) -> None:
+    async def _convert_wav_to_output(wav_path: Path, output_path: Path) -> None:
         from sever.config.static import resolve_ffmpeg_path
-        subprocess.run(
-            [
-                resolve_ffmpeg_path(),
-                "-y",
-                "-i",
-                str(wav_path),
-                "-codec:a",
-                "libmp3lame",
-                "-q:a",
-                "2",
-                str(output_path),
-            ],
-            check=True,
-            capture_output=True,
+        ffmpeg = resolve_ffmpeg_path()
+        proc = await asyncio.create_subprocess_exec(
+            ffmpeg,
+            "-y", "-i", str(wav_path),
+            "-codec:a", "libmp3lame",
+            "-q:a", "2",
+            str(output_path),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
         )
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=300)
+        except (TimeoutError, asyncio.TimeoutError):
+            logger.warning("f5_tts: ffmpeg conversion timed out after 300s, killing process")
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+            await proc.wait()
+            raise
+        if proc.returncode != 0:
+            raise subprocess.CalledProcessError(proc.returncode, ffmpeg, output=stdout, stderr=stderr)
 
     def _get_model(self, paths: dict[str, Path]) -> Any:
         if self._model is not None:
@@ -590,14 +599,21 @@ class OmniVoiceTTSEngine:
             raise RuntimeError(f"OmniVoice reference text missing: {ref_text}")
 
         try:
-            return await asyncio.to_thread(
-                self._generate_sync,
+            tmp_wav = await asyncio.to_thread(
+                self._generate_infer_sync,
                 text,
-                output_path,
                 language,
                 ref_audio,
                 ref_text,
             )
+            tmp_wav_path = Path(output_path).with_suffix(".omnivoice.wav")
+            tmp_wav_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_wav_path.write_bytes(tmp_wav)
+            try:
+                await F5TTSEngine._convert_wav_to_output(tmp_wav_path, Path(output_path))
+                return Path(output_path).exists()
+            finally:
+                tmp_wav_path.unlink(missing_ok=True)
         except ModuleNotFoundError as exc:
             if exc.name in {"omnivoice", "torchaudio", "torch", "soundfile"}:
                 raise RuntimeError(
@@ -605,14 +621,13 @@ class OmniVoiceTTSEngine:
                 ) from exc
             raise
 
-    def _generate_sync(
+    def _generate_infer_sync(
         self,
         text: str,
-        output_path: str,
         language: str | None,
         ref_audio: Path,
         ref_text: Path,
-    ) -> bool:
+    ) -> bytes:
         import soundfile as sf
         import torch
         from omnivoice.models.omnivoice import OmniVoice
@@ -636,23 +651,21 @@ class OmniVoiceTTSEngine:
         if audio.ndim == 2:
             audio = audio.squeeze(0)
 
-        tmp_wav = Path(output_path).with_suffix(".omnivoice.wav")
-        tmp_wav.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            tmp_wav_path = Path(tmp.name)
         try:
-            sf.write(str(tmp_wav), audio.numpy(), int(model.sampling_rate))
-            F5TTSEngine._convert_wav_to_output(tmp_wav, Path(output_path))
+            sf.write(str(tmp_wav_path), audio.numpy(), int(model.sampling_rate))
             convert_done = time.perf_counter()
             logger.info(
-                "omnivoice: generated %s in %.2fs (load/cache %.2fs, infer %.2fs, convert %.2fs)",
-                output_path,
+                "omnivoice: inference in %.2fs (load/cache %.2fs, infer %.2fs, write %.2fs)",
                 convert_done - start,
                 load_done - start,
                 infer_done - load_done,
                 convert_done - infer_done,
             )
-            return Path(output_path).exists()
+            return tmp_wav_path.read_bytes()
         finally:
-            tmp_wav.unlink(missing_ok=True)
+            tmp_wav_path.unlink(missing_ok=True)
 
     def _get_model(self, omnivoice_class: Any, torch_module: Any) -> Any:
         device = self._resolve_device(torch_module)

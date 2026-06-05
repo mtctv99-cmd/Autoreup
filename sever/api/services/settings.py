@@ -145,13 +145,24 @@ def build_validation_error(exc: ValueError) -> HTTPException:
 
 
 def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: str) -> dict[str, Any]:
-    # 1. Update SQLite for persistent relational data
+    # 1. Synchronize to Global Config Authority (Redis/File) first
+    hydrated_snapshot = _compose_settings_snapshot(snapshot)
+
+    record = activate_config(
+        ConfigClass.BUSINESS_PROFILE,
+        hydrated_snapshot,
+        source="api:settings",
+        actor=actor,
+        reason=reason,
+    )
+
+    # 2. Update SQLite for persistent relational data (only on Redis success)
     workers = snapshot.get("workers") if isinstance(snapshot.get("workers"), dict) else {}
     if "shared_tier_configs" in snapshot or "SHARED_TIER_CONFIGS" in workers:
         tiers = snapshot.get("shared_tier_configs") or workers.get("SHARED_TIER_CONFIGS") or []
         if tiers:
             SettingsDB.set("shared_tier_configs", tiers)
-    
+
     if any(
         key in snapshot
         for key in (
@@ -168,30 +179,17 @@ def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: s
                 "downloader_bilibili_profile": str(snapshot.get("downloader_bilibili_profile") or ""),
             },
         )
-    
+
     if "keep_job_output_artifacts" in snapshot:
         SettingsDB.set(
             "pipeline_output",
             {"keep_job_output_artifacts": bool(snapshot.get("keep_job_output_artifacts"))},
         )
-    
+
     publish = snapshot.get("publish") if isinstance(snapshot.get("publish"), dict) else None
     if publish and isinstance(publish.get("channels"), dict):
         SettingsDB.set("publish_channels", publish["channels"])
 
-    # 2. Synchronize to Global Config Authority (Redis/File)
-    # We always activate a new version when settings are changed to ensure 
-    # the entire system (workers included) stays in sync.
-    hydrated_snapshot = _compose_settings_snapshot(snapshot)
-    
-    record = activate_config(
-        ConfigClass.BUSINESS_PROFILE,
-        hydrated_snapshot,
-        source="api:settings",
-        actor=actor,
-        reason=reason,
-    )
-    
     return settings_payload_from_snapshot(
         _compose_settings_snapshot(record.snapshot),
         version=_record_payload(record),

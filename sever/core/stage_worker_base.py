@@ -449,7 +449,6 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         renewal_task = asyncio.create_task(self._renew_inflight_until_done(item_id))
 
         try:
-            await self._clear_queue_state(item)
             if await self._job_is_terminal(job_id):
                 logger.info(
                     "skipping terminal job item: stage=%s item_id=%s job_id=%s",
@@ -465,6 +464,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 await self._inflight.release(self.stage, item_id)
                 await self._heartbeat.mark_idle()
                 return
+            await self._clear_queue_state(item)
             await self._clear_error_fields(item)
             stage_input = await self.load_input(item)
             await self.validate_preconditions(stage_input)

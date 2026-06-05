@@ -16,7 +16,12 @@ def _parse_bool(env_var: str, default: bool) -> bool:
 
 
 class FeatureFlags:
-    """Runtime feature flags read from environment variables."""
+    """DEPRECATED: Runtime feature flags read from environment variables.
+
+    All WORKFLOW_* env vars are unused in production code. Kept only for
+    backward compatibility in tests. Remove once test coverage for the
+    underlying _parse_bool / get_bool_env authority is ported elsewhere.
+    """
 
     @property
     def use_event_pipeline(self) -> bool:

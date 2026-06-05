@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import AnyUrl, BaseModel, Field
 
 from sever.api.schemas import ApiResponse, ok
 from sever.core.keys import watcher_source_jobs_key
@@ -22,7 +22,7 @@ async def _get_redis() -> aioredis.Redis:
 router = APIRouter(prefix="/api/v2", tags=["Short Films"])
 
 class ShortFilmCreateRequest(BaseModel):
-    url: str
+    url: AnyUrl
     name: Optional[str] = None
     render_profile_id: Optional[str] = None
     profile_id: Optional[str] = None
@@ -218,8 +218,8 @@ def _progress_summary(jobs: list[dict[str, Any]]) -> dict[str, int]:
         "running": sum(1 for job in jobs if job.get("status") == "running"),
         "failed": sum(1 for job in jobs if job.get("status") == "failed"),
         "interrupted": sum(1 for job in jobs if job.get("status") == "interrupted"),
-        "final": sum(1 for job in jobs if job.get("final_video_path")),
-        "queued_for_upload": sum(1 for job in jobs if str(job.get("queued_for_upload") or "").lower() == "true"),
+        "final": sum(1 for job in jobs if job.get("status") == "completed"),
+        "queued_for_upload": sum(1 for job in jobs if job.get("status") == "ready_for_upload"),
         "uploaded": sum(1 for job in jobs if job.get("status") == "uploaded"),
     }
 

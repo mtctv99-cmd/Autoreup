@@ -452,9 +452,9 @@ class BlackboardClient:
 
     async def set_job_stage_state(
         self, job_id: str, stage: str, current: StageState, next_state: StageState
-    ) -> None:
-        validate_stage_transition(current, next_state)
-        await self.set_job_fields(job_id, {f"{stage}_state": next_state.value})
+    ) -> bool:
+        """Transition job-scoped *stage* state.  Delegates to :meth:`set_stage_state`."""
+        return await self.set_stage_state(job_id, stage, current, next_state)
 
     async def set_chunk_stage_state(
         self,
