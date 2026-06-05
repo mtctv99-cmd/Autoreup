@@ -109,6 +109,7 @@ export const PlaylistsPage: React.FC = () => {
   const [addLinkProfileId, setAddLinkProfileId] = useState('');
   const [addLinkChannelId, setAddLinkChannelId] = useState('');
   const [addLinkSeriesReuse, setAddLinkSeriesReuse] = useState(false);
+  const [addLinkSourceType, setAddLinkSourceType] = useState('playlist');
   const [addLinkSubmitting, setAddLinkSubmitting] = useState(false);
 
   const selectedPlaylist = useMemo(
@@ -306,20 +307,30 @@ export const PlaylistsPage: React.FC = () => {
     setAddLinkSubmitting(true);
     setError(null);
 
-    try {
-      await apiRequest('/api/v2/playlists', {
-        method: 'POST',
-        body: {
+    const isShortFilm = addLinkSourceType === 'short_film';
+    const endpoint = isShortFilm ? '/api/v2/short-films' : '/api/v2/playlists';
+    const payload = isShortFilm 
+      ? {
+          url,
+          render_profile_id: addLinkProfileId,
+          target_channels: addLinkChannelId ? [addLinkChannelId] : [],
+        }
+      : {
           url,
           profile_id: addLinkProfileId,
           target_channels: addLinkChannelId ? [addLinkChannelId] : [],
           auto_process: true,
           options: {
-             series_title_reuse: addLinkSeriesReuse,
-          }
-        },
+            series_title_reuse: addLinkSeriesReuse,
+          },
+        };
+
+    try {
+      await apiRequest(endpoint, {
+        method: 'POST',
+        body: payload,
       });
-      setMessage('Playlist đã thêm thành công.');
+      setMessage(isShortFilm ? 'Short Film đã thêm thành công.' : 'Playlist đã thêm thành công.');
       setAddLinkUrl('');
       setAddLinkSeriesReuse(false);
       setShowAddForm(false);
@@ -415,6 +426,25 @@ export const PlaylistsPage: React.FC = () => {
             {showAddForm ? (
               <form onSubmit={handleAddLink} className="border-b border-border bg-surface-muted p-4">
                 <div className="space-y-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-content-muted">Loại hình</label>
+                    <div className="flex gap-2 mb-3">
+                      <button
+                        type="button"
+                        onClick={() => setAddLinkSourceType('playlist')}
+                        className={`flex-1 rounded border py-1.5 text-xs font-semibold ${addLinkSourceType === 'playlist' ? 'bg-primary/10 border-primary text-primary' : 'bg-surface border-border text-content-subtle'}`}
+                      >
+                        Playlist/Video
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAddLinkSourceType('short_film')}
+                        className={`flex-1 rounded border py-1.5 text-xs font-semibold ${addLinkSourceType === 'short_film' ? 'bg-primary/10 border-primary text-primary' : 'bg-surface border-border text-content-subtle'}`}
+                      >
+                        Short Film
+                      </button>
+                    </div>
+                  </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-content-muted">URL</label>
                     <input

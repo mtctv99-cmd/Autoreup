@@ -485,9 +485,10 @@ class OverlayRenderService:
                 f"{X:.10f}+(1-{X:.10f})*((t-{e_fs:.3f})/{fade:.3f})*((t-{e_fs:.3f})/{fade:.3f})))"
             )
 
-        # Nest regions into a single volume filter expression.
-        # Evaluate per frame so t tracks exact audio position.
-        # For t outside any region the expression returns 1 (pass-through).
+        # Build nested IF expression for all regions.
+        # Nested IFs allow applying the quadratic fade from _region_expr for
+        # each region, whereas a SUM of between() would be binary (on/off).
+        # FFmpeg expression parser limits depth, so we chain filters if needed.
         MAX_REGIONS = 30
         if len(merged_padded) <= MAX_REGIONS:
             expr = "1"
@@ -497,7 +498,7 @@ class OverlayRenderService:
                 expr = f"if(between(t,{s:.3f},{e:.3f}),{r_expr},{expr})"
             return f"volume=eval=frame:volume='{expr}'"
         else:
-            # Chain multiple volume filters for large region counts
+            # Chain multiple volume filters for large region counts.
             chunk_size = 25
             filters: List[str] = []
             for chunk_start in range(0, len(merged_padded), chunk_size):

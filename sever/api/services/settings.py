@@ -85,7 +85,19 @@ def _sqlite_settings_overlay() -> dict[str, Any]:
 
 def _compose_settings_snapshot(base: dict[str, Any]) -> dict[str, Any]:
     composed = dict(base)
-    composed.update(_sqlite_settings_overlay())
+    overlay = _sqlite_settings_overlay()
+    # Deep-merge workers sub-dict instead of shallow replace, so existing
+    # worker settings (BILIBILI_TIER_CONFIG, etc.) survive the overlay.
+    if isinstance(overlay.get("workers"), dict) and isinstance(composed.get("workers"), dict):
+        merged_workers = dict(composed["workers"])
+        merged_workers.update(overlay["workers"])
+        composed["workers"] = merged_workers
+    else:
+        composed.update(overlay)
+    # For non-worker top-level keys, shallow update is safe (overlay wins).
+    for k, v in overlay.items():
+        if k != "workers":
+            composed[k] = v
     return composed
 
 

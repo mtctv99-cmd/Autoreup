@@ -10,6 +10,8 @@ from pathlib import Path
 from sever.config.dynamic import get_keep_job_output_artifacts
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import playlist_source_queue_key
+from sever.data.db import get_db
+from datetime import datetime
 from sever.core.stage_worker_base import StageWorkerBase
 
 logger = logging.getLogger(__name__)
@@ -143,7 +145,7 @@ class FinalConcatWorker(StageWorkerBase):
         )
 
     async def _short_film_pending_queue_count(self, series_key: str) -> int:
-        raw_items = await self._blackboard._redis.lrange(playlist_source_queue_key(series_key), 0, -1)
+        raw_items = await self._blackboard._redis.lrange(self._series_queue_key(series_key), 0, -1)
         episodes: set[int] = set()
         for raw_item in raw_items:
             text = raw_item.decode() if isinstance(raw_item, bytes) else str(raw_item)
@@ -160,6 +162,7 @@ class FinalConcatWorker(StageWorkerBase):
         fields = {"final_video_path": output.final_video_path}
         if output.full_series_video_path:
             fields["full_series_video_path"] = output.full_series_video_path
+            await self._persist_short_film_full_series(output.job_id, output.full_series_video_path)
         await self._blackboard.set_job_fields(output.job_id, fields)
         keep_artifacts = await get_keep_job_output_artifacts()
         if not keep_artifacts:
@@ -216,3 +219,23 @@ class FinalConcatWorker(StageWorkerBase):
             return int(str(raw))
         except (TypeError, ValueError):
             return None
+
+
+    def _series_queue_key(self, series_key: str) -> str:
+        if series_key.startswith("sf-"):
+            return f"source:shortfilm:{series_key}:queue"
+        return playlist_source_queue_key(series_key)
+
+    async def _persist_short_film_full_series(self, job_id: str, path: str) -> None:
+        job_data = await self._blackboard.get_job_fields(job_id)
+        series_key = job_data.get("series_key") or job_data.get("source_id") or ""
+        if not series_key.startswith("sf-"):
+            return
+        with get_db() as conn:
+            conn.execute(
+                """UPDATE short_film_sources
+                   SET full_series_video_path = ?, status = ?, updated_at = ?
+                   WHERE id = ?""",
+                (path, "ready", datetime.now().isoformat(), series_key),
+            )
+            conn.commit()

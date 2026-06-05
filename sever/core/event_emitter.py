@@ -39,7 +39,7 @@ class EventEmitter:
     async def emit(self, event: PipelineEvent) -> None:
         """Publish a PipelineEvent to the Redis Stream via ``XADD``."""
         payload = event.to_dict()
-        await self._redis.xadd(self._stream_key, payload)
+        await self._redis.xadd(self._stream_key, payload, maxlen=100000, approximate=True)
         logger.debug(
             "event emitted: stream=%s stage=%s status=%s job_id=%s",
             self._stream_key, event.stage, event.status, event.job_id,
@@ -94,8 +94,9 @@ class EventEmitter:
                     events.append((msg_id_str, event))
                 except (KeyError, ValueError):
                     logger.warning(
-                        "consume: failed to deserialize message %s — skipping", msg_id_str
+                        "consume: failed to deserialize message %s — acking and skipping", msg_id_str
                     )
+                    await self._redis.xack(self._stream_key, consumer_group, msg_id_str)
 
         return events
 

@@ -256,10 +256,9 @@ def _check_chunk_stage(stage: str, job: dict[str, str], chunk: dict[str, str]) -
         missing = []
         if not _done(chunk, "stt"):
             missing.append("stt_state")
-        if not _parse_segments(chunk.get("segments")):
+        if chunk.get("segments") is None:
             missing.append("segments")
-            return _not_ready("stt_state")
-        return _ready()
+        return _not_ready(*missing) if missing else _ready()
 
     return _not_ready("stage", reason=f"unknown chunk stage: {stage}")
 

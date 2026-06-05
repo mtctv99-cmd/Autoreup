@@ -134,7 +134,8 @@ class BilibiliScraperService:
                                 "title": item.text.split('\n')[0],
                                 "url": f"https://www.bilibili.com/video/{bvid}"
                             })
-                except: pass
+                except Exception:
+                    logger.debug("Fallback href extraction failed for item", exc_info=True)
                     
         except Exception as e:
             logger.error("Scraping error: %s", e)

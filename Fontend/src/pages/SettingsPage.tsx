@@ -339,7 +339,7 @@ export const SettingsPage: React.FC = () => {
     setError(null);
 
     try {
-      const currentScale = Number(worker.expected ?? worker.running ?? 0);
+      const currentScale = Number(worker.running ?? worker.expected ?? 0);
       const desiredScale = action === 'up' ? currentScale + 1 : Math.max(0, currentScale - 1);
       await apiRequest(`/api/v2/workers/${worker.name}/scale`, {
         method: 'POST',

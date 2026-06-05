@@ -296,10 +296,13 @@ class DrissionPageStrategy(BaseDownloadStrategy):
 
             self.logger.info("  Executing FFmpeg download...")
             import subprocess
+            ffmpeg_env = dict(os.environ)
+            ffmpeg_env.pop("LD_LIBRARY_PATH", None)
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stderr=subprocess.PIPE,
+                env=ffmpeg_env,
             )
 
             # Smart timeout for FFmpeg
@@ -445,7 +448,7 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
                 # Navigate to page
                 self.logger.info("  🌐 Loading page...")
                 page.get(video_url)
-                time.sleep(3)
+                await asyncio.sleep(3)
 
                 # Try to start video playback
                 self.logger.info("  ▶️ Trying to start video playback...")
@@ -483,10 +486,15 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
                         url = packet.url
                         all_media_urls.append(url)
 
-                        # Bilibili video/audio detection
-                        if any(x in url for x in ['bilivideo.com', 'bilivideo.cn', 'upos-sz-mirror']):
+                        # Bilibili video/audio detection.  Bilibili mirrors are
+                        # not limited to bilivideo/upos-sz; some accounts are
+                        # served via akamai/upos-hz mirrors.  Do not fall back
+                        # to the first captured media URL blindly because that
+                        # can pick tiny preview/ad segments and produce a
+                        # 4-5s "successful" file.
+                        if any(x in url for x in ['bilivideo.com', 'bilivideo.cn', 'upos-', 'akamaized.net']):
                             if '.m4s' in url:
-                                if '30280' in url or '30232' in url or '30216' in url:
+                                if any(code in url for code in ('30280', '30232', '30216', '30250', '30251')):
                                     if len(audio_urls) == 0:
                                         audio_urls.append({
                                             "url": url,
@@ -514,14 +522,9 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
                 self.logger.warning("  ⚠️ DrissionPage: No video streams captured")
                 return None
 
-            # If no explicit video detected but we have media, use first ones
             if not video_urls and all_media_urls:
-                self.logger.info("  🔄 Using first media URLs as video/audio")
-                if len(all_media_urls) >= 2:
-                    video_urls = [{"url": all_media_urls[0], "headers": {"Referer": video_url}}]
-                    audio_urls = [{"url": all_media_urls[1], "headers": {"Referer": video_url}}]
-                elif len(all_media_urls) == 1:
-                    video_urls = [{"url": all_media_urls[0], "headers": {"Referer": video_url}}]
+                self.logger.warning("  ⚠️ Captured media URLs but could not identify a Bilibili video stream; skipping Drission fallback")
+                return None
 
             self.logger.info(f"  📹 Using {len(video_urls)} video, {len(audio_urls)} audio streams")
 
@@ -549,10 +552,13 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
 
             import subprocess
             self.logger.info("  📥 Downloading with FFmpeg...")
+            ffmpeg_env = dict(os.environ)
+            ffmpeg_env.pop("LD_LIBRARY_PATH", None)
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
+                stderr=subprocess.PIPE,
+                env=ffmpeg_env,
             )
 
             # Smart timeout for FFmpeg

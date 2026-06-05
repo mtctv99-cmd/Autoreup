@@ -315,17 +315,13 @@ class BlackboardClient:
     ) -> None:
         """Transition *job_id* from *current* to *next_status*.
 
-        Calls :func:`~sever.core.transitions.validate_job_transition` first;
-        raises :class:`~sever.core.transitions.InvalidTransitionError` on an
-        illegal transition.
+        Uses an atomic Lua CAS to prevent race conditions where two workers
+        both pass validation and overwrite each other's state.  When
+        *next_status* is terminal, also removes *job_id* from ``jobs:active``.
 
-        When *next_status* is terminal, removes *job_id* from ``jobs:active``
-        so recovery/startup skip it.
-
-        Args:
-            job_id: Unique job identifier.
-            current: The job's current :class:`JobStatus`.
-            next_status: The desired next :class:`JobStatus`.
+        When *current* is ``PENDING``, the status field may not exist yet
+        (e.g. right after ``create_job_record``).  The CAS accepts an absent
+        field as equivalent to PENDING by passing an empty expected value.
 
         Raises:
             InvalidTransitionError: When the transition is not permitted.
@@ -333,7 +329,18 @@ class BlackboardClient:
         from sever.core.enums import TERMINAL_JOB_STATUSES
 
         validate_job_transition(current, next_status)
-        await self._redis.hset(job_key(job_id), "status", next_status.value)
+        # For PENDING → X, the field may be absent (nil).  Pass empty string
+        # as the expected value so the Lua script treats nil as a match.
+        expected = current.value if current != JobStatus.PENDING else ""
+        applied = await self._cas_hash_field_value(
+            job_key(job_id), "status", expected, next_status.value
+        )
+        if not applied:
+            logger.warning(
+                "set_job_status CAS failed for job %s: expected %s, state diverged",
+                job_id, current.value,
+            )
+            return
 
         if next_status in TERMINAL_JOB_STATUSES:
             await self._redis.srem("jobs:active", job_id)

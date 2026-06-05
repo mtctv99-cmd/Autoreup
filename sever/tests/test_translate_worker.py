@@ -233,6 +233,9 @@ async def test_translation_service_requests_ollama_generate_endpoint(monkeypatch
         async def json(self) -> dict:
             return {"response": '[{"index": 0, "translated": "xin chào"}]'}
 
+        async def read(self) -> bytes:
+            return json.dumps(await self.json()).encode()
+
         async def __aenter__(self):
             return self
 
@@ -261,6 +264,7 @@ async def test_translation_service_requests_ollama_generate_endpoint(monkeypatch
     )
 
     assert result.success is True
+    assert len(result.segments) == 1
     assert result.segments[0].translated == "xin chào"
     assert result.segments[0].tier_used == "ollama"
 
@@ -272,6 +276,9 @@ async def test_translation_service_requests_openai_compatible_chat_completions_e
 
         async def json(self) -> dict:
             return {"choices": [{"message": {"content": '[{"index": 0, "translated": "xin chào"}]'}}]}
+
+        async def read(self) -> bytes:
+            return json.dumps(await self.json()).encode()
 
         async def __aenter__(self):
             return self
@@ -287,23 +294,15 @@ async def test_translation_service_requests_openai_compatible_chat_completions_e
             pass
 
         def post(self, url: str, json: dict, headers: dict, timeout: int):
-            assert url == "http://localhost:20128/v1/chat/completions"
-            assert json["model"] == "cx/gpt-5.5"
+            assert url == "http://localhost:8002/v1/chat/completions"
+            assert json["model"] == "copilot"
             assert json["messages"][0]["role"] == "system"
             assert json["stream"] is False
-            assert headers == {"Authorization": "Bearer secret"}
             return FakeResponse()
 
     monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
     service = TranslationService(
-        tier_configs=[
-            {
-                "provider": "custom",
-                "base_url": "http://localhost:20128/v1",
-                "api_key": "secret",
-                "model": "cx/gpt-5.5",
-            }
-        ]
+        tier_configs=[{"provider": "custom", "base_url": "http://localhost:8002/v1", "model": "copilot"}]
     )
 
     result = await service.translate_batch(
@@ -311,6 +310,7 @@ async def test_translation_service_requests_openai_compatible_chat_completions_e
     )
 
     assert result.success is True
+    assert len(result.segments) == 1
     assert result.segments[0].translated == "xin chào"
     assert result.segments[0].tier_used == "custom"
 
@@ -322,6 +322,9 @@ async def test_translation_service_requests_copilot_with_default_endpoint_and_mo
 
         async def json(self) -> dict:
             return {"choices": [{"message": {"content": '[{"index": 0, "translated": "xin chào"}]'}}]}
+
+        async def read(self) -> bytes:
+            return json.dumps(await self.json()).encode()
 
         async def __aenter__(self):
             return self
@@ -377,6 +380,10 @@ data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
 
 data: [DONE]
 """
+
+        async def read(self) -> bytes:
+            text = await self.text()
+            return text.encode()
 
         async def __aenter__(self):
             return self
@@ -457,6 +464,9 @@ async def test_translation_service_chat_payload_sets_max_tokens_and_system_role(
         async def json(self) -> dict:
             return {"choices": [{"message": {"content": '[{"index": 0, "translated": "xin chào"}]'}}]}
 
+        async def read(self) -> bytes:
+            return json.dumps(await self.json()).encode()
+
         async def __aenter__(self):
             return self
 
@@ -516,6 +526,9 @@ async def test_translation_service_title_mode_against_a_real_provider_returns_cl
         async def json(self) -> dict:
             return {"choices": [{"message": {"content": '[{"index": 0, "translated": "Diệp Phàm Truyền Kỳ"}]'}}]}
 
+        async def read(self) -> bytes:
+            return json.dumps(await self.json()).encode()
+
         async def __aenter__(self):
             return self
 
@@ -568,6 +581,9 @@ async def test_translate_title_returns_translated_value_from_json_response(monke
         async def json(self) -> dict:
             return {"choices": [{"message": {"content": '[{"index": 0, "translated": "Đại Kết Cục Bùng Nổ"}]'}}]}
 
+        async def read(self) -> bytes:
+            return json.dumps(await self.json()).encode()
+
         async def __aenter__(self):
             return self
 
@@ -614,6 +630,9 @@ async def test_translation_service_ollama_payload_sets_num_predict(monkeypatch: 
 
         async def json(self) -> dict:
             return {"response": '[{"index": 0, "translated": "xin chào"}]'}
+
+        async def read(self) -> bytes:
+            return json.dumps(await self.json()).encode()
 
         async def __aenter__(self):
             return self

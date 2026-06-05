@@ -55,6 +55,7 @@ def _worker(redis: _FakeRedis) -> RecoveryWorker:
     worker._blackboard.get_stage_state = AsyncMock(side_effect=concrete_blackboard.get_stage_state)
     worker._blackboard.set_stage_state = AsyncMock(side_effect=concrete_blackboard.set_stage_state)
     worker._blackboard.reset_stage_state_for_recovery = AsyncMock(side_effect=concrete_blackboard.reset_stage_state_for_recovery)
+    worker._blackboard.set_job_stage_state_cas = AsyncMock(side_effect=concrete_blackboard.set_job_stage_state_cas)
     worker._event_emitter = None
     worker._scan_interval = 30
     worker._running = False

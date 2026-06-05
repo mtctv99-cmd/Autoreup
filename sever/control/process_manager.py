@@ -129,6 +129,22 @@ class ProcessWorkerManager:
                 return candidate
         return None
 
+    @staticmethod
+    def _resolve_python() -> str:
+        """Return the Python executable path, preferring venv over system Python.
+
+        If the current process is already inside a venv (sys.prefix != sys.base_prefix),
+        use sys.executable directly. Otherwise, look for a .venv/bin/python relative
+        to the project root and use it if found. Falls back to sys.executable.
+        """
+        if sys.prefix != sys.base_prefix:
+            return sys.executable
+        project_root = os.getcwd()
+        venv_python = os.path.join(project_root, ".venv", "bin", "python")
+        if os.path.isfile(venv_python):
+            return venv_python
+        return sys.executable
+
     def start_worker(self, worker_name: str) -> ManagedProcess:
         definition = get_worker_type_definition(worker_name)
         if definition is None:
@@ -140,7 +156,8 @@ class ProcessWorkerManager:
         log_path = os.path.join(self._log_dir, f"worker_{worker_name}_{count}.log")
 
         env = self._build_env()
-        cmd = [sys.executable, "-m", "sever.runtime", "worker", worker_name]
+        python_bin = self._resolve_python()
+        cmd = [python_bin, "-m", "sever.runtime", "worker", worker_name]
 
         # 1. Spawn the ACTUAL worker as a tracked background process
         log_file = open(log_path, "a")
@@ -226,12 +243,14 @@ class ProcessWorkerManager:
         self._reap_dead(worker_name)
         self._kill_terminating(worker_name)
 
-        current = len(self._workers.get(worker_name, []))
+        current = self._actual_worker_process_count(worker_name)
         while current < desired_scale:
             self.start_worker(worker_name)
             current += 1
         while current > desired_scale:
             stopped = self.stop_one(worker_name)
+            if not stopped:
+                stopped = self._stop_external_worker(worker_name)
             if not stopped:
                 break
             current -= 1
@@ -336,7 +355,52 @@ class ProcessWorkerManager:
 
     def count_alive(self, worker_name: str) -> int:
         self._reap_dead(worker_name)
-        return len(self._workers.get(worker_name, []))
+        return self._actual_worker_process_count(worker_name)
+
+    def _actual_worker_process_count(self, worker_name: str) -> int:
+        return max(len(self._workers.get(worker_name, [])), len(self._external_worker_processes(worker_name)))
+
+    def _external_worker_processes(self, worker_name: str) -> list[psutil.Process]:
+        matches: list[psutil.Process] = []
+        needle = ["-m", "sever.runtime", "worker", worker_name]
+        for proc in psutil.process_iter(["pid", "cmdline", "status"]):
+            try:
+                cmdline = proc.info.get("cmdline") or []
+                if not cmdline:
+                    continue
+                text = " ".join(cmdline)
+                if all(part in text for part in needle) and proc.pid != os.getpid():
+                    if proc.status() != psutil.STATUS_ZOMBIE:
+                        matches.append(proc)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+        return matches
+
+    def _stop_external_worker(self, worker_name: str) -> bool:
+        managed_pids = {mp.process.pid for mp in self._workers.get(worker_name, [])}
+        candidates = [proc for proc in self._external_worker_processes(worker_name) if proc.pid not in managed_pids]
+        if not candidates:
+            return False
+        proc = sorted(candidates, key=lambda p: p.create_time(), reverse=True)[0]
+        logger.warning("Stopping unmanaged worker %s pid=%d", worker_name, proc.pid)
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                proc.terminate()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                return True
+        try:
+            proc.wait(timeout=_KILL_TIMEOUT)
+        except (psutil.TimeoutExpired, psutil.NoSuchProcess):
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                try:
+                    proc.kill()
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+        return True
 
     def _kill_process_group(self, managed: ManagedProcess, sig: signal.Signals) -> None:
         pid = managed.process.pid

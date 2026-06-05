@@ -116,6 +116,19 @@ CREATE TABLE IF NOT EXISTS playlist_videos (
     FOREIGN KEY (playlist_id) REFERENCES playlists(id) ON DELETE CASCADE,
     UNIQUE(playlist_id, video_id)
 );
+
+CREATE TABLE IF NOT EXISTS short_film_sources (
+    id TEXT PRIMARY KEY,
+    url TEXT NOT NULL,
+    name TEXT NOT NULL,
+    render_profile_id TEXT,
+    voice_id TEXT,
+    target_channels TEXT DEFAULT '[]',
+    status TEXT DEFAULT 'pending',
+    full_series_video_path TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME
+);
 """
 
 _connection: sqlite3.Connection | None = None
@@ -127,6 +140,7 @@ def _get_connection() -> sqlite3.Connection:
         _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         _connection = sqlite3.connect(str(_DB_PATH), check_same_thread=False)
         _connection.row_factory = sqlite3.Row
+        _connection.execute("PRAGMA foreign_keys = ON")
         
         # Ensure tables exist
         _connection.executescript(_INIT_SQL)
@@ -824,9 +838,14 @@ class PlaylistsDB:
     ) -> None:
         with get_db() as conn:
             conn.execute(
-                """INSERT OR REPLACE INTO playlist_videos
+                """INSERT INTO playlist_videos
                    (playlist_id, video_id, video_title, video_url, position, config)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(playlist_id, video_id) DO UPDATE SET
+                   video_title = excluded.video_title,
+                   video_url = excluded.video_url,
+                   position = excluded.position,
+                   config = excluded.config""",
                 (playlist_id, video_id, video_title, video_url, position, json_dumps(config or {})),
             )
             conn.commit()

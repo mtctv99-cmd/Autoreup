@@ -23,6 +23,7 @@ from sever.core.keys import (
     playlist_source_queue_key,
     playlist_source_seen_key,
     playlist_sources_all,
+    watcher_source_jobs_key,
     watcher_queue,
 )
 
@@ -180,6 +181,30 @@ class WatcherStateClient:
             pipe.rpush(queue_key, *items)
         await pipe.execute()
         logger.debug("Rewrote source %s queue with %d items", source_id, len(items))
+
+    # ==================== Generic Queue / Set Operations ====================
+
+    async def push_queue_items(self, queue_key: str, items: list[str]) -> None:
+        """Push items vào một queue bất kỳ."""
+        if not items:
+            return
+        await self._redis.rpush(queue_key, *items)
+
+    async def rewrite_queue(self, queue_key: str, items: list[str]) -> None:
+        """Atomically rewrite a queue with new items."""
+        pipe = self._redis.pipeline()
+        pipe.delete(queue_key)
+        if items:
+            pipe.rpush(queue_key, *items)
+        await pipe.execute()
+
+    async def add_to_seen_set(self, set_key: str, member: str) -> bool:
+        """Add member to seen set. Returns True if new."""
+        return bool(await self._redis.sadd(set_key, member))
+
+    async def mark_watcher_job(self, source_id: str, job_id: str) -> None:
+        """Track a job_id for a watcher source."""
+        await self._redis.sadd(watcher_source_jobs_key(source_id), job_id)
 
     # ==================== Source Seen Set Operations ====================
 

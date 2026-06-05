@@ -43,6 +43,7 @@ PIPELINE_STAGES: List[str] = [
     "job_init",
     "metadata",
     "download",
+    "watermark",
     "audio_chunk",
     "stt",
     "translate",

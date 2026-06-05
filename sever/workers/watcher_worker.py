@@ -32,6 +32,7 @@ from sever.core.keys import (
 )
 from sever.core.contracts import build_job_creation_fields
 from sever.services.bilibili_source_service import BilibiliSourceService
+from sever.data.db import get_db
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +163,9 @@ class WatcherWorker(WorkerRuntimeBase):
             payload = command.get("payload") or {}
             if name == "SCAN" and args:
                 await self._scan_source(str(args), force=bool(payload.get("force", False)))
+            elif name == "ADD_SHORT_FILM" and args:
+                await self._scan_short_film_source(str(args), force=True)
+                await self._drip_short_film_source(str(args))
             elif name == "CREATE_JOB":
                 await self._create_job_from_command(payload)
             elif name == "DRIP":
@@ -183,9 +187,11 @@ class WatcherWorker(WorkerRuntimeBase):
             try:
                 # 1. Nhỏ giọt (Drip-feed)
                 await self._drip_feed_all()
+                await self._drip_short_films_all()
 
                 # 2. Quét tìm video mới cho các nguồn đến hạn
                 await self._scan_expired_sources()
+                await self._scan_short_films_all()
 
             except Exception as e:
                 logger.error("Watcher periodic loop error: %s", e)
@@ -194,7 +200,11 @@ class WatcherWorker(WorkerRuntimeBase):
             await asyncio.sleep(60)
 
     async def _scan_expired_sources(self) -> None:
-        """Quét các nguồn đã quá hạn scan_interval."""
+        """Quét các nguồn đã quá hạn scan_interval.
+
+        Skips short film sources — they have their own dedicated scan path
+        (``_scan_short_films_all``) to avoid double-scanning / duplicate jobs.
+        """
         source_ids = await self._redis.smembers(playlist_sources_all())
         for sid_raw in source_ids:
             sid = sid_raw.decode() if isinstance(sid_raw, bytes) else str(sid_raw)
@@ -204,6 +214,11 @@ class WatcherWorker(WorkerRuntimeBase):
             if not data: continue
 
             source = {k.decode(): v.decode() for k, v in data.items()}
+
+            # Skip short film sources — they are handled by _scan_short_films_all
+            if self._is_short_film_source(source):
+                continue
+
             last_scan = source.get("last_scan", "")
             interval = int(source.get("scan_interval", DEFAULT_SCAN_INTERVAL))
 
@@ -541,6 +556,159 @@ class WatcherWorker(WorkerRuntimeBase):
             })
             if pushed > 0:
                 logger.info("Watcher: 🚀 Activated %d video(s) for source %s -> Job pipeline", pushed, source_id)
+
+
+    def _short_film_queue_key(self, source_id: str) -> str:
+        return f"source:shortfilm:{source_id}:queue"
+
+    def _short_film_seen_key(self, source_id: str) -> str:
+        return f"source:shortfilm:{source_id}:seen"
+
+    async def _short_film_source(self, source_id: str) -> dict[str, Any] | None:
+        with get_db() as conn:
+            row = conn.execute("SELECT * FROM short_film_sources WHERE id = ?", (source_id,)).fetchone()
+            if row is None:
+                return None
+            return {
+                "id": row["id"],
+                "url": row["url"],
+                "name": row["name"],
+                "render_profile_id": row["render_profile_id"],
+                "voice_id": row["voice_id"],
+                "target_channels": row["target_channels"] or "[]",
+                "status": row["status"],
+            }
+
+    async def _short_film_sources(self) -> list[dict[str, Any]]:
+        with get_db() as conn:
+            rows = conn.execute("SELECT * FROM short_film_sources ORDER BY created_at").fetchall()
+            return [
+                {
+                    "id": row["id"],
+                    "url": row["url"],
+                    "name": row["name"],
+                    "render_profile_id": row["render_profile_id"],
+                    "voice_id": row["voice_id"],
+                    "target_channels": row["target_channels"] or "[]",
+                    "status": row["status"],
+                }
+                for row in rows
+            ]
+
+    def _update_short_film_status(self, source_id: str, status: str) -> None:
+        with get_db() as conn:
+            conn.execute(
+                "UPDATE short_film_sources SET status = ?, updated_at = ? WHERE id = ?",
+                (status, datetime.now(timezone.utc).isoformat(), source_id),
+            )
+            conn.commit()
+
+    async def _scan_short_films_all(self) -> None:
+        for source in await self._short_film_sources():
+            await self._scan_short_film_source(str(source["id"]))
+
+    async def _scan_short_film_source(self, source_id: str, *, force: bool = False) -> None:
+        source = await self._short_film_source(source_id)
+        if not source:
+            logger.warning("Watcher: Short film source %s not found", source_id)
+            return
+        url = str(source.get("url") or "")
+        if not url:
+            return
+        logger.info("Watcher: 🎬 Scanning short film %s (%s)", source_id, url)
+        videos = await self._source_service.discover_videos(url)
+        if not videos:
+            self._update_short_film_status(source_id, "empty")
+            return
+        queue_key = self._short_film_queue_key(source_id)
+        seen_key = self._short_film_seen_key(source_id)
+        queued_raw = await self._redis.lrange(queue_key, 0, -1)
+        tracked = set()
+        for raw in queued_raw:
+            item = decode_watcher_video_item(raw)
+            tracked.update(watcher_video_item_ids(item))
+        new_count = 0
+        for order_index, video in enumerate(sorted(videos, key=lambda v: v.get("episode", 999999))):
+            item = dict(video)
+            item.setdefault("order_index", order_index)
+            item.setdefault("watcher_status", "queued")
+            identity = str(item.get("identity") or item.get("bvid") or "")
+            if not identity:
+                continue
+            is_new = await self._watcher_state.add_to_seen_set(seen_key, identity)
+            if is_new or identity not in tracked:
+                await self._watcher_state.push_queue_items(queue_key, [encode_watcher_video_item(item)])
+                tracked.add(identity)
+                new_count += 1
+        self._update_short_film_status(source_id, "queued")
+        logger.info("Watcher: Short film %s found %d new videos", source_id, new_count)
+
+    async def _drip_short_films_all(self) -> None:
+        for source in await self._short_film_sources():
+            await self._drip_short_film_source(str(source["id"]))
+
+    async def _drip_short_film_source(self, source_id: str, limit: int | None = 1) -> None:
+        source = await self._short_film_source(source_id)
+        if not source:
+            return
+        queue_key = self._short_film_queue_key(source_id)
+        queued_items = await self._redis.lrange(queue_key, 0, -1)
+        rewritten: list[str] = []
+        pushed = 0
+        target_channels = self._parse_target_channels(source.get("target_channels"))
+        render_profile_id = str(source.get("render_profile_id") or "")
+        voice_id = str(source.get("voice_id") or "")
+        for raw_item in queued_items:
+            video = decode_watcher_video_item(raw_item)
+            status = str(video.get("watcher_status") or video.get("status") or "queued").lower()
+            if status != "queued":
+                rewritten.append(encode_watcher_video_item(video))
+                continue
+            if limit is not None and pushed >= limit:
+                rewritten.append(encode_watcher_video_item(video))
+                continue
+            if not render_profile_id or not target_channels:
+                video["watcher_status"] = "blocked"
+                video["block_reason"] = "missing render_profile_id or target_channels"
+                rewritten.append(encode_watcher_video_item(video))
+                continue
+            bvid = video.get("bvid")
+            url = video.get("url")
+            title = video.get("title")
+            job_id = str(uuid.uuid4())
+            now = datetime.now(tz=timezone.utc).isoformat()
+            fields = build_job_creation_fields(url, title=title, now=now)
+            fields.update({
+                "job_id": job_id,
+                "source_id": source_id,
+                "series_key": source_id,
+                "bvid": bvid,
+                "video_identity": video.get("identity", bvid),
+                "episode_number": str(video.get("episode", 0)),
+                "source_kind": "short_film",
+                "download_type": "video",
+                "content_type": "short_film",
+                "source_type": "short_film",
+                "render_profile_id": render_profile_id,
+                "target_channels": json.dumps(target_channels),
+            })
+            if voice_id:
+                fields["voice_id"] = voice_id
+            await self._blackboard.create_job_record(job_id, fields)
+            await self._blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
+            await self._watcher_state.mark_watcher_job(source_id, job_id)
+            video["job_id"] = job_id
+            video["id"] = job_id
+            video["watcher_status"] = "running"
+            video["status"] = "running"
+            video["started_at"] = now
+            rewritten.append(encode_watcher_video_item(video))
+            pushed += 1
+        if rewritten != [item.decode() if isinstance(item, bytes) else str(item) for item in queued_items]:
+            await self._watcher_state.rewrite_queue(queue_key, rewritten)
+        if pushed:
+            self._update_short_film_status(source_id, "running")
+            logger.info("Watcher: 🚀 Activated %d short film episode(s) for %s", pushed, source_id)
 
     async def _register_and_scan(self, url: str, source_type: str = "playlist") -> None:
         """Đăng ký nguồn mới và quét ngay lập tức."""

@@ -139,7 +139,7 @@ async def build_worker_summary_payload(
     desired_scale = int(control.get("desired_scale", "0"))
     actual_scale = len(instances)
     if runtime_manager is not None:
-        actual_scale = len(runtime_manager.list_managed(worker_name)) or actual_scale
+        actual_scale = runtime_manager.count_alive(worker_name) or actual_scale
     return {
         "name": worker_name,
         "instances": instances,

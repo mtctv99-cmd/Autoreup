@@ -263,6 +263,42 @@ async def create_job(
     body: CreateJobRequest,
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[JobSummary]:
+    if body.download_type == "short_film":
+        from sever.api.routes.short_films import create_short_film_source
+
+        result = await create_short_film_source(
+            redis,
+            url=body.source_url,
+            name=body.title,
+            render_profile_id=body.render_profile_id,
+            target_channels=body.target_channels,
+        )
+        # Return a dummy summary that points to the short film source
+        return ok(JobSummary(
+            job_id=result["id"],
+            status="source_created",
+            created_at=datetime.now(timezone.utc).isoformat(),
+            title=body.title or f"Short Film Source {result['id']}"
+        ))
+
+    if body.download_type == "playlist":
+        from sever.api.services.watcher import WatcherService, PlaylistCreateRequest
+
+        service = WatcherService(redis)
+        result = await service.add_playlist(PlaylistCreateRequest(
+            url=body.source_url,
+            name=body.title,
+            profile_id=body.render_profile_id or "",
+            target_channels=body.target_channels or [],
+            active=True,
+        ))
+        return ok(JobSummary(
+            job_id=result["id"],
+            status="source_created",
+            created_at=datetime.now(timezone.utc).isoformat(),
+            title=body.title or f"Playlist Source {result['id']}"
+        ))
+
     payload = await create_job_payload(
         redis,
         source_url=body.source_url,
@@ -563,6 +599,23 @@ async def create_playlist(
     redis: aioredis.Redis = Depends(_get_redis),
 ):
     """Thêm một playlist mới vào hệ thống theo dõi."""
+    if str(request.source_type or "").strip().lower() == "short_film":
+        from sever.api.routes.short_films import create_short_film_source
+
+        result = await create_short_film_source(
+            redis,
+            url=request.url,
+            name=request.name,
+            render_profile_id=request.profile_id,
+            target_channels=request.target_channels,
+        )
+        await track("short_film.created", {
+            "source_id": result.get("id", ""),
+            "source_url": request.url,
+            "auto_process": request.active,
+        })
+        return ok(result)
+
     service = WatcherService(redis)
     result = await service.add_playlist(request)
 

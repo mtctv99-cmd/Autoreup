@@ -95,7 +95,30 @@ if [[ ! -x "$BACKEND_PYTHON" ]]; then
 fi
 
 "$BACKEND_PYTHON" -m pip install --upgrade pip
-"$BACKEND_PYTHON" -m pip install "${BACKEND_DEPENDENCIES[@]}"
+  "$BACKEND_PYTHON" -m pip install "${BACKEND_DEPENDENCIES[@]}"
+
+echo "Verifying backend Python environment at $BACKEND_PYTHON ..."
+"$BACKEND_PYTHON" -c "
+import sys, importlib
+
+CRITICAL_MODULES = {
+    'fastapi', 'uvicorn', 'redis', 'pydantic', 'requests', 'httpx',
+    'PIL', 'torch', 'funasr', 'pydub', 'DrissionPage', 'edge_tts',
+    'gtts', 'cryptography', 'psutil', 'websocket',
+}
+
+missing = []
+for mod in sorted(CRITICAL_MODULES):
+    try:
+        importlib.import_module(mod)
+    except ImportError:
+        missing.append(mod)
+if missing:
+    print(f'WARNING: {len(missing)} critical module(s) not found: {', '.join(missing)}', file=sys.stderr)
+    print('The affected workers (STT, TTS, etc.) may fail at runtime.', file=sys.stderr)
+else:
+    print('All critical modules verified.')
+" 2>&1 || echo "  (non-fatal: import check failed)"
 
 # Ensure FFmpeg shared libraries are resolvable for torchcodec.
 # The av package bundles FFmpeg libs with hashed SONAMEs; create symlinks
@@ -262,7 +285,7 @@ trap cleanup EXIT INT TERM
 _wait_for_backend() {
   local url="http://127.0.0.1:$BACKEND_PORT/api/v2/playlists"
   local i
-  for i in {1..120}; do
+  for i in {1..240}; do
     if ! kill -0 "$backend_pid" 2>/dev/null; then
       echo "Backend exited before becoming ready." >&2
       exit 1

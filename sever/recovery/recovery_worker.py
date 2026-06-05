@@ -1320,15 +1320,16 @@ class RecoveryWorker(WorkerRuntimeBase):
                 if candidate.error_code == "BilibiliProfileExpiredError":
                     await self._handle_profile_swap(candidate)
 
-                target_candidate = self._target_candidate(candidate, action.target_stage)
+                target_stage = self._compatible_target_stage(candidate, action.target_stage)
+                target_candidate = self._target_candidate(candidate, target_stage)
                 if action.action_type == "rollback":
-                    await self._cleanup_after_rollback(target_candidate, action.target_stage)
+                    await self._cleanup_after_rollback(target_candidate, target_stage)
                 await self._clear_candidate_error_fields(target_candidate)
 
                 readiness = await check_stage_readiness(
                     self._blackboard,
                     target_candidate.job_id,
-                    action.target_stage,
+                    target_stage,
                     chunk_index=target_candidate.chunk_index,
                     segment_index=target_candidate.segment_index,
                 )
@@ -1336,34 +1337,34 @@ class RecoveryWorker(WorkerRuntimeBase):
                     logger.info(
                         "execute_recovery: target stage not ready item_id=%s target_stage=%s reason=%s",
                         target_candidate.item_id,
-                        action.target_stage,
+                        target_stage,
                         readiness.reason,
                     )
-                    await self._mark_candidate_deferred(target_candidate, action.target_stage, readiness.reason)
+                    await self._mark_candidate_deferred(target_candidate, target_stage, readiness.reason)
                     await write_audit_trail(self._redis, action)
                     return
 
                 await self._clear_candidate_deferred_fields(target_candidate)
                 if (
                     action.action_type != "rollback"
-                    and candidate.stage == action.target_stage
+                    and candidate.stage == target_stage
                     and candidate.chunk_index == target_candidate.chunk_index
                     and candidate.segment_index == target_candidate.segment_index
-                    and await self._skip_stale_done_candidate(target_candidate, action.target_stage)
+                    and await self._skip_stale_done_candidate(target_candidate, target_stage)
                 ):
                     await write_audit_trail(self._redis, action)
                     return
                 if action.action_type == "rollback":
-                    await self._reset_target_stage_for_requeue(target_candidate, action.target_stage)
-                elif target_candidate.chunk_index is None and action.target_stage in {"download", "audio_chunk"}:
-                    await self._reset_job_resume_target_for_requeue(target_candidate, action.target_stage)
+                    await self._reset_target_stage_for_requeue(target_candidate, target_stage)
+                elif target_candidate.chunk_index is None and target_stage in {"download", "audio_chunk"}:
+                    await self._reset_job_resume_target_for_requeue(target_candidate, target_stage)
                 await self._mark_candidate_retry_scheduled(target_candidate)
-                payload = self._build_queue_payload(target_candidate, action.target_stage)
-                await self._blackboard.enqueue_stage_item(action.target_stage, payload)
+                payload = self._build_queue_payload(target_candidate, target_stage)
+                await self._blackboard.enqueue_stage_item(target_stage, payload)
                 logger.info(
                     "execute_recovery: requeued item_id=%s to stage=%s action=%s",
                     candidate.item_id,
-                    action.target_stage,
+                    target_stage,
                     action.action_type,
                 )
 
@@ -1395,6 +1396,26 @@ class RecoveryWorker(WorkerRuntimeBase):
                     candidate.item_id,
                     exc_info=True,
                 )
+
+    def _compatible_target_stage(self, candidate: RecoveryCandidate, stage: str) -> str:
+        schema = QUEUE_ITEM_SCHEMAS.get(stage)
+        if schema is None or schema.scope != QueueItemScope.SEGMENT:
+            return stage
+        if candidate.chunk_index is not None and candidate.segment_index is not None:
+            return stage
+        if candidate.chunk_index is not None:
+            logger.warning(
+                "execute_recovery: downgrading segment target %s to translate for chunk-scoped item_id=%s",
+                stage,
+                candidate.item_id,
+            )
+            return "translate"
+        logger.warning(
+            "execute_recovery: downgrading segment target %s to audio_chunk for job-scoped item_id=%s",
+            stage,
+            candidate.item_id,
+        )
+        return "audio_chunk"
 
     def _target_candidate(self, candidate: RecoveryCandidate, stage: str) -> RecoveryCandidate:
         schema = QUEUE_ITEM_SCHEMAS.get(stage)
@@ -1526,6 +1547,12 @@ class RecoveryWorker(WorkerRuntimeBase):
         return True
 
     async def _mark_candidate_retry_scheduled(self, candidate: RecoveryCandidate) -> None:
+        """Atomically set stage to RETRY_SCHEDULED using CAS.
+
+        Uses compare-and-swap to prevent TOCTOU race conditions where a
+        worker could set DONE between our read and write, causing us to
+        revert a completed stage back to RETRY_SCHEDULED.
+        """
         current = await self._blackboard.get_stage_state(
             candidate.job_id,
             candidate.stage,
@@ -1551,7 +1578,10 @@ class RecoveryWorker(WorkerRuntimeBase):
             raise RuntimeError(message)
         if current in {StageState.PENDING, StageState.RETRY_SCHEDULED}:
             return
-        await self._blackboard.set_stage_state(
+        # Atomic CAS: only transition if state still matches our read.
+        # If a worker set DONE between our read and this write, CAS returns
+        # False and we skip — preventing revert of a completed stage.
+        applied = await self._blackboard.set_job_stage_state_cas(
             candidate.job_id,
             candidate.stage,
             current,
@@ -1559,6 +1589,13 @@ class RecoveryWorker(WorkerRuntimeBase):
             chunk_index=candidate.chunk_index,
             segment_index=candidate.segment_index,
         )
+        if not applied:
+            logger.info(
+                "_mark_candidate_retry_scheduled: CAS failed for item_id=%s stage=%s "
+                "— state diverged (likely DONE), skipping",
+                candidate.item_id,
+                candidate.stage,
+            )
 
     async def _reset_target_stage_for_requeue(self, candidate: RecoveryCandidate, stage: str) -> None:
         updates = {f"{stage}_state": StageState.PENDING.value}
@@ -1716,6 +1753,9 @@ class RecoveryWorker(WorkerRuntimeBase):
             )
             for stage in ("watermark", "audio_chunk", "final_concat", "publish"):
                 await self._blackboard.reset_stage_state_for_recovery(job_id, stage)
+            # Also reset chunk/segment states so downstream workers don't
+            # skip with stale DONE states from the previous run.
+            await self._rollback_chunk_segment_states(job_id)
             return
 
         if target_stage == "watermark":
@@ -1726,6 +1766,7 @@ class RecoveryWorker(WorkerRuntimeBase):
             for stage in ("watermark", "audio_chunk", "final_concat", "publish"):
                 await self._blackboard.reset_stage_state_for_recovery(job_id, stage)
             await self._blackboard.clear_job_fields(job_id, ("watermark_blur_regions",))
+            await self._rollback_chunk_segment_states(job_id)
             return
 
         if target_stage == "download":
@@ -1781,6 +1822,53 @@ class RecoveryWorker(WorkerRuntimeBase):
             )
             return
 
+
+    async def _rollback_chunk_segment_states(self, job_id: str) -> None:
+        """Reset chunk-level stt/translate states and segment-level tts states.
+
+        Called during job-level rollback (e.g. rollback to ``audio_chunk`` or
+        ``watermark``) so that downstream workers don't skip processing with
+        stale ``DONE`` states from the previous run.
+        """
+        cursor = 0
+        chunk_pattern = f"job:{job_id}:chunk:*"
+        while True:
+            cursor, keys = await self._redis.scan(cursor=cursor, match=chunk_pattern, count=100)
+            for raw_key in keys:
+                key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+                match = _CHUNK_KEY_RE.match(key)
+                if match is None:
+                    continue
+                ci = int(match.group("chunk_index"))
+                # Reset chunk-scoped stages
+                await self._blackboard.set_chunk_fields(
+                    job_id, ci,
+                    {
+                        "stt_state": StageState.PENDING.value,
+                        "translate_state": StageState.PENDING.value,
+                    },
+                )
+                # Reset segment-scoped tts_state for each segment in this chunk
+                seg_cursor = 0
+                seg_pattern = f"job:{job_id}:chunk:{ci}:segment:*"
+                while True:
+                    seg_cursor, seg_keys = await self._redis.scan(
+                        cursor=seg_cursor, match=seg_pattern, count=100
+                    )
+                    for raw_seg_key in seg_keys:
+                        seg_key = raw_seg_key.decode() if isinstance(raw_seg_key, bytes) else raw_seg_key
+                        seg_match = _SEGMENT_KEY_RE.match(seg_key)
+                        if seg_match is None:
+                            continue
+                        si = int(seg_match.group("segment_index"))
+                        await self._blackboard.set_segment_fields(
+                            job_id, ci, si,
+                            {"tts_state": StageState.PENDING.value},
+                        )
+                    if seg_cursor == 0:
+                        break
+            if cursor == 0:
+                break
 
     async def _cleanup_chunk_rollback(self, candidate: RecoveryCandidate, target_stage: str) -> None:
         assert candidate.chunk_index is not None

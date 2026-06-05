@@ -19,7 +19,7 @@ from sever.core.blackboard import BlackboardClient
 from sever.config.runtime_settings import ConfigClass
 from sever.config.static import get_redis_url, get_required_bool_env
 from sever.config.activation import get_active_config
-from sever.api.routes import jobs, metrics, api, workers, crud
+from sever.api.routes import jobs, metrics, api, workers, crud, short_films
 from sever.services.admin_config import AdminConfigService, backfill_sqlite_from_active_settings
 from sever.startup.resume import startup_resume
 from sever.startup.sanitize import startup_sanitize
@@ -135,6 +135,7 @@ app.include_router(workers.router)
 app.include_router(metrics.router)
 app.include_router(api.router)
 app.include_router(crud.router)
+app.include_router(short_films.router)
 
 
 # ---------------------------------------------------------------------------

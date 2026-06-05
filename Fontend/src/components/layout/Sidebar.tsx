@@ -19,6 +19,7 @@ const navGroups = [
     items: [
       { name: 'Jobs', href: '/', icon: LayoutDashboard },
       { name: 'Playlists', href: '/playlists', icon: ListVideo },
+      { name: 'Short Films', href: '/short-films', icon: ListVideo },
       { name: 'Upload Queue', href: '/queue', icon: UploadCloud },
     ],
   },

@@ -13,6 +13,7 @@ const UploadQueuePage = lazy(() => import('./pages/UploadQueuePage').then((m) =>
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const SettingsHistoryPage = lazy(() => import('./pages/SettingsHistoryPage').then((m) => ({ default: m.SettingsHistoryPage })));
 const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })));
+const ShortFilmsPage = lazy(() => import('./pages/ShortFilmsPage').then((m) => ({ default: m.ShortFilmsPage })));
 const LogsPage = lazy(() => import('./pages/LogsPage').then((m) => ({ default: m.LogsPage })));
 const JobDetailPage = lazy(() => import('./pages/JobDetailPage').then((m) => ({ default: m.JobDetailPage })));
 
@@ -42,6 +43,7 @@ function AppRoutes() {
         <Route path="/" element={<AppLayout />}>
           <Route index element={<DashboardPage />} />
           <Route path="playlists" element={<PlaylistsPage />} />
+          <Route path="short-films" element={<ShortFilmsPage />} />
           <Route path="logs" element={<LogsPage />} />
           <Route path="queue" element={<UploadQueuePage />} />
           <Route path="settings" element={<SettingsPage />} />
