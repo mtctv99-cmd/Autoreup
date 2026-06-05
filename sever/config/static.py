@@ -323,3 +323,9 @@ def ensure_tools_on_path() -> None:
     _current = os.environ.get("PATH", "")
     if _tools_dir not in _current:
         os.environ["PATH"] = f"{_tools_dir}:{_current}"
+
+
+def get_sever_api_key() -> str | None:
+    """Read the optional API key for request authentication."""
+    raw = os.getenv("SEVER_API_KEY")
+    return raw.strip() if raw else None

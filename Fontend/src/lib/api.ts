@@ -51,9 +51,21 @@ type ApiEnvelope<T> = {
   detail?: string | { message?: string };
 };
 
-type RequestOptions = Omit<RequestInit, 'body'> & {
+type RequestOptions = Omit<RequestInit, 'body' | 'signal'> & {
   body?: BodyInit | object | null;
+  signal?: AbortSignal | null;
 };
+
+/** Combine multiple AbortSignals — aborts when any fires. */
+function anySignal(...signals: AbortSignal[]): AbortSignal {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signals.find((s) => s.aborted)?.reason);
+  for (const s of signals) {
+    if (s.aborted) { onAbort(); break; }
+    s.addEventListener('abort', onAbort, { once: true });
+  }
+  return controller.signal;
+}
 
 function buildUrl(path: string): string {
   if (/^https?:\/\//.test(path)) {
@@ -78,11 +90,21 @@ export async function apiRequest<T>(path: string, init: RequestOptions = {}): Pr
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(buildUrl(path), {
-    ...init,
-    headers,
-    body,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000);
+  const mergedSignal = init.signal ? anySignal(init.signal, controller.signal) : controller.signal;
+
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path), {
+      ...init,
+      headers,
+      body,
+      signal: mergedSignal,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (response.status === 204) {
     return null as T;

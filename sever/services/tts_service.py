@@ -506,11 +506,16 @@ class F5TTSEngine:
         if self._redis is None:
             return None
         token = uuid.uuid4().hex
-        while True:
+        deadline = time.monotonic() + 30.0
+        delay = 0.1
+        while time.monotonic() < deadline:
             acquired = await self._redis.set(self.LOCK_KEY, token, nx=True, ex=self.LOCK_TTL_SECONDS)
             if acquired:
                 return token
-            await asyncio.sleep(1)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 2.0)
+        logger.warning("f5_tts: failed to acquire GPU lock within 30s timeout")
+        return None
 
     async def _release_redis_lock(self, token: str) -> None:
         if self._redis is None:
@@ -674,11 +679,16 @@ class OmniVoiceTTSEngine:
         if self._redis is None:
             return None
         token = uuid.uuid4().hex
-        while True:
+        deadline = time.monotonic() + 30.0
+        delay = 0.1
+        while time.monotonic() < deadline:
             acquired = await self._redis.set(self.LOCK_KEY, token, nx=True, ex=self.LOCK_TTL_SECONDS)
             if acquired:
                 return token
-            await asyncio.sleep(1)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 2.0)
+        logger.warning("omnivoice: failed to acquire GPU lock within 30s timeout")
+        return None
 
     async def _release_redis_lock(self, token: str) -> None:
         if self._redis is None:

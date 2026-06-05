@@ -699,32 +699,13 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         segment_index: int | None = None,
         gap_index: int | None = None,
     ) -> int:
-        """Read current retry_count, increment by 1, write back, return new value."""
-        if gap_index is not None and chunk_index is not None:
-            fields = await self._blackboard.get_gap_fields(job_id, chunk_index, gap_index)
-            current = int(fields.get("retry_count", "0"))
-            await self._blackboard.set_gap_fields(
-                job_id, chunk_index, gap_index, {"retry_count": str(current + 1)},
-            )
-        elif segment_index is not None and chunk_index is not None:
-            fields = await self._blackboard.get_segment_fields(job_id, chunk_index, segment_index)
-            current = int(fields.get("retry_count", "0"))
-            await self._blackboard.set_segment_fields(
-                job_id, chunk_index, segment_index, {"retry_count": str(current + 1)},
-            )
-        elif chunk_index is not None:
-            fields = await self._blackboard.get_chunk_fields(job_id, chunk_index)
-            current = int(fields.get("retry_count", "0"))
-            await self._blackboard.set_chunk_fields(
-                job_id, chunk_index, {"retry_count": str(current + 1)},
-            )
-        else:
-            fields = await self._blackboard.get_job_fields(job_id)
-            current = int(fields.get("retry_count", "0"))
-            await self._blackboard.set_job_fields(
-                job_id, {"retry_count": str(current + 1)},
-            )
-        return current + 1
+        """Atomically increment retry_count via blackboard HINCRBY."""
+        return await self._blackboard.increment_retry_count(
+            job_id,
+            chunk_index=chunk_index,
+            segment_index=segment_index,
+            gap_index=gap_index,
+        )
 
     async def _write_error_fields(self, item: dict, error: Exception) -> None:
         job_id = item["job_id"]

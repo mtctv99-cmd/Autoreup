@@ -36,6 +36,7 @@ _STATIC_CONFIG_DIRECT_ENV_NAMES = {
     "REDIS_HOST",
     "REDIS_PASSWORD",
     "REDIS_URL",
+    "SEVER_API_KEY",
     "SEVER_F5_TTS_DEVICE",
     "SEVER_WORKER_INSTALL_SIGNAL_HANDLERS",
     "STT_DEVICE",
@@ -386,6 +387,7 @@ def test_services_package_imports_runtime_settings_directly() -> None:
 
 def test_dynamic_config_compatibility_surface_is_narrowed() -> None:
     assert _function_names(REPO_ROOT / "config" / "dynamic.py") == {
+        "_get_dynamic_redis",
         "get_shared_tier_configs",
         "get_render_config",
         "get_target_channels_for_job",
@@ -566,7 +568,7 @@ def test_settings_compatibility_cleanup_preserves_runtime_settings_import_path_f
 
 
 def test_settings_compatibility_cleanup_keeps_dynamic_scope_small() -> None:
-    assert len(_function_names(REPO_ROOT / "config" / "dynamic.py")) == 5
+    assert len(_function_names(REPO_ROOT / "config" / "dynamic.py")) == 6
 
 
 
@@ -660,6 +662,7 @@ def test_settings_compatibility_cleanup_preserves_runtime_helpers_visible_throug
 
 def test_settings_compatibility_cleanup_bounds_dynamic_live_surface_to_five_helpers() -> None:
     assert _function_names(CONFIG_DIR / "dynamic.py") == {
+        "_get_dynamic_redis",
         "get_shared_tier_configs",
         "get_render_config",
         "get_target_channels_for_job",

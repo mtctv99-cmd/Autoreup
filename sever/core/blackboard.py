@@ -34,7 +34,7 @@ from sever.core.contracts import (
 )
 from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord
-from sever.core.keys import audit_key, chunk_key, gap_key, inflight_key, job_key, no_transcript_key, queue_key, segment_key
+from sever.core.keys import active_jobs_key, all_jobs_key, audit_key, chunk_key, gap_key, inflight_key, job_key, no_transcript_key, queue_key, segment_key
 from sever.core.transitions import validate_job_transition, validate_stage_transition
 
 logger = logging.getLogger(__name__)
@@ -77,6 +77,17 @@ end
 return 1
 """
 
+# Remove-then-push for deduplicated enqueue.
+#   KEYS[1]   = redis list key (the stage queue)
+#   ARGV[1]   = serialised JSON payload to enqueue
+# Returns the new queue length.
+_LUA_ENQUEUE_DEDUP = """
+local key = KEYS[1]
+local val = ARGV[1]
+redis.call('LREM', key, 0, val)
+return redis.call('RPUSH', key, val)
+"""
+
 
 class BlackboardClient:
     """Async client for reading and writing workflow state on the Redis Blackboard.
@@ -95,6 +106,7 @@ class BlackboardClient:
         # automatically on subsequent calls. ``_FakeRedis`` exposes the same
         # method for tests so production and unit-test paths stay identical.
         self._cas_hash_field = redis.register_script(_LUA_CAS_HASH_FIELD)
+        self._enqueue_dedup = redis.register_script(_LUA_ENQUEUE_DEDUP)
 
     # ------------------------------------------------------------------
     # Read helpers
@@ -121,15 +133,15 @@ class BlackboardClient:
             return None
 
     async def job_is_authoritative(self, job_id: str) -> bool:
-        return await self._redis.sismember("jobs:all", job_id)
+        return await self._redis.sismember(all_jobs_key(), job_id)
 
     async def job_is_active(self, job_id: str) -> bool:
         """Return ``True`` when *job_id* is in ``jobs:active`` (still in pipeline lifecycle)."""
-        return await self._redis.sismember("jobs:active", job_id)
+        return await self._redis.sismember(active_jobs_key(), job_id)
 
     async def get_active_job_ids(self) -> set[str]:
         """Return all job IDs from the ``jobs:active`` set (pipeline-active jobs only)."""
-        raw = await self._redis.smembers("jobs:active")
+        raw = await self._redis.smembers(active_jobs_key())
         return {
             member.decode() if isinstance(member, bytes) else str(member)
             for member in raw
@@ -137,11 +149,11 @@ class BlackboardClient:
 
     async def add_job_to_active(self, job_id: str) -> int:
         """Add *job_id* to ``jobs:active``. Returns 1 if newly added, 0 if already present."""
-        return await self._redis.sadd("jobs:active", job_id)
+        return await self._redis.sadd(active_jobs_key(), job_id)
 
     async def remove_job_from_active(self, job_id: str) -> int:
         """Remove *job_id* from ``jobs:active``. Returns 1 if removed, 0 if absent."""
-        return await self._redis.srem("jobs:active", job_id)
+        return await self._redis.srem(active_jobs_key(), job_id)
 
     async def get_job_fields(self, job_id: str) -> dict[str, str]:
         raw: dict = await self._redis.hgetall(job_key(job_id))
@@ -183,16 +195,11 @@ class BlackboardClient:
                 raise ValueError(
                     f"chunk_index and segment_index are required for segment-scoped stage {stage}"
                 )
-            if stage == "no_transcript_render":
-                key = no_transcript_key(job_id, chunk_index, segment_index)
-            else:
-                key = segment_key(job_id, chunk_index, segment_index)
+            key = segment_key(job_id, chunk_index, segment_index)
         else:
             raise ValueError(f"Unknown stage: {stage}")
 
         raw: Optional[bytes] = await self._redis.hget(key, field)
-        if raw is None and stage == "no_transcript_render":
-            raw = await self._redis.hget(gap_key(job_id, chunk_index, segment_index), "gap_render_state")
         if raw is None:
             return None
         value = raw.decode() if isinstance(raw, bytes) else raw
@@ -343,7 +350,7 @@ class BlackboardClient:
             return
 
         if next_status in TERMINAL_JOB_STATUSES:
-            await self._redis.srem("jobs:active", job_id)
+            await self._redis.srem(active_jobs_key(), job_id)
 
         logger.debug(
             "job %s status %s → %s", job_id, current.value, next_status.value
@@ -358,38 +365,28 @@ class BlackboardClient:
         *,
         chunk_index: int | None = None,
         segment_index: int | None = None,
-    ) -> None:
-        """Transition *stage* for *job_id* from *current* to *next_state* at the owning scope."""
+    ) -> bool:
+        """Transition *stage* for *job_id* from *current* to *next_state* at the owning scope.
+
+        Uses an atomic Lua CAS to prevent race conditions where two workers
+        both observe the same current state and both overwrite each other's write.
+
+        When *current* is ``PENDING``, the field may not exist yet.  The CAS
+        accepts an absent field as equivalent to PENDING by passing an empty
+        expected value.
+
+        Returns:
+            ``True`` if the transition was applied, ``False`` if the current
+            state in Redis did not match *current*.
+        """
         validate_stage_transition(current, next_state)
-
-        field = _stage_field(stage)
-
-        if field in JOB_STAGE_FIELDS:
-            await self.set_job_stage_state(job_id, stage, current, next_state)
-            return
-        if field in CHUNK_STAGE_FIELDS:
-            if chunk_index is None:
-                raise ValueError(f"chunk_index is required for chunk-scoped stage {stage}")
-            await self.set_chunk_stage_state(job_id, chunk_index, stage, current, next_state)
-            return
-        if field in SEGMENT_STAGE_FIELDS:
-            if chunk_index is None or segment_index is None:
-                raise ValueError(
-                    f"chunk_index and segment_index are required for segment-scoped stage {stage}"
-                )
-            if stage == "no_transcript_render":
-                await self.set_no_transcript_fields(
-                    job_id,
-                    chunk_index,
-                    segment_index,
-                    {f"{stage}_state": next_state.value},
-                )
-            else:
-                await self.set_segment_stage_state(
-                    job_id, chunk_index, segment_index, stage, current, next_state
-                )
-            return
-        raise ValueError(f"Unknown stage: {stage}")
+        key, field = self._stage_state_key_field(
+            job_id, stage, chunk_index=chunk_index, segment_index=segment_index
+        )
+        expected = current.value if current != StageState.PENDING else ""
+        return await self._cas_hash_field_value(
+            key, field, expected, next_state.value
+        )
 
     async def set_job_fields(self, job_id: str, fields: dict[str, str]) -> None:
         if not fields:
@@ -413,9 +410,9 @@ class BlackboardClient:
         await self._redis.hset(job_key(job_id), mapping=fields)
         if status is not None:
             if status in TERMINAL_JOB_STATUSES:
-                await self._redis.srem("jobs:active", job_id)
+                await self._redis.srem(active_jobs_key(), job_id)
             else:
-                await self._redis.sadd("jobs:active", job_id)
+                await self._redis.sadd(active_jobs_key(), job_id)
 
     async def heal_corrupt_job_status(self, job_id: str, fields: dict[str, str]) -> JobStatus:
         """Repair an unparseable job ``status`` by inferring it from artifacts.
@@ -561,10 +558,7 @@ class BlackboardClient:
                 raise ValueError(
                     f"chunk_index and segment_index are required for segment-scoped stage {stage}"
                 )
-            if stage == "no_transcript_render":
-                await self.set_no_transcript_fields(job_id, chunk_index, segment_index, {field: next_state.value})
-            else:
-                await self.set_segment_fields(job_id, chunk_index, segment_index, {field: next_state.value})
+            await self.set_segment_fields(job_id, chunk_index, segment_index, {field: next_state.value})
             return
         raise ValueError(f"Unknown stage: {stage}")
 
@@ -590,8 +584,8 @@ class BlackboardClient:
         if not fields:
             raise ValueError("Job record fields must not be empty")
         await self.set_job_fields(job_id, fields)
-        await self._redis.sadd("jobs:all", job_id)
-        await self._redis.sadd("jobs:active", job_id)
+        await self._redis.sadd(all_jobs_key(), job_id)
+        await self._redis.sadd(active_jobs_key(), job_id)
         # Populate series episode index for publish readiness checks
         series_key = (fields.get("series_key") or "").strip()
         ep_raw = fields.get("episode_number")
@@ -604,6 +598,24 @@ class BlackboardClient:
             await self._redis.zadd(series_episodes_key(series_key), {job_id: ep})
         logger.debug("job record created: job=%s fields=%s", job_id, list(fields.keys()))
 
+    async def increment_retry_count(
+        self,
+        job_id: str,
+        chunk_index: int | None = None,
+        segment_index: int | None = None,
+        gap_index: int | None = None,
+    ) -> int:
+        """Atomically increment ``retry_count`` on the owning hash and return new value."""
+        if gap_index is not None and chunk_index is not None:
+            key = gap_key(job_id, chunk_index, gap_index)
+        elif segment_index is not None and chunk_index is not None:
+            key = segment_key(job_id, chunk_index, segment_index)
+        elif chunk_index is not None:
+            key = chunk_key(job_id, chunk_index)
+        else:
+            key = job_key(job_id)
+        return await self._redis.hincrby(key, "retry_count", 1)
+
     async def enqueue_stage_item(self, stage: str, payload: dict[str, Any]) -> int:
         """Validate and enqueue *payload* on the owning stage queue."""
         if stage not in QUEUE_ITEM_SCHEMAS:
@@ -611,10 +623,7 @@ class BlackboardClient:
         validate_queue_item(stage, payload)
         serialized = json.dumps(payload, sort_keys=True)
         key = queue_key(stage)
-        async with self._redis.pipeline(transaction=True) as pipe:
-            pipe.lrem(key, 0, serialized)
-            pipe.rpush(key, serialized)
-            _removed, queue_length = await pipe.execute()
+        queue_length = await self._enqueue_dedup(keys=[key], args=[serialized])
         logger.debug(
             "queue enqueued: stage=%s item_id=%s",
             stage,
@@ -697,7 +706,8 @@ class BlackboardClient:
     async def delete_job_cascade(self, job_id: str) -> int:
         """Delete job and all related keys (chunks, segments, audit).
 
-        Also removes *job_id* from ``jobs:all`` and ``jobs:active`` sets.
+        Also removes *job_id* from ``jobs:all`` and ``jobs:active`` sets and
+        ZREMs the episode index for the job's series.
 
         Args:
             job_id: Unique job identifier.
@@ -709,6 +719,16 @@ class BlackboardClient:
             job_key(job_id),
             audit_key(job_id),
         ]
+
+        # Remove from series episode index if the job belongs to a series
+        try:
+            series_key_val = (await self._redis.hget(job_key(job_id), "series_key") or b"").decode()
+            if series_key_val.strip():
+                from sever.core.keys import series_episodes_key
+
+                await self._redis.zrem(series_episodes_key(series_key_val.strip()), job_id)
+        except Exception:
+            logger.warning("delete_job_cascade: failed to ZREM series episode for %s", job_id, exc_info=True)
 
         # Scan for all related keys (chunks, segments)
         cursor = 0
@@ -723,8 +743,8 @@ class BlackboardClient:
                 break
 
         # Remove from authority sets
-        await self._redis.srem("jobs:all", job_id)
-        await self._redis.srem("jobs:active", job_id)
+        await self._redis.srem(all_jobs_key(), job_id)
+        await self._redis.srem(active_jobs_key(), job_id)
 
         if keys_to_delete:
             deleted = await self._redis.delete(*keys_to_delete)
@@ -738,7 +758,7 @@ class BlackboardClient:
 
     async def get_all_job_ids(self) -> set[str]:
         """Return all known job IDs from the ``jobs:all`` set."""
-        raw = await self._redis.smembers("jobs:all")
+        raw = await self._redis.smembers(all_jobs_key())
         return {
             member.decode() if isinstance(member, bytes) else str(member)
             for member in raw
@@ -963,7 +983,7 @@ class BlackboardClient:
             job_key(job_id), "status", expected.value, next_status.value
         )
         if applied and next_status in TERMINAL_JOB_STATUSES:
-            await self._redis.srem("jobs:active", job_id)
+            await self._redis.srem(active_jobs_key(), job_id)
         return applied
 
     async def _cas_hash_field_value(
@@ -1008,8 +1028,6 @@ class BlackboardClient:
                 raise ValueError(
                     f"chunk_index and segment_index required for segment-scoped stage {stage}"
                 )
-            if stage == "no_transcript_render":
-                return no_transcript_key(job_id, chunk_index, segment_index), field
             return segment_key(job_id, chunk_index, segment_index), field
         raise ValueError(f"Unknown stage: {stage}")
 
@@ -1026,8 +1044,6 @@ class BlackboardClient:
             job_id, stage, chunk_index=chunk_index, segment_index=segment_index
         )
         raw: bytes | None = await self._redis.hget(key, field)
-        if raw is None and stage == "no_transcript_render":
-            raw = await self._redis.hget(gap_key(job_id, chunk_index, segment_index), "gap_render_state")
         return raw.decode() if isinstance(raw, bytes) else (str(raw) if raw is not None else None)
 
     # ------------------------------------------------------------------

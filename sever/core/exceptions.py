@@ -19,3 +19,38 @@ class FFmpegError(SeverError):
 class FFmpegTimeoutError(FFmpegError):
     """Raised when an FFmpeg command times out."""
     pass
+
+
+class JobNotFoundError(SeverError):
+    """Raised when a job is not found."""
+    def __init__(self, job_id: str):
+        self.job_id = job_id
+        super().__init__(f"Job not found: {job_id}")
+
+
+class StageNotFoundError(SeverError):
+    """Raised when a stage is not found."""
+    def __init__(self, job_id: str, stage: str):
+        self.job_id = job_id
+        self.stage = stage
+        super().__init__(f"Stage {stage} not found for job {job_id}")
+
+
+class InvalidTransitionError(SeverError):
+    """Raised when a state transition is not allowed."""
+    pass
+
+
+class ConfigError(SeverError):
+    """Raised when configuration is invalid."""
+    pass
+
+
+class QueueError(SeverError):
+    """Raised on queue operation failures."""
+    pass
+
+
+class ResourceExhaustedError(SeverError):
+    """Raised when a resource (GPU, lock, connection) is exhausted."""
+    pass

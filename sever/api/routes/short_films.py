@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from sever.api.schemas import ApiResponse, ok
+from sever.core.keys import watcher_source_jobs_key
 from sever.core.watcher_state import WatcherStateClient
 from sever.data.db import get_db
 
@@ -126,22 +127,50 @@ async def delete_short_film(source_id: str) -> ApiResponse[Dict[str, Any]]:
 
 async def _short_film_jobs(redis: aioredis.Redis, source_id: str) -> list[dict[str, Any]]:
     jobs: list[dict[str, Any]] = []
+    jobs_key = watcher_source_jobs_key(source_id)
+    job_ids_raw = await redis.smembers(jobs_key)
+
+    # Lazy backfill if index missing
+    if not job_ids_raw:
+        await _backfill_source_job_index(redis, source_id, jobs_key)
+        job_ids_raw = await redis.smembers(jobs_key)
+
+    for raw_job_id in job_ids_raw:
+        job_id = raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)
+        raw = await redis.hgetall(f"job:{job_id}")
+        if not raw:
+            # Stale index entry — clean up
+            await redis.srem(jobs_key, job_id)
+            continue
+        data = _decode_hash(raw)
+        candidate_source = data.get("source_id") or data.get("series_key") or ""
+        if candidate_source != source_id:
+            continue
+        jobs.append(_job_summary(data))
+    return sorted(jobs, key=lambda item: item.get("episode_number") or 0)
+
+
+async def _backfill_source_job_index(redis: aioredis.Redis, source_id: str, jobs_key: str) -> None:
+    """One-time backfill: scan job:* for this source and seed the secondary index.
+    Stores bare job IDs (without 'job:' prefix) to match convention used by watcher_worker."""
     cursor = 0
     while True:
-        cursor, keys = await redis.scan(cursor, match="job:*", count=200)
+        cursor, keys = await redis.scan(cursor, match="job:*", count=100)
         for raw_key in keys:
-            key = raw_key.decode() if isinstance(raw_key, bytes) else str(raw_key)
-            if ":chunk:" in key or ":segment:" in key:
+            raw = raw_key.decode() if isinstance(raw_key, bytes) else str(raw_key)
+            if ":" in raw[4:] or await redis.type(raw) != b"hash":
                 continue
-            raw = await redis.hgetall(key)
-            data = _decode_hash(raw)
-            candidate_source = data.get("source_id") or data.get("series_key") or ""
-            if candidate_source != source_id:
-                continue
-            jobs.append(_job_summary(data))
+            data = await redis.hgetall(raw)
+            job = {
+                (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
+                for k, v in data.items()
+            }
+            job_source = job.get("source_id") or job.get("series_key") or ""
+            if job_source == source_id:
+                bare_job_id = raw[4:]  # Strip "job:" prefix
+                await redis.sadd(jobs_key, bare_job_id)
         if cursor == 0:
             break
-    return sorted(jobs, key=lambda item: item.get("episode_number") or 0)
 
 
 def _decode_hash(raw: dict[Any, Any]) -> dict[str, str]:

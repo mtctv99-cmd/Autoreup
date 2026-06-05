@@ -139,13 +139,13 @@ class VideoClipService:
         vf = video_filter or f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2"
         
         cmd = [self.ffmpeg_path, "-y", "-fflags", "+genpts"]
-        
+
         if self.use_gpu and "nvenc" in self.encoder:
             cmd.extend(["-hwaccel", "cuda"])
-            
+
         cmd.extend([
-            "-ss", str(start),
             "-i", video_path,
+            "-ss", str(start),
             "-t", str(duration),
         ])
         if video_filter_complex:

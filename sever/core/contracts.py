@@ -44,6 +44,12 @@ SEGMENT_STAGES = tuple(field.removesuffix("_state") for field in SEGMENT_STAGE_F
 JOB_CREATION_STAGES = (*JOB_STAGES, *CHUNK_STAGES, *SEGMENT_STAGES)
 
 
+PIPELINE_STAGES: list[str] = [
+    "job_init", "metadata", "download", "watermark", "audio_chunk",
+    "stt", "translate", "tts", "overlay_chunk", "final_concat", "publish",
+]
+
+
 def build_job_creation_fields(source_url: str, title: str | None, now: str) -> dict[str, str]:
     fields: dict[str, str] = {
         "status": JobStatus.PENDING.value,

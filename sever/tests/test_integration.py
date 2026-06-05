@@ -92,6 +92,7 @@ class _DummyStageWorker(StageWorkerBase):
         self._blackboard.get_chunk_fields = AsyncMock(return_value={})
         self._blackboard.get_segment_fields = AsyncMock(return_value={})
         self._blackboard.clear_chunk_fields = AsyncMock()
+        self._blackboard.increment_retry_count = AsyncMock(return_value=1)
         # CAS-based mark_running uses this; default to True so happy paths
         # transition cleanly. Tests asserting stale behaviour override.
         self._blackboard.cas_stage_state_for_item = AsyncMock(return_value=True)
@@ -898,10 +899,13 @@ def test_stage_worker_base_writes_chunk_scope_failure_fields() -> None:
         "job-1", "stt", StageState.RUNNING, StageState.RETRY_SCHEDULED,
         chunk_index=0, segment_index=None,
     )
-    # set_chunk_fields called at least once for error fields; also called for retry_count
+    # set_chunk_fields called for error fields
     error_call = call("job-1", 0, {"error_code": "ValueError", "error_message": "boom"})
     assert error_call in worker._blackboard.set_chunk_fields.await_args_list
-    worker._blackboard.get_chunk_fields.assert_awaited_with("job-1", 0)
+    # retry_count incremented atomically via blackboard (no get_chunk_fields read)
+    worker._blackboard.increment_retry_count.assert_awaited_with(
+        "job-1", chunk_index=0, segment_index=None, gap_index=None,
+    )
     worker._queue_consumer.enqueue.assert_awaited_once()
 
 

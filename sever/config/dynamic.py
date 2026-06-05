@@ -17,6 +17,16 @@ from sever.config.static import get_redis_url
 
 logger = logging.getLogger(__name__)
 
+# Shared Redis connection for dynamic config lookups (lazy-init).
+_shared_redis: aioredis.Redis | None = None
+
+
+def _get_dynamic_redis() -> aioredis.Redis:
+    global _shared_redis
+    if _shared_redis is None:
+        _shared_redis = aioredis.from_url(get_redis_url(), decode_responses=True)
+    return _shared_redis
+
 
 async def get_shared_tier_configs() -> list[dict]:
     try:
@@ -90,9 +100,8 @@ async def get_keep_job_output_artifacts() -> bool:
 
 async def get_target_channels_for_job(job_id: str) -> list[str]:
     try:
-        redis = aioredis.from_url(get_redis_url())
+        redis = _get_dynamic_redis()
         raw = await redis.hget(f"job:{job_id}", "target_channels")
-        await redis.aclose()
         if raw:
             value = raw.decode() if isinstance(raw, bytes) else raw
             parsed = json.loads(value)

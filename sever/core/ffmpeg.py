@@ -52,32 +52,32 @@ class FFmpegRunner:
 
     async def _run_command(self, cmd: List[str], timeout: Optional[float] = None) -> Tuple[bytes, bytes]:
         """Run an FFmpeg/FFprobe command and capture output, raising FFmpegError on failure."""
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
         try:
-            proc = await asyncio.wait_for(
-                asyncio.create_subprocess_exec(
-                    *cmd,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                ),
-                timeout=timeout
-            )
-            stdout, stderr = await proc.communicate()
-            if proc.returncode != 0:
-                cmd_str = " ".join(str(c) for c in cmd)
-                err_msg = stderr.decode(errors="replace").strip()
-                logger.error("FFmpeg command failed: %s\nstderr: %s", cmd_str, err_msg)
-                raise FFmpegError(f"FFmpeg failed with exit code {proc.returncode}: {err_msg}")
-            return stdout, stderr
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
             cmd_str = " ".join(str(c) for c in cmd)
             logger.error("FFmpeg command timed out: %s", cmd_str)
             raise FFmpegTimeoutError(f"FFmpeg timed out after {timeout}s")
         except Exception as e:
-            if not isinstance(e, (FFmpegError, FFmpegTimeoutError)):
-                cmd_str = " ".join(str(c) for c in cmd)
-                logger.exception("FFmpeg execution error: %s", cmd_str)
-                raise FFmpegError(f"FFmpeg execution error: {e}")
-            raise
+            proc.kill()
+            await proc.wait()
+            cmd_str = " ".join(str(c) for c in cmd)
+            logger.exception("FFmpeg execution error: %s", cmd_str)
+            raise FFmpegError(f"FFmpeg execution error: {e}")
+
+        if proc.returncode != 0:
+            cmd_str = " ".join(str(c) for c in cmd)
+            err_msg = stderr.decode(errors="replace").strip()
+            logger.error("FFmpeg command failed: %s\nstderr: %s", cmd_str, err_msg)
+            raise FFmpegError(f"FFmpeg failed with exit code {proc.returncode}: {err_msg}")
+        return stdout, stderr
 
     async def get_duration(self, path: str) -> float:
         """Get media duration."""
@@ -125,26 +125,31 @@ class FFmpegRunner:
             return 0, 0
 
     async def _get_duration_with_ffmpeg(self, path: str) -> float:
+        proc = await asyncio.create_subprocess_exec(
+            self.ffmpeg_path,
+            "-i",
+            path,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
         try:
-            proc = await asyncio.wait_for(
-                asyncio.create_subprocess_exec(
-                    self.ffmpeg_path,
-                    "-i",
-                    path,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                ),
-                timeout=30,
-            )
-            _stdout, stderr = await proc.communicate()
-            match = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", stderr.decode(errors="replace"))
-            if not match:
-                return 0.0
-            hours, minutes, seconds = match.groups()
-            return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+            _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            logger.warning("FFmpeg duration probe timed out for %s", path)
+            return 0.0
         except Exception as e:
+            proc.kill()
+            await proc.wait()
             logger.warning("Failed to get duration with ffmpeg for %s: %s", path, e)
             return 0.0
+
+        match = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", stderr.decode(errors="replace"))
+        if not match:
+            return 0.0
+        hours, minutes, seconds = match.groups()
+        return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
     async def has_stream(self, path: str, stream_selector: str) -> bool:
         """Return whether a media file contains the requested stream."""

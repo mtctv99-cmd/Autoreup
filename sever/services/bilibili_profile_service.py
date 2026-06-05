@@ -4,6 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from sever.data.db import BilibiliAccountDB
 
 logger = logging.getLogger(__name__)
@@ -86,11 +88,35 @@ class BilibiliProfileService:
 
     @staticmethod
     async def verify_account(account_id: int) -> bool:
-        """Check if the account's cookies are still valid via Bilibili API."""
+        """Check if the account's cookies are still valid via Bilibili /x/web-interface/nav API."""
         account = BilibiliAccountDB.get(account_id)
         if not account:
             return False
-            
-        # TODO: Implement actual API call to Bilibili to verify session
-        # For now, we assume it's valid if it was added recently
-        return True
+
+        data = account.get("data")
+        cookie_str = ""
+        if isinstance(data, dict):
+            cookie_str = "; ".join(f"{k}={v}" for k, v in data.items())
+        elif isinstance(data, str):
+            cookie_str = data
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Referer": "https://www.bilibili.com/",
+            "Cookie": cookie_str,
+        }
+        try:
+            async with httpx.AsyncClient(headers=headers, timeout=10) as client:
+                resp = await client.get("https://api.bilibili.com/x/web-interface/nav")
+                if resp.status_code != 200:
+                    logger.info("Bilibili verify_account: HTTP %d for account %d", resp.status_code, account_id)
+                    BilibiliProfileService.mark_expired(account_id)
+                    return False
+                body = resp.json()
+                if body.get("data", {}).get("isLogin") is True:
+                    return True
+                logger.info("Bilibili verify_account: account %d not logged in", account_id)
+                BilibiliProfileService.mark_expired(account_id)
+                return False
+        except Exception as exc:
+            logger.warning("Bilibili verify_account: error for account %d: %s", account_id, exc)
+            return False

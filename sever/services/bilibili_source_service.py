@@ -1,5 +1,6 @@
 import logging
 import re
+import time
 import httpx
 import asyncio
 import json
@@ -10,6 +11,35 @@ from sever.services.bilibili_scraper_service import BilibiliScraperService
 from sever.services.bilibili_service import BilibiliService
 
 logger = logging.getLogger(__name__)
+
+class BilibiliRateLimiter:
+    """Rate limiter for Bilibili API requests.
+
+    Uses ``asyncio.Semaphore(3)`` and 300ms delay between requests.
+    On 429 response, applies exponential backoff (1s, 2s, 4s, max 8s).
+    """
+
+    def __init__(self) -> None:
+        self._semaphore = asyncio.Semaphore(3)
+        self._last_request_time: float = 0.0
+        self._min_delay = 0.3
+
+    async def acquire(self) -> None:
+        await self._semaphore.acquire()
+        now = time.monotonic()
+        elapsed = now - self._last_request_time
+        if elapsed < self._min_delay:
+            await asyncio.sleep(self._min_delay - elapsed)
+        self._last_request_time = time.monotonic()
+
+    def release(self) -> None:
+        self._semaphore.release()
+
+    async def wait_on_429(self, attempt: int) -> None:
+        delay = min(2 ** attempt, 8)
+        logger.warning("bilibili rate limit (429): backing off %ds", delay)
+        await asyncio.sleep(delay)
+
 
 class BilibiliSourceService:
     """
@@ -23,6 +53,7 @@ class BilibiliSourceService:
     def __init__(self):
         self.scraper = BilibiliScraperService()
         self._bili_service = BilibiliService()
+        self._rate_limiter = BilibiliRateLimiter()
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Referer": "https://www.bilibili.com/"
@@ -61,23 +92,30 @@ class BilibiliSourceService:
         # 4. Kiểm tra đặc tính Video (Multi-part vs Season) qua API
         if ctx["bvid"]:
             try:
-                async with httpx.AsyncClient(headers=self.headers, timeout=10) as client:
-                    resp = await client.get(f"https://api.bilibili.com/x/web-interface/view?bvid={ctx['bvid']}")
-                    if resp.status_code == 200:
-                        data = resp.json().get("data", {})
-                        ctx["mid"] = str(data.get("owner", {}).get("mid"))
+                await self._rate_limiter.acquire()
+                try:
+                    async with httpx.AsyncClient(headers=self.headers, timeout=10) as client:
+                        resp = await client.get(f"https://api.bilibili.com/x/web-interface/view?bvid={ctx['bvid']}")
+                        if resp.status_code == 429:
+                            logger.warning("bilibili rate limit during source context resolution")
+                            # Continue with partial context
+                        elif resp.status_code == 200:
+                            data = resp.json().get("data", {})
+                            ctx["mid"] = str(data.get("owner", {}).get("mid"))
 
-                        # Check UGC Season
-                        ugc_season = data.get("ugc_season", {})
-                        if ugc_season:
-                            ctx["sid"] = str(ugc_season.get("id"))
-                            ctx["type"] = "playlist"
-
-                        # Check Multi-part
-                        if data.get("videos", 1) > 1:
-                            ctx["is_multi_part"] = True
-                            if ctx["type"] == "video":
+                            # Check UGC Season
+                            ugc_season = data.get("ugc_season", {})
+                            if ugc_season:
+                                ctx["sid"] = str(ugc_season.get("id"))
                                 ctx["type"] = "playlist"
+
+                            # Check Multi-part
+                            if data.get("videos", 1) > 1:
+                                ctx["is_multi_part"] = True
+                                if ctx["type"] == "video":
+                                    ctx["type"] = "playlist"
+                finally:
+                    self._rate_limiter.release()
             except Exception as e:
                 logger.warning("Failed to resolve API context for %s: %s", ctx["bvid"], e)
 
@@ -89,6 +127,7 @@ class BilibiliSourceService:
         Hỗ trợ:
         - ugc_season (Tuyển tập/Bộ phim): episodes trong sections
         - Multi-part: pages trong videoData
+        Phát hiện phân trang qua ``page`` param, loop fetch tất cả các trang.
         Không cần Cookie, không bị block API.
         """
         try:
@@ -98,64 +137,92 @@ class BilibiliSourceService:
             if account:
                 data = account.get("data")
                 if isinstance(data, dict):
-                    # Expecting 'cookie' string in data
                     cookie_str = data.get("cookie", "")
                     if cookie_str:
                         cookies = {c.split("=")[0].strip(): c.split("=")[1].strip() for c in cookie_str.split(";") if "=" in c}
 
-            async with httpx.AsyncClient(headers=self.headers, cookies=cookies, timeout=15, follow_redirects=True) as client:
-                resp = await client.get(url)
-                html = resp.text
+            seen_bvids: set = set()
+            all_videos: List[Dict] = []
+            page_num = 1
+            max_pages = 50
 
-            match = re.search(r'window\.__INITIAL_STATE__\s*=\s*(\{.*?\});', html, re.DOTALL)
-            if not match:
-                logger.warning("Tier 0: INITIAL_STATE not found in page HTML")
-                return []
+            while page_num <= max_pages:
+                page_url = f"{url}&pn={page_num}" if "?" in url else f"{url}?pn={page_num}" if page_num > 1 else url
 
-            state = json.loads(match.group(1))
-            video_data = state.get("videoData", {})
+                async with httpx.AsyncClient(headers=self.headers, cookies=cookies, timeout=15, follow_redirects=True) as client:
+                    resp = await client.get(page_url if page_num > 1 else url)
+                    html = resp.text
 
-            # Case A: UGC Season (Bộ phim/Tuyển tập)
-            ugc_season = video_data.get("ugc_season", {})
-            if ugc_season:
-                sections = ugc_season.get("sections", [])
-                videos = []
-                ep_num = 1
-                for section in sections:
-                    for ep in section.get("episodes", []):
-                        bvid = ep.get("bvid")
-                        if not bvid:
+                match = re.search(r'window\.__INITIAL_STATE__\s*=\s*(\{.*?\});', html, re.DOTALL)
+                if not match:
+                    if page_num == 1:
+                        logger.warning("Tier 0: INITIAL_STATE not found in page HTML")
+                        return []
+                    break  # No more pages
+
+                state = json.loads(match.group(1))
+                video_data = state.get("videoData", {})
+
+                # Case A: UGC Season (Bộ phim/Tuyển tập)
+                ugc_season = video_data.get("ugc_season", {})
+                if ugc_season:
+                    sections = ugc_season.get("sections", [])
+                    ep_num = len(all_videos) + 1
+                    new_count = 0
+                    for section in sections:
+                        for ep in section.get("episodes", []):
+                            bvid = ep.get("bvid")
+                            if not bvid or bvid in seen_bvids:
+                                continue
+                            seen_bvids.add(bvid)
+                            all_videos.append({
+                                "bvid": bvid,
+                                "title": ep.get("title", ""),
+                                "url": f"https://www.bilibili.com/video/{bvid}",
+                                "episode": ep_num,
+                                "identity": bvid,
+                                "thumbnail": ep.get("arc", {}).get("pic", ""),
+                            })
+                            ep_num += 1
+                            new_count += 1
+                    # UGC season sections usually contain all episodes in one page
+                    if all_videos:
+                        logger.info("Tier 0 HTML ugc_season: found %d episodes", len(all_videos))
+                        return all_videos
+
+                # Case B: Multi-part (Nhiều P trong 1 BVID)
+                pages = video_data.get("pages", [])
+                if pages:
+                    bvid = video_data.get("bvid")
+                    new_count = 0
+                    for pg in pages:
+                        p_num = pg.get("page", len(all_videos) + 1)
+                        identity = f"{bvid}?p={p_num}" if len(pages) > 1 else bvid
+                        if identity in seen_bvids:
                             continue
-                        videos.append({
+                        seen_bvids.add(identity)
+                        all_videos.append({
                             "bvid": bvid,
-                            "title": ep.get("title", ""),
-                            "url": f"https://www.bilibili.com/video/{bvid}",
-                            "episode": ep_num,
-                            "identity": bvid,
-                            "thumbnail": ep.get("arc", {}).get("pic", ""),
+                            "title": pg.get("part", f"P{p_num}"),
+                            "url": f"https://www.bilibili.com/video/{bvid}?p={p_num}",
+                            "episode": p_num,
+                            "identity": identity,
                         })
-                        ep_num += 1
-                if videos:
-                    logger.info("✅ Tier 0 HTML ugc_season: found %d episodes", len(videos))
-                    return videos
+                        new_count += 1
+                    if new_count == 0:
+                        break  # No new videos on this page, stop
 
-            # Case B: Multi-part (Nhiều P trong 1 BVID)
-            pages = video_data.get("pages", [])
-            if len(pages) > 1:
-                bvid = video_data.get("bvid")
-                videos = []
-                for pg in pages:
-                    p_num = pg.get("page", len(videos) + 1)
-                    videos.append({
-                        "bvid": bvid,
-                        "title": pg.get("part", f"P{p_num}"),
-                        "url": f"https://www.bilibili.com/video/{bvid}?p={p_num}",
-                        "episode": p_num,
-                        "identity": f"{bvid}?p={p_num}",
-                    })
-                if videos:
-                    logger.info("✅ Tier 0 HTML multi-part: found %d pages", len(videos))
-                    return videos
+                # Check for pagination: look for "page" info or has_more in state
+                page_info = state.get("page", {}) or {}
+                has_more = state.get("has_more") or page_info.get("has_more")
+                if not has_more:
+                    break
+
+                page_num += 1
+
+            if all_videos:
+                logger.info("Tier 0 HTML paginated: found %d videos across %d pages", len(all_videos), page_num)
+                return all_videos
 
         except Exception as e:
             logger.warning("Tier 0 HTML extraction failed for %s: %s", url, e)
@@ -169,22 +236,29 @@ class BilibiliSourceService:
         """
         videos = []
         try:
-            async with httpx.AsyncClient(headers=self.headers, timeout=10) as client:
-                resp = await client.get(f"https://api.bilibili.com/x/player/pagelist?bvid={bvid}")
-                if resp.status_code == 200:
-                    data = resp.json().get("data", [])
-                    for i, item in enumerate(data):
-                        p_num = item.get("page", i + 1)
-                        part_title = item.get("part", f"P{p_num}")
-                        videos.append({
-                            "bvid": bvid,
-                            "title": part_title,
-                            "url": f"https://www.bilibili.com/video/{bvid}?p={p_num}",
-                            "episode": p_num,
-                            "identity": f"{bvid}?p={p_num}" if len(data) > 1 else bvid
-                        })
-            if videos:
-                logger.info("✅ Tier 1 pagelist API: found %d parts for %s", len(videos), bvid)
+            await self._rate_limiter.acquire()
+            try:
+                async with httpx.AsyncClient(headers=self.headers, timeout=10) as client:
+                    resp = await client.get(f"https://api.bilibili.com/x/player/pagelist?bvid={bvid}")
+                    if resp.status_code == 429:
+                        logger.warning("bilibili rate limit during pagelist fetch")
+                        return videos
+                    if resp.status_code == 200:
+                        data = resp.json().get("data", [])
+                        for i, item in enumerate(data):
+                            p_num = item.get("page", i + 1)
+                            part_title = item.get("part", f"P{p_num}")
+                            videos.append({
+                                "bvid": bvid,
+                                "title": part_title,
+                                "url": f"https://www.bilibili.com/video/{bvid}?p={p_num}",
+                                "episode": p_num,
+                                "identity": f"{bvid}?p={p_num}" if len(data) > 1 else bvid
+                            })
+                if videos:
+                    logger.info("Tier 1 pagelist API: found %d parts for %s", len(videos), bvid)
+            finally:
+                self._rate_limiter.release()
         except Exception as e:
             logger.warning("Tier 1 pagelist API failed for %s: %s", bvid, e)
         return videos

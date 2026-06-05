@@ -257,12 +257,16 @@ def _normalize_runtime_manager(runtime_manager: WorkerRuntimeManager | None) -> 
     return runtime_manager
 
 
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
 
 @router.post("/jobs", response_model=ApiResponse[JobSummary], status_code=status.HTTP_201_CREATED)
 async def create_job(
     body: CreateJobRequest,
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[JobSummary]:
+    now = _now_iso()
     if body.download_type == "short_film":
         from sever.api.routes.short_films import create_short_film_source
 
@@ -273,13 +277,13 @@ async def create_job(
             render_profile_id=body.render_profile_id,
             target_channels=body.target_channels,
         )
-        # Return a dummy summary that points to the short film source
-        return ok(JobSummary(
-            job_id=result["id"],
-            status="source_created",
-            created_at=datetime.now(timezone.utc).isoformat(),
-            title=body.title or f"Short Film Source {result['id']}"
-        ))
+        payload = {
+            "job_id": result["id"],
+            "status": "source_created",
+            "created_at": now,
+            "title": body.title or f"Short Film Source {result['id']}",
+        }
+        return ok(job_summary_response_from_payload(payload, JobSummary))
 
     if body.download_type == "playlist":
         from sever.api.services.watcher import WatcherService, PlaylistCreateRequest
@@ -292,12 +296,13 @@ async def create_job(
             target_channels=body.target_channels or [],
             active=True,
         ))
-        return ok(JobSummary(
-            job_id=result["id"],
-            status="source_created",
-            created_at=datetime.now(timezone.utc).isoformat(),
-            title=body.title or f"Playlist Source {result['id']}"
-        ))
+        payload = {
+            "job_id": result["id"],
+            "status": "source_created",
+            "created_at": now,
+            "title": body.title or f"Playlist Source {result['id']}",
+        }
+        return ok(job_summary_response_from_payload(payload, JobSummary))
 
     payload = await create_job_payload(
         redis,
@@ -638,7 +643,7 @@ async def delete_playlist(
     service = WatcherService(redis)
     success = await service.delete_playlist(playlist_id)
     if not success:
-        return ApiResponse(status="error", error="Playlist not found", code=404)
+        raise HTTPException(status_code=404, detail="Playlist not found")
     return ok({"message": f"Playlist {playlist_id} deleted"})
 
 
@@ -652,7 +657,7 @@ async def update_playlist(
     service = WatcherService(redis)
     result = await service.update_playlist(playlist_id, updates)
     if not result:
-        return ApiResponse(status="error", error="Playlist not found", code=404)
+        raise HTTPException(status_code=404, detail="Playlist not found")
     return ok(result)
 
 
@@ -678,7 +683,7 @@ async def update_playlist_video_config(
     service = WatcherService(redis)
     success = await service.update_video_config(playlist_id, video_id, updates)
     if not success:
-        return ApiResponse(status="error", error="Video not found", code=404)
+        raise HTTPException(status_code=404, detail="Video not found")
     return ok({"message": "Video config updated"})
 
 
@@ -719,7 +724,7 @@ async def activate_reup_job(
     service = WatcherService(redis)
     success = await service.create_reup_job(playlist_id, video_id, target_channels)
     if not success:
-        return ApiResponse(status="error", error="Video or playlist not found", code=404)
+        raise HTTPException(status_code=404, detail="Video or playlist not found")
 
     # Track reup.created
     await track("reup.created", {
@@ -868,6 +873,9 @@ async def download_artifact(
     service = ArtifactService()
     try:
         abs_path = service.get_artifact_path(path)
+    except Exception as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    try:
         if not abs_path.exists() or not abs_path.is_file():
             raise HTTPException(status_code=404, detail="File not found")
         return FileResponse(abs_path)

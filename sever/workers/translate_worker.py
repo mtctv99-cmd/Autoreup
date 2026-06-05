@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from sever.adapters_translate import TranslateAdapter
 from sever.config.runtime_settings import get_render_profile
 from sever.core.enums import StageState
+from sever.core.keys import queue_key
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 
@@ -112,7 +113,51 @@ class TranslateWorker(StageWorkerBase):
                 )
                 already_emitted = bool(existing.get("tts_state"))
 
-                # Persist segment fields individually (idempotent)
+                if already_emitted:
+                    # Persist data fields (idempotent update, skip re-enqueue)
+                    await self._blackboard.set_segment_fields(
+                        stage_input.job_id,
+                        stage_input.chunk_index,
+                        segment.index,
+                        {
+                            "text": str(segment.text),
+                            "translated": str(segment.translated),
+                            "start": str(segment.start),
+                            "end": str(segment.end),
+                            "tier": str(segment.tier_used or ""),
+                            "tts_state": StageState.PENDING.value,
+                        },
+                    )
+                    continue
+
+                if workflow_mode == "subtitle_only":
+                    # Persist data fields without tts_state — no TTS needed
+                    await self._blackboard.set_segment_fields(
+                        stage_input.job_id,
+                        stage_input.chunk_index,
+                        segment.index,
+                        {
+                            "text": str(segment.text),
+                            "translated": str(segment.translated),
+                            "start": str(segment.start),
+                            "end": str(segment.end),
+                            "tier": str(segment.tier_used or ""),
+                        },
+                    )
+                    continue
+
+                # Enqueue to TTS FIRST
+                item = {
+                    "job_id": stage_input.job_id,
+                    "chunk_index": stage_input.chunk_index,
+                    "segment_index": segment.index,
+                    "item_id": f"{stage_input.job_id}:chunk:{stage_input.chunk_index}:segment:{segment.index}",
+                }
+                await self._queue_consumer.enqueue(queue_key("tts"), item)
+                logger.info("translate_worker: domino emit segment %d:%d",
+                            stage_input.chunk_index, segment.index)
+
+                # Persist segment fields AFTER enqueue succeeds
                 await self._blackboard.set_segment_fields(
                     stage_input.job_id,
                     stage_input.chunk_index,
@@ -126,21 +171,6 @@ class TranslateWorker(StageWorkerBase):
                         "tts_state": StageState.PENDING.value,
                     },
                 )
-
-                if already_emitted:
-                    continue
-
-                if workflow_mode == "subtitle_only":
-                    continue
-                item = {
-                    "job_id": stage_input.job_id,
-                    "chunk_index": stage_input.chunk_index,
-                    "segment_index": segment.index,
-                    "item_id": f"{stage_input.job_id}:chunk:{stage_input.chunk_index}:segment:{segment.index}",
-                }
-                await self._queue_consumer.enqueue("queue:tts", item)
-                logger.info("translate_worker: domino emit segment %d:%d",
-                            stage_input.chunk_index, segment.index)
         
         result = await service.translate_batch(batch, on_partial_success=on_partial)
         if not result.success:

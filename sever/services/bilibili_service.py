@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import httpx
+
 from sever.data.db import BilibiliAccountDB
 
 logger = logging.getLogger(__name__)
@@ -94,5 +96,38 @@ class BilibiliService:
         logger.error("bilibili_service: account %d marked as %s", account_id, reason.upper())
 
     async def verify_account(self, account_id: int) -> bool:
-        """Verify if the account session is still valid (Placeholder)."""
-        return True
+        """Verify account session by calling /x/web-interface/nav API.
+
+        Calls Bilibili nav API with account cookies. On non-200 or
+        ``isLogin`` !== True, marks account expired and returns False.
+        """
+        account = BilibiliAccountDB.get(account_id)
+        if not account:
+            return False
+        data = account.get("data")
+        cookie_str = ""
+        if isinstance(data, dict):
+            cookie_str = "; ".join(f"{k}={v}" for k, v in data.items())
+        elif isinstance(data, str):
+            cookie_str = data
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Referer": "https://www.bilibili.com/",
+            "Cookie": cookie_str,
+        }
+        try:
+            async with httpx.AsyncClient(headers=headers, timeout=10) as client:
+                resp = await client.get("https://api.bilibili.com/x/web-interface/nav")
+                if resp.status_code != 200:
+                    logger.warning("bilibili verify_account: HTTP %d for account %d", resp.status_code, account_id)
+                    await self.mark_failed(account_id, "expired")
+                    return False
+                body = resp.json()
+                if body.get("data", {}).get("isLogin") is True:
+                    return True
+                logger.warning("bilibili verify_account: account %d not logged in", account_id)
+                await self.mark_failed(account_id, "expired")
+                return False
+        except Exception as exc:
+            logger.warning("bilibili verify_account: error for account %d: %s", account_id, exc)
+            return False

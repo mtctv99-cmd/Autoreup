@@ -157,19 +157,20 @@ class TranslationService:
         # --- Final Fallback: Google Translate ---
         if pending:
             logger.info("translation_service: using google fallback for %d segments", len(pending))
-        try:
-            translator = GoogleTranslator(source='auto', target='vi')
-            for seg in pending:
-                # Wrap synchronous GoogleTranslator.translate() in to_thread
-                # to avoid blocking the async event loop.
-                translated = await asyncio.to_thread(translator.translate, seg.text)
-                all_translated_map[seg.index] = TranslatedSegment(
-                    index=seg.index, text=seg.text, translated=translated or seg.text,
-                    start=seg.start, end=seg.end, tier_used="google_fallback"
-                )
-            pending = []
+            try:
+                translator = GoogleTranslator(source='auto', target='vi')
+                for seg in pending:
+                    # Wrap synchronous GoogleTranslator.translate() in to_thread
+                    # to avoid blocking the async event loop.
+                    translated = await asyncio.to_thread(translator.translate, seg.text)
+                    all_translated_map[seg.index] = TranslatedSegment(
+                        index=seg.index, text=seg.text, translated=translated or seg.text,
+                        start=seg.start, end=seg.end, tier_used="google_fallback"
+                    )
+                pending = []
             except Exception as e:
                 logger.error("translation_service: google fallback failed: %s", e)
+                # Don't re-raise — google is best-effort fallback
 
         final_results = sorted(all_translated_map.values(), key=lambda x: x.index)
         

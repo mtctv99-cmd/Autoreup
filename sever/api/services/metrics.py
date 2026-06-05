@@ -6,20 +6,10 @@ import redis.asyncio as aioredis
 
 from sever.api.services.workers import collect_worker_health
 from sever.core.keys import metrics_key, queue_key
+from sever.core.contracts import PIPELINE_STAGES
 
 
-STAGES: list[str] = [
-    "job_init",
-    "metadata",
-    "download",
-    "audio_chunk",
-    "stt",
-    "translate",
-    "tts",
-    "overlay_chunk",
-    "final_concat",
-    "publish",
-]
+STAGES: list[str] = PIPELINE_STAGES
 
 
 def decode_hash(raw: dict[Any, Any]) -> dict[str, str]:

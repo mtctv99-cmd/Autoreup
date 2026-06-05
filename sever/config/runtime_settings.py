@@ -239,7 +239,8 @@ async def get_runtime_settings() -> dict[str, Any]:
 
         active_settings = get_active_config(ConfigClass.BUSINESS_PROFILE)
         if active_settings is not None:
-            return _validate_settings_shape(active_settings, source="active")
+            merged = _deep_merge(_DEFAULT_RUNTIME_SETTINGS, active_settings)
+            return _validate_settings_shape(merged, source="active")
 
     return _deep_merge(
         _deep_merge(_DEFAULT_RUNTIME_SETTINGS, file_settings),
@@ -333,8 +334,9 @@ async def get_engine_for_voice(voice_id: str) -> str | None:
     # Cache miss: (re)load the registry once so voices added after this worker
     # started are still resolved without requiring a restart.
     try:
+        new_map = _build_voice_engine_map()
         _VOICE_ENGINE_CACHE.clear()
-        _VOICE_ENGINE_CACHE.update(_build_voice_engine_map())
+        _VOICE_ENGINE_CACHE.update(new_map)
     except Exception:  # pragma: no cover - registry read is best-effort
         logger.warning("voice_engine: failed to load tts_voices registry", exc_info=True)
         return None

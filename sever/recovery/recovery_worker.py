@@ -42,7 +42,7 @@ from sever.core.contracts import (
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.event_emitter import EventEmitter
 from sever.core.ffmpeg import FFmpegRunner
-from sever.core.keys import recovery_lock_key
+from sever.core.keys import queue_key, recovery_lock_key
 from sever.core.stage_readiness import check_stage_readiness, choose_artifact_resume_target
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.recovery.audit import write_audit_trail
@@ -509,7 +509,7 @@ class RecoveryWorker(WorkerRuntimeBase):
         return ""
 
     async def _queue_contains_item(self, stage: str, item_id: str) -> bool:
-        queue_name = f"queue:{stage}"
+        queue_name = queue_key(stage)
         raw_items = await self._redis.lrange(queue_name, 0, -1)
         for raw_item in raw_items:
             item = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
@@ -524,7 +524,7 @@ class RecoveryWorker(WorkerRuntimeBase):
         return False
 
     async def _remove_queue_item(self, stage: str, item_id: str) -> int:
-        queue_name = f"queue:{stage}"
+        queue_name = queue_key(stage)
         item_ids = {item_id}
         if item_id.startswith("job:"):
             item_ids.add(item_id.removeprefix("job:"))

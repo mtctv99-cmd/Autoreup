@@ -12,6 +12,16 @@ All keys follow the schema defined in the design document:
 """
 
 
+def all_jobs_key() -> str:
+    """Return the Redis key for the set of all known job IDs."""
+    return "jobs:all"
+
+
+def active_jobs_key() -> str:
+    """Return the Redis key for the set of active (in-pipeline) job IDs."""
+    return "jobs:active"
+
+
 def job_key(job_id: str) -> str:
     """Return the Redis key for a job-level hash.
 

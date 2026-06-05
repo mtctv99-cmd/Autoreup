@@ -20,7 +20,7 @@ from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, SEGMENT_STAGES
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.event_emitter import EventEmitter
 from sever.core.events import PipelineEvent
-from sever.core.keys import chunk_key, inflight_key, job_key
+from sever.core.keys import chunk_key, inflight_key, job_key, queue_key
 from sever.core.stage_readiness import build_queue_payload_for_stage, choose_artifact_resume_target
 from sever.core.transitions import InvalidTransitionError
 from sever.recovery.classifier import (
@@ -219,7 +219,6 @@ async def _resume_job(
             ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
         }:
             if decision.decision_type == ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE:
-                from sever.core.keys import queue_key
                 queue_name = queue_key(stage)
                 raw_items = await redis.lrange(queue_name, 0, -1)
                 for raw_item in raw_items:
@@ -235,7 +234,7 @@ async def _resume_job(
 
         if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
             # Remove stale queue item so worker won't pick it up while deferred.
-            queue_name = f"queue:{stage}"
+            queue_name = queue_key(stage)
             raw_items = await redis.lrange(queue_name, 0, -1)
             for raw_item in raw_items:
                 item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
@@ -317,7 +316,7 @@ async def _resume_chunk(
             return False
 
         if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
-            queue_name = f"queue:{stage}"
+            queue_name = queue_key(stage)
             raw_items = await redis.lrange(queue_name, 0, -1)
             for raw_item in raw_items:
                 item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
@@ -415,7 +414,7 @@ async def _resume_segment(
             return False
 
         if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
-            queue_name = f"queue:{stage}"
+            queue_name = queue_key(stage)
             raw_items = await redis.lrange(queue_name, 0, -1)
             for raw_item in raw_items:
                 item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item

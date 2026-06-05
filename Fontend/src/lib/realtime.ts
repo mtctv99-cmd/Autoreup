@@ -29,3 +29,76 @@ function buildWebSocketUrl(path: string): string {
 export function openRealtimeChannel(path: string): WebSocket {
   return new WebSocket(buildWebSocketUrl(path));
 }
+
+export class ReconnectingWebSocket {
+  private url: string;
+  private ws: WebSocket | null = null;
+  private closed = false;
+  private reconnectAttempt = 0;
+  private readonly maxBackoff = 30000;
+  private protocols?: string | string[];
+
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+
+  constructor(url: string, protocols?: string | string[]) {
+    this.url = url;
+    this.protocols = protocols;
+    this.connect();
+  }
+
+  private connect(): void {
+    if (this.closed) return;
+    try {
+      this.ws = this.protocols
+        ? new WebSocket(this.url, this.protocols)
+        : new WebSocket(this.url);
+
+      this.ws.onopen = (event) => {
+        this.reconnectAttempt = 0;
+        this.onopen?.(event);
+      };
+
+      this.ws.onmessage = (event) => {
+        this.onmessage?.(event);
+      };
+
+      this.ws.onerror = (event) => {
+        this.onerror?.(event);
+      };
+
+      this.ws.onclose = (event) => {
+        this.onclose?.(event);
+        this.scheduleReconnect();
+      };
+    } catch (err) {
+      this.onerror?.(err as Event);
+      this.scheduleReconnect();
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.closed) return;
+    const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempt), this.maxBackoff);
+    this.reconnectAttempt++;
+    setTimeout(() => this.connect(), delay);
+  }
+
+  send(data: string | ArrayBuffer | Blob | ArrayBufferView): void {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(data);
+    }
+  }
+
+  close(code?: number, reason?: string): void {
+    this.closed = true;
+    this.ws?.close(code, reason);
+    this.ws = null;
+  }
+
+  get readyState(): number {
+    return this.ws?.readyState ?? WebSocket.CLOSED;
+  }
+}

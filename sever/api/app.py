@@ -12,7 +12,8 @@ from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
 import redis.asyncio as aioredis
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from sever.control.runtime import WorkerRuntimeManager
 from sever.core.blackboard import BlackboardClient
@@ -20,6 +21,7 @@ from sever.config.runtime_settings import ConfigClass
 from sever.config.static import get_redis_url, get_required_bool_env
 from sever.config.activation import get_active_config
 from sever.api.routes import jobs, metrics, api, workers, crud, short_films
+from sever.config.static import get_sever_api_key
 from sever.services.admin_config import AdminConfigService, backfill_sqlite_from_active_settings
 from sever.startup.resume import startup_resume
 from sever.startup.sanitize import startup_sanitize
@@ -136,6 +138,33 @@ app.include_router(metrics.router)
 app.include_router(api.router)
 app.include_router(crud.router)
 app.include_router(short_films.router)
+
+# ---------------------------------------------------------------------------
+# API Key authentication middleware
+# ---------------------------------------------------------------------------
+
+_SKIP_AUTH_PATHS = frozenset({"/docs", "/health", "/openapi.json"})
+
+
+@app.middleware("http")
+async def api_key_auth_middleware(request: Request, call_next):
+    """Check X-API-Key header when SEVER_API_KEY is configured.
+
+    Skips authentication for /docs, /health, /openapi.json.
+    Returns 401 when the key is missing or does not match.
+    """
+    api_key = get_sever_api_key()
+    if api_key is not None:
+        path = request.url.path
+        if not any(path.startswith(skip) for skip in _SKIP_AUTH_PATHS):
+            request_key = request.headers.get("X-API-Key")
+            if not request_key or request_key != api_key:
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Missing or invalid API key"},
+                )
+    response = await call_next(request)
+    return response
 
 
 # ---------------------------------------------------------------------------

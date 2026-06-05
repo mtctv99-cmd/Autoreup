@@ -68,6 +68,14 @@ class _FakeRedis:
             for field, value in self._hashes.get(key, {}).items()
         }
 
+    async def hincrby(self, key: str, field: str, increment: int = 1) -> int:
+        self._purge_if_expired(key)
+        target = self._hashes.setdefault(key, {})
+        current = int(target.get(field, "0"))
+        next_val = current + increment
+        target[field] = str(next_val)
+        return next_val
+
     async def hdel(self, key: str, *fields: str) -> int:
         self._purge_if_expired(key)
         target = self._hashes.get(key, {})
@@ -365,10 +373,12 @@ class _FakeScript:
     ) -> int:
         keys = list(keys or [])
         args = [str(a) for a in (args or [])]
-        from sever.core.blackboard import _LUA_CAS_HASH_FIELD
+        from sever.core.blackboard import _LUA_CAS_HASH_FIELD, _LUA_ENQUEUE_DEDUP
 
         if self._script == _LUA_CAS_HASH_FIELD:
             return await self._cas_hash_field(keys, args)
+        if self._script == _LUA_ENQUEUE_DEDUP:
+            return await self._enqueue_dedup(keys, args)
         raise NotImplementedError(
             f"Unrecognised Lua script in test fake (first 60 chars): {self._script[:60]!r}"
         )
@@ -399,6 +409,15 @@ class _FakeScript:
         if aux_field:
             target[aux_field] = aux_value
         return 1
+
+    async def _enqueue_dedup(self, keys: list[str], args: list[str]) -> int:
+        """Simulate LREM + RPUSH atomically."""
+        if len(keys) != 1:
+            raise ValueError("enqueue_dedup expects exactly one key")
+        key = keys[0]
+        val = args[0]
+        self._redis._lrem_sync(key, 0, val)
+        return await self._redis.rpush(key, val)
 
 
 class _RaceRedis(_FakeRedis):

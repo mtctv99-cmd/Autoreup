@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from fastapi.params import Query as QueryParam
 
 from sever.core.blackboard import BlackboardClient
-from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, SEGMENT_STAGES
+from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, PIPELINE_STAGES, SEGMENT_STAGES
 from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord
 from sever.core.keys import audit_key, chunk_key, job_key, segment_key
@@ -19,19 +19,7 @@ from sever.core.keys import audit_key, chunk_key, job_key, segment_key
 ORPHAN_PRUNE_SETS = ("jobs:active", "jobs:pending", "jobs:completed", "jobs:failed")
 
 
-STAGES: list[str] = [
-    "job_init",
-    "metadata",
-    "download",
-    "watermark",
-    "audio_chunk",
-    "stt",
-    "translate",
-    "tts",
-    "overlay_chunk",
-    "final_concat",
-    "publish",
-]
+STAGES: list[str] = PIPELINE_STAGES
 
 
 def decode_hash(raw: dict[Any, Any]) -> dict[str, str]:

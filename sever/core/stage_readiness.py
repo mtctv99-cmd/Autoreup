@@ -256,7 +256,7 @@ def _check_chunk_stage(stage: str, job: dict[str, str], chunk: dict[str, str]) -
         missing = []
         if not _done(chunk, "stt"):
             missing.append("stt_state")
-        if chunk.get("segments") is None:
+        if not chunk.get("segments"):
             missing.append("segments")
         return _not_ready(*missing) if missing else _ready()
 

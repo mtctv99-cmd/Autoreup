@@ -66,6 +66,7 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (TTS_SERVICE_PATH, "_release_redis_lock", "OmniVoiceTTSEngine", "delete"),
     (REPO_ROOT / "api" / "services" / "jobs.py", "prune_orphan_job_payload", None, "delete"),
     (TTS_WORKER_PATH, "_holds_gpu_ownership", "TTSWorker", "set"),
+    (REPO_ROOT / "services" / "translation_service.py", "_start_tier_cooldown", "TranslationService", "set"),
 }
 _MUTATION_METHODS = {
     "delete",

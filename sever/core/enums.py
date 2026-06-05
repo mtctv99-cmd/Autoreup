@@ -53,6 +53,10 @@ class JobStatus(str, Enum):
 
 
 # Single source of truth for terminal job statuses used across the codebase.
+# A terminal status stops all pipeline activity for the job: no more stages
+# will be enqueued, no recovery retries will be scheduled, and startup_resume
+# will ignore the job. The status value must never be a StageState enum value;
+# leaking a stage state (e.g. "done") into the job status field strands the job.
 TERMINAL_JOB_STATUSES = {
     JobStatus.COMPLETED,
     JobStatus.FAILED,
