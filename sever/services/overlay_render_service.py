@@ -1042,7 +1042,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 output_path,
             ])
 
-            await self._ffmpeg._run_command(cmd, timeout=600)
+            await self._ffmpeg._run_command(cmd, timeout=1200)
             return True
 
         except Exception as e:

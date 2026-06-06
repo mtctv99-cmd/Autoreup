@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 # TTS engines that load a multi-GB model into GPU VRAM. A single GPU only fits
 # one resident copy, so at most one worker may run these at a time.
-_GPU_TTS_ENGINES = {"omnivoice", "f5"}
+_GPU_TTS_ENGINES = {"omnivoice"}
 # Single-owner lease: the worker holding this key is the one allowed to run GPU
 # engines. It renews while working; if it stops touching GPU items the lease
 # expires and another worker can take over.

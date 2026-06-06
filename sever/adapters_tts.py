@@ -49,7 +49,6 @@ class TTSAdapter:
             "tiktok": self._resolve_tiktok,
             "edge": self._resolve_edge,
             "gtts": self._resolve_gtts,
-            "f5": self._resolve_f5,
             "omnivoice": self._resolve_omnivoice,
         }
 
@@ -76,9 +75,6 @@ class TTSAdapter:
         except ImportError:
             return self._tts_service()._gtts, language
         return GTTSWorker(), language
-
-    def _resolve_f5(self, voice_id: str) -> tuple[Any, str]:
-        return self._tts_service()._f5, voice_id or "ngoc_huyen"
 
     def _resolve_omnivoice(self, voice_id: str) -> tuple[Any, str]:
         return self._tts_service()._omnivoice, voice_id

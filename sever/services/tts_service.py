@@ -18,11 +18,6 @@ from collections.abc import Callable
 from typing import Any, Optional
 
 from sever.config.static import (
-    get_f5_tts_device,
-    get_f5_tts_model,
-    get_f5_tts_nfe_step,
-    get_f5_tts_root,
-    get_f5_tts_voice,
     get_omnivoice_device,
     get_omnivoice_guidance_scale,
     get_omnivoice_model,
@@ -402,138 +397,7 @@ class GTTSEngine:
             return "zh-CN"
         return "vi"
 
-# --- F5 TTS Engine ------------------------------------------------------------
 
-def _import_f5_tts_class() -> Any:
-    from f5_tts.api import F5TTS
-
-    return F5TTS
-
-
-class F5TTSEngine:
-    LOCK_KEY = "tts:f5:gpu_lock"
-    LOCK_TTL_SECONDS = 900
-
-    def __init__(self, *, redis: Any | None = None) -> None:
-        self._redis = redis
-        self._model: Any | None = None
-        self._local_lock = asyncio.Lock()
-
-    async def generate(self, text: str, voice_id: str, output_path: str) -> bool:
-        async with self._local_lock:
-            token = await self._acquire_redis_lock()
-            try:
-                wav_path = await asyncio.to_thread(self._generate_sync, text, voice_id or "ngoc_huyen")
-                try:
-                    return await self._convert_wav_to_output(wav_path, Path(output_path))
-                finally:
-                    wav_path.unlink(missing_ok=True)
-            finally:
-                if token is not None:
-                    await self._release_redis_lock(token)
-
-    def _generate_sync(self, text: str, voice_id: str) -> Path:
-        paths = self._resolve_paths(voice_id)
-        model = self._get_model(paths)
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temp_file:
-            wav_path = Path(temp_file.name)
-        try:
-            model.infer(
-                ref_file=str(paths["ref_wav"]),
-                ref_text=paths["ref_txt"].read_text(encoding="utf-8").strip(),
-                gen_text=text,
-                file_wave=str(wav_path),
-                seed=None,
-                nfe_step=get_f5_tts_nfe_step(),
-                remove_silence=False,
-            )
-            return wav_path
-        except BaseException:
-            wav_path.unlink(missing_ok=True)
-            raise
-
-    @staticmethod
-    async def _convert_wav_to_output(wav_path: Path, output_path: Path) -> None:
-        from sever.config.static import resolve_ffmpeg_path
-        ffmpeg = resolve_ffmpeg_path()
-        proc = await asyncio.create_subprocess_exec(
-            ffmpeg,
-            "-y", "-i", str(wav_path),
-            "-codec:a", "libmp3lame",
-            "-q:a", "2",
-            str(output_path),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=300)
-        except (TimeoutError, asyncio.TimeoutError):
-            logger.warning("f5_tts: ffmpeg conversion timed out after 300s, killing process")
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
-            await proc.wait()
-            raise
-        if proc.returncode != 0:
-            raise subprocess.CalledProcessError(proc.returncode, ffmpeg, output=stdout, stderr=stderr)
-
-    def _get_model(self, paths: dict[str, Path]) -> Any:
-        if self._model is not None:
-            return self._model
-        try:
-            f5_tts_class = _import_f5_tts_class()
-        except ModuleNotFoundError as exc:
-            raise RuntimeError(
-                "F5-TTS dependency is not installed. Install f5-tts, torch, torchaudio, and vocos in the backend environment."
-            ) from exc
-        self._model = f5_tts_class(
-            model=get_f5_tts_model(),
-            ckpt_file=str(paths["ckpt"]),
-            vocab_file=str(paths["vocab"]),
-            vocoder_local_path=str(paths["vocos"]),
-            device=get_f5_tts_device(),
-        )
-        return self._model
-
-    def _resolve_paths(self, voice_id: str) -> dict[str, Path]:
-        root = Path(get_f5_tts_root())
-        voice = get_f5_tts_voice() or voice_id or "ngoc_huyen"
-        paths = {
-            "ckpt": root / "model" / "model_last.pt",
-            "vocab": root / "model" / "vocab.txt",
-            "vocos": root / "vocos-mel-24khz",
-            "ref_wav": root / "f5_voice_refs" / voice / "ref.wav",
-            "ref_txt": root / "f5_voice_refs" / voice / "ref.txt",
-        }
-        missing = [str(path) for path in paths.values() if not path.exists()]
-        if missing:
-            raise RuntimeError(f"F5-TTS assets missing: {', '.join(missing)}")
-        return paths
-
-    async def _acquire_redis_lock(self) -> str | None:
-        if self._redis is None:
-            return None
-        token = uuid.uuid4().hex
-        deadline = time.monotonic() + 30.0
-        delay = 0.1
-        while time.monotonic() < deadline:
-            acquired = await self._redis.set(self.LOCK_KEY, token, nx=True, ex=self.LOCK_TTL_SECONDS)
-            if acquired:
-                return token
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 2.0)
-        logger.warning("f5_tts: failed to acquire GPU lock within 30s timeout")
-        return None
-
-    async def _release_redis_lock(self, token: str) -> None:
-        if self._redis is None:
-            return
-        current = await self._redis.get(self.LOCK_KEY)
-        if isinstance(current, bytes):
-            current = current.decode()
-        if current == token:
-            await self._redis.delete(self.LOCK_KEY)
 
 # --- TTSService Orchestrator --------------------------------------------------
 
@@ -544,7 +408,6 @@ class TTSService:
         self._tiktok = TikTokTTSEngine(redis=redis)
         self._edge = EdgeTTSEngine()
         self._gtts = GTTSEngine()
-        self._f5 = F5TTSEngine(redis=redis)
         self._omnivoice = OmniVoiceTTSEngine(redis=redis)
 
     async def generate(self, text: str, voice_id: str, engine: str, output_path: str) -> bool:
@@ -560,7 +423,6 @@ class TTSService:
             "tiktok": self._tiktok.generate,
             "edge": self._edge.generate,
             "gtts": self._gtts.generate,
-            "f5": self._f5.generate,
             "omnivoice": self._omnivoice.generate,
         }
 
@@ -610,7 +472,23 @@ class OmniVoiceTTSEngine:
             tmp_wav_path.parent.mkdir(parents=True, exist_ok=True)
             tmp_wav_path.write_bytes(tmp_wav)
             try:
-                await F5TTSEngine._convert_wav_to_output(tmp_wav_path, Path(output_path))
+                # wav→mp3 via ffmpeg (was F5TTSEngine._convert_wav_to_output)
+                ffmpeg = resolve_ffmpeg_path()
+                proc = await asyncio.create_subprocess_exec(
+                    ffmpeg, "-y", "-i", str(tmp_wav_path),
+                    "-codec:a", "libmp3lame", "-q:a", "2",
+                    str(Path(output_path)),
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                )
+                try:
+                    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=300)
+                except (TimeoutError, asyncio.TimeoutError):
+                    try: proc.kill()
+                    except ProcessLookupError: pass
+                    await proc.wait()
+                    raise
+                if proc.returncode != 0:
+                    raise subprocess.CalledProcessError(proc.returncode, ffmpeg, output=stdout, stderr=stderr)
                 return Path(output_path).exists()
             finally:
                 tmp_wav_path.unlink(missing_ok=True)

@@ -12,7 +12,7 @@ import redis.asyncio as aioredis
 from sever.core.keys import browser_profiles_all_key, browser_profile_key, tts_voices_all_key
 from sever.data.db import BrowserProfilesDB, TTSVoicesDB
 from sever.services.upload_schedule import schedule_from_config
-from sever.config.static import get_f5_tts_root, get_omnivoice_root
+from sever.config.static import get_omnivoice_root
 
 logger = logging.getLogger(__name__)
 
@@ -200,13 +200,10 @@ class ProfileService:
         return TTSVoicesDB.list()
 
     _VOICE_REF_DIRS = {
-        "f5": "f5_voice_refs",
         "omnivoice": "voice_refs",
     }
 
     def _voice_ref_root(self, engine: str) -> Path:
-        if engine == "f5":
-            return Path(get_f5_tts_root()) / self._VOICE_REF_DIRS[engine]
         if engine == "omnivoice":
             return Path(get_omnivoice_root()) / self._VOICE_REF_DIRS[engine]
         raise ValueError(f"Unsupported voice clone engine: {engine}")
@@ -215,7 +212,7 @@ class ProfileService:
         self, name: str, audio_data: bytes, text: Optional[str] = None, engine: str = "f5", language: Optional[str] = None
     ) -> Dict[str, Any]:
         """Create a new voice clone from uploaded audio + optional transcript."""
-        engine = (engine or "f5").strip().lower()
+        engine = (engine or "omnivoice").strip().lower()
         voice_id = _slugify(name)
         ref_dir = self._voice_ref_root(engine) / voice_id
         ref_dir.mkdir(parents=True, exist_ok=True)

@@ -108,11 +108,28 @@ async def _try_bilibili_api(video_url: str) -> Optional[MetadataResult]:
 
     info = payload["data"]
     logger.info("metadata: Bilibili API success bvid=%s", bvid)
+
+    # Resolve per-page duration for multi-part URLs (e.g. ?p=3).
+    # Bilibili API returns series-level duration; the per-episode duration
+    # lives in the pages[] array keyed by page/order number.
+    duration = int(info.get("duration") or 0)
+    if "?p=" in video_url or "&p=" in video_url:
+        import urllib.parse
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(video_url).query)
+        page_number = int((qs.get("p") or ["0"])[0])
+        pages = info.get("pages") or []
+        for page in pages:
+            if int(page.get("page", 0)) == page_number:
+                page_dur = page.get("duration")
+                if page_dur is not None and int(page_dur) > 0:
+                    duration = int(page_dur)
+                break
+
     return MetadataResult(
         title=info.get("title", ""),
         video_id=bvid,
         webpage_url=video_url,
-        duration=int(info.get("duration") or 0),
+        duration=duration,
         description=info.get("desc", ""),
         uploader=(info.get("owner") or {}).get("name", ""),
         thumbnail=info.get("pic", ""),

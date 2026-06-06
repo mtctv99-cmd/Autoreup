@@ -17,7 +17,7 @@ except ImportError:  # pragma: no cover - exercised through _download_browser er
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _COOKIES_DIR = _PROJECT_ROOT / "data" / "cookies"
-_MIN_VIDEO_DURATION = 40
+_MIN_VIDEO_DURATION = 5  # minimum seconds — Bilibili short can be 5s
 
 
 @dataclass(frozen=True)
@@ -539,6 +539,12 @@ class DownloadAdapter:
             raise RuntimeError(
                 f"Downloaded video too short ({duration:.1f}s < {_MIN_VIDEO_DURATION}s) "
                 f"for job {job_id} — possibly a trailer or corrupted download"
+            )
+        # Also flag if actual is << expected (metadata says 600s, we got 5s).
+        if estimated_duration and duration > 0 and duration < min(_MIN_VIDEO_DURATION, estimated_duration * 0.2):
+            raise RuntimeError(
+                f"Downloaded video too short ({duration:.1f}s vs estimated {estimated_duration:.0f}s) "
+                f"for job {job_id} — possibly wrong page or corrupted download"
             )
 
     def _calculate_timeouts(self, estimated_duration: float | None) -> tuple[int, int]:
