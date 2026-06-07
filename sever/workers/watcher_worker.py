@@ -645,7 +645,24 @@ class WatcherWorker(WorkerRuntimeBase):
 
     async def _drip_short_films_all(self) -> None:
         for source in await self._short_film_sources():
-            await self._drip_short_film_source(str(source["id"]))
+            # Apply drip-feed interval (default 3 hours)
+            sid = str(source["id"])
+            last_drip = source.get("updated_at", "") # using updated_at as proxy for last activation
+            interval = DEFAULT_DRIP_INTERVAL
+
+            should_drip = False
+            if not last_drip:
+                should_drip = True
+            else:
+                try:
+                    elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(last_drip)).total_seconds()
+                    if elapsed >= interval:
+                        should_drip = True
+                except Exception:
+                    should_drip = True
+
+            if should_drip:
+                await self._drip_short_film_source(sid)
 
     async def _drip_short_film_source(self, source_id: str, limit: int | None = 1) -> None:
         source = await self._short_film_source(source_id)

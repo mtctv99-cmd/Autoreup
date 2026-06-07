@@ -241,12 +241,15 @@ class TikTokManifestUploader:
                 return True
             self._dismiss_all_popups()
             for sel in (
+                "xpath:/html/body/div[6]/div/div/div[3]/button[2]",
                 "xpath://button[contains(text(), 'Post now')]",
                 "xpath://button[contains(text(), 'Đăng ngay')]",
                 "xpath://span[text()='Post now']/..",
                 "xpath://span[text()='Đăng ngay']/..",
                 "xpath://div[contains(text(), 'Post now')]",
                 "xpath://div[contains(text(), 'Đăng ngay')]",
+                "xpath://div[contains(@class, 'modal')]//button[contains(text(), 'Post')]",
+                "xpath://div[contains(@class, 'modal')]//button[contains(text(), 'Đăng')]",
             ):
                 try:
                     btn = self._target().ele(sel, timeout=0.3)
