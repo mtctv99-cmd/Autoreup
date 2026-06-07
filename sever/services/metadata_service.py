@@ -114,7 +114,6 @@ async def _try_bilibili_api(video_url: str) -> Optional[MetadataResult]:
     # lives in the pages[] array keyed by page/order number.
     duration = int(info.get("duration") or 0)
     if "?p=" in video_url or "&p=" in video_url:
-        import urllib.parse
         qs = urllib.parse.parse_qs(urllib.parse.urlparse(video_url).query)
         page_number = int((qs.get("p") or ["0"])[0])
         pages = info.get("pages") or []

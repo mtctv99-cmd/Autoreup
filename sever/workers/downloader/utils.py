@@ -204,7 +204,7 @@ def calculate_tier_timeouts(
         total_timeout = int(base_timeout * 1.0)
         stall_timeout = 120
         min_total = 300
-        max_total = 3600
+        max_total = 7200
     elif key in {"ytdlp", "yt-dlp", "ytdlpstrategy"}:
         total_timeout = int(base_timeout * 1.5)
         stall_timeout = 60
