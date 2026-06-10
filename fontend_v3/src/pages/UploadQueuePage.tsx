@@ -20,6 +20,7 @@ import {
   requeueUpload,
   getUploadProfiles,
   toVietnamTime,
+  openUploadVideo,
 } from "../lib/api";
 import type { QueueEntry, UploadProfile } from "../lib/types";
 
@@ -148,6 +149,13 @@ function UploadQueuePage() {
       } catch (e) {
         setError(e instanceof Error ? e.message : "Delete failed");
       }
+    },
+    [],
+  );
+
+  const handleOpen = useCallback(
+    (channelId: string, jobId: string) => {
+      window.open(`/api/upload-queue/open/${channelId}/${jobId}`, "_blank");
     },
     [],
   );
@@ -346,7 +354,7 @@ function UploadQueuePage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => window.open(`/upload-queue/${entry.channel_id}/${entry.job_id}`, "_blank")}
+                          onClick={() => handleOpen(entry.channel_id!, entry.job_id!)}
                           title="Open"
                         >
                           <ExternalLink weight="bold" className="h-3.5 w-3.5" />

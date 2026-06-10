@@ -14,7 +14,7 @@ from sever.config.static import get_youtube_headless_mode
 logger = logging.getLogger(__name__)
 
 YOUTUBE_CONFIRM_TIMEOUT_SECONDS = 30 * 60
-YOUTUBE_PROCESSING_FALLBACK_SECONDS = 60
+YOUTUBE_PROCESSING_FALLBACK_SECONDS = 300
 YOUTUBE_VIDEOS_PAGE_POLL_SECONDS = 60
 # YouTube shows the "Bạn đã có quyền sử dụng tính năng này rồi / Hãy thử làm
 # mới trang" trust-tiers wizard (which silently drops the upload) when the
@@ -703,7 +703,7 @@ class YouTubeManifestUploader:
         script = r"""
         return (() => {
             const text = document.body?.innerText || '';
-            const match = text.match(/https?:\/\/(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)[\w-]+|youtu\.be\/[\w-]+)/);
+            const match = text.match(/https?:\/\/(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)[\w-]+|youtu\.be\/[\w-]+|studio\.youtube\.com\/video\/[\w-]+)/);
             if (match) return match[0];
             for (const input of document.querySelectorAll('input')) {
                 const value = (input.value || '').trim();
@@ -758,26 +758,14 @@ class YouTubeManifestUploader:
     def _videos_page_url(self) -> str | None:
         if self.page is None:
             return None
-        try:
-            self.page.get(f"{self.studio_url}/channel/UC8BcVS2yxmvRVlSZjxzKMOA/videos/", timeout=30)
-            time.sleep(5)
-            url = self.page.run_js(r"""
-            return (() => {
-                const anchors = Array.from(document.querySelectorAll('a#video-title, a[href*="/video/"]'));
-                for (const anchor of anchors) {
-                    const href = (anchor.href || '').trim();
-                    const match = href.match(/studio\.youtube\.com\/video\/([^/?]+)/);
-                    if (match) return `https://youtu.be/${match[1]}`;
-                    if (href.includes('youtu.be') || href.includes('youtube.com/watch')) return href;
-                }
-                const text = document.body?.innerText || '';
-                const match = text.match(/https?:\/\/(youtu\.be\/[\w-]+|www\.youtube\.com\/watch\?v=[\w-]+)/);
-                return match ? match[0] : null;
-            })()
-            """)
-        except Exception:
-            return None
-        return str(url).strip() if url else None
+        url = self._visible_video_url() or self._share_dialog_url()
+        if url:
+            return url
+        current_url = str(getattr(self.page, "url", "") or "")
+        match = re.search(r"studio\.youtube\.com/video/([^/?]+)", current_url)
+        if match:
+            return f"https://youtu.be/{match.group(1)}"
+        return None
 
     def _find(self, selectors: tuple[str, ...], timeout: float = 5):
         assert self.page is not None

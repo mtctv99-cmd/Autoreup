@@ -1,35 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Button, SkeletonTable, EmptyState } from '../components/ui';
 import { Clock, RefreshCcw, RefreshCw } from '../lib/icons';
-import { toVietnamTime } from '../lib/api';
+import { toVietnamTime, getSettingsHistory, rollbackSettings } from '../lib/api';
 
 interface HistoryEntry {
   version_id: string;
   timestamp: string;
   actor: string;
   reason: string;
-}
-
-interface HistoryResponse {
-  success: boolean;
-  data?: { items?: HistoryEntry[] };
-}
-
-function getHistory(): Promise<HistoryEntry[]> {
-  return fetch('/api/v2/settings/history').then(r => {
-    if (!r.ok) throw new Error('Failed to fetch settings history');
-    return r.json() as Promise<HistoryResponse>;
-  }).then(json => json.data?.items || []);
-}
-
-function rollback(versionId: string): Promise<void> {
-  return fetch('/api/v2/settings/rollback', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ target_version_id: versionId }),
-  }).then(r => {
-    if (!r.ok) throw new Error('Rollback failed');
-  });
 }
 
 export function SettingsHistoryPage() {
@@ -42,7 +20,7 @@ export function SettingsHistoryPage() {
   const fetchHistory = useCallback(() => {
     setLoading(true);
     setError(null);
-    getHistory()
+    getSettingsHistory()
       .then(data => { setEntries(data); setLoading(false); })
       .catch(err => { setError(err.message); setLoading(false); });
   }, []);
@@ -52,7 +30,7 @@ export function SettingsHistoryPage() {
   const handleRollback = async (versionId: string) => {
     setRollingBack(true);
     try {
-      await rollback(versionId);
+      await rollbackSettings(versionId);
       setConfirmId(null);
       await fetchHistory();
     } catch (err: any) {

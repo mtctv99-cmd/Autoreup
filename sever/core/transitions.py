@@ -44,7 +44,6 @@ VALID_STAGE_TRANSITIONS: Dict[StageState, Set[StageState]] = {
 # ---------------------------------------------------------------------------
 
 VALID_JOB_TRANSITIONS: Dict[JobStatus, Set[JobStatus]] = {
-    JobStatus.PENDING: {JobStatus.RUNNING, JobStatus.CANCELLED},
     JobStatus.RUNNING: {
         JobStatus.WAITING_RETRY,
         JobStatus.COMPLETED,
@@ -63,6 +62,7 @@ VALID_JOB_TRANSITIONS: Dict[JobStatus, Set[JobStatus]] = {
     },
     # Upload lifecycle (post-pipeline).
     JobStatus.READY_FOR_UPLOAD: {JobStatus.UPLOADING, JobStatus.CANCELLED},
+    JobStatus.PENDING: {JobStatus.RUNNING, JobStatus.CANCELLED, JobStatus.READY_FOR_UPLOAD, JobStatus.UPLOADING},
     JobStatus.UPLOADING: {JobStatus.UPLOADED, JobStatus.UPLOAD_FAILED},
     # Terminal states — no valid outgoing transitions (except upload retry).
     JobStatus.COMPLETED: set(),

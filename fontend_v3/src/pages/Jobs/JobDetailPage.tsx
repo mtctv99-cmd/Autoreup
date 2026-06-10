@@ -254,7 +254,7 @@ function JobDetailPage() {
   const sortedStages = STAGE_ORDER.map((name) => {
     const fromMeta = pipelineStages.find((s) => s.name === name);
     if (fromMeta) return fromMeta;
-    const stageState = job.stages?.[name];
+    const stageState = job.job_stage_states?.[name];
     return { name, state: stageState ?? "pending", scope: "job" as const };
   });
 

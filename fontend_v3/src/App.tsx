@@ -4,6 +4,7 @@ import { AppLayout } from './components/layout/AppLayout';
 import { ThemeProvider } from './components/theme/ThemeProvider';
 import { SkeletonPanel } from './components/ui';
 import { usePageTracking } from './hooks/usePageTracking';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 const MonitorPage = lazy(() => import('./pages/Dashboard/MonitorPage').then(m => ({default: m.MonitorPage})));
 const AddJobPage = lazy(() => import('./pages/Jobs/AddJobPage').then(m => ({default: m.AddJobPage})));
@@ -42,5 +43,5 @@ function AppRoutes() {
   </Routes></Suspense>);
 }
 
-function App() { return (<ThemeProvider><BrowserRouter><AppRoutes/></BrowserRouter></ThemeProvider>); }
+function App() { return (<ErrorBoundary><ThemeProvider><BrowserRouter><AppRoutes/></BrowserRouter></ThemeProvider></ErrorBoundary>); }
 export default App;

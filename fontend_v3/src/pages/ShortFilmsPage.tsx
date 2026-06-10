@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, Fragment } from 'react';
 import { Button, Badge, SkeletonTable, EmptyState } from '../components/ui';
 import { FilmSlate, Plus, RefreshCw, ExternalLink, Trash2, CaretDown, CaretUp } from '../lib/icons';
-import { toVietnamTime } from '../lib/api';
+import { getShortFilms, createShortFilm, deleteShortFilm, toVietnamTime } from '../lib/api';
 
 interface ShortFilmJob {
   job_id: string;
@@ -41,30 +41,6 @@ interface ShortFilmItem {
   jobs?: ShortFilmJob[];
   created_at: string;
   updated_at: string;
-}
-
-function getShortFilms(): Promise<ShortFilmItem[]> {
-  return fetch('/api/v2/short-films').then(r => {
-    if (!r.ok) throw new Error('Failed to fetch short films');
-    return r.json() as Promise<{ success: boolean; data: ShortFilmItem[] }>;
-  }).then(json => json.data || []);
-}
-
-function createShortFilm(url: string): Promise<ShortFilmItem> {
-  return fetch('/api/v2/short-films', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url }),
-  }).then(r => {
-    if (!r.ok) throw new Error('Failed to create short film');
-    return r.json() as Promise<{ success: boolean; data: ShortFilmItem }>;
-  }).then(json => json.data || {} as ShortFilmItem);
-}
-
-function deleteShortFilm(id: string): Promise<void> {
-  return fetch(`/api/v2/short-films/${id}`, { method: 'DELETE' }).then(r => {
-    if (!r.ok) throw new Error('Failed to delete short film');
-  });
 }
 
 function computeStage(job: ShortFilmJob): string {

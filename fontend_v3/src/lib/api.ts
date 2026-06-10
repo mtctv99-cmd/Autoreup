@@ -377,7 +377,7 @@ function openBrowserProfile(id: string) {
 /* ---- Metrics & Settings ---- */
 
 function getMetrics() {
-  return apiRequest<unknown>('/api/v2/metrics');
+  return apiRequest<unknown>('/metrics');
 }
 
 function getSettingsHistory(limit?: number) {
@@ -421,8 +421,8 @@ function requeueUpload(jobId: string, channelIds: string[]) {
   });
 }
 
-function openUploadVideo(channelId: string, jobId: string) {
-  return apiRequest<unknown>(`/api/upload-queue/open/${channelId}/${jobId}`);
+function openUploadVideo(channelId: string, jobId: string): void {
+  window.open(`/api/upload-queue/open/${channelId}/${jobId}`, '_blank');
 }
 
 /* ---- Queue Entry Status Helper ---- */

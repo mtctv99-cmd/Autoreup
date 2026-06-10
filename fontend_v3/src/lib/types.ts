@@ -1,12 +1,13 @@
 export interface AuditRecord {
-  timestamp: string;
+  ts: string;
   job_id: string;
   stage: string;
-  status: string;
+  attempt: number;
+  decision: string;
+  reason: string;
   actor: string;
-  decision?: string;
-  message?: string;
-  error?: string;
+  chunk_index?: number;
+  segment_index?: number;
 }
 
 export interface PlaylistItem {
@@ -137,6 +138,7 @@ export interface Job {
   title?: string;
   created_at?: string;
   updated_at?: string;
+  job_stage_states?: Record<string, string>;
   stages?: Record<string, string>;
   pipeline_meta?: { stages: PipelineStage[] };
   target_channels?: string[];
@@ -227,4 +229,9 @@ export interface QueueEntry {
   queue_status?: string;
   created_at?: string;
   scheduled_time?: string | null;
+  uploaded_video_url?: string;
+  channel_url?: string;
+  translated_title?: string;
+  source_url?: string;
+  updated_at?: string;
 }
