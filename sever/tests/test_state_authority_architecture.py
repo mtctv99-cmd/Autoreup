@@ -12,6 +12,7 @@ QUEUE_CONSUMER_PATH = REPO_ROOT / "core" / "queue_consumer.py"
 CONTROL_RECONCILER_PATH = REPO_ROOT / "control" / "reconciler.py"
 OBSERVER_WORKER_PATH = REPO_ROOT / "observer" / "observer_worker.py"
 RECOVERY_WORKER_PATH = REPO_ROOT / "recovery" / "recovery_worker.py"
+RECOVERY_EXECUTOR_PATH = REPO_ROOT / "recovery" / "recovery_executor.py"
 WATCHER_STATE_PATH = REPO_ROOT / "core" / "watcher_state.py"
 TTS_SERVICE_PATH = REPO_ROOT / "services" / "tts_service.py"
 TTS_WORKER_PATH = REPO_ROOT / "workers" / "tts_worker.py"
@@ -67,6 +68,22 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (REPO_ROOT / "api" / "services" / "jobs.py", "prune_orphan_job_payload", None, "delete"),
     (TTS_WORKER_PATH, "_holds_gpu_ownership", "TTSWorker", "set"),
     (REPO_ROOT / "services" / "translation_service.py", "_start_tier_cooldown", "TranslationService", "set"),
+    (RECOVERY_EXECUTOR_PATH, "_execute_recovery", None, "set"),
+    (RECOVERY_EXECUTOR_PATH, "_execute_recovery", None, "delete"),
+    (RECOVERY_EXECUTOR_PATH, "_execute_recovery", None, "lpush"),
+    (RECOVERY_EXECUTOR_PATH, "_execute_recovery", None, "hset"),
+    (RECOVERY_EXECUTOR_PATH, "_execute_recovery", None, "rpush"),
+    (RECOVERY_EXECUTOR_PATH, "_mark_candidate_terminal_failure", None, "delete"),
+    (RECOVERY_EXECUTOR_PATH, "_mark_candidate_terminal_failure", None, "hset"),
+    (RECOVERY_EXECUTOR_PATH, "_cleanup_chunk_rollback", None, "hset"),
+    (RECOVERY_EXECUTOR_PATH, "_cleanup_segment_rollback", None, "hset"),
+    (RECOVERY_EXECUTOR_PATH, "_cleanup_job_rollback", None, "hset"),
+    (RECOVERY_EXECUTOR_PATH, "_handle_profile_swap", None, "hset"),
+    (RECOVERY_EXECUTOR_PATH, "_handle_profile_swap", None, "hdel"),
+    (RECOVERY_EXECUTOR_PATH, "_increment_candidate_retry_count", None, "hincrby"),
+    (RECOVERY_EXECUTOR_PATH, "_clear_candidate_fields", None, "hdel"),
+    (RECOVERY_EXECUTOR_PATH, "_set_candidate_fields", None, "hset"),
+    (RECOVERY_EXECUTOR_PATH, "_emit_audit_record", None, "rpush"),
 }
 _MUTATION_METHODS = {
     "delete",

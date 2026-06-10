@@ -67,7 +67,7 @@ export function ShortFilmsPage() {
     setLoading(true);
     setError(null);
     getShortFilms()
-      .then(data => { setFilms(data); setLoading(false); })
+      .then(data => { setFilms(data as ShortFilmItem[]); setLoading(false); })
       .catch(err => { setError(err.message); setLoading(false); });
   }, []);
 

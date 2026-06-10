@@ -160,9 +160,6 @@ class OverlayChunkWorker(StageWorkerBase):
             },
         )
 
-    async def persist_failed(self, error: Exception) -> None:
-        pass
-
     async def emit_next(self, output: OverlayChunkOutput) -> None:
         readiness = await check_stage_readiness(self._blackboard, output.job_id, "final_concat")
         if not readiness.ready:

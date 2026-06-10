@@ -110,7 +110,7 @@ async def normalize_video_to_cfr(video_path: str, target_fps: int = 30) -> str:
             if os.path.exists(output_path):
                 try:
                     os.remove(output_path)
-                except:
+                except Exception:
                     pass
             return video_path
 

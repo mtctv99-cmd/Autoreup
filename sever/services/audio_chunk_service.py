@@ -9,6 +9,10 @@ from typing import Optional
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import StageState
+from sever.config.static import resolve_ffmpeg_path
+
+from pydub import AudioSegment  # type: ignore
+AudioSegment.converter = resolve_ffmpeg_path()
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +38,6 @@ class AudioChunkService:
 
         audio_path = await self._resolve_audio_source(video_path, vocals_path, output_dir)
 
-        from pydub import AudioSegment  # type: ignore
-        AudioSegment.converter = self._ffmpeg_command()
         audio = await asyncio.to_thread(AudioSegment.from_wav, audio_path)
         total_duration = len(audio) / 1000.0
         

@@ -86,26 +86,29 @@ async def create_short_film(
 
 @router.get("/short-films")
 async def list_short_films(redis: aioredis.Redis = Depends(_get_redis)) -> ApiResponse[List[Dict[str, Any]]]:
-    with get_db() as conn:
-        cur = conn.execute("SELECT * FROM short_film_sources ORDER BY created_at DESC")
-        items: list[dict[str, Any]] = []
-        for row in cur:
-            source_id = row["id"]
-            jobs = await _short_film_jobs(redis, source_id)
-            items.append({
-                "id": source_id,
-                "url": row["url"],
-                "name": row["name"],
-                "render_profile_id": row["render_profile_id"],
-                "voice_id": row["voice_id"],
-                "target_channels": json.loads(row["target_channels"] or "[]"),
-                "status": row["status"],
-                "full_series_video_path": row["full_series_video_path"],
-                "created_at": row["created_at"],
-                "updated_at": row["updated_at"],
-                "jobs": jobs,
-                "progress": _progress_summary(jobs),
-            })
+    def _query():
+        with get_db() as conn:
+            cur = conn.execute("SELECT * FROM short_film_sources ORDER BY created_at DESC")
+            return [dict(row) for row in cur]
+    rows = await asyncio.to_thread(_query)
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        source_id = row["id"]
+        jobs = await _short_film_jobs(redis, source_id)
+        items.append({
+            "id": source_id,
+            "url": row["url"],
+            "name": row["name"],
+            "render_profile_id": row["render_profile_id"],
+            "voice_id": row["voice_id"],
+            "target_channels": json.loads(row["target_channels"] or "[]"),
+            "status": row["status"],
+            "full_series_video_path": row["full_series_video_path"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "jobs": jobs,
+            "progress": _progress_summary(jobs),
+        })
     return ok(items)
 
 
@@ -119,9 +122,11 @@ async def list_short_film_jobs(
 
 @router.delete("/short-films/{source_id}")
 async def delete_short_film(source_id: str) -> ApiResponse[Dict[str, Any]]:
-    with get_db() as conn:
-        conn.execute("DELETE FROM short_film_sources WHERE id = ?", (source_id,))
-        conn.commit()
+    def _delete():
+        with get_db() as conn:
+            conn.execute("DELETE FROM short_film_sources WHERE id = ?", (source_id,))
+            conn.commit()
+    await asyncio.to_thread(_delete)
     return ok({"id": source_id, "deleted": True})
 
 

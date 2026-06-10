@@ -37,7 +37,7 @@ class BilibiliScraperService:
         if self.page:
             try:
                 self.page.quit()
-            except:
+            except Exception:
                 pass
             self.page = None
 
@@ -69,7 +69,7 @@ class BilibiliScraperService:
                     if container:
                         logger.info("Found playlist container: %s", selector)
                         break
-                except:
+                except Exception:
                     continue
             
             if not container:
@@ -79,7 +79,7 @@ class BilibiliScraperService:
             # Đợi các item tải xong
             try:
                 container.ele('.video-pod__item', timeout=5) or container.ele('.video-episode-card', timeout=5)
-            except:
+            except Exception:
                 pass
             
             # 2. Lấy danh sách ID (data-key) trực tiếp từ các thẻ TRONG container

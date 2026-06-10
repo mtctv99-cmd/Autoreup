@@ -58,7 +58,7 @@ class StallMonitor:
                     self.logger.warning(f"{log_prefix} Last output:\n" + "\n".join(captured_logs[-10:]))
                     try:
                         process.kill()
-                    except:
+                    except Exception:
                         pass
                     raise asyncio.TimeoutError(f"Process stalled for {stall_timeout}s")
 
@@ -67,7 +67,7 @@ class StallMonitor:
                     self.logger.warning(f"{log_prefix} ⚠️ Process exceeded total timeout {total_timeout}s")
                     try:
                         process.kill()
-                    except:
+                    except Exception:
                         pass
                     raise asyncio.TimeoutError(f"Process exceeded total timeout {total_timeout}s")
 

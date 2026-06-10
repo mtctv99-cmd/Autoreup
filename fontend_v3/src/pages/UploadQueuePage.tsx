@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import { Card, CardTitle, Button, Badge, SkeletonTable, EmptyState } from "../components/ui";
+import { PlatformIcon } from "../components/ui/PlatformIcon";
 import {
   UploadCloud,
   RefreshCw,
@@ -20,7 +21,6 @@ import {
   requeueUpload,
   getUploadProfiles,
   toVietnamTime,
-  openUploadVideo,
 } from "../lib/api";
 import type { QueueEntry, UploadProfile } from "../lib/types";
 
@@ -328,19 +328,35 @@ function UploadQueuePage() {
                     className="border-b border-border transition-colors hover:bg-primary/5 last:border-0"
                   >
                     <td className="px-4 py-3">
-                      <div className="flex flex-col">
-                        <span className="font-mono text-[11px] text-sky-600 dark:text-sky-400">
-                          {entry.job_id ? entry.job_id.slice(0, 12) + "..." : "-"}
-                        </span>
-                        <span className="mt-0.5 max-w-[240px] truncate text-xs text-content-muted">
+                      <div className="flex flex-col min-w-0 max-w-[300px]">
+                        <span className="truncate text-sm font-medium text-content max-w-full" title={entry.title || "Untitled"}>
                           {entry.title || "Untitled"}
+                        </span>
+                        <span className="font-mono text-[10px] text-sky-600 dark:text-sky-400 mt-0.5">
+                          {entry.job_id ? entry.job_id.slice(0, 12) + "..." : "-"}
                         </span>
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="max-w-[160px] truncate text-xs text-content-muted block">
-                        {entry.channel_name || entry.channel_id || "-"}
-                      </span>
+                      <div className="flex flex-col gap-0.5 max-w-[180px]">
+                        <div className="flex items-center gap-1.5">
+                          <PlatformIcon platform={entry.platform ?? ''} size="sm" />
+                          <span className="truncate text-xs font-medium text-content">
+                            {entry.channel_name && entry.channel_name !== entry.channel_id
+                              ? entry.channel_name
+                              : entry.channel_id
+                                ? `${entry.platform ?? 'unknown'} · ${entry.channel_id.slice(0, 8)}`
+                                : "-"}
+                          </span>
+                        </div>
+                        {entry.channel_url && (
+                          <a href={entry.channel_url} target="_blank" rel="noreferrer"
+                             className="ml-7 text-[10px] text-primary/70 hover:text-primary truncate"
+                             title={entry.channel_url}>
+                            {entry.channel_url.replace(/^https?:\/\//, '').slice(0, 30)}...
+                          </a>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <Badge status={entry.queue_status ?? "unknown"} />

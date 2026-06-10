@@ -33,7 +33,8 @@ from sever.workers.audio_chunk_worker import AudioChunkInput, AudioChunkOutput, 
 from sever.workers.publish_worker import PublishInput, PublishOutput, PublishWorker
 from sever.core.transitions import validate_stage_transition
 from sever.recovery.models import RecoveryCandidate
-from sever.recovery.recovery_worker import PIPELINE_STAGES, ROLLBACK_FLOOR, RecoveryWorker
+from sever.recovery.recovery_executor import ROLLBACK_FLOOR
+from sever.recovery.recovery_worker import PIPELINE_STAGES, RecoveryWorker
 
 _OBSOLETE_WORKER_INTERNAL_CONTRACT_TESTS = {
     "test_stt_worker_persists_done_via_blackboard_chunk_fields",

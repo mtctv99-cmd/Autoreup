@@ -468,7 +468,7 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
                                 element.click()
                                 self.logger.info(f"    Clicked: {selector}")
                                 break
-                        except:
+                        except Exception:
                             pass
                 except Exception as e:
                     self.logger.warning(f"    Play click failed: {e}")

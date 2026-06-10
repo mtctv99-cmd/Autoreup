@@ -193,9 +193,6 @@ class FinalConcatWorker(StageWorkerBase):
                 except OSError:
                     pass
 
-    async def persist_failed(self, error: Exception) -> None:
-        pass
-
     async def emit_next(self, output: FinalConcatOutput) -> None:
         await self._queue_consumer.enqueue(
             "queue:publish",
@@ -231,11 +228,13 @@ class FinalConcatWorker(StageWorkerBase):
         series_key = job_data.get("series_key") or job_data.get("source_id") or ""
         if not series_key.startswith("sf-"):
             return
-        with get_db() as conn:
-            conn.execute(
-                """UPDATE short_film_sources
-                   SET full_series_video_path = ?, status = ?, updated_at = ?
-                   WHERE id = ?""",
-                (path, "ready", datetime.now().isoformat(), series_key),
-            )
-            conn.commit()
+        def _update():
+            with get_db() as conn:
+                conn.execute(
+                    """UPDATE short_film_sources
+                       SET full_series_video_path = ?, status = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (path, "ready", datetime.now().isoformat(), series_key),
+                )
+                conn.commit()
+        await asyncio.to_thread(_update)

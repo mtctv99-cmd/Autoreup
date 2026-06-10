@@ -11,6 +11,8 @@ from typing import Any
 from DrissionPage import ChromiumOptions, ChromiumPage
 from sever.config.static import get_youtube_headless_mode
 
+from sever.upload_queue.youtube_upload_helpers import YouTubeUploadHelpers
+
 logger = logging.getLogger(__name__)
 
 YOUTUBE_CONFIRM_TIMEOUT_SECONDS = 30 * 60
@@ -24,7 +26,7 @@ YOUTUBE_UPLOAD_DIALOG_SETTLE_SECONDS = 8
 YOUTUBE_UPLOAD_MAX_ATTEMPTS = 4
 
 
-class YouTubeManifestUploader:
+class YouTubeManifestUploader(YouTubeUploadHelpers):
     studio_url = "https://studio.youtube.com"
 
     def __init__(self, profile_path: str, log: logging.Logger | None = None) -> None:
@@ -307,168 +309,6 @@ class YouTubeManifestUploader:
             raise RuntimeError("YouTube audience could not be selected")
         self._fill_tags(metadata.get("tags") or [])
 
-    def _find_title_box(self):
-        return self._find(
-            (
-                "xpath://ytcp-social-suggestions-textbox//div[@id='textbox']",
-                "xpath://ytcp-video-metadata-editor-basics//div[@id='textbox']",
-                "xpath://ytcp-uploads-dialog//div[@id='textbox']",
-                "xpath://div[@id='title-description-container']//div[@id='textbox']",
-                "@aria-label=Add a title that describes your video",
-                "@aria-label=Thêm tiêu đề để mô tả video của bạn (nhập ký tự @ để đề cập tên một kênh)",
-                "#textbox",
-            ),
-            timeout=8,
-        )
-
-    def _dismiss_already_granted_popup(self) -> bool:
-        """Close the "you already have access — please refresh" popup.
-
-        YouTube Studio sometimes flashes this banner after a fast upload,
-        which obscures the metadata editor and stops the title textbox
-        from being found. Try several strategies in order:
-
-        1. Click any visible close/dismiss button on the dialog.
-        2. Send Escape to dismiss generic dialogs.
-        3. As a last resort, run JS to forcibly remove the popup DOM
-           overlay so the underlying editor becomes interactive again.
-
-        Refresh is intentionally NOT used — refreshing drops the upload.
-        Returns True when this routine ran, False when no popup was
-        detected.
-        """
-        if self.page is None:
-            return False
-        try:
-            body = self.page.ele("tag:body", timeout=0.3)
-            text = (body.text or "") if body else ""
-        except Exception:
-            text = ""
-        markers = (
-            "Bạn đã có quyền sử dụng tính năng này rồi",
-            "Hãy thử làm mới trang",
-            "You already have access",
-            "please refresh",
-        )
-        if not any(marker in text for marker in markers):
-            return False
-        self.logger.info("YouTube already-granted popup detected — attempting in-page dismiss")
-        # Try to close the dialog without losing the upload session.
-        dismiss_attempts = (
-            "xpath://ytcp-dialog//ytcp-button[@id='dismiss-button']",
-            "xpath://ytcp-dialog//ytcp-button[contains(., 'Đóng')]",
-            "xpath://ytcp-dialog//ytcp-button[contains(., 'Close')]",
-            "xpath://ytcp-dialog//tp-yt-paper-dialog//iron-icon[@icon='close']",
-            "xpath://*[@aria-label='Close']",
-            "xpath://*[@aria-label='Đóng']",
-            "tp-yt-paper-icon-button#close-button",
-        )
-        if self._click_first(dismiss_attempts, "dismiss popup"):
-            time.sleep(1)
-        else:
-            try:
-                self.page.actions.key_down("Escape").key_up("Escape")
-            except Exception:
-                pass
-            time.sleep(2)
-        # If the popup still occludes the editor, force-remove the
-        # blocking overlay nodes via JS so the metadata editor becomes
-        # interactive again. The upload itself stays in the same page
-        # session — only the visual blocker is removed.
-        try:
-            self.page.run_js(
-                """
-                (() => {
-                    const markers = [
-                        'Bạn đã có quyền sử dụng',
-                        'Hãy thử làm mới trang',
-                        'You already have access',
-                        'please refresh',
-                    ];
-                    const all = document.querySelectorAll('ytcp-dialog, tp-yt-paper-dialog, ytcp-confirmation-dialog, ytcp-banner');
-                    let removed = 0;
-                    all.forEach((node) => {
-                        const text = (node.innerText || node.textContent || '');
-                        if (markers.some((m) => text.includes(m))) {
-                            node.remove();
-                            removed++;
-                        }
-                    });
-                    document.querySelectorAll('tp-yt-iron-overlay-backdrop, .backdrop, .modal-backdrop').forEach((n) => n.remove());
-                    return removed;
-                })();
-                """
-            )
-        except Exception:
-            pass
-        time.sleep(1)
-        # Wait briefly for the editor to render before the caller retries.
-        self._wait_for(
-            (
-                "xpath://ytcp-uploads-dialog//div[@id='textbox']",
-                "xpath://ytcp-video-metadata-editor",
-                "ytcp-video-metadata-editor",
-                "ytcp-video-metadata-editor-basics",
-            ),
-            timeout=15,
-        )
-        return True
-
-    def _dump_dom_for_debug(self, label: str) -> None:
-        """Persist current page HTML for offline inspection when title fill fails."""
-        if self.page is None:
-            return
-        try:
-            html = self.page.html or ""
-        except Exception:
-            return
-        try:
-            from datetime import datetime
-            ts = datetime.utcnow().strftime("%Y%m%dT%H%M%S")
-            out = Path("data/wm_preview") / f"yt_dom_{label}_{ts}.html"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(html[:500000], encoding="utf-8")
-            self.logger.info("YouTube uploader: dumped DOM to %s", out)
-        except Exception:
-            pass
-
-    def _set_not_for_kids(self) -> bool:
-        if self._click_first((
-            "xpath://tp-yt-paper-radio-button[@name='VIDEO_MADE_FOR_KIDS_NOT_MFK']",
-            "xpath://tp-yt-paper-radio-button[contains(., \"Không, nội dung này không dành cho trẻ em\")]",
-            "xpath://tp-yt-paper-radio-button[contains(., \"No, it's not made for kids\")]",
-        ), "not for kids"):
-            return True
-        return self._click_not_for_kids_by_js()
-
-    def _click_not_for_kids_by_js(self) -> bool:
-        assert self.page is not None
-        script = r"""
-        return (() => {
-            const radios = Array.from(document.querySelectorAll('tp-yt-paper-radio-button'));
-            const radio = radios.find((node) => node.getAttribute('name') === 'VIDEO_MADE_FOR_KIDS_NOT_MFK') || radios.find((node) => (node.innerText || node.textContent || '').includes('Không, nội dung này không dành cho trẻ em'));
-            if (!radio) return false;
-            radio.scrollIntoView({block: 'center', inline: 'center'});
-            radio.click();
-            for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
-                radio.dispatchEvent(new MouseEvent(type, {bubbles: true, composed: true}));
-            }
-            return radio.getAttribute('aria-checked') === 'true' || radio.hasAttribute('checked') || radio.classList.contains('iron-selected');
-        })()
-        """
-        try:
-            return bool(self.page.run_js(script))
-        except Exception:
-            return False
-
-    def _fill_tags(self, tags: Any) -> None:
-        if not tags:
-            return
-        if not isinstance(tags, list):
-            tags = [str(tags)]
-        self._click_first(("#toggle-button", "text:Show more", "text:Hiện thêm"), "show more")
-        tag_input = self._find(("@aria-label=Tags", "@aria-label=Thẻ", "input[placeholder='Add tag']", "input[placeholder='Thêm thẻ']"), timeout=3)
-        self._input(tag_input, ",".join(str(tag) for tag in tags), "tags")
 
     def _advance_to_visibility(self) -> bool:
         for _ in range(3):
@@ -767,93 +607,4 @@ class YouTubeManifestUploader:
             return f"https://youtu.be/{match.group(1)}"
         return None
 
-    def _find(self, selectors: tuple[str, ...], timeout: float = 5):
-        assert self.page is not None
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            for selector in selectors:
-                try:
-                    element = self.page.ele(selector, timeout=0.3)
-                    if element:
-                        return element
-                except Exception:
-                    continue
-            time.sleep(0.3)
-        return None
 
-    def _wait_for(self, selectors: tuple[str, ...], timeout: float) -> bool:
-        return self._find(selectors, timeout=timeout) is not None
-
-    def _click_first(self, selectors: tuple[str, ...], name: str) -> bool:
-        return self._click(self._find(selectors, timeout=8), name)
-
-    def _click(self, element: Any, name: str) -> bool:
-        if not element:
-            return False
-        try:
-            element.scroll.to_see()
-        except Exception:
-            pass
-        try:
-            element.click()
-            return True
-        except Exception:
-            pass
-        try:
-            element.click(by_js=True)
-            return True
-        except Exception:
-            self.logger.debug("YouTube click failed: %s", name)
-            return False
-
-    def _input(self, element: Any, value: str, name: str) -> bool:
-        if not element:
-            return False
-        try:
-            element.scroll.to_see()
-        except Exception:
-            pass
-        try:
-            element.click(by_js=True)
-        except Exception:
-            pass
-        try:
-            element.input(value, clear=True)
-            return True
-        except Exception:
-            pass
-        try:
-            element.clear()
-            element.input(value)
-            return True
-        except Exception:
-            pass
-        try:
-            script = """
-            const element = this;
-            const value = arguments[0];
-            element.focus();
-            if (element.isContentEditable) {
-                element.textContent = '';
-                element.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'deleteContentBackward'}));
-                element.textContent = value;
-                element.dispatchEvent(new InputEvent('input', {bubbles: true, data: value, inputType: 'insertText'}));
-                element.dispatchEvent(new Event('change', {bubbles: true}));
-                return true;
-            }
-            if ('value' in element) {
-                element.value = value;
-                element.dispatchEvent(new Event('input', {bubbles: true}));
-                element.dispatchEvent(new Event('change', {bubbles: true}));
-                return true;
-            }
-            return false;
-            """
-            return bool(element.run_js(script, value))
-        except Exception:
-            self.logger.debug("YouTube input failed: %s", name)
-            return False
-
-    def _normalize_privacy(self, value: Any) -> str:
-        privacy = str(value or "public").strip().lower()
-        return privacy if privacy in {"private", "unlisted", "public"} else "public"

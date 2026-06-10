@@ -1,11 +1,11 @@
 export interface AuditRecord {
-  ts: string;
-  job_id: string;
-  stage: string;
-  attempt: number;
-  decision: string;
-  reason: string;
-  actor: string;
+  timestamp: string;
+  job_id?: string;
+  stage?: string;
+  status: string;
+  message?: string;
+  error?: string;
+  actor?: string;
   chunk_index?: number;
   segment_index?: number;
 }

@@ -254,7 +254,8 @@ def test_p10_queued_never_eligible(runtime_state: str) -> None:
 def test_p11_rollback_floor_enforced(stage: str, retry_count: int) -> None:
     # Feature: sever-v2-rewrite, Property 11: Recovery Retry Policy Correctness
     from sever.recovery.models import RecoveryCandidate
-    from sever.recovery.recovery_worker import PIPELINE_STAGES, ROLLBACK_FLOOR, RecoveryWorker
+    from sever.recovery.recovery_executor import ROLLBACK_FLOOR
+    from sever.recovery.recovery_worker import PIPELINE_STAGES, RecoveryWorker
     candidate = RecoveryCandidate(
         job_id="j1", item_id="i1", stage=stage,
         queue_state="none", runtime_state="failed",

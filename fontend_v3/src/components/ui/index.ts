@@ -18,6 +18,12 @@ export type { FieldProps, InputProps } from "./Field";
 export { StatusIndicator } from "./StatusIndicator";
 export type { StatusIndicatorProps } from "./StatusIndicator";
 
+export { PlatformIcon, default as PlatformIconDefault } from "./PlatformIcon";
+export type { PlatformIconProps } from "./PlatformIcon";
+
+export { ChannelAvatar, default as ChannelAvatarDefault } from "./ChannelAvatar";
+export type { ChannelAvatarProps } from "./ChannelAvatar";
+
 /* ── Motion / animation tokens ── */
 export const motionTokens = {
   spring: { type: "spring" as const, stiffness: 300, damping: 25 },

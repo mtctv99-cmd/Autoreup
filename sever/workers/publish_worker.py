@@ -162,7 +162,7 @@ class PublishWorker(StageWorkerBase):
         if not stage_input.target_channels and stage_input.thumbnail_path:
             await self._prepare_thumbnail(stage_input, stage_input.platform)
 
-        targets = self._resolved_targets(stage_input)
+        targets = await self._resolved_targets(stage_input)
         if stage_input.content_type == "short_film":
             tiktok_targets, full_series_targets = self._split_short_film_targets(stage_input, targets)
             for channel_id, target in tiktok_targets:
@@ -176,10 +176,10 @@ class PublishWorker(StageWorkerBase):
 
         return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs)
 
-    def _resolved_targets(self, stage_input: PublishInput) -> list[tuple[str, dict[str, Any]]]:
+    async def _resolved_targets(self, stage_input: PublishInput) -> list[tuple[str, dict[str, Any]]]:
         targets = []
         for channel_id in stage_input.target_channels:
-            target = get_upload_target(channel_id)
+            target = await get_upload_target(channel_id)
             if target is None:
                 raise ValueError(f"Upload target not found: {channel_id}")
             targets.append((channel_id, target))
@@ -344,9 +344,6 @@ class PublishWorker(StageWorkerBase):
             "segment_count": segment_count,
             "source": job_fields.get("source", "manual"),
         })
-
-    async def persist_failed(self, error: Exception) -> None:
-        pass
 
     async def emit_next(self, output: PublishOutput) -> None:
         pass

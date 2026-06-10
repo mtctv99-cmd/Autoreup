@@ -37,8 +37,9 @@ from sever.api.services.upload_queue import (
     read_upload_queue_entries,
     read_upload_queue_stats,
 )
-from sever.config.runtime_settings import ConfigClass, get_runtime_settings
+from sever.config.runtime_settings import ConfigClass, get_runtime_settings, reset_voice_engine_cache
 from sever.config.activation import activate_config
+from sever.adapters_tts import invalidate_provider_cache
 from sever.data.db import (
     BilibiliAccountDB,
     PlaylistsDB,
@@ -587,6 +588,7 @@ async def create_provider(request: dict) -> dict:
         return _envelope(success=False, message="Name is required")
 
     provider_id = ProvidersDB.create(name, provider_type, base_url, api_key)
+    await invalidate_provider_cache()
     return _envelope(data={"id": provider_id}, message="Provider created")
 
 
@@ -690,12 +692,14 @@ async def connect_provider(provider_id: int) -> dict:
                     data = resp.json()
                     models = [m.get("name") or m.get("model") for m in data.get("models", []) if m.get("name") or m.get("model")]
                     ProvidersDB.update(provider_id, cached_models=models)
+                    await invalidate_provider_cache()
                     return _envelope(data={"models": models, "count": len(models)}, message="Connected")
                 return _envelope(success=False, message=f"API error: {resp.status_code}")
 
             if provider_type == "copilot":
                 models = ["copilot"]
                 ProvidersDB.update(provider_id, cached_models=models)
+                await invalidate_provider_cache()
                 return _envelope(data={"models": models, "count": len(models)}, message="Connected")
 
             if provider_type == "remote_tts":
@@ -719,9 +723,13 @@ async def connect_provider(provider_id: int) -> dict:
                     )
                     registered += 1
 
+                from sever.config.runtime_settings import reset_voice_engine_cache
+                reset_voice_engine_cache()
+
                 # Update cached_models with discovered voice IDs
                 voice_ids = [v["voice_id"] for v in voices]
                 ProvidersDB.update(provider_id, cached_models=voice_ids)
+                await invalidate_provider_cache()
 
                 return _envelope(
                     data={"voices": voices, "count": len(voices), "registered": registered},
@@ -736,6 +744,7 @@ async def connect_provider(provider_id: int) -> dict:
                 data = resp.json()
                 models = [m.get("id", "") for m in data.get("data", []) if m.get("id")]
                 ProvidersDB.update(provider_id, cached_models=models)
+                await invalidate_provider_cache()
                 return _envelope(data={"models": models, "count": len(models)}, message="Connected")
             return _envelope(success=False, message=f"API error: {resp.status_code}")
     except Exception as e:
@@ -750,6 +759,7 @@ async def delete_provider(provider_id: int) -> dict:
         return _envelope(success=False, message="Provider not found")
 
     ProvidersDB.delete(provider_id)
+    await invalidate_provider_cache()
     return _envelope(message="Provider deleted")
 
 

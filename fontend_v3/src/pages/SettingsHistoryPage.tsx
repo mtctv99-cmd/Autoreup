@@ -21,7 +21,7 @@ export function SettingsHistoryPage() {
     setLoading(true);
     setError(null);
     getSettingsHistory()
-      .then(data => { setEntries(data); setLoading(false); })
+      .then(data => { setEntries(data as HistoryEntry[]); setLoading(false); })
       .catch(err => { setError(err.message); setLoading(false); });
   }, []);
 

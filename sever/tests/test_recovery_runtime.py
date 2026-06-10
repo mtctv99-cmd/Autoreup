@@ -56,6 +56,7 @@ def _worker(redis: _FakeRedis) -> RecoveryWorker:
     worker._blackboard.set_stage_state = AsyncMock(side_effect=concrete_blackboard.set_stage_state)
     worker._blackboard.reset_stage_state_for_recovery = AsyncMock(side_effect=concrete_blackboard.reset_stage_state_for_recovery)
     worker._blackboard.set_job_stage_state_cas = AsyncMock(side_effect=concrete_blackboard.set_job_stage_state_cas)
+    worker._blackboard.increment_retry_count = AsyncMock(side_effect=concrete_blackboard.increment_retry_count)
     worker._event_emitter = None
     worker._scan_interval = 30
     worker._running = False
@@ -681,7 +682,7 @@ async def test_scan_blackboard_logs_and_skips_invalid_recovery_state_values() ->
     await _register_job(redis)
     worker = _worker(redis)
 
-    with patch("sever.recovery.recovery_worker.logger") as mock_logger:
+    with patch("sever.recovery.candidate_builder.logger") as mock_logger:
         candidates = await worker.scan_blackboard()
 
     assert candidates == []

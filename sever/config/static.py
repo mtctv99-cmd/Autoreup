@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
+from sever.core.exceptions import ConfigError
+
 logger = logging.getLogger(__name__)
 
 _TRUE_ENV_VALUES = {"true", "1", "yes", "on"}
@@ -329,7 +331,15 @@ def ensure_tools_on_path() -> None:
         os.environ["PATH"] = f"{_tools_dir}:{_current}"
 
 
-def get_sever_api_key() -> str | None:
-    """Read the optional API key for request authentication."""
+def get_sever_api_key() -> str:
+    """Read the required API key for request authentication.
+
+    Raises ConfigError if SEVER_API_KEY is not set at startup.
+    """
     raw = os.getenv("SEVER_API_KEY")
-    return raw.strip() if raw else None
+    if raw is None:
+        raise ConfigError("SEVER_API_KEY must be set at startup")
+    value = raw.strip()
+    if not value:
+        raise ConfigError("SEVER_API_KEY must be set at startup")
+    return value

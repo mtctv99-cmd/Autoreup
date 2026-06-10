@@ -13,6 +13,7 @@ from sever.core.keys import browser_profiles_all_key, browser_profile_key, tts_v
 from sever.data.db import BrowserProfilesDB, TTSVoicesDB
 from sever.services.upload_schedule import schedule_from_config
 from sever.config.static import get_omnivoice_root
+from sever.config.runtime_settings import reset_voice_engine_cache
 
 logger = logging.getLogger(__name__)
 
@@ -259,6 +260,7 @@ class ProfileService:
             )
 
         logger.info("Created voice clone: %s (voice_id=%s, engine=%s)", name, voice_id, engine)
+        reset_voice_engine_cache()
         return {"voice_id": voice_id, "name": name, "provider": engine, "language": language or ""}
 
     async def delete_voice(self, voice_id: str) -> bool:
@@ -283,4 +285,5 @@ class ProfileService:
             logger.info("Deleted voice clone files: %s", ref_dir)
 
         logger.info("Deleted voice clone: %s", voice_id)
+        reset_voice_engine_cache()
         return True

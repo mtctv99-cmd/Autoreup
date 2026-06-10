@@ -63,7 +63,7 @@ class VideoClipService:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            stdout, _ = await proc.communicate()
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
             if proc.returncode == 0:
                 parts = stdout.decode().strip().split("x")
                 return int(parts[0]), int(parts[1])
@@ -89,7 +89,7 @@ class VideoClipService:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            stdout, _ = await proc.communicate()
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
             if proc.returncode == 0:
                 value = stdout.decode(errors="replace").strip()
                 return float(value) if value else 0.0
@@ -172,8 +172,8 @@ class VideoClipService:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            stdout, stderr = await proc.communicate()
-            
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+
             if proc.returncode == 0:
                 if not os.path.exists(output_path):
                     return False
@@ -205,7 +205,7 @@ class VideoClipService:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            stdout, _ = await proc.communicate()
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
             return proc.returncode == 0 and bool(stdout.decode(errors="replace").strip())
         except Exception as e:
             logger.warning("video_clip: failed to validate video stream for %s: %s", path, e)

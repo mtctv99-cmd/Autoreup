@@ -383,13 +383,13 @@ export const RenderStudioEditorPage: React.FC<{
       if (id) {
         await apiRequest(`/api/render-profiles/${id}`, {
           method: 'PATCH',
-          body: requestBody,
+          body: JSON.stringify(requestBody),
         });
         setMessage('Render profile updated successfully.');
       } else {
         const response = await apiRequest<{ id?: string }>('/api/render-profiles/', {
           method: 'POST',
-          body: requestBody,
+          body: JSON.stringify(requestBody),
         });
         setMessage('Render profile created successfully.');
         if (response?.id) {

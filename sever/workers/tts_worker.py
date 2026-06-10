@@ -120,7 +120,7 @@ class TTSWorker(StageWorkerBase):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout, stderr = await proc.communicate()
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
             duration_s = float(stdout.decode().strip())
             return duration_s * 1000.0
         except Exception as exc:
@@ -218,7 +218,7 @@ class TTSWorker(StageWorkerBase):
             ]
             try:
                 proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                await proc.communicate()
+                await asyncio.wait_for(proc.communicate(), timeout=30)
             except Exception as e:
                 raise RuntimeError("failed to create silent audio") from e
             if getattr(proc, "returncode", 0) != 0 or not Path(stage_input.output_path).exists():
@@ -348,7 +348,7 @@ class TTSWorker(StageWorkerBase):
             ]
             try:
                 proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                await proc.communicate()
+                await asyncio.wait_for(proc.communicate(), timeout=30)
             except Exception as e:
                 raise RuntimeError("failed to create fallback silent audio") from e
             if getattr(proc, "returncode", 0) != 0 or not Path(fallback_path).exists():
@@ -374,9 +374,6 @@ class TTSWorker(StageWorkerBase):
 
         # 3. Otherwise use base retry logic
         await super().handle_controlled_error(item, error)
-
-    async def persist_failed(self, error: Exception) -> None:
-        pass
 
     async def emit_next(self, output: TTSOutput) -> None:
         readiness = await check_stage_readiness(

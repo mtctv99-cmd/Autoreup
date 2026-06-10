@@ -146,18 +146,8 @@ class TranslateWorker(StageWorkerBase):
                     )
                     continue
 
-                # Enqueue to TTS FIRST
-                item = {
-                    "job_id": stage_input.job_id,
-                    "chunk_index": stage_input.chunk_index,
-                    "segment_index": segment.index,
-                    "item_id": f"{stage_input.job_id}:chunk:{stage_input.chunk_index}:segment:{segment.index}",
-                }
-                await self._queue_consumer.enqueue(queue_key("tts"), item)
-                logger.info("translate_worker: domino emit segment %d:%d",
-                            stage_input.chunk_index, segment.index)
-
-                # Persist segment fields AFTER enqueue succeeds
+                # Persist segment fields FIRST, then enqueue to TTS.
+                # This prevents orphan TTS items if crash happens between enqueue and persist.
                 await self._blackboard.set_segment_fields(
                     stage_input.job_id,
                     stage_input.chunk_index,
@@ -171,6 +161,15 @@ class TranslateWorker(StageWorkerBase):
                         "tts_state": StageState.PENDING.value,
                     },
                 )
+                item = {
+                    "job_id": stage_input.job_id,
+                    "chunk_index": stage_input.chunk_index,
+                    "segment_index": segment.index,
+                    "item_id": f"{stage_input.job_id}:chunk:{stage_input.chunk_index}:segment:{segment.index}",
+                }
+                await self._queue_consumer.enqueue(queue_key("tts"), item)
+                logger.info("translate_worker: domino emit segment %d:%d",
+                            stage_input.chunk_index, segment.index)
         
         result = await service.translate_batch(batch, on_partial_success=on_partial)
         if not result.success:
@@ -235,9 +234,6 @@ class TranslateWorker(StageWorkerBase):
         # overlay_chunk forever. Failing the chunk lets recovery roll it back
         # to translate and retry the whole chunk against the next tier.
         await super().handle_controlled_error(item, error)
-
-    async def persist_failed(self, error: Exception) -> None:
-        pass
 
     async def emit_next(self, output: TranslateOutput) -> None:
         if getattr(self, "_domino_done", False):

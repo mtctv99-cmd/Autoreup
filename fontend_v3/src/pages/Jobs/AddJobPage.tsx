@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Card, Button, Badge } from "../../components/ui";
+import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import {
   Plus,
   CheckSquare,
@@ -47,9 +48,9 @@ function TargetCard({
         </span>
       )}
       <div className="flex items-center gap-2">
-        <span className="font-semibold text-content">{profile.name || profile.id}</span>
+        <div className="flex items-center gap-2"><PlatformIcon platform={profile.platform ?? ''} size="sm" /> <span className="font-semibold text-content">{profile.name || profile.id}</span></div>
         {profile.platform && (
-          <Badge status={profile.platform} />
+          <PlatformIcon platform={profile.platform} showLabel size="sm" />
         )}
       </div>
       {profile.facebook_role && (

@@ -107,9 +107,6 @@ class STTWorker(StageWorkerBase):
             )
             logger.info("stt_worker: saved segments to %s", stt_file)
 
-    async def persist_failed(self, error: Exception) -> None:
-        pass
-
     async def emit_next(self, output: STTOutput) -> None:
         item = {
             "job_id": output.job_id,

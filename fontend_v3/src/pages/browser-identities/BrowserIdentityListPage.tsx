@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
 import { Card, Button, Badge, SkeletonPanel, EmptyState } from "../../components/ui";
+import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import {
   Globe,
   Plus,
@@ -56,21 +57,6 @@ function ConfirmDialog({
       </Card>
     </div>
   );
-}
-
-function platformIcon(platform?: string): string {
-  switch (platform?.toLowerCase()) {
-    case "facebook":
-      return "FB";
-    case "tiktok":
-      return "TK";
-    case "youtube":
-      return "YT";
-    case "bilibili":
-      return "BL";
-    default:
-      return (platform?.[0] ?? "?").toUpperCase();
-  }
 }
 
 /* ── BrowserIdentityListPage ── */
@@ -246,7 +232,8 @@ function BrowserIdentityListPage() {
             key={platform}
             className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium shadow-sm"
           >
-            {platform}: {count}
+            <PlatformIcon platform={platform} size="sm" />
+            {count}
           </span>
         ))}
       </div>
@@ -341,9 +328,7 @@ function BrowserIdentityListPage() {
               {/* Header */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-muted text-xs font-bold text-content-subtle">
-                    {platformIcon(profile.platform)}
-                  </div>
+                  <PlatformIcon platform={profile.platform ?? ''} size="lg" />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-content">
                       {profile.name || profile.id.slice(0, 12)}

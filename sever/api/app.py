@@ -155,21 +155,27 @@ _SKIP_AUTH_PATHS = frozenset({"/docs", "/health", "/openapi.json"})
 
 @app.middleware("http")
 async def api_key_auth_middleware(request: Request, call_next):
-    """Check X-API-Key header when SEVER_API_KEY is configured.
+    """Enforce API key authentication.
 
-    Skips authentication for /docs, /health, /openapi.json.
-    Returns 401 when the key is missing or does not match.
+    Requires SEVER_API_KEY at startup (raises ConfigError if unset).
+    Skips auth for /docs, /health, /openapi.json.
+    Reads key from X-API-Key header or api_key query parameter.
+    Returns 401 if both are absent, 403 if neither matches.
     """
-    api_key = get_sever_api_key()
-    if api_key is not None:
-        path = request.url.path
-        if not any(path.startswith(skip) for skip in _SKIP_AUTH_PATHS):
-            request_key = request.headers.get("X-API-Key")
-            if not request_key or request_key != api_key:
-                return JSONResponse(
-                    status_code=401,
-                    content={"detail": "Missing or invalid API key"},
-                )
+    configured_key = get_sever_api_key()
+    path = request.url.path
+    if not any(path.startswith(skip) for skip in _SKIP_AUTH_PATHS):
+        request_key = request.headers.get("X-API-Key") or request.query_params.get("api_key")
+        if request_key is None:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Missing API key"},
+            )
+        if request_key != configured_key:
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Invalid API key"},
+            )
     response = await call_next(request)
     return response
 

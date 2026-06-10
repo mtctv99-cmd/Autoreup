@@ -90,12 +90,12 @@ export const BrowserIdentityEditorPage: React.FC<{
     try {
       await apiRequest(`/api/profiles/browser/${editingProfile.id}`, {
         method: 'PUT',
-        body: {
+        body: JSON.stringify({
           name: editingProfile.name,
           channel_name: editingProfile.channel_name || null,
           page_target: editingProfile.page_target || null,
           schedule: editingProfile.schedule || null,
-        },
+        }),
       });
       setMessage('Browser identity updated successfully.');
       await loadProfiles();
@@ -186,7 +186,7 @@ export const BrowserIdentityEditorPage: React.FC<{
     try {
       await apiRequest('/api/profiles/browser', {
         method: 'POST',
-        body: {
+        body: JSON.stringify({
           platform: 'facebook',
           type: 'upload',
           name: candidate.page_name,
@@ -197,7 +197,7 @@ export const BrowserIdentityEditorPage: React.FC<{
           page_name: candidate.page_name,
           page_url: candidate.page_url,
           page_target: candidate.page_target,
-        },
+        }),
       });
       setMessage(`Created Facebook Page upload target: ${candidate.page_name}`);
       await loadProfiles();
@@ -644,7 +644,7 @@ export const BrowserIdentityEditorPage: React.FC<{
               </div>
               <span
                 className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${statusClassName(
-                  editingProfile.health,
+                  editingProfile.health ?? '',
                 )}`}
               >
                 {editingProfile.health || 'unknown'}

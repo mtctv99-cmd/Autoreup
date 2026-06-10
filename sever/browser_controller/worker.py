@@ -97,6 +97,13 @@ class BrowserControllerWorker(WorkerRuntimeBase):
 
     async def stop(self) -> None:
         await super().stop()
+        if hasattr(self, "_poll_task") and self._poll_task is not None:
+            self._poll_task.cancel()
+            try:
+                await self._poll_task
+            except asyncio.CancelledError:
+                pass
+            self._poll_task = None
         self._manager.close_all()
 
     async def handle_command(self, command: dict[str, Any]) -> None:
@@ -161,7 +168,7 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             },
         )
         if session_sync_state == "pending" and str(command.get("platform") or "").lower() == "tiktok":
-            asyncio.create_task(self.poll_tiktok_session_sync(command), name=f"{self.worker_id}:tiktok-session-sync:{profile_id}")
+            self._poll_task = asyncio.create_task(self.poll_tiktok_session_sync(command), name=f"{self.worker_id}:tiktok-session-sync:{profile_id}")
 
     async def _handle_reserve(self, command: dict[str, Any], profile_id: str) -> None:
         key = browser_profile_key(profile_id)

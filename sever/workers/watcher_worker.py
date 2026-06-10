@@ -9,7 +9,6 @@ Sạch, Chuẩn, Không Legacy.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import uuid
@@ -33,6 +32,7 @@ from sever.core.keys import (
 from sever.core.contracts import build_job_creation_fields
 from sever.services.bilibili_source_service import BilibiliSourceService
 from sever.data.db import get_db
+from sever.workers.watcher_command_handler import WatcherCommandHandler
 
 logger = logging.getLogger(__name__)
 
@@ -81,44 +81,19 @@ class WatcherWorker(WorkerRuntimeBase):
         self._blackboard = BlackboardClient(redis)
         self._watcher_state = WatcherStateClient(redis)  # State authority cho Watcher
         self._source_service = BilibiliSourceService()
+        self._cmd_handler = WatcherCommandHandler(self)
 
     @staticmethod
     def string_command_handlers() -> dict[str, str]:
-        return {
-            "SCAN": "_scan_all_sources",
-            "DRIP": "_drip_feed_all",
-        }
+        return WatcherCommandHandler.string_command_handlers()
 
     @staticmethod
     def json_command_handlers() -> dict[str, str]:
-        return {
-            "SCAN": "_scan_source",
-            "CREATE_JOB": "_create_job_from_command",
-            "DRIP": "_drip_feed_all",
-        }
+        return WatcherCommandHandler.json_command_handlers()
 
     async def _create_job_from_command(self, payload: dict[str, Any]) -> None:
-        job_id = str(payload["job_id"])
-        source_url = str(payload.get("source_url") or payload.get("video_url") or "")
-        title = payload.get("title")
-        now = datetime.now(tz=timezone.utc).isoformat()
-        fields = build_job_creation_fields(source_url, title=str(title) if title is not None else None, now=now)
-        fields.update({
-            "job_id": job_id,
-            "source": "watcher",
-            "video_url": source_url,
-            "source_kind": "watcher",
-            "download_type": "video",
-        })
-        if payload.get("series_title_reuse") is not None:
-            fields["series_title_reuse"] = str(bool(payload.get("series_title_reuse"))).lower()
-        if payload.get("series_key"):
-            fields["series_key"] = str(payload["series_key"])
-        await self._blackboard.create_job_record(job_id, fields)
-        await self._blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
-        src_id = str(fields.get("source_id") or fields.get("series_key") or "")
-        if src_id:
-            await self._redis.sadd(watcher_source_jobs_key(src_id), job_id)
+        """Create a pipeline job from a command payload — delegates to handler."""
+        await self._cmd_handler._create_job_from_command(payload)
 
     async def run(self) -> None:
         """Chạy song song vòng lặp lệnh và vòng lặp định kỳ."""
@@ -130,6 +105,7 @@ class WatcherWorker(WorkerRuntimeBase):
         await asyncio.gather(
             self._queue_consumer_loop(),
             self._periodic_loop(),
+            return_exceptions=True,
         )
 
     async def _queue_consumer_loop(self) -> None:
@@ -152,34 +128,8 @@ class WatcherWorker(WorkerRuntimeBase):
                 await asyncio.sleep(1)
 
     async def _handle_queue_command(self, msg: str) -> None:
-        try:
-            command = json.loads(msg)
-        except json.JSONDecodeError:
-            command = None
-
-        if isinstance(command, dict):
-            name = str(command.get("command") or "").upper()
-            args = command.get("args")
-            payload = command.get("payload") or {}
-            if name == "SCAN" and args:
-                await self._scan_source(str(args), force=bool(payload.get("force", False)))
-            elif name == "ADD_SHORT_FILM" and args:
-                await self._scan_short_film_source(str(args), force=True)
-                await self._drip_short_film_source(str(args))
-            elif name == "CREATE_JOB":
-                await self._create_job_from_command(payload)
-            elif name == "DRIP":
-                await self._drip_feed_all(force=True)
-        elif msg.startswith("SCAN:"):
-            source_id = msg.split(":", 1)[1]
-            await self._scan_source(source_id)
-        elif msg == "SCAN_ALL":
-            await self._scan_all_sources()
-        elif msg == "DRIP":
-            await self._drip_feed_all(force=True)
-        elif msg.startswith("ADD_SHORT_FILM:"):
-            url = msg.split(":", 1)[1]
-            await self._register_and_scan(url, source_type="short_film")
+        """Parse and dispatch a queued command — delegates to command handler."""
+        await self._cmd_handler.handle_queue_command(msg)
 
     async def _periodic_loop(self) -> None:
         """Vòng lặp tự động quét nguồn và nhỏ giọt việc."""
@@ -565,25 +515,12 @@ class WatcherWorker(WorkerRuntimeBase):
         return f"source:shortfilm:{source_id}:seen"
 
     async def _short_film_source(self, source_id: str) -> dict[str, Any] | None:
-        with get_db() as conn:
-            row = conn.execute("SELECT * FROM short_film_sources WHERE id = ?", (source_id,)).fetchone()
-            if row is None:
-                return None
-            return {
-                "id": row["id"],
-                "url": row["url"],
-                "name": row["name"],
-                "render_profile_id": row["render_profile_id"],
-                "voice_id": row["voice_id"],
-                "target_channels": row["target_channels"] or "[]",
-                "status": row["status"],
-            }
-
-    async def _short_film_sources(self) -> list[dict[str, Any]]:
-        with get_db() as conn:
-            rows = conn.execute("SELECT * FROM short_film_sources ORDER BY created_at").fetchall()
-            return [
-                {
+        def _query():
+            with get_db() as conn:
+                row = conn.execute("SELECT * FROM short_film_sources WHERE id = ?", (source_id,)).fetchone()
+                if row is None:
+                    return None
+                return {
                     "id": row["id"],
                     "url": row["url"],
                     "name": row["name"],
@@ -592,16 +529,35 @@ class WatcherWorker(WorkerRuntimeBase):
                     "target_channels": row["target_channels"] or "[]",
                     "status": row["status"],
                 }
-                for row in rows
-            ]
+        return await asyncio.to_thread(_query)
 
-    def _update_short_film_status(self, source_id: str, status: str) -> None:
-        with get_db() as conn:
-            conn.execute(
-                "UPDATE short_film_sources SET status = ?, updated_at = ? WHERE id = ?",
-                (status, datetime.now(timezone.utc).isoformat(), source_id),
-            )
-            conn.commit()
+    async def _short_film_sources(self) -> list[dict[str, Any]]:
+        def _query():
+            with get_db() as conn:
+                rows = conn.execute("SELECT * FROM short_film_sources ORDER BY created_at").fetchall()
+                return [
+                    {
+                        "id": row["id"],
+                        "url": row["url"],
+                        "name": row["name"],
+                        "render_profile_id": row["render_profile_id"],
+                        "voice_id": row["voice_id"],
+                        "target_channels": row["target_channels"] or "[]",
+                        "status": row["status"],
+                    }
+                    for row in rows
+                ]
+        return await asyncio.to_thread(_query)
+
+    async def _update_short_film_status(self, source_id: str, status: str) -> None:
+        def _update():
+            with get_db() as conn:
+                conn.execute(
+                    "UPDATE short_film_sources SET status = ?, updated_at = ? WHERE id = ?",
+                    (status, datetime.now(timezone.utc).isoformat(), source_id),
+                )
+                conn.commit()
+        await asyncio.to_thread(_update)
 
     async def _scan_short_films_all(self) -> None:
         for source in await self._short_film_sources():
@@ -726,21 +682,6 @@ class WatcherWorker(WorkerRuntimeBase):
         if pushed:
             self._update_short_film_status(source_id, "running")
             logger.info("Watcher: 🚀 Activated %d short film episode(s) for %s", pushed, source_id)
-
-    async def _register_and_scan(self, url: str, source_type: str = "playlist") -> None:
-        """Đăng ký nguồn mới và quét ngay lập tức."""
-        # Tạo ID dựa trên URL hoặc hash
-        source_id = hashlib.md5(url.encode()).hexdigest()[:12]
-        await self._watcher_state.register_source(source_id, {
-            "id": source_id,
-            "url": url,
-            "source_type": source_type,
-            "short_film_mode": "true" if source_type == "short_film" else "false",
-            "active": "true",
-            "created_at": datetime.now(timezone.utc).isoformat()
-        })
-        await self._scan_source(source_id)
-
 
     def _is_short_film_source(self, source: dict[str, Any]) -> bool:
         return (

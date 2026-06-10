@@ -71,18 +71,19 @@ async def test_publish_bridge_resolves_upload_target_from_runtime_settings(monke
 
     monkeypatch.setattr(publish_bridge, "get_runtime_settings", fake_runtime_settings)
 
-    assert publish_bridge.get_upload_target("yt-main") == {
+    assert await publish_bridge.get_upload_target("yt-main") == {
         "enabled": True,
         "platform": "youtube",
         "channel_name": "YouTube Main",
         "profile_path": "/profiles/youtube-main",
         "upload_window": {"start": "19:00", "end": "23:00", "timezone": "Asia/Ho_Chi_Minh"},
     }
-    assert publish_bridge.get_upload_target("disabled") is None
-    assert publish_bridge.get_upload_target("missing") is None
+    assert await publish_bridge.get_upload_target("disabled") is None
+    assert await publish_bridge.get_upload_target("missing") is None
 
 
-def test_publish_bridge_resolves_upload_target_from_browser_upload_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.asyncio
+async def test_publish_bridge_resolves_upload_target_from_browser_upload_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     from sever.data.db import BrowserProfilesDB
     from sever.workers import publish_bridge
 
@@ -109,7 +110,7 @@ def test_publish_bridge_resolves_upload_target_from_browser_upload_profile(monke
         ),
     )
 
-    assert publish_bridge.get_upload_target("tiktok-main") == {
+    assert await publish_bridge.get_upload_target("tiktok-main") == {
         "enabled": True,
         "platform": "tiktok",
         "channel_name": "TikTok Main",

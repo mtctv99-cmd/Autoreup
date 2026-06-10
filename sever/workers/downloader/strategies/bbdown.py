@@ -132,6 +132,12 @@ class BBDownStrategy(BaseDownloadStrategy):
         temp_dir = tempfile.mkdtemp(prefix="bbdown_")
 
         try:
+            # Validate video_url to prevent argument injection
+            if not video_url.startswith(('http://', 'https://')):
+                raise ValueError(f"Invalid video_url: {video_url!r} — must start with http:// or https://")
+
+            cookie_file_name: str | None = None
+
             # BBDown command
             cmd = [
                 self.bbdown_path,
@@ -144,11 +150,15 @@ class BBDownStrategy(BaseDownloadStrategy):
             if selected_page:
                 cmd.extend(["--select-page", selected_page])
 
-            # Add cookies if exist (BBDown -c expects cookie string, not file path)
+            # Add cookies if exist — write cookie header to temp file, pass file path to -c
             if os.path.exists(cookies_path):
                 cookie_header = _to_cookie_header(cookies_path)
                 if cookie_header:
-                    cmd.extend(["-c", cookie_header])
+                    cookie_file = tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False)
+                    cookie_file.write(cookie_header)
+                    cookie_file.close()
+                    cookie_file_name = cookie_file.name
+                    cmd.extend(['-c', cookie_file.name])
                 else:
                     self.logger.warning("  ⚠️ Cookie file found but parsed empty, continue without cookie header")
 
@@ -222,3 +232,9 @@ class BBDownStrategy(BaseDownloadStrategy):
                     shutil.rmtree(temp_dir)
             except Exception:
                 pass  # Cleanup failed, non-critical
+            # Cleanup cookie temp file
+            if cookie_file_name:
+                try:
+                    os.unlink(cookie_file_name)
+                except Exception:
+                    pass

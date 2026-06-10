@@ -40,7 +40,6 @@ from sever.config.static import (
     use_docker_browsers,
     worker_settings,
 )
-from sever.core.feature_flags import FeatureFlags
 
 
 @pytest.fixture(autouse=True)
@@ -279,17 +278,11 @@ def test_use_docker_browsers_reads_current_env_with_shared_bool_parser(
     assert use_docker_browsers() is False
 
 
-def test_feature_flags_use_shared_bool_env_authority(monkeypatch: pytest.MonkeyPatch) -> None:
-    flags = FeatureFlags()
-    monkeypatch.setenv("WORKFLOW_USE_EVENT_PIPELINE", "off")
-    monkeypatch.setenv("WORKFLOW_USE_RECOVERY_WORKER", "1")
-    monkeypatch.setenv("WORKFLOW_USE_STARTUP_RESUME", "no")
-    monkeypatch.setenv("WORKFLOW_STRICT_STATE_ENUM", "invalid")
+def test_bool_env_uses_shared_bool_env_authority(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.config.static import get_bool_env
 
-    assert flags.use_event_pipeline is False
-    assert flags.use_recovery_worker is True
-    assert flags.use_startup_resume is False
-    assert flags.strict_state_enum is False
+    monkeypatch.setenv("WORKFLOW_USE_EVENT_PIPELINE", "off")
+    assert get_bool_env("WORKFLOW_USE_EVENT_PIPELINE", default=True) is False
 
 
 @pytest.mark.parametrize(

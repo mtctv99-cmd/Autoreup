@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import logging
@@ -297,6 +298,7 @@ async def get_tts_voice_for_profile(profile_id: str) -> str:
     return "female_soft"
 
 
+_VOICE_ENGINE_CACHE_LOCK = asyncio.Lock()
 _VOICE_ENGINE_CACHE: dict[str, str] = {}
 
 
@@ -335,18 +337,19 @@ async def get_engine_for_voice(voice_id: str) -> str | None:
     normalized = (voice_id or "").strip()
     if not normalized or normalized == "auto":
         return None
-    if normalized in _VOICE_ENGINE_CACHE:
-        return _VOICE_ENGINE_CACHE[normalized]
-    # Cache miss: (re)load the registry once so voices added after this worker
-    # started are still resolved without requiring a restart.
-    try:
-        new_map = _build_voice_engine_map()
-        _VOICE_ENGINE_CACHE.clear()
-        _VOICE_ENGINE_CACHE.update(new_map)
-    except Exception:  # pragma: no cover - registry read is best-effort
-        logger.warning("voice_engine: failed to load tts_voices registry", exc_info=True)
-        return None
-    return _VOICE_ENGINE_CACHE.get(normalized)
+    async with _VOICE_ENGINE_CACHE_LOCK:
+        if normalized in _VOICE_ENGINE_CACHE:  # double-check after lock
+            return _VOICE_ENGINE_CACHE[normalized]
+        # Cache miss: (re)load the registry once so voices added after this worker
+        # started are still resolved without requiring a restart.
+        try:
+            new_map = await asyncio.to_thread(_build_voice_engine_map)
+            _VOICE_ENGINE_CACHE.clear()
+            _VOICE_ENGINE_CACHE.update(new_map)
+        except Exception:  # pragma: no cover - registry read is best-effort
+            logger.warning("voice_engine: failed to load tts_voices registry", exc_info=True)
+            return None
+        return _VOICE_ENGINE_CACHE.get(normalized)
 
 
 def reset_voice_engine_cache() -> None:

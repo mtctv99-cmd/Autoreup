@@ -23,6 +23,7 @@ import {
 } from "../../lib/api";
 import type { WorkerInfo, TranslationTierConfig, AIProviderConfig } from "../../lib/types";
 import { TTSSection, RenderStudioSection, BrowserIdentitiesSection } from "./SettingsSections";
+import { openRealtimeChannel } from "../../lib/realtime";
 
 /* ── Tab definitions ── */
 const TABS = [
@@ -66,10 +67,11 @@ function SettingsPage() {
       setUploadProfiles(up as any[]);
       setSettings(s as any);
 
-      // Extract tiers & providers
-      const raw = s as any;
-      if (raw?.translation_tiers) setTiers(raw.translation_tiers as TranslationTierConfig[]);
-      if (raw?.ai_providers) setProviders(raw.ai_providers as AIProviderConfig[]);
+      // Extract tiers & providers from nested envelope
+      const sRaw = s as any;
+      const sData = sRaw?.data?.settings ?? sRaw?.settings ?? sRaw;
+      if (sData?.shared_tier_configs) setTiers(sData.shared_tier_configs as TranslationTierConfig[]);
+      if (sData?.ai_providers) setProviders(sData.ai_providers as AIProviderConfig[]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load settings");
     } finally {
@@ -84,7 +86,21 @@ function SettingsPage() {
         .then((w) => setWorkers(w as WorkerInfo[]))
         .catch(() => {});
     }, 8000);
-    return () => clearInterval(interval);
+    const ws = openRealtimeChannel("/ws/status");
+    ws.onmessage = (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        if (Array.isArray(data.workers)) {
+          setWorkers(data.workers as WorkerInfo[]);
+        }
+      } catch {
+        // ignore malformed messages
+      }
+    };
+    return () => {
+      clearInterval(interval);
+      ws.close();
+    };
   }, [fetchData]);
 
   /* ── Worker actions with confirm ── */

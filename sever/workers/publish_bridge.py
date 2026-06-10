@@ -4,7 +4,6 @@ import asyncio
 import json
 import logging
 import shutil
-import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,7 +30,7 @@ class PublishBridgeAdapter:
     only; do not let publish policy or config authority accumulate here.
     """
 
-    def get_upload_target(self, channel_id: str) -> dict[str, Any] | None:
+    async def get_upload_target(self, channel_id: str) -> dict[str, Any] | None:
         try:
             from app.services.account_service import account_service  # type: ignore
         except ImportError:
@@ -45,7 +44,7 @@ class PublishBridgeAdapter:
             except Exception as exc:
                 logger.warning("sever upload target adapter failed for %s: %s", channel_id, exc)
 
-        target = _runtime_upload_target(channel_id)
+        target = await _runtime_upload_target(channel_id)
         if target:
             return target
 
@@ -104,31 +103,24 @@ def _write_to_drop_folder(manifest: dict[str, Any], channel_id: str) -> str:
     return str(job_dir)
 
 
-def _run_coro_sync(coro):
+async def _run_coro_sync(async_func, *args, **kwargs):
+    """Run an async function in a dedicated thread with its own event loop."""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, _run_in_new_loop, async_func, args, kwargs)
+
+
+def _run_in_new_loop(async_func, args, kwargs):
+    """Run async function in a brand-new event loop."""
+    new_loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(new_loop)
     try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(coro)
-
-    result: dict[str, Any] = {}
-    error: list[BaseException] = []
-
-    def runner() -> None:
-        try:
-            result["value"] = asyncio.run(coro)
-        except BaseException as exc:
-            error.append(exc)
-
-    thread = threading.Thread(target=runner)
-    thread.start()
-    thread.join()
-    if error:
-        raise error[0]
-    return result.get("value")
+        return new_loop.run_until_complete(async_func(*args, **kwargs))
+    finally:
+        new_loop.close()
 
 
-def _runtime_upload_target(channel_id: str) -> dict[str, Any] | None:
-    settings = _run_coro_sync(get_runtime_settings())
+async def _runtime_upload_target(channel_id: str) -> dict[str, Any] | None:
+    settings = await _run_coro_sync(get_runtime_settings)
     publish = settings.get("publish", {}) if isinstance(settings, dict) else {}
     channels = publish.get("channels", {}) if isinstance(publish, dict) else {}
     target = channels.get(channel_id) if isinstance(channels, dict) else None
@@ -152,8 +144,8 @@ def _browser_profile_upload_target(channel_id: str) -> dict[str, Any] | None:
 _PUBLISH_BRIDGE = PublishBridgeAdapter()
 
 
-def get_upload_target(channel_id: str) -> dict[str, Any] | None:
-    return _PUBLISH_BRIDGE.get_upload_target(channel_id)
+async def get_upload_target(channel_id: str) -> dict[str, Any] | None:
+    return await _PUBLISH_BRIDGE.get_upload_target(channel_id)
 
 
 def write_publish_manifest(*, manifest: dict[str, Any], channel_id: str) -> bool:

@@ -463,9 +463,16 @@ class BlackboardClient:
         stage: str,
         current: StageState,
         next_state: StageState,
-    ) -> None:
+    ) -> bool:
+        """Transition chunk-scoped *stage* state.  Uses atomic Lua CAS."""
         validate_stage_transition(current, next_state)
-        await self.set_chunk_fields(job_id, chunk_index, {f"{stage}_state": next_state.value})
+        key, field = self._stage_state_key_field(
+            job_id, stage, chunk_index=chunk_index
+        )
+        expected = current.value if current != StageState.PENDING else ""
+        return await self._cas_hash_field_value(
+            key, field, expected, next_state.value
+        )
 
     async def set_segment_stage_state(
         self,
@@ -475,13 +482,15 @@ class BlackboardClient:
         stage: str,
         current: StageState,
         next_state: StageState,
-    ) -> None:
+    ) -> bool:
+        """Transition segment-scoped *stage* state.  Uses atomic Lua CAS."""
         validate_stage_transition(current, next_state)
-        await self.set_segment_fields(
-            job_id,
-            chunk_index,
-            segment_index,
-            {f"{stage}_state": next_state.value},
+        key, field = self._stage_state_key_field(
+            job_id, stage, chunk_index=chunk_index, segment_index=segment_index
+        )
+        expected = current.value if current != StageState.PENDING else ""
+        return await self._cas_hash_field_value(
+            key, field, expected, next_state.value
         )
 
     async def set_segment_fields(

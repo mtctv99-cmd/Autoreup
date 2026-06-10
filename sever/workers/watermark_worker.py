@@ -149,9 +149,6 @@ class WatermarkWorker(StageWorkerBase):
             {"watermark_blur_regions": json.dumps(output.blur_regions, ensure_ascii=False)},
         )
 
-    async def persist_failed(self, error: Exception) -> None:
-        pass
-
     async def emit_next(self, output: WatermarkOutput) -> None:
         item = {"job_id": output.job_id, "item_id": output.job_id}
         await self._queue_consumer.enqueue("queue:audio_chunk", item)

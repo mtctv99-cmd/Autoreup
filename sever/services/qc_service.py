@@ -9,6 +9,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sever.config.static import ensure_tools_on_path, resolve_ffmpeg_path
 
+from pydub import AudioSegment  # type: ignore
+AudioSegment.converter = resolve_ffmpeg_path()
+
 ensure_tools_on_path()
 
 logger = logging.getLogger(__name__)
@@ -141,6 +144,4 @@ class QCService:
     def _audio_segment(self):
         from pydub import AudioSegment
 
-        AudioSegment.converter = self.ffmpeg_path
-        AudioSegment.ffmpeg = self.ffmpeg_path
         return AudioSegment

@@ -24,7 +24,11 @@ import {
   apiRequest,
   getBrowserProfiles,
   openBrowserProfile,
+  getVoices,
+  getRenderProfiles,
 } from "../../lib/api";
+import { PlatformIcon } from "../../components/ui/PlatformIcon";
+import { BilibiliLoginCard } from "../../components/BilibiliLoginCard";
 
 /* ───────────────────────────────────────────
    Types
@@ -89,8 +93,8 @@ function TTSSection() {
 
   const fetchVoices = () => {
     setLoading(true);
-    apiRequest<{voices: Voice[]}>("/api/profiles/voices")
-      .then(r => setVoices(r.voices || []))
+    getVoices()
+      .then(r => setVoices(r as Voice[]))
       .catch(() => {})
       .finally(() => setLoading(false));
   };
@@ -310,8 +314,8 @@ function RenderStudioSection() {
 
   const fetchProfiles = () => {
     setLoading(true);
-    apiRequest<{profiles: RenderProfile[]}>("/api/render-profiles")
-      .then(r => setProfiles(r.profiles || []))
+    getRenderProfiles()
+      .then(r => setProfiles(r as RenderProfile[]))
       .catch(() => {})
       .finally(() => setLoading(false));
   };
@@ -694,6 +698,8 @@ function BrowserIdentitiesSection({
     }
   };
 
+  const bilibiliProfiles = profiles.filter((p) => p.platform === "bilibili");
+
   if (loading) return <SkeletonPanel lines={5} />;
 
   return (
@@ -778,11 +784,12 @@ function BrowserIdentitiesSection({
                 className="flex items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-content truncate">
+                  <p className="text-sm font-semibold text-content truncate flex items-center gap-1.5">
+                    <PlatformIcon platform={p.platform} size="sm" />
                     {p.name}
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
-                    <Badge status={p.platform} />
+                    <PlatformIcon platform={p.platform} showLabel size="sm" />
                     <span className="text-xs text-content-subtle">{p.type}</span>
                     <span className="text-xs text-content-subtle">&middot;</span>
                     <span className="text-xs text-content-muted">
@@ -813,6 +820,13 @@ function BrowserIdentitiesSection({
           </div>
         )}
       </div>
+
+      {/* ── Bilibili login ── */}
+      {bilibiliProfiles.length > 0 && (
+        <div className="mt-6 border-t border-border pt-6">
+          <BilibiliLoginCard embedded compact />
+        </div>
+      )}
     </Card>
   );
 }

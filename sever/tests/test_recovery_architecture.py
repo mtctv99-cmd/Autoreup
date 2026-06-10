@@ -7,9 +7,10 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RECOVERY_DIR = REPO_ROOT / "recovery"
 RECOVERY_WORKER_PATH = RECOVERY_DIR / "recovery_worker.py"
+RECOVERY_EXECUTOR_PATH = RECOVERY_DIR / "recovery_executor.py"
 RECOVERY_AUDIT_PATH = RECOVERY_DIR / "audit.py"
 
-_RECOVERY_PATHS = (RECOVERY_WORKER_PATH, RECOVERY_AUDIT_PATH)
+_RECOVERY_PATHS = (RECOVERY_WORKER_PATH, RECOVERY_EXECUTOR_PATH, RECOVERY_AUDIT_PATH)
 
 _FORBIDDEN_AUDIT_MUTATIONS = {"lpush", "rpush", "xadd"}
 _FORBIDDEN_QUEUE_MUTATIONS = {"lpush", "rpush"}
@@ -240,47 +241,48 @@ def test_recovery_does_not_call_control_plane_reconcile_or_system_actions() -> N
 
 
 def test_recovery_runtime_worker_uses_shared_audit_and_validates_requeue_payloads() -> None:
-    tree = _parse(RECOVERY_WORKER_PATH)
+    trees = [_parse(p) for p in (RECOVERY_WORKER_PATH, RECOVERY_EXECUTOR_PATH)]
     audit_calls: list[int] = []
     enqueue_payloads: list[tuple[int, str | None]] = []
     validate_calls_by_function: dict[str | None, list[int]] = {}
 
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        name = _call_name(node)
-        if name == "write_audit_trail":
-            audit_calls.append(node.lineno)
-        elif name == "enqueue_stage_item":
-            payload_arg = node.args[1] if len(node.args) > 1 else None
-            if payload_arg is None:
-                for keyword in node.keywords:
-                    if keyword.arg == "payload":
-                        payload_arg = keyword.value
-                        break
-            payload_origin: str | None = None
-            if isinstance(payload_arg, ast.Name):
-                function_node = getattr(node, "parent", None)
-                while function_node is not None and not isinstance(
-                    function_node, (ast.FunctionDef, ast.AsyncFunctionDef)
-                ):
-                    function_node = getattr(function_node, "parent", None)
-                if function_node is not None:
-                    for candidate in ast.walk(function_node):
-                        if not isinstance(candidate, ast.Assign):
-                            continue
-                        if not any(
-                            isinstance(target, ast.Name) and target.id == payload_arg.id
-                            for target in candidate.targets
-                        ):
-                            continue
-                        if isinstance(candidate.value, ast.Call):
-                            payload_origin = _call_name(candidate.value)
-            elif isinstance(payload_arg, ast.Call):
-                payload_origin = _call_name(payload_arg)
-            enqueue_payloads.append((node.lineno, payload_origin))
-        elif name == "validate_queue_item":
-            validate_calls_by_function.setdefault(_ancestor_function_name(node), []).append(node.lineno)
+    for tree in trees:
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            name = _call_name(node)
+            if name == "write_audit_trail":
+                audit_calls.append(node.lineno)
+            elif name == "enqueue_stage_item":
+                payload_arg = node.args[1] if len(node.args) > 1 else None
+                if payload_arg is None:
+                    for keyword in node.keywords:
+                        if keyword.arg == "payload":
+                            payload_arg = keyword.value
+                            break
+                payload_origin: str | None = None
+                if isinstance(payload_arg, ast.Name):
+                    function_node = getattr(node, "parent", None)
+                    while function_node is not None and not isinstance(
+                        function_node, (ast.FunctionDef, ast.AsyncFunctionDef)
+                    ):
+                        function_node = getattr(function_node, "parent", None)
+                    if function_node is not None:
+                        for candidate in ast.walk(function_node):
+                            if not isinstance(candidate, ast.Assign):
+                                continue
+                            if not any(
+                                isinstance(target, ast.Name) and target.id == payload_arg.id
+                                for target in candidate.targets
+                            ):
+                                continue
+                            if isinstance(candidate.value, ast.Call):
+                                payload_origin = _call_name(candidate.value)
+                elif isinstance(payload_arg, ast.Call):
+                    payload_origin = _call_name(payload_arg)
+                enqueue_payloads.append((node.lineno, payload_origin))
+            elif name == "validate_queue_item":
+                validate_calls_by_function.setdefault(_ancestor_function_name(node), []).append(node.lineno)
 
     assert audit_calls
     assert enqueue_payloads

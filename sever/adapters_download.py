@@ -414,40 +414,46 @@ class DownloadAdapter:
             stdout_task = asyncio.create_task(read_stdout())
 
             try:
-                while process.returncode is None:
-                    elapsed = time.monotonic() - start_time
-                    stall_elapsed = time.monotonic() - last_activity
-                    effective_stall = stall_timeout * 2 if progress_seen else stall_timeout
-
-                    if stall_elapsed > effective_stall:
-                        logger.warning("download: yt-dlp stalled for %.0fs — killing", stall_elapsed)
-                        process.kill()
-                        return None
-
-                    if elapsed > timeout:
-                        logger.warning("download: yt-dlp exceeded timeout %ds — killing", timeout)
-                        process.kill()
-                        return None
-
-                    try:
-                        await asyncio.wait_for(process.wait(), timeout=1.0)
-                    except asyncio.TimeoutError:
-                        pass
-
-                await stderr_task
-                await stdout_task
-
-            except Exception as exc:
-                logger.exception("download: yt-dlp monitor failed output_dir=%s cmd=%r", output_dir, cmd)
-                stderr_task.cancel()
-                stdout_task.cancel()
                 try:
-                    process.kill()
-                except ProcessLookupError:
-                    pass
-                except Exception:
-                    logger.exception("download: failed to kill yt-dlp after monitor error output_dir=%s", output_dir)
-                raise RuntimeError("yt-dlp monitor failed") from exc
+                    while process.returncode is None:
+                        elapsed = time.monotonic() - start_time
+                        stall_elapsed = time.monotonic() - last_activity
+                        effective_stall = stall_timeout * 2 if progress_seen else stall_timeout
+
+                        if stall_elapsed > effective_stall:
+                            logger.warning("download: yt-dlp stalled for %.0fs — killing", stall_elapsed)
+                            process.kill()
+                            return None
+
+                        if elapsed > timeout:
+                            logger.warning("download: yt-dlp exceeded timeout %ds — killing", timeout)
+                            process.kill()
+                            return None
+
+                        try:
+                            await asyncio.wait_for(process.wait(), timeout=1.0)
+                        except asyncio.TimeoutError:
+                            pass
+
+                    await stderr_task
+                    await stdout_task
+
+                except Exception as exc:
+                    logger.exception("download: yt-dlp monitor failed output_dir=%s cmd=%r", output_dir, cmd)
+                    stderr_task.cancel()
+                    stdout_task.cancel()
+                    try:
+                        process.kill()
+                    except ProcessLookupError:
+                        pass
+                    except Exception:
+                        logger.exception("download: failed to kill yt-dlp after monitor error output_dir=%s", output_dir)
+                    raise RuntimeError("yt-dlp monitor failed") from exc
+            finally:
+                if not stderr_task.done():
+                    stderr_task.cancel()
+                if not stdout_task.done():
+                    stdout_task.cancel()
 
             if process.returncode != 0:
                 stderr_text = "".join(captured_stderr)

@@ -82,7 +82,7 @@ class RenderService:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            _, stderr = await proc.communicate()
+            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=300)
             if proc.returncode == 0:
                 if not await self._ffmpeg.has_video_stream(output_path):
                     logger.error("render_service: rendered output has no video stream: %s", output_path)
@@ -142,7 +142,7 @@ class RenderService:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            _, stderr = await proc.communicate()
+            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=300)
             if proc.returncode == 0:
                 if not await self._ffmpeg.has_video_stream(output_path):
                     logger.error("render_service: no-transcript output has no video stream: %s", output_path)

@@ -126,11 +126,11 @@ async def test_publish_worker_marks_immediate_upload_manifests(monkeypatch, tmp_
     )
     monkeypatch.setattr(
         "sever.workers.publish_worker.get_upload_target",
-        lambda channel_id: {
+        AsyncMock(return_value={
             "platform": "youtube",
             "channel_name": "YouTube Main",
             "upload_window": {"start": "19:00", "end": "23:00", "timezone": "Asia/Ho_Chi_Minh"},
-        },
+        }),
     )
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "job-immediate", "item_id": "job-immediate"})
@@ -180,7 +180,7 @@ async def test_publish_worker_resolves_upload_targets_for_manifest_profiles(monk
             "upload_window": {"start": "09:00", "end": "12:00", "timezone": "Asia/Ho_Chi_Minh"},
         },
     }
-    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", targets.get)
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", AsyncMock(side_effect=targets.get))
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "job-1", "item_id": "job-1"})
 
@@ -263,7 +263,7 @@ async def test_short_film_tiktok_thumbnail_gets_episode_title_and_per_episode_ke
         "yt-main": {"platform": "youtube", "channel_name": "YouTube Main"},
         "tt-main": {"platform": "tiktok", "channel_name": "TikTok Main"},
     }
-    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", targets.get)
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", AsyncMock(side_effect=targets.get))
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "short-2", "item_id": "short-2"})
 
@@ -291,10 +291,8 @@ async def test_short_film_tiktok_only_writes_episode_manifest(monkeypatch, tmp_p
             "source_type": "short_film",
         },
     )
-    monkeypatch.setattr(
-        "sever.workers.publish_worker.get_upload_target",
-        lambda channel_id: {"platform": "tiktok", "channel_name": "TikTok Main", "profile_path": "/profiles/tt-main"},
-    )
+    mock_target = AsyncMock(return_value={"platform": "tiktok", "channel_name": "TikTok Main", "profile_path": "/profiles/tt-main"})
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", mock_target)
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "short-2", "item_id": "short-2"})
 
@@ -356,10 +354,8 @@ async def test_short_film_non_tiktok_uploads_one_full_series_manifest(monkeypatc
         },
     )
     await redis.sadd("jobs:all", "short-1", "short-2")
-    monkeypatch.setattr(
-        "sever.workers.publish_worker.get_upload_target",
-        lambda channel_id: {"platform": "youtube", "channel_name": "YouTube Main", "profile_path": "/profiles/yt-main"},
-    )
+    mock_target = AsyncMock(return_value={"platform": "youtube", "channel_name": "YouTube Main", "profile_path": "/profiles/yt-main"})
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", mock_target)
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "short-2", "item_id": "short-2"})
 
@@ -406,7 +402,7 @@ async def test_short_film_mixed_targets_upload_tiktok_episode_and_non_tiktok_ful
         "tt-main": {"platform": "tiktok", "channel_name": "TikTok Main", "profile_path": "/profiles/tt-main"},
         "yt-main": {"platform": "youtube", "channel_name": "YouTube Main", "profile_path": "/profiles/yt-main"},
     }
-    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", targets.get)
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", AsyncMock(side_effect=targets.get))
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "short-2", "item_id": "short-2"})
 
@@ -443,7 +439,7 @@ async def test_short_film_non_tiktok_skips_full_series_when_no_series_video(monk
         "tt-main": {"platform": "tiktok", "channel_name": "TikTok Main"},
         "yt-main": {"platform": "youtube", "channel_name": "YouTube Main"},
     }
-    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", targets.get)
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", AsyncMock(side_effect=targets.get))
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "short-2", "item_id": "short-2"})
 
@@ -471,10 +467,8 @@ async def test_short_film_non_tiktok_skips_when_no_full_series_video(monkeypatch
         },
     )
     await redis.sadd("jobs:all", "short-1")
-    monkeypatch.setattr(
-        "sever.workers.publish_worker.get_upload_target",
-        lambda channel_id: {"platform": "youtube", "channel_name": "YouTube Main"},
-    )
+    mock_target = AsyncMock(return_value={"platform": "youtube", "channel_name": "YouTube Main"})
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", mock_target)
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "short-1", "item_id": "short-1"})
 
@@ -509,10 +503,8 @@ async def test_short_film_non_tiktok_writes_full_series_manifest(monkeypatch, tm
         },
     )
     await redis.sadd("jobs:all", "short-1", "short-2")
-    monkeypatch.setattr(
-        "sever.workers.publish_worker.get_upload_target",
-        lambda channel_id: {"platform": "youtube", "channel_name": "YouTube Main"},
-    )
+    mock_target = AsyncMock(return_value={"platform": "youtube", "channel_name": "YouTube Main"})
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", mock_target)
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "short-2", "item_id": "short-2"})
 
@@ -540,10 +532,8 @@ async def test_playlist_youtube_still_writes_episode_manifest(monkeypatch, tmp_p
             "source_type": "playlist",
         },
     )
-    monkeypatch.setattr(
-        "sever.workers.publish_worker.get_upload_target",
-        lambda channel_id: {"platform": "youtube", "channel_name": "YouTube Main"},
-    )
+    mock_target = AsyncMock(return_value={"platform": "youtube", "channel_name": "YouTube Main"})
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", mock_target)
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "playlist-2", "item_id": "playlist-2"})
 
@@ -723,7 +713,7 @@ async def test_publish_worker_fails_when_upload_target_is_missing(monkeypatch, t
         job_key("job-1"),
         mapping={"final_video_path": str(video_path), "target_channels": json.dumps(["missing-channel"])},
     )
-    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", lambda channel_id: None)
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", AsyncMock(return_value=None))
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "job-1", "item_id": "job-1"})
 

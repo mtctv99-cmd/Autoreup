@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import Callable
 from typing import Any
 
 from sever.services.tts_service import get_tts_service
+
+logger = logging.getLogger(__name__)
 
 
 class RemoteTTSEngine:
@@ -19,10 +23,11 @@ class RemoteTTSEngine:
     for large jobs.
     """
 
+    _global_cache: dict[int, tuple[str, str]] = {}
+    _global_cache_lock = asyncio.Lock()
+
     def __init__(self, *, redis: Any | None = None) -> None:
         self._redis = redis
-        # Cache provider configs: provider_id → (base_url, api_key)
-        self._provider_cache: dict[int, tuple[str, str]] = {}
 
     async def generate(
         self, text: str, voice_id: str, output_path: str, language: str | None = None,
@@ -85,7 +90,7 @@ class RemoteTTSEngine:
                 return await self.generate(text, voice_id, output_path)
 
         tasks = [_one(text, v_id, path) for text, v_id, path in segments]
-        return await asyncio.gather(*tasks)
+        return await asyncio.gather(*tasks, return_exceptions=True)
 
     def _parse_voice_id(self, voice_id: str) -> tuple[int, str]:
         """Extract provider_id and remote voice name from ``remote:{provider_id}:{voice_name}``."""
@@ -99,20 +104,22 @@ class RemoteTTSEngine:
 
     async def _get_provider(self, provider_id: int) -> tuple[str, str]:
         """Return ``(base_url, api_key)`` for *provider_id*."""
-        if provider_id in self._provider_cache:
-            return self._provider_cache[provider_id]
-        from sever.data.db import ProvidersDB
-        provider = await asyncio.to_thread(ProvidersDB.get, provider_id)
-        if provider is None:
-            return ("", "")
-        base_url = provider.get("base_url") or ""
-        api_key = provider.get("api_key") or ""
-        self._provider_cache[provider_id] = (base_url, api_key)
-        return (base_url, api_key)
+        async with self._global_cache_lock:
+            if provider_id in self._global_cache:
+                return self._global_cache[provider_id]
+            from sever.data.db import ProvidersDB
+            provider = await asyncio.to_thread(ProvidersDB.get, provider_id)
+            if provider is None:
+                return ("", "")
+            base_url = provider.get("base_url") or ""
+            api_key = provider.get("api_key") or ""
+            self._global_cache[provider_id] = (base_url, api_key)
+            return (base_url, api_key)
 
-    async def clear_cache(self) -> None:
+    @classmethod
+    def clear_cache(cls) -> None:
         """Clear the provider config cache (called after provider CRUD)."""
-        self._provider_cache.clear()
+        cls._global_cache.clear()
 
 
 class TTSAdapter:
@@ -233,3 +240,8 @@ class TTSAdapter:
         if normalized.startswith("zh") or normalized.startswith("cn"):
             return "zh-CN"
         return "vi"
+
+
+async def invalidate_provider_cache() -> None:
+    """Clear RemoteTTSEngine global provider cache (called after provider CRUD)."""
+    RemoteTTSEngine._global_cache.clear()

@@ -87,9 +87,6 @@ class AudioChunkWorker(StageWorkerBase):
             video_chunk_paths=output.video_chunk_paths,
         )
 
-    async def persist_failed(self, error: Exception) -> None:
-        pass
-
     async def emit_next(self, output: AudioChunkOutput) -> None:
         """Push chunks to queue:stt."""
         for i in range(output.num_chunks):

@@ -182,13 +182,16 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             output: The typed stage output returned by :meth:`execute_stage`.
         """
 
-    @abstractmethod
     async def persist_failed(self, error: Exception) -> None:
         """Write the failed state and error fields to the Redis Blackboard.
+
+        No-op by default. Subclasses may override to write additional error
+        context beyond the base error fields set by handle_controlled_error.
 
         Args:
             error: The exception that caused the stage to fail.
         """
+        pass
 
     @abstractmethod
     async def emit_next(self, output: Any) -> None:
