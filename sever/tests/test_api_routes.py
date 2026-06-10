@@ -177,6 +177,9 @@ class _FakeRuntimeManager:
     def list_managed(self, worker_name: str):
         return [object()] * self._counts.get(worker_name, 0)
 
+    def count_alive(self, worker_name: str) -> int:
+        return self._counts.get(worker_name, 0)
+
     async def reconcile(self, worker_name: str, desired_scale: int):
         self._counts[worker_name] = desired_scale
         return {"worker_name": worker_name, "actual_scale": desired_scale, "desired_scale": desired_scale}

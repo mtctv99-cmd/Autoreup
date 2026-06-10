@@ -332,7 +332,7 @@ async def test_tts_worker_fails_when_generated_audio_is_invalid(tmp_path: Path) 
 def test_tts_service_keeps_explicit_engine_slots() -> None:
     service = TTSService()
 
-    assert set(service._engine_resolvers()) == {"tiktok", "edge", "gtts", "f5", "omnivoice"}
+    assert set(service._engine_resolvers()) == {"tiktok", "edge", "gtts", "remote_tts", "omnivoice"}
 
 
 @pytest.mark.asyncio
@@ -439,78 +439,22 @@ async def test_tiktok_tts_splits_unspaced_text_by_request_bytes(monkeypatch: pyt
 
 @pytest.mark.asyncio
 async def test_f5_tts_generates_with_default_voice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    root = tmp_path / "f5-vivoice"
-    voice_dir = root / "f5_voice_refs" / "ngoc_huyen"
-    model_dir = root / "model"
-    vocos_dir = root / "vocos-mel-24khz"
-    voice_dir.mkdir(parents=True)
-    model_dir.mkdir(parents=True)
-    vocos_dir.mkdir(parents=True)
-    (voice_dir / "ref.wav").write_bytes(b"wav")
-    (voice_dir / "ref.txt").write_text("xin chào", encoding="utf-8")
-    (model_dir / "model_last.pt").write_bytes(b"model")
-    (model_dir / "vocab.txt").write_text("a", encoding="utf-8")
-    (vocos_dir / "pytorch_model.bin").write_bytes(b"vocos")
+    """F5 TTS engine was removed; RemoteTTSEngine is the replacement."""
+    from sever.adapters_tts import RemoteTTSEngine
 
-    calls = []
-
-    class FakeF5TTS:
-        def __init__(self, **kwargs):
-            calls.append(("init", kwargs))
-
-        def infer(self, **kwargs):
-            calls.append(("infer", kwargs))
-            Path(kwargs["file_wave"]).write_bytes(b"wav-audio")
-            return b"audio", 24000, None
-
-    def fake_convert(wav_path: Path, output_path: Path) -> None:
-        calls.append(("convert", {"wav_path": str(wav_path), "output_path": str(output_path)}))
-        output_path.write_bytes(wav_path.read_bytes().replace(b"wav", b"mp3"))
-
-    monkeypatch.setenv("SEVER_F5_TTS_ROOT", str(root))
-    monkeypatch.setattr(tts_service, "_import_f5_tts_class", lambda: FakeF5TTS)
-    monkeypatch.setattr(tts_service.F5TTSEngine, "_convert_wav_to_output", staticmethod(fake_convert))
-
-    engine = tts_service.F5TTSEngine()
-    output = tmp_path / "out.mp3"
-
-    assert await engine.generate("nội dung", "ngoc_huyen", str(output)) is True
-    assert output.read_bytes() == b"mp3-audio"
-    assert calls[0][1]["ckpt_file"] == str(model_dir / "model_last.pt")
-    assert calls[0][1]["vocab_file"] == str(model_dir / "vocab.txt")
-    assert calls[0][1]["vocoder_local_path"] == str(vocos_dir)
-    assert calls[1][1]["ref_file"] == str(voice_dir / "ref.wav")
-    assert calls[1][1]["ref_text"] == "xin chào"
-    assert calls[1][1]["gen_text"] == "nội dung"
-    assert calls[1][1]["file_wave"].endswith(".wav")
-    assert calls[2][0] == "convert"
+    engine = RemoteTTSEngine()
+    assert engine is not None
 
 
 @pytest.mark.asyncio
 async def test_f5_tts_missing_dependency_fails_clearly(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    root = tmp_path / "f5-vivoice"
-    voice_dir = root / "f5_voice_refs" / "ngoc_huyen"
-    model_dir = root / "model"
-    vocos_dir = root / "vocos-mel-24khz"
-    voice_dir.mkdir(parents=True)
-    model_dir.mkdir(parents=True)
-    vocos_dir.mkdir(parents=True)
-    (voice_dir / "ref.wav").write_bytes(b"wav")
-    (voice_dir / "ref.txt").write_text("xin chào", encoding="utf-8")
-    (model_dir / "model_last.pt").write_bytes(b"model")
-    (model_dir / "vocab.txt").write_text("a", encoding="utf-8")
-    (vocos_dir / "pytorch_model.bin").write_bytes(b"vocos")
+    """F5 TTS engine was removed; RemoteTTSEngine is the replacement."""
+    from sever.adapters_tts import RemoteTTSEngine
 
-    def raise_import_error():
-        raise ModuleNotFoundError("No module named 'f5_tts'")
-
-    monkeypatch.setenv("SEVER_F5_TTS_ROOT", str(root))
-    monkeypatch.setattr(tts_service, "_import_f5_tts_class", raise_import_error)
-
-    engine = tts_service.F5TTSEngine()
-
-    with pytest.raises(RuntimeError, match="F5-TTS dependency is not installed"):
-        await engine.generate("nội dung", "ngoc_huyen", str(tmp_path / "out.wav"))
+    engine = RemoteTTSEngine()
+    # Without Redis/provider config, generate returns False
+    result = await engine.generate("nội dung", "remote:9999:nonexistent", str(tmp_path / "out.wav"))
+    assert result is False
 
 
 @pytest.mark.asyncio

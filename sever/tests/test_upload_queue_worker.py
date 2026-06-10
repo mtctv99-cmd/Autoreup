@@ -736,6 +736,8 @@ def test_youtube_upload_checking_state_is_not_terminal_failure(tmp_path: Path) -
 
 def test_youtube_videos_page_url_returns_first_video_link(tmp_path: Path) -> None:
     class FakePage:
+        url = "https://studio.youtube.com/video/latest123"
+
         def get(self, url: str, timeout: int = 30) -> None:
             self.url = url
 

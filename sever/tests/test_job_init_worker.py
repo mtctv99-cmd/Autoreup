@@ -99,6 +99,8 @@ async def test_job_init_worker_video_without_bilibili_account_does_not_write_non
     )
     persist_output = JobInitOutput(job_id="job-1", source_type=output.source_type)
     await worker.persist_done(persist_output)
+    # Seed job_init_state to RUNNING so _mark_stage_done CAS succeeds
+    await worker._blackboard.set_job_fields("job-1", {"job_init_state": StageState.RUNNING.value})
     # Base class _mark_stage_done handles the stage state transition (persist_done no longer does)
     await worker._mark_stage_done({"job_id": "job-1", "item_id": "job-1"})
     await worker.emit_next(output)

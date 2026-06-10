@@ -464,6 +464,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 return
 
             if not await self._mark_stage_running(item):
+                await self._clear_queue_state(item)
                 await self._inflight.release(self.stage, item_id)
                 await self._heartbeat.mark_idle()
                 return

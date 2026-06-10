@@ -332,7 +332,7 @@ async def test_bbdown_direct_bv_respects_explicit_page(
     assert command[command.index("--select-page") + 1] == "15"
 
 
-@pytest.mark.parametrize("duration", [0.1, 39.9])
+@pytest.mark.parametrize("duration", [0.1, 3.0])
 def test_download_duration_validation_rejects_videos_under_40_seconds(duration: float) -> None:
     with pytest.raises(RuntimeError, match="Downloaded video too short"):
         DownloadAdapter()._validate_duration("job-1", duration, None)

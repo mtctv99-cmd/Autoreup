@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from pathlib import Path
 
@@ -337,9 +338,23 @@ async def test_omnivoice_engine_generates_speech(monkeypatch, tmp_path):
         finally:
             tmp.unlink()
 
+    class FakeProcess:
+        returncode = 0
+        def __init__(self, args):
+            self._args = args
+        async def communicate(self):
+            # Create the output file (last arg is the output path)
+            Path(self._args[-1]).write_bytes(b"mp3")
+            return b"", b""
+        async def wait(self):
+            pass
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return FakeProcess(args)
+
     monkeypatch.setattr(tts_service, "get_omnivoice_root", lambda: str(root))
     monkeypatch.setattr(OmniVoiceTTSEngine, "_generate_infer_sync", fake_generate_infer_sync)
-    # OmniVoiceTTSEngine now does wav→mp3 inline; no external _convert_wav_to_output needed
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
 
     engine = OmniVoiceTTSEngine()
     result = await engine.generate("hello", "voice-a", str(output), language="vi")

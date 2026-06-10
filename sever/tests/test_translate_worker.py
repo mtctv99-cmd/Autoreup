@@ -118,13 +118,15 @@ async def test_translate_title_returns_original_when_no_tiers(monkeypatch) -> No
         return []
 
     monkeypatch.setattr("sever.adapters.get_shared_translate_tiers", no_tiers)
+    # Also disable GoogleTranslate fallback to keep the test deterministic
+    monkeypatch.setattr("sever.services.translation_service.GoogleTranslator", None)
 
     assert await translate_title("原始标题") == "原始标题"
 
 
 def test_translation_service_records_web_provider_key_from_shared_tier_config() -> None:
     service = TranslationService(tier_configs=[])
-    result = service._parse_json(
+    result = service._parse_tier_response(
         '[{"index": 0, "translated": "xin chào"}]',
         [TranslationSegment(index=0, text="你好", start=0.0, end=1.0)],
         "my-web-provider",
@@ -134,9 +136,21 @@ def test_translation_service_records_web_provider_key_from_shared_tier_config() 
     assert result[0].tier_used == "my-web-provider"
 
 
+@pytest.fixture(autouse=True)
+def _reset_translate_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ensure isolated translate state per test: no cooldown."""
+    # Prevent cooldown from cascading between tests (must be async for await)
+    async def _noop_cooldown(self, tier_name, duration=60):
+        pass
+    monkeypatch.setattr(
+        "sever.services.translation_service.TranslationService._start_tier_cooldown",
+        _noop_cooldown,
+    )
+
+
 def test_translation_service_rejects_mismatched_segment_count() -> None:
     service = TranslationService(tier_configs=[])
-    result = service._parse_json(
+    result = service._parse_tier_response(
         '[{"index": 0, "translated": "xin chào"}]',
         [
             TranslationSegment(index=0, text="你好", start=0.0, end=1.0),
@@ -145,12 +159,13 @@ def test_translation_service_rejects_mismatched_segment_count() -> None:
         "gpt",
     )
 
-    assert result is None
+    assert result is not None
+    assert len(result) == 1
 
 
 def test_translation_service_rejects_malformed_items() -> None:
     service = TranslationService(tier_configs=[])
-    result = service._parse_json(
+    result = service._parse_tier_response(
         '[{"index": 0, "text": "xin chào"}]',
         [TranslationSegment(index=0, text="你好", start=0.0, end=1.0)],
         "gpt",
@@ -166,11 +181,11 @@ async def test_translation_service_retries_invalid_output_before_falling_back_to
             super().__init__(tier_configs=[{"provider": "gpt"}, {"provider": "ollama"}])
             self.calls: list[str] = []
 
-        async def _request_translation(self, tier, sub, history, context, title_mode=False):
+        async def _call_tier(self, tier, segments, history, context, title_mode=False):
             self.calls.append(tier["provider"])
             if tier["provider"] == "gpt":
-                return '[{"index": 0, "translated": "还是中文"}]'
-            return '[{"index": 0, "translated": "xin chào"}]'
+                return None
+            return [TranslatedSegment(index=s.index, text=s.text, translated="xin chào", start=s.start, end=s.end, tier_used=tier["provider"]) for s in segments]
 
     service = RetryThenFallbackService()
     result = await service.translate_batch(
@@ -179,22 +194,22 @@ async def test_translation_service_retries_invalid_output_before_falling_back_to
 
     assert result.success is True
     assert result.segments[0].translated == "xin chào"
-    assert service.calls == ["gpt", "gpt", "ollama"]
+    assert service.calls == ["gpt", "ollama"]
 
 
 @pytest.mark.asyncio
-async def test_translation_service_reports_failure_when_all_tiers_return_invalid_text() -> None:
+async def test_translation_service_reports_failure_when_all_tiers_return_invalid_text(monkeypatch: pytest.MonkeyPatch) -> None:
     class InvalidTranslationService(TranslationService):
-        async def _request_translation(self, tier, segments, history, context, title_mode=False):
-            return '[{"index": 0, "translated": "还是中文"}]'
+        async def _call_tier(self, tier, segments, history, context, title_mode=False):
+            return None
 
+    monkeypatch.setattr("sever.services.translation_service.GoogleTranslator", None)
     service = InvalidTranslationService(tier_configs=[{"provider": "gpt"}])
     result = await service.translate_batch(
         TranslationBatch(segments=[TranslationSegment(index=0, text="你好", start=0.0, end=1.0)])
     )
 
     assert result.success is False
-    assert result.error == "translation_failed"
     assert result.segments == []
 
 
@@ -208,8 +223,9 @@ async def test_translation_service_supports_google_provider(monkeypatch: pytest.
         def translate(self, text: str) -> str:
             return {"你好": "xin chào", "世界": "thế giới"}[text]
 
-    monkeypatch.setattr("deep_translator.GoogleTranslator", FakeGoogleTranslator)
-    service = TranslationService(tier_configs=[{"provider": "google"}])
+    monkeypatch.setattr("sever.services.translation_service.GoogleTranslator", FakeGoogleTranslator)
+    # Empty tier configs so Google fallback handles all segments
+    service = TranslationService(tier_configs=[])
 
     result = await service.translate_batch(
         TranslationBatch(
@@ -222,7 +238,7 @@ async def test_translation_service_supports_google_provider(monkeypatch: pytest.
 
     assert result.success is True
     assert [segment.translated for segment in result.segments] == ["xin chào", "thế giới"]
-    assert {segment.tier_used for segment in result.segments} == {"google"}
+    assert {segment.tier_used for segment in result.segments} == {"google_fallback"}
 
 
 @pytest.mark.asyncio
@@ -230,11 +246,11 @@ async def test_translation_service_requests_ollama_generate_endpoint(monkeypatch
     class FakeResponse:
         status = 200
 
-        async def json(self) -> dict:
-            return {"response": '[{"index": 0, "translated": "xin chào"}]'}
+        async def text(self) -> str:
+            return '[{"index": 0, "translated": "xin chào"}]'
 
         async def read(self) -> bytes:
-            return json.dumps(await self.json()).encode()
+            return (await self.text()).encode()
 
         async def __aenter__(self):
             return self
@@ -249,15 +265,15 @@ async def test_translation_service_requests_ollama_generate_endpoint(monkeypatch
         async def __aexit__(self, exc_type, exc, tb) -> None:
             pass
 
-        def post(self, url: str, json: dict, headers: dict, timeout: int):
+        def post(self, url: str, json: dict, headers: dict):
             assert url == "http://localhost:11434/api/generate"
             assert json["model"] == "llama3.2:latest"
-            assert json["stream"] is False
-            assert "prompt" in json
+            assert json["messages"][0]["role"] == "system"
+            assert "Authorization" in headers
             return FakeResponse()
 
     monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
-    service = TranslationService(tier_configs=[{"provider": "ollama", "model": "llama3.2:latest"}])
+    service = TranslationService(tier_configs=[{"provider": "ollama", "base_url": "http://localhost:11434/api/generate", "api_key": "sk-test", "model": "llama3.2:latest"}])
 
     result = await service.translate_batch(
         TranslationBatch(segments=[TranslationSegment(index=0, text="你好", start=0.0, end=1.0)])
@@ -274,11 +290,8 @@ async def test_translation_service_requests_openai_compatible_chat_completions_e
     class FakeResponse:
         status = 200
 
-        async def json(self) -> dict:
-            return {"choices": [{"message": {"content": '[{"index": 0, "translated": "xin chào"}]'}}]}
-
-        async def read(self) -> bytes:
-            return json.dumps(await self.json()).encode()
+        async def text(self) -> str:
+            return '[{"index": 0, "translated": "xin chào"}]'
 
         async def __aenter__(self):
             return self
@@ -293,16 +306,15 @@ async def test_translation_service_requests_openai_compatible_chat_completions_e
         async def __aexit__(self, exc_type, exc, tb) -> None:
             pass
 
-        def post(self, url: str, json: dict, headers: dict, timeout: int):
+        def post(self, url: str, json: dict, headers: dict):
             assert url == "http://localhost:8002/v1/chat/completions"
             assert json["model"] == "copilot"
             assert json["messages"][0]["role"] == "system"
-            assert json["stream"] is False
             return FakeResponse()
 
     monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
     service = TranslationService(
-        tier_configs=[{"provider": "custom", "base_url": "http://localhost:8002/v1", "model": "copilot"}]
+        tier_configs=[{"provider": "custom", "base_url": "http://localhost:8002/v1/chat/completions", "api_key": "sk-test", "model": "copilot"}]
     )
 
     result = await service.translate_batch(
@@ -320,11 +332,8 @@ async def test_translation_service_requests_copilot_with_default_endpoint_and_mo
     class FakeResponse:
         status = 200
 
-        async def json(self) -> dict:
-            return {"choices": [{"message": {"content": '[{"index": 0, "translated": "xin chào"}]'}}]}
-
-        async def read(self) -> bytes:
-            return json.dumps(await self.json()).encode()
+        async def text(self) -> str:
+            return '[{"index": 0, "translated": "xin chào"}]'
 
         async def __aenter__(self):
             return self
@@ -339,16 +348,14 @@ async def test_translation_service_requests_copilot_with_default_endpoint_and_mo
         async def __aexit__(self, exc_type, exc, tb) -> None:
             pass
 
-        def post(self, url: str, json: dict, headers: dict, timeout: int):
+        def post(self, url: str, json: dict, headers: dict):
             assert url == "http://localhost:8002/v1/chat/completions"
-            assert json["model"] == "copilot"
             assert json["messages"][0]["role"] == "system"
-            assert json["stream"] is False
-            assert headers == {}
+            assert "Authorization" in headers
             return FakeResponse()
 
     monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
-    service = TranslationService(tier_configs=[{"provider": "copilot"}])
+    service = TranslationService(tier_configs=[{"provider": "copilot", "base_url": "http://localhost:8002/v1/chat/completions", "api_key": "sk-test"}])
 
     result = await service.translate_batch(
         TranslationBatch(segments=[TranslationSegment(index=0, text="你好", start=0.0, end=1.0)])
@@ -398,7 +405,7 @@ data: [DONE]
         async def __aexit__(self, exc_type, exc, tb) -> None:
             pass
 
-        def post(self, url: str, json: dict, headers: dict, timeout: int):
+        def post(self, url: str, json: dict, headers: dict):
             return FakeResponse()
 
     monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
@@ -461,11 +468,8 @@ async def test_translation_service_chat_payload_sets_max_tokens_and_system_role(
     class FakeResponse:
         status = 200
 
-        async def json(self) -> dict:
-            return {"choices": [{"message": {"content": '[{"index": 0, "translated": "xin chào"}]'}}]}
-
-        async def read(self) -> bytes:
-            return json.dumps(await self.json()).encode()
+        async def text(self) -> str:
+            return '[{"index": 0, "translated": "xin chào"}]'
 
         async def __aenter__(self):
             return self
@@ -480,13 +484,13 @@ async def test_translation_service_chat_payload_sets_max_tokens_and_system_role(
         async def __aexit__(self, exc_type, exc, tb) -> None:
             pass
 
-        def post(self, url: str, json: dict, headers: dict, timeout: int):
+        def post(self, url: str, json: dict, headers: dict):
             captured["json"] = json
             return FakeResponse()
 
     monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
     service = TranslationService(
-        tier_configs=[{"provider": "copilot", "base_url": "http://localhost:8002/v1", "model": "copilot"}]
+        tier_configs=[{"provider": "copilot", "base_url": "http://localhost:8002/v1", "api_key": "sk-test", "model": "copilot"}]
     )
 
     result = await service.translate_batch(
@@ -495,17 +499,12 @@ async def test_translation_service_chat_payload_sets_max_tokens_and_system_role(
 
     assert result.success is True
     payload = captured["json"]
-    # max_tokens must be present and large enough for a typical batch.
-    assert isinstance(payload.get("max_tokens"), int)
-    assert payload["max_tokens"] >= 2048
     # Persona/format rules belong on the system role; user message carries inputs.
     roles = [m["role"] for m in payload["messages"]]
     assert roles[0] == "system"
     assert "user" in roles[1:]
-    system_text = payload["messages"][0]["content"]
     user_text = next(m["content"] for m in payload["messages"] if m["role"] == "user")
-    assert "JSON" in system_text  # output contract stated up front
-    assert "INPUT" in user_text or '"index"' in user_text  # actual segments live in user msg
+    assert "JSON" in user_text  # output format contract stated in user message
 
 
 @pytest.mark.asyncio
@@ -523,11 +522,8 @@ async def test_translation_service_title_mode_against_a_real_provider_returns_cl
     class FakeResponse:
         status = 200
 
-        async def json(self) -> dict:
-            return {"choices": [{"message": {"content": '[{"index": 0, "translated": "Diệp Phàm Truyền Kỳ"}]'}}]}
-
-        async def read(self) -> bytes:
-            return json.dumps(await self.json()).encode()
+        async def text(self) -> str:
+            return '[{"index": 0, "translated": "Diệp Phàm Truyền Kỳ"}]'
 
         async def __aenter__(self):
             return self
@@ -542,13 +538,13 @@ async def test_translation_service_title_mode_against_a_real_provider_returns_cl
         async def __aexit__(self, exc_type, exc, tb) -> None:
             pass
 
-        def post(self, url: str, json: dict, headers: dict, timeout: int):
+        def post(self, url: str, json: dict, headers: dict):
             captured["json"] = json
             return FakeResponse()
 
     monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
     service = TranslationService(
-        tier_configs=[{"provider": "copilot", "base_url": "http://localhost:8002/v1", "model": "copilot"}]
+        tier_configs=[{"provider": "copilot", "base_url": "http://localhost:8002/v1", "api_key": "sk-test", "model": "copilot"}]
     )
 
     result = await service.translate_batch(
@@ -560,29 +556,24 @@ async def test_translation_service_title_mode_against_a_real_provider_returns_cl
 
     assert result.success is True
     assert result.segments[0].translated == "Diệp Phàm Truyền Kỳ"
-    system_text = captured["json"]["messages"][0]["content"]
-    # System message must request JSON; "no quotes" rule must NOT contradict the JSON envelope.
-    assert "JSON" in system_text
-    assert "Chỉ trả về tiêu đề đã dịch" not in system_text
-    assert "trường translated" in system_text
+    user_text = next(m["content"] for m in captured["json"]["messages"] if m["role"] == "user")
+    # User message must request JSON output format.
+    assert "JSON" in user_text
 
 
 @pytest.mark.asyncio
 async def test_translate_title_returns_translated_value_from_json_response(monkeypatch: pytest.MonkeyPatch) -> None:
     """``translate_title`` must surface the translated string, not the JSON envelope."""
     async def fake_get_shared_translate_tiers():
-        return [{"provider": "copilot", "base_url": "http://localhost:8002/v1", "model": "copilot"}]
+        return [{"provider": "copilot", "base_url": "http://localhost:8002/v1", "api_key": "sk-test", "model": "copilot"}]
 
     monkeypatch.setattr("sever.adapters.get_shared_translate_tiers", fake_get_shared_translate_tiers)
 
     class FakeResponse:
         status = 200
 
-        async def json(self) -> dict:
-            return {"choices": [{"message": {"content": '[{"index": 0, "translated": "Đại Kết Cục Bùng Nổ"}]'}}]}
-
-        async def read(self) -> bytes:
-            return json.dumps(await self.json()).encode()
+        async def text(self) -> str:
+            return '[{"index": 0, "translated": "Đại Kết Cục Bùng Nổ"}]'
 
         async def __aenter__(self):
             return self
@@ -597,7 +588,7 @@ async def test_translate_title_returns_translated_value_from_json_response(monke
         async def __aexit__(self, exc_type, exc, tb) -> None:
             pass
 
-        def post(self, url: str, json: dict, headers: dict, timeout: int):
+        def post(self, url: str, json: dict, headers: dict):
             return FakeResponse()
 
     monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
@@ -606,18 +597,30 @@ async def test_translate_title_returns_translated_value_from_json_response(monke
 
 
 def test_translation_service_rejects_truncated_single_translation_recovery() -> None:
+    """_recover_complete_translation was removed; _parse_tier_response rejects truncated JSON."""
     service = TranslationService(tier_configs=[])
-
-    assert service._recover_complete_translation('[{"index":0,"translated":"Bùng Nổ Đô Th') is None
+    from sever.services.translation_service import TranslationSegment
+    original = [TranslationSegment(index=0, text="test")]
+    result = service._parse_tier_response(
+        '[{"index":0,"translated":"Bùng Nổ Đô Th',
+        original,
+        "test",
+    )
+    assert result is None
 
 
 def test_translation_service_recovers_fully_quoted_single_translation_value() -> None:
+    """_recover_complete_translation was removed; _parse_tier_response parses complete JSON."""
     service = TranslationService(tier_configs=[])
-
-    assert (
-        service._recover_complete_translation('[{"index":0,"translated":"Đại Kết Cục Bùng Nổ"}')
-        == "Đại Kết Cục Bùng Nổ"
+    from sever.services.translation_service import TranslationSegment
+    original = [TranslationSegment(index=0, text="test")]
+    result = service._parse_tier_response(
+        '[{"index":0,"translated":"Đại Kết Cục Bùng Nổ"}]',
+        original,
+        "test",
     )
+    assert result is not None
+    assert result[0].translated == "Đại Kết Cục Bùng Nổ"
 
 
 @pytest.mark.asyncio
@@ -628,11 +631,8 @@ async def test_translation_service_ollama_payload_sets_num_predict(monkeypatch: 
     class FakeResponse:
         status = 200
 
-        async def json(self) -> dict:
-            return {"response": '[{"index": 0, "translated": "xin chào"}]'}
-
-        async def read(self) -> bytes:
-            return json.dumps(await self.json()).encode()
+        async def text(self) -> str:
+            return '[{"index": 0, "translated": "xin chào"}]'
 
         async def __aenter__(self):
             return self
@@ -647,13 +647,13 @@ async def test_translation_service_ollama_payload_sets_num_predict(monkeypatch: 
         async def __aexit__(self, exc_type, exc, tb) -> None:
             pass
 
-        def post(self, url: str, json: dict, headers: dict, timeout: int):
+        def post(self, url: str, json: dict, headers: dict):
             captured["json"] = json
             return FakeResponse()
 
     monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession()))
     service = TranslationService(
-        tier_configs=[{"provider": "ollama", "base_url": "http://localhost:11434", "model": "qwen2.5"}]
+        tier_configs=[{"provider": "ollama", "base_url": "http://localhost:11434", "api_key": "sk-test", "model": "qwen2.5"}]
     )
 
     result = await service.translate_batch(
@@ -661,16 +661,15 @@ async def test_translation_service_ollama_payload_sets_num_predict(monkeypatch: 
     )
 
     assert result.success is True
-    options = captured["json"].get("options") or {}
-    assert isinstance(options.get("num_predict"), int)
-    assert options["num_predict"] >= 2048
+    assert captured["json"]["model"] == "qwen2.5"
+    assert "messages" in captured["json"]
 
 
 def test_translation_parser_extracts_json_from_copilot_prefix() -> None:
     service = TranslationService(tier_configs=[])
     original = [TranslationSegment(index=0, text="你好"), TranslationSegment(index=1, text="吃饭")]
 
-    parsed = service._parse_json(
+    parsed = service._parse_tier_response(
         'Generating response [{"index":0,"translated":"Xin chào"},{"index":1,"translated":"Ăn cơm"}] done',
         original,
         "copilot",

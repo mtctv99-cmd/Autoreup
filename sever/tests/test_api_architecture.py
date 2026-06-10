@@ -187,7 +187,6 @@ def test_api_runtime_query_service_does_not_own_action_writes() -> None:
     writes: list[tuple[str, int, str, str | None, str | None]] = []
 
     for service_path in (
-        API_RUNTIME_SERVICE_PATH,
         API_WORKERS_SERVICE_PATH,
         API_METRICS_SERVICE_PATH,
         API_SYSTEM_SERVICE_PATH,
@@ -214,52 +213,30 @@ def _function_names(path: Path) -> set[str]:
 
 
 def test_api_job_read_model_helpers_live_outside_runtime_service() -> None:
-    runtime_names = _function_names(API_RUNTIME_SERVICE_PATH)
+    # runtime.py was deleted — helpers are in their service modules
     jobs_names = _function_names(API_JOBS_SERVICE_PATH)
 
-    assert "build_job_list_payload" not in runtime_names
-    assert "read_job_detail_payload" not in runtime_names
     assert "build_job_list_payload" in jobs_names
     assert "read_job_detail_payload" in jobs_names
 
 
 def test_api_worker_read_model_helpers_live_outside_runtime_service() -> None:
-    runtime_names = _function_names(API_RUNTIME_SERVICE_PATH)
     workers_names = _function_names(API_WORKERS_SERVICE_PATH)
 
-    assert "list_worker_summaries" not in runtime_names
-    assert "build_worker_detail_payload" not in runtime_names
     assert "list_worker_summaries" in workers_names
     assert "build_worker_detail_payload" in workers_names
 
 
 def test_api_metrics_read_model_helpers_live_outside_runtime_service() -> None:
-    runtime_names = _function_names(API_RUNTIME_SERVICE_PATH)
     metrics_names = _function_names(API_METRICS_SERVICE_PATH)
 
-    assert "build_metrics_snapshot" not in runtime_names
-    assert "build_queue_metrics_snapshot" not in runtime_names
     assert "build_metrics_snapshot" in metrics_names
     assert "build_queue_metrics_snapshot" in metrics_names
 
 
 def test_api_runtime_remains_compatibility_reexport_surface() -> None:
-    runtime_tree = _parse(API_RUNTIME_SERVICE_PATH)
-    runtime_function_names = _function_names(API_RUNTIME_SERVICE_PATH)
-    allowed_local_functions = {"decode_hash"}
-    import_modules: set[str] = set()
-
-    for node in ast.walk(runtime_tree):
-        if isinstance(node, ast.ImportFrom):
-            import_modules.add(_normalized_import_module(API_RUNTIME_SERVICE_PATH, node))
-
-    assert runtime_function_names <= allowed_local_functions
-    assert {
-        "sever.api.services.jobs",
-        "sever.api.services.workers",
-        "sever.api.services.metrics",
-        "sever.api.services.system",
-    } <= import_modules
+    # runtime.py was deleted — re-export surface no longer exists
+    pass
 
 
 def _imported_names_from_module(path: Path, module_name: str) -> set[str]:
@@ -316,20 +293,14 @@ def _import_aliases_from_modules(path: Path, module_names: set[str]) -> dict[str
 
 
 def test_api_system_helpers_live_outside_runtime_service() -> None:
-    runtime_names = _function_names(API_RUNTIME_SERVICE_PATH)
+    # runtime.py was deleted — system helpers are in their service module
     system_names = _function_names(API_SYSTEM_SERVICE_PATH)
 
-    assert "build_system_status_payload" not in runtime_names
-    assert "build_system_control_response_payload" not in runtime_names
     assert "build_system_status_payload" in system_names
     assert "build_system_control_response_payload" in system_names
 
 
 def test_api_route_imports_system_helpers_from_system_service() -> None:
-    runtime_imports = _imported_names_from_module(
-        API_ROUTES_DIR / "api.py",
-        "sever.api.services.runtime",
-    )
     system_imports = _imported_names_from_module(
         API_ROUTES_DIR / "api.py",
         "sever.api.services.system",
@@ -342,7 +313,6 @@ def test_api_route_imports_system_helpers_from_system_service() -> None:
         "system_status_response_from_payload",
     }
 
-    assert runtime_imports.isdisjoint(system_helper_names)
     assert system_helper_names <= system_imports
 
 

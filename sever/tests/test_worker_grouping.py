@@ -13,6 +13,9 @@ class _RuntimeManager:
             return [object()]
         return []
 
+    def count_alive(self, worker_name: str) -> int:
+        return len(self.list_managed(worker_name))
+
 
 @pytest.mark.asyncio
 async def test_worker_summaries_group_runtime_instances_by_worker_type() -> None:

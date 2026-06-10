@@ -152,6 +152,7 @@ class JobInitWorker(StageWorkerBase):
             fields = {
                 "updated_at": datetime.now(tz=timezone.utc).isoformat(),
                 "source_kind": "direct",
+                "job_init_state": StageState.DONE.value,
             }
             if profile_id is not None:
                 fields["profile_id"] = profile_id
