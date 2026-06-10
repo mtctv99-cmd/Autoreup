@@ -9,8 +9,6 @@ BACKEND_HOST="${BACKEND_HOST:-0.0.0.0}"
 BACKEND_PORT="${BACKEND_PORT:-8001}"
 FRONTEND_HOST="${FRONTEND_HOST:-0.0.0.0}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
-COPILOT_PORT="${COPILOT_PORT:-8002}"
-COPILOT_DIR="${COPILOT_DIR:-$ROOT_DIR/../copilot-server}"
 ENV_FILE="${ENV_FILE:-$ROOT_DIR/.env}"
 BACKEND_VENV_DIR="${BACKEND_VENV_DIR:-$ROOT_DIR/.venv}"
 BACKEND_PYTHON="$BACKEND_VENV_DIR/bin/python"
@@ -47,7 +45,7 @@ fi
 
 REDIS_HOST="${REDIS_HOST:-localhost}"
 REDIS_PORT="${REDIS_PORT:-6379}"
-REDIS_DB="${REDIS_DB:-2}"
+REDIS_DB="${REDIS_DB:-0}"
 if [[ -z "${REDIS_URL:-}" && -n "${REDIS_PASSWORD:-}" ]]; then
   REDIS_URL="redis://:${REDIS_PASSWORD}@${REDIS_HOST}:${REDIS_PORT}/${REDIS_DB}"
 else
@@ -154,7 +152,6 @@ _kill_port() {
 
 _kill_port "Backend" "$BACKEND_PORT"
 _kill_port "Frontend" "$FRONTEND_PORT"
-_kill_port "Copilot" "$COPILOT_PORT"
 
 mkdir -p "$ROOT_DIR/logs"
 
@@ -199,52 +196,6 @@ orphan_cleanup
 backend_pid=""
 frontend_pid=""
 
-_detect_terminal_emulator() {
-  local candidate
-  for candidate in gnome-terminal konsole xfce4-terminal mate-terminal lxterminal alacritty kitty xterm; do
-    if command -v "$candidate" &>/dev/null; then
-      echo "$candidate"
-      return 0
-    fi
-  done
-  return 1
-}
-
-_launch_copilot_terminal() {
-  local terminal title bash_cmd quoted_cmd
-  terminal="$(_detect_terminal_emulator || true)"
-  title="copilot-server"
-  export COPILOT_DIR COPILOT_PORT
-  export COPILOT_TERMINAL_TITLE="$title"
-  export PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}"
-  bash_cmd='echo -ne "\033]0;${COPILOT_TERMINAL_TITLE}\007"; cd "$COPILOT_DIR" && PORT="$COPILOT_PORT" ./run.sh; exec bash'
-  printf -v quoted_cmd "%q" "$bash_cmd"
-
-  case "$terminal" in
-    gnome-terminal)
-      "$terminal" --title="$title" -- bash -c "$bash_cmd" 2>/dev/null
-      ;;
-    konsole)
-      "$terminal" --title "$title" -e bash -c "$bash_cmd" 2>/dev/null
-      ;;
-    xfce4-terminal|mate-terminal|lxterminal)
-      "$terminal" --title "$title" -e "bash -c $quoted_cmd" 2>/dev/null
-      ;;
-    alacritty)
-      "$terminal" -t "$title" -e bash -c "$bash_cmd" 2>/dev/null
-      ;;
-    kitty)
-      "$terminal" -T "$title" bash -c "$bash_cmd" 2>/dev/null
-      ;;
-    xterm)
-      "$terminal" -T "$title" -e bash -c "$bash_cmd" 2>/dev/null &
-      ;;
-    *)
-      echo "No supported terminal emulator found for Copilot; run manually: (cd '$COPILOT_DIR' && PORT='$COPILOT_PORT' ./run.sh)" >&2
-      return 1
-      ;;
-  esac
-}
 
 cleanup() {
   local killed=0
@@ -254,22 +205,6 @@ cleanup() {
   if [[ -n "$frontend_pid" ]]; then
     kill "$frontend_pid" 2>/dev/null && killed=1
   fi
-  # Kill copilot server when sever shuts down
-  local copilot_server_pid
-  copilot_server_pid="$(lsof -tiTCP:"$COPILOT_PORT" -sTCP:LISTEN 2>/dev/null || true)"
-  if [[ -n "$copilot_server_pid" ]]; then
-    echo "Shutting down copilot server (pid=$copilot_server_pid)..."
-    kill -TERM "$copilot_server_pid" 2>/dev/null || true
-    sleep 1
-    copilot_server_pid="$(lsof -tiTCP:"$COPILOT_PORT" -sTCP:LISTEN 2>/dev/null || true)"
-    if [[ -n "$copilot_server_pid" ]]; then
-      kill -KILL "$copilot_server_pid" 2>/dev/null || true
-    fi
-  fi
-  # Close copilot terminal window
-  for wid in $(xdotool search --name "copilot-server" 2>/dev/null); do
-    xdotool windowclose "$wid" 2>/dev/null || true
-  done
   # Give processes time to shut down gracefully (worker kill timeout is 5s)
   [[ "$killed" -eq 1 ]] && sleep 3
   # Kill any lingering worker processes that survived parent shutdown
@@ -283,13 +218,13 @@ cleanup() {
       kill -KILL $leftover 2>/dev/null || true
     fi
   fi
-  # Close any lingering terminal viewer windows (sever workers + copilot)
-  for wid in $(xdotool search --name "sever:" 2>/dev/null; xdotool search --name "copilot-server" 2>/dev/null); do
+  # Close any lingering terminal viewer windows (sever workers)
+  for wid in $(xdotool search --name "sever:" 2>/dev/null); do
     xdotool windowclose "$wid" 2>/dev/null || true
   done
-  # Fallback: kill bash processes showing sever: or copilot-server titles
+  # Fallback: kill bash processes showing sever: titles
   local term_pids
-  term_pids="$(ps -eo pid,args | grep -E "sever:|copilot-server" | grep -v grep | awk '{print $1}' || true)" || true
+  term_pids="$(ps -eo pid,args | grep "sever:" | grep -v grep | awk '{print $1}' || true)" || true
   if [[ -n "$term_pids" ]]; then
     kill -TERM $term_pids 2>/dev/null || true
   fi
@@ -339,13 +274,6 @@ echo "Starting frontend on http://$FRONTEND_HOST:$FRONTEND_PORT"
 (cd "$FRONTEND_DIR" && VITE_API_BASE_URL="${VITE_API_BASE_URL:-}" \
   npm run dev -- --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" --strictPort) &
 frontend_pid=$!
-
-if [[ -x "$COPILOT_DIR/run.sh" ]]; then
-  echo "Opening copilot server terminal for http://127.0.0.1:$COPILOT_PORT"
-  _launch_copilot_terminal || true
-else
-  echo "Copilot server script not found at $COPILOT_DIR/run.sh — skipping" >&2
-fi
 
 wait -n "$backend_pid" "$frontend_pid"
 cleanup

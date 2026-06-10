@@ -87,7 +87,7 @@ function AddJobPage() {
   const [voiceId, setVoiceId] = useState("");
   const [targetChannels, setTargetChannels] = useState<string[]>([]);
   const [uploadImmediately, setUploadImmediately] = useState(false);
-  const [removeVocals, setRemoveVocals] = useState(false);
+  const [removeVocals, setRemoveVocals] = useState(true);
 
   const fetchData = useCallback(async () => {
     try {
@@ -137,7 +137,7 @@ function AddJobPage() {
     setSubmitting(true);
     try {
       const payload = {
-        url: url.trim(),
+        source_url: url.trim(),
         download_type: downloadType,
         render_profile_id: renderProfileId || undefined,
         voice_id: voiceId || undefined,

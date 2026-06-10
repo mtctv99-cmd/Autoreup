@@ -41,10 +41,19 @@ function unwrapArray(raw: unknown, ...keys: string[]): unknown[] {
   if (Array.isArray(raw)) return raw;
   if (raw && typeof raw === 'object') {
     const obj = raw as Record<string, unknown>;
+    // Check top-level keys
     for (const key of keys) {
       if (Array.isArray(obj[key])) return obj[key] as unknown[];
     }
+    // Check data.{key}
     const data = obj.data;
+    if (data && typeof data === 'object') {
+      const dataObj = data as Record<string, unknown>;
+      for (const key of keys) {
+        if (Array.isArray(dataObj[key])) return dataObj[key] as unknown[];
+      }
+    }
+    // Check data.items (generic)
     if (Array.isArray(data)) return data;
     if (data && typeof data === 'object' && Array.isArray((data as Record<string, unknown>).items)) {
       return (data as Record<string, unknown>).items as unknown[];
@@ -87,7 +96,7 @@ function getWorkers() {
 }
 
 function createJob(payload: unknown) {
-  return apiRequest<unknown>('/jobs', {
+  return apiRequest<unknown>('/api/v2/jobs', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -352,7 +361,7 @@ function createBrowserProfile(payload: Record<string, unknown>) {
 
 function updateBrowserProfile(id: string, payload: Record<string, unknown>) {
   return apiRequest<unknown>(`/api/profiles/browser/${id}`, {
-    method: 'PATCH',
+    method: 'PUT',
     body: JSON.stringify(payload),
   });
 }
@@ -386,7 +395,11 @@ function rollbackSettings(versionId?: string) {
 /* ---- Upload Queue Management ---- */
 
 function getQueueStats() {
-  return apiRequest<unknown>('/api/upload-queue/stats');
+  return apiRequest<unknown>('/api/upload-queue/stats').then(r => {
+    const obj = r as Record<string, unknown>;
+    const data = obj.data as Record<string, unknown> | undefined;
+    return (data?.totals ?? obj) as Record<string, number>;
+  });
 }
 
 function retryUpload(channelId: string, jobId: string) {

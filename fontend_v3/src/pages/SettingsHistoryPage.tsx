@@ -10,11 +10,16 @@ interface HistoryEntry {
   reason: string;
 }
 
+interface HistoryResponse {
+  success: boolean;
+  data?: { items?: HistoryEntry[] };
+}
+
 function getHistory(): Promise<HistoryEntry[]> {
   return fetch('/api/v2/settings/history').then(r => {
     if (!r.ok) throw new Error('Failed to fetch settings history');
-    return r.json();
-  });
+    return r.json() as Promise<HistoryResponse>;
+  }).then(json => json.data?.items || []);
 }
 
 function rollback(versionId: string): Promise<void> {

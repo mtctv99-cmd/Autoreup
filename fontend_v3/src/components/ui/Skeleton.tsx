@@ -42,14 +42,14 @@ function SkeletonTable({
       )}
     >
       {/* Header row */}
-      <div className="mb-3 grid grid-cols-4 gap-4">
+      <div className="mb-3 grid gap-4" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
         {Array.from({ length: cols }).map((_, i) => (
           <Skeleton key={i} className="h-4" />
         ))}
       </div>
       <div className="space-y-3">
         {Array.from({ length: rows }).map((_, r) => (
-          <div key={r} className="grid grid-cols-4 gap-4">
+          <div key={r} className="grid gap-4" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
             {Array.from({ length: cols }).map((_, c) => (
               <Skeleton key={c} className="h-3" />
             ))}

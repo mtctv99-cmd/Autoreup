@@ -31,9 +31,15 @@ import {
    ─────────────────────────────────────────── */
 
 interface Voice {
-  id: string;
+  voice_id: string;
   name: string;
   language?: string;
+  provider: string;
+}
+
+interface CreateVoiceResponse {
+  voice_id: string;
+  name: string;
   provider: string;
 }
 
@@ -83,8 +89,8 @@ function TTSSection() {
 
   const fetchVoices = () => {
     setLoading(true);
-    apiRequest<Voice[]>("/api/profiles/voices")
-      .then(setVoices)
+    apiRequest<{voices: Voice[]}>("/api/profiles/voices")
+      .then(r => setVoices(r.voices || []))
       .catch(() => {})
       .finally(() => setLoading(false));
   };
@@ -101,11 +107,11 @@ function TTSSection() {
     fd.append("name", name.trim());
     fd.append("engine", engine);
     if (engine === "omnivoice" && language) fd.append("language", language);
-    if (file) fd.append("file", file);
-    if (transcript.trim()) fd.append("transcript", transcript.trim());
+    if (file) fd.append("audio", file);
+    if (transcript.trim()) fd.append("text", transcript.trim());
 
     try {
-      await apiRequest<Voice>("/api/profiles/voices", {
+      await apiRequest<CreateVoiceResponse>("/api/v2/voices/create", {
         method: "POST",
         body: fd,
         headers: {},
@@ -124,10 +130,10 @@ function TTSSection() {
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (voiceId: string) => {
     try {
-      await apiRequest<void>(`/api/profiles/voices/${id}`, { method: "DELETE" });
-      setVoices((prev) => prev.filter((v) => v.id !== id));
+      await apiRequest<void>(`/api/v2/voices/${voiceId}`, { method: "DELETE" });
+      setVoices((prev) => prev.filter((v) => v.voice_id !== voiceId));
     } catch {
       /* ignore */
     }
@@ -166,9 +172,9 @@ function TTSSection() {
             </thead>
             <tbody>
               {voices.map((v) => (
-                <tr key={v.id} className="border-b border-border/50">
+                <tr key={v.voice_id} className="border-b border-border/50">
                   <td className="py-2 pr-4 font-mono text-xs text-content-subtle">
-                    {v.id.length > 12 ? `${v.id.slice(0, 12)}...` : v.id}
+                    {v.voice_id.length > 12 ? `${v.voice_id.slice(0, 12)}...` : v.voice_id}
                   </td>
                   <td className="py-2 pr-4 font-medium text-content">
                     {v.name}
@@ -183,7 +189,7 @@ function TTSSection() {
                     <Button
                       variant="danger"
                       size="sm"
-                      onClick={() => handleDelete(v.id)}
+                      onClick={() => handleDelete(v.voice_id)}
                     >
                       <Trash2 size={14} />
                       Delete
@@ -304,8 +310,8 @@ function RenderStudioSection() {
 
   const fetchProfiles = () => {
     setLoading(true);
-    apiRequest<RenderProfile[]>("/api/render-profiles")
-      .then(setProfiles)
+    apiRequest<{profiles: RenderProfile[]}>("/api/render-profiles")
+      .then(r => setProfiles(r.profiles || []))
       .catch(() => {})
       .finally(() => setLoading(false));
   };

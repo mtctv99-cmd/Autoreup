@@ -46,8 +46,8 @@ interface ShortFilmItem {
 function getShortFilms(): Promise<ShortFilmItem[]> {
   return fetch('/api/v2/short-films').then(r => {
     if (!r.ok) throw new Error('Failed to fetch short films');
-    return r.json();
-  });
+    return r.json() as Promise<{ success: boolean; data: ShortFilmItem[] }>;
+  }).then(json => json.data || []);
 }
 
 function createShortFilm(url: string): Promise<ShortFilmItem> {
@@ -57,8 +57,8 @@ function createShortFilm(url: string): Promise<ShortFilmItem> {
     body: JSON.stringify({ url }),
   }).then(r => {
     if (!r.ok) throw new Error('Failed to create short film');
-    return r.json();
-  });
+    return r.json() as Promise<{ success: boolean; data: ShortFilmItem }>;
+  }).then(json => json.data || {} as ShortFilmItem);
 }
 
 function deleteShortFilm(id: string): Promise<void> {
