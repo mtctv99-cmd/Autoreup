@@ -590,9 +590,73 @@ async def create_provider(request: dict) -> dict:
     return _envelope(data={"id": provider_id}, message="Provider created")
 
 
+def _fetch_voices_openai(base_url: str, headers: dict) -> list[dict]:
+    """Fetch available TTS voices from OpenAI-compatible audio/voices endpoint.
+
+    Tries three known patterns: ``/v1/audio/voices``, ``/v1/voices``, then
+    falls back to returning a default voice so the user can at least test.
+    """
+    import httpx
+
+    endpoints = [
+        f"{base_url.rstrip('/')}/v1/audio/voices",
+        f"{base_url.rstrip('/')}/v1/voices",
+    ]
+    for ep in endpoints:
+        try:
+            resp = httpx.get(ep, headers=headers, timeout=15.0)
+            if resp.status_code != 200:
+                continue
+            data = resp.json()
+            voice_list = (
+                data if isinstance(data, list) else
+                data.get("data", []) if isinstance(data.get("data"), list) else
+                data.get("voices", [])
+            )
+            if voice_list and isinstance(voice_list, list):
+                return _normalize_voice_list(voice_list)
+        except Exception:
+            continue
+    return [{"voice_id": "alloy", "name": "Alloy (default)"}]
+
+
+def _fetch_voices_elevenlabs(base_url: str, headers: dict) -> list[dict]:
+    """Fetch voices from ElevenLabs API."""
+    import httpx
+
+    try:
+        resp = httpx.get(f"{base_url.rstrip('/')}/v1/voices", headers=headers, timeout=15.0)
+        if resp.status_code == 200:
+            data = resp.json()
+            voices = data.get("voices", []) if isinstance(data, dict) else data if isinstance(data, list) else []
+            return [
+                {"voice_id": v.get("voice_id", v.get("id", "")), "name": v.get("name", "")}
+                for v in voices if v.get("voice_id") or v.get("id")
+            ]
+    except Exception:
+        pass
+    return []
+
+
+def _normalize_voice_list(voices: list[dict]) -> list[dict]:
+    """Normalize voice dicts to ``{voice_id, name}``."""
+    result = []
+    for v in voices:
+        if isinstance(v, str):
+            result.append({"voice_id": v, "name": v})
+        elif isinstance(v, dict):
+            vid = v.get("voice_id") or v.get("id") or v.get("name") or ""
+            name = v.get("name") or vid
+            if vid:
+                result.append({"voice_id": vid, "name": name})
+    return result
+
+
 @router.post("/providers/{provider_id}/connect")
 async def connect_provider(provider_id: int) -> dict:
-    """Test connection and fetch models from provider."""
+    """Test connection and fetch models/voices from provider."""
+    import asyncio
+
     provider = ProvidersDB.get(provider_id)
     if not provider:
         return _envelope(success=False, message="Provider not found")
@@ -633,6 +697,36 @@ async def connect_provider(provider_id: int) -> dict:
                 models = ["copilot"]
                 ProvidersDB.update(provider_id, cached_models=models)
                 return _envelope(data={"models": models, "count": len(models)}, message="Connected")
+
+            if provider_type == "remote_tts":
+                import asyncio
+                # Fetch voices from the TTS server (sync httpx in thread)
+                voices_data = await asyncio.to_thread(_fetch_voices_openai, base_url, headers)
+                voices = _normalize_voice_list(voices_data)
+                if not voices:
+                    return _envelope(success=False, message="No voices found on TTS server")
+
+                # Register each voice in tts_voices with provider ID
+                from sever.data.db import TTSVoicesDB
+                registered = 0
+                for v in voices:
+                    remote_voice_id = f"remote:{provider_id}:{v['voice_id']}"
+                    TTSVoicesDB.create(
+                        voice_id=remote_voice_id,
+                        name=v.get("name", v["voice_id"]),
+                        language="multi",
+                        provider=f"remote:{provider_id}",
+                    )
+                    registered += 1
+
+                # Update cached_models with discovered voice IDs
+                voice_ids = [v["voice_id"] for v in voices]
+                ProvidersDB.update(provider_id, cached_models=voice_ids)
+
+                return _envelope(
+                    data={"voices": voices, "count": len(voices), "registered": registered},
+                    message=f"Connected — {registered} voices registered",
+                )
 
             resp = await client.get(
                 f"{base_url.rstrip('/')}/models",

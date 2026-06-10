@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS browser_profiles (
 
 CREATE TABLE IF NOT EXISTS tts_voices (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    voice_id TEXT NOT NULL,
+    voice_id TEXT NOT NULL UNIQUE,
     name TEXT,
     language TEXT,
     gender TEXT,
@@ -583,12 +583,26 @@ class TTSVoicesDB:
         provider: str | None = None,
     ) -> None:
         with get_db() as conn:
-            conn.execute(
-                """INSERT INTO tts_voices (voice_id, name, language, gender, provider)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (voice_id, name, language, gender, provider),
-            )
-            conn.commit()
+            try:
+                conn.execute(
+                    """INSERT INTO tts_voices (voice_id, name, language, gender, provider, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(voice_id) DO UPDATE SET
+                       name = excluded.name,
+                       language = excluded.language,
+                       gender = excluded.gender,
+                       provider = excluded.provider""",
+                    (voice_id, name, language, gender, provider, now_iso()),
+                )
+                conn.commit()
+            except sqlite3.OperationalError:
+                # Fallback for older SQLite without UPSERT support
+                conn.execute(
+                    """INSERT OR REPLACE INTO tts_voices (voice_id, name, language, gender, provider, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (voice_id, name, language, gender, provider, now_iso()),
+                )
+                conn.commit()
 
     @staticmethod
     def delete(voice_id: int) -> None:

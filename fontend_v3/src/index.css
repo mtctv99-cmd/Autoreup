@@ -1,0 +1,270 @@
+@import './styles/fonts.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg: 248 249 251;
+    --surface: 255 255 255;
+    --surface-elevated: 252 252 253;
+    --surface-muted: 244 246 249;
+    --sidebar: 248 249 251;
+    --border: 226 232 240;
+    --border-strong: 203 213 225;
+    --text: 15 23 42;
+    --text-muted: 71 85 105;
+    --text-subtle: 100 116 139;
+    --overlay: 15 23 42;
+    --accent: 219 78 98;
+    --accent-soft: 253 235 238;
+    --accent-contrast: 255 255 255;
+    --shadow: 15 23 42;
+  }
+
+  [data-theme='dark'] {
+    --bg: 9 14 23;
+    --surface: 18 27 40;
+    --surface-elevated: 25 36 52;
+    --surface-muted: 15 23 36;
+    --sidebar: 13 20 32;
+    --border: 39 52 71;
+    --border-strong: 55 71 95;
+    --text: 226 232 240;
+    --text-muted: 148 163 184;
+    --text-subtle: 120 137 161;
+    --overlay: 2 6 23;
+    --accent: 236 110 130;
+    --accent-soft: 47 28 34;
+    --accent-contrast: 255 255 255;
+    --shadow: 0 0 0;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    @apply scroll-smooth;
+  }
+
+  body {
+    @apply bg-background text-content antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  ::selection {
+    @apply bg-primary/20 text-content;
+  }
+}
+
+@layer components {
+  /* ---- Card ---- */
+  .card {
+    @apply bg-surface border border-border rounded-card p-5 shadow-diffuse;
+  }
+
+  .card-interactive {
+    @apply card transition-all duration-200 ease-spring
+           hover:border-border-strong hover:shadow-diffuse-lg;
+  }
+
+  /* ---- Bento tile ---- */
+  .bento-tile {
+    @apply bg-surface border border-border rounded-bento p-6 shadow-diffuse;
+  }
+
+  .bento-tile-interactive {
+    @apply bento-tile transition-all duration-200 ease-spring
+           hover:border-border-strong hover:shadow-diffuse-lg;
+  }
+
+  /* ---- Headings ---- */
+  .heading-1 {
+    @apply text-3xl font-semibold tracking-tight text-content;
+  }
+
+  .heading-2 {
+    @apply text-xl font-semibold tracking-tight text-content;
+  }
+
+  .heading-3 {
+    @apply text-base font-semibold text-content;
+  }
+
+  /* ---- Text ---- */
+  .text-body {
+    @apply text-sm text-content-muted leading-relaxed;
+  }
+
+  .text-caption {
+    @apply text-xs text-content-subtle;
+  }
+
+  /* ---- Badge ---- */
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5
+           text-xs font-medium;
+  }
+
+  .badge-primary {
+    @apply badge bg-primary-soft text-primary;
+  }
+
+  .badge-muted {
+    @apply badge bg-surface-muted text-content-muted;
+  }
+
+  /* ---- Input ---- */
+  .input {
+    @apply w-full rounded-xl border border-border bg-surface px-4 py-2.5
+           text-sm text-content placeholder:text-content-subtle
+           transition-colors duration-200 ease-spring
+           focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/10;
+  }
+
+  /* ---- Button base ---- */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+           text-sm font-medium transition-all duration-200 ease-spring
+           focus:outline-none focus:ring-2 focus:ring-primary/20
+           disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-primary text-primary-contrast
+           hover:brightness-110 active:brightness-95;
+  }
+
+  .btn-secondary {
+    @apply btn bg-surface-muted text-content-muted border border-border
+           hover:bg-surface-elevated hover:border-border-strong hover:text-content;
+  }
+
+  .btn-ghost {
+    @apply btn text-content-muted
+           hover:bg-surface-muted hover:text-content;
+  }
+
+  .btn-icon {
+    @apply btn p-2.5;
+  }
+
+  /* ---- Skeleton loader ---- */
+  .skeleton {
+    @apply relative overflow-hidden rounded-xl bg-surface-muted;
+  }
+
+  .skeleton::after {
+    @apply absolute inset-0 -translate-x-full;
+    content: '';
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgb(var(--surface-elevated) / 0.5),
+      transparent
+    );
+    animation: shimmer 1.5s ease-in-out infinite;
+  }
+
+  /* ---- Divider ---- */
+  .divider {
+    @apply h-px w-full bg-border;
+  }
+
+  /* ---- Kbd ---- */
+  .kbd {
+    @apply inline-flex items-center justify-center rounded-lg border
+           border-border bg-surface-muted px-1.5 py-0.5
+           text-[11px] font-medium text-content-subtle;
+    min-width: 22px;
+  }
+
+  /* ---- Empty state ---- */
+  .empty-state {
+    @apply flex flex-col items-center justify-center gap-3 py-16 text-center;
+  }
+
+  .empty-state-icon {
+    @apply text-content-subtle/50;
+  }
+
+  .empty-state-title {
+    @apply text-sm font-medium text-content-muted;
+  }
+
+  .empty-state-desc {
+    @apply text-xs text-content-subtle max-w-xs;
+  }
+
+  /* ---- Scroll area ---- */
+  .scroll-area {
+    @apply overflow-y-auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--border-strong)) transparent;
+  }
+
+  .scroll-area::-webkit-scrollbar {
+    @apply w-1.5;
+  }
+
+  .scroll-area::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+
+  .scroll-area::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-border-strong;
+  }
+
+  .scroll-area::-webkit-scrollbar-thumb:hover {
+    @apply bg-content-subtle;
+  }
+
+  /* ---- Progress bar ---- */
+  .progress-bar {
+    @apply relative h-1.5 w-full overflow-hidden rounded-full bg-surface-muted;
+  }
+
+  .progress-bar-fill {
+    @apply absolute inset-y-0 left-0 rounded-full bg-primary
+           transition-all duration-500 ease-spring;
+  }
+
+  /* ---- Toast / notification ---- */
+  .toast {
+    @apply flex items-start gap-3 rounded-card border border-border
+           bg-surface px-4 py-3 shadow-diffuse-lg;
+  }
+
+  .toast-icon {
+    @apply mt-0.5 flex-shrink-0;
+  }
+
+  .toast-content {
+    @apply flex-1 min-w-0;
+  }
+
+  .toast-title {
+    @apply text-sm font-medium text-content;
+  }
+
+  .toast-desc {
+    @apply text-xs text-content-muted mt-0.5;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}

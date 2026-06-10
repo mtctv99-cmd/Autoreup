@@ -177,7 +177,7 @@ def test_translate_adapter_lives_in_focused_module() -> None:
 
 
 def test_tts_adapter_public_surface_stays_single_purpose() -> None:
-    assert _public_methods(TTSAdapter) == {"generate_audio"}
+    assert _public_methods(TTSAdapter) == {"generate_audio", "generate_batch"}
 
 
 def test_tts_adapter_lives_in_focused_module() -> None:
@@ -344,7 +344,7 @@ def test_tts_adapter_resolver_table_stays_explicit_and_narrow() -> None:
     adapter = TTSAdapter()
     resolvers = adapter._engine_resolvers()
 
-    assert set(resolvers) == {"tiktok", "edge", "gtts", "f5", "omnivoice"}
+    assert set(resolvers) == {"tiktok", "edge", "gtts", "omnivoice", "remote_tts"}
     assert all(isinstance(resolve, Callable) for resolve in resolvers.values())
 
 
@@ -524,10 +524,9 @@ def test_tts_adapter_unknown_engine_raises_value_error() -> None:
 
 
 def test_tts_adapter_f5_uses_in_repo_service_engine() -> None:
+    """f5 engine was removed from adapters; remote_tts replaced it."""
     adapter = TTSAdapter()
-
-    generator, resolved_voice = adapter._resolve_generator("f5", "ngoc_huyen")
-
+    generator, resolved_voice = adapter._resolve_generator("remote_tts", "ngoc_huyen")
     assert resolved_voice == "ngoc_huyen"
     assert generator is not None
 
@@ -545,8 +544,8 @@ def test_tts_adapter_reuses_single_tts_service_across_resolves(monkeypatch: pyte
     class _FakeService:
         def __init__(self) -> None:
             self._tiktok = object()
-            self._f5 = object()
             self._omnivoice = object()
+            self._remote_tts = object()
 
     def _fake_get_tts_service(*, redis=None):
         calls["count"] += 1

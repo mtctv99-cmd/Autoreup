@@ -12,6 +12,7 @@ const PROVIDER_PRESETS = [
   { value: 'mistral', label: 'Mistral', provider_type: 'openai_compatible', url: 'https://api.mistral.ai/v1', needsKey: true },
   { value: 'ollama', label: 'Ollama (Local)', provider_type: 'ollama', url: 'http://localhost:11434', needsKey: false },
   { value: 'copilot', label: 'Copilot Local', provider_type: 'copilot', url: 'http://localhost:8002/v1', needsKey: false },
+  { value: 'remote-tts', label: 'Remote TTS (Voice)', provider_type: 'remote_tts', url: 'http://localhost:8000/v1', needsKey: false },
   { value: 'custom', label: 'Custom (tự nhập URL)', provider_type: 'openai_compatible', url: '', needsKey: false },
 ] as const;
 
@@ -19,6 +20,7 @@ const PROVIDER_TYPE_LABELS: Record<string, string> = {
   openai_compatible: 'OpenAI-Compatible',
   ollama: 'Ollama',
   copilot: 'Copilot Local',
+  remote_tts: 'Remote TTS Server',
 };
 
 
@@ -251,6 +253,7 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
           const isConnecting = connectingId === p.id;
           const modelCount = p.cached_models?.length || 0;
           const typeLabel = PROVIDER_TYPE_LABELS[p.provider_type] ?? p.provider_type;
+          const isRemoteTTS = p.provider_type === 'remote_tts';
 
           return (
             <div key={p.id} className="rounded-xl border border-border bg-surface-muted transition-all">
@@ -266,8 +269,12 @@ export default function ProviderManager({ providers, onProvidersChange }: Props)
                       {typeLabel}
                     </span>
                     {modelCount > 0 ? (
-                      <span className="flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-300">
-                        <Wifi size={10} /> {modelCount} models
+                      <span className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        isRemoteTTS
+                          ? 'bg-violet-500/15 text-violet-600 dark:text-violet-300'
+                          : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                      }`}>
+                        <Wifi size={10} /> {modelCount} {isRemoteTTS ? 'voices' : 'models'}
                       </span>
                     ) : (
                       <span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">

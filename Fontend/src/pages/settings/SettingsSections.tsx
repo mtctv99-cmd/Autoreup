@@ -199,6 +199,7 @@ const TTS_ENGINE_OPTIONS = [
   { value: 'tiktok', label: 'TikTok' },
   { value: 'edge', label: 'Edge' },
   { value: 'gtts', label: 'gTTS' },
+  { value: 'remote_tts', label: 'Remote TTS Server' },
 ];
 
 const VOICE_CLONE_ENGINE_OPTIONS = TTS_ENGINE_OPTIONS.filter((engine) => engine.value === 'f5' || engine.value === 'omnivoice');

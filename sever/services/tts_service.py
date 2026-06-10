@@ -405,10 +405,13 @@ class TTSService:
     """Orchestrates multiple TTS engines."""
 
     def __init__(self, *, redis: Any | None = None):
+        from sever.adapters_tts import RemoteTTSEngine  # lazy import to avoid circular
+
         self._tiktok = TikTokTTSEngine(redis=redis)
         self._edge = EdgeTTSEngine()
         self._gtts = GTTSEngine()
         self._omnivoice = OmniVoiceTTSEngine(redis=redis)
+        self._remote_tts = RemoteTTSEngine(redis=redis)
 
     async def generate(self, text: str, voice_id: str, engine: str, output_path: str) -> bool:
         logger.info("tts_service: generating speech using engine [%s], voice [%s]", engine, voice_id)
@@ -424,6 +427,7 @@ class TTSService:
             "edge": self._edge.generate,
             "gtts": self._gtts.generate,
             "omnivoice": self._omnivoice.generate,
+            "remote_tts": self._remote_tts.generate,
         }
 
 

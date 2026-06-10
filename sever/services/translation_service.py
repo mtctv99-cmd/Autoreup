@@ -84,10 +84,25 @@ class TranslationValidator:
 
     def clean_text(self, text: str) -> str:
         fixed = text.strip()
+        # Remove markdown blocks
+        fixed = re.sub(r'^```(?:json)?\s*', '', fixed, flags=re.IGNORECASE)
+        fixed = re.sub(r'\s*```$', '', fixed)
+
+        # Remove common LLM artifacts
         for pattern in self.ARTIFACT_REGEX:
             fixed = pattern.sub('', fixed).strip()
-        fixed = re.sub(r'^```\w*\n?', '', fixed)
-        fixed = re.sub(r'\n?```$', '', fixed)
+
+        # Remove "You said:", "Current request:", "Translated:", etc.
+        garbage_prefixes = [
+            r'^you\s+said:?\s*',
+            r'^current\s+request:?\s*',
+            r'^translated:?\s*',
+            r'^kết\s+quả\s+dịch:?\s*',
+            r'^bản\s+dịch:?\s*'
+        ]
+        for gp in garbage_prefixes:
+            fixed = re.sub(gp, '', fixed, flags=re.IGNORECASE | re.MULTILINE).strip()
+
         return fixed
 
     def is_valid(self, original: str, translated: str) -> bool:
@@ -189,15 +204,27 @@ class TranslationService:
         if time.time() < self._local_tier_cooldowns.get(tier_name, 0):
             return True
         if self._redis:
-            cooldown = await self._redis.get(GLOBAL_COOLDOWN_PREFIX.format(tier_name))
-            if cooldown:
-                return True
+            try:
+                res = self._redis.get(GLOBAL_COOLDOWN_PREFIX.format(tier_name))
+                if asyncio.iscoroutine(res):
+                    cooldown = await res
+                else:
+                    cooldown = res
+                if cooldown:
+                    return True
+            except Exception as e:
+                logger.warning("translation_service: redis cooldown check failed: %s", e)
         return False
 
     async def _start_tier_cooldown(self, tier_name: str, duration: int = BACKOFF_BASE_SECONDS):
         self._local_tier_cooldowns[tier_name] = time.time() + duration
         if self._redis:
-            await self._redis.set(GLOBAL_COOLDOWN_PREFIX.format(tier_name), "1", ex=duration)
+            try:
+                res = self._redis.set(GLOBAL_COOLDOWN_PREFIX.format(tier_name), "1", ex=duration)
+                if asyncio.iscoroutine(res):
+                    await res
+            except Exception as e:
+                logger.warning("translation_service: redis set cooldown failed: %s", e)
         logger.warning("translation_service: tier [%s] global cooldown for %ds", tier_name, duration)
 
     async def _call_tier(

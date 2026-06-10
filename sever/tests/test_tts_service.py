@@ -7,7 +7,6 @@ import pytest
 
 from sever.services.browser_profile_sessions import browser_profile_devtools_port
 from sever.services.tts_service import (
-    F5TTSEngine,
     OmniVoiceTTSEngine,
     TikTokRateLimitedError,
     TikTokSessionLease,
@@ -340,10 +339,7 @@ async def test_omnivoice_engine_generates_speech(monkeypatch, tmp_path):
 
     monkeypatch.setattr(tts_service, "get_omnivoice_root", lambda: str(root))
     monkeypatch.setattr(OmniVoiceTTSEngine, "_generate_infer_sync", fake_generate_infer_sync)
-    monkeypatch.setattr(
-        F5TTSEngine, "_convert_wav_to_output",
-        AsyncMock(side_effect=lambda wav, out: out.write_bytes(b"mp3")),
-    )
+    # OmniVoiceTTSEngine now does wav→mp3 inline; no external _convert_wav_to_output needed
 
     engine = OmniVoiceTTSEngine()
     result = await engine.generate("hello", "voice-a", str(output), language="vi")

@@ -304,10 +304,14 @@ def _build_voice_engine_map() -> dict[str, str]:
     """Map voice_id -> engine from the tts_voices registry.
 
     The ``provider`` column of ``tts_voices`` is the source of truth linking a
-    voice to its TTS engine (``tiktok``/``edge``/``gtts``/``f5``/``omnivoice``).
+    voice to its TTS engine (``tiktok``/``edge``/``gtts``/``omnivoice``/``remote_tts``).
     Without this link a non-default voice (e.g. an OmniVoice clone) is routed to
     whatever engine the profile/default config carries, which sends the voice to
     the wrong backend.
+
+    Provider values prefixed with ``remote:`` (e.g. ``remote:{provider_id}``) map
+    to the ``remote_tts`` engine; the prefix is stripped so the engine key matches
+    ``TTSAdapter._engine_resolvers()``.
     """
     from sever.data.db import TTSVoicesDB
 
@@ -316,7 +320,9 @@ def _build_voice_engine_map() -> dict[str, str]:
         voice_id = (row.get("voice_id") or "").strip()
         provider = (row.get("provider") or "").strip()
         if voice_id and provider:
-            mapping[voice_id] = provider
+            # Normalise remote-prefix providers → "remote_tts" engine key
+            engine = "remote_tts" if provider.startswith("remote:") else provider
+            mapping[voice_id] = engine
     return mapping
 
 

@@ -1,0 +1,230 @@
+export interface AuditRecord {
+  timestamp: string;
+  job_id: string;
+  stage: string;
+  status: string;
+  actor: string;
+  decision?: string;
+  message?: string;
+  error?: string;
+}
+
+export interface PlaylistItem {
+  id: string;
+  title?: string;
+  url?: string;
+  platform?: string;
+  profile_id?: string;
+  channel_id?: string;
+  voice_id?: string;
+  active?: boolean;
+  auto_process?: boolean;
+  series_title_reuse?: boolean;
+  video_count?: number;
+  pending_count?: number;
+  created_at?: string;
+  last_scan?: string;
+}
+
+export interface ShortFilmJob {
+  job_id: string;
+  episode_number?: number;
+  title?: string;
+  status?: string;
+  download_state?: string;
+  watermark_state?: string;
+  audio_chunk_state?: string;
+  stt_state?: string;
+  translate_state?: string;
+  tts_state?: string;
+  overlay_chunk_state?: string;
+  final_concat_state?: string;
+  publish_state?: string;
+  final_video_path?: string;
+  full_series_video_path?: string;
+  queued_for_upload?: boolean;
+  upload_state?: string;
+  upload_error?: string;
+  error_code?: string;
+  error_message?: string;
+  recovery_terminal_reason?: string;
+  updated_at?: string;
+}
+
+export interface ShortFilmItem {
+  id: string;
+  url: string;
+  name: string;
+  status: string;
+  render_profile_id?: string;
+  voice_id?: string;
+  target_channels?: string[];
+  progress?: number;
+  jobs?: ShortFilmJob[];
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface BrowserProfile {
+  id: string;
+  name?: string;
+  platform?: string;
+  type?: string;
+  facebook_role?: string;
+  fanpage_ready?: boolean;
+  schedule?: { times?: string[]; max_per_day?: number } | null;
+  health?: string;
+  cookies_valid?: boolean;
+  last_login?: string;
+  group_name?: string;
+  channel_name?: string;
+}
+
+export interface SettingsHistoryItem {
+  version_id: string;
+  timestamp: string;
+  actor: string;
+  reason: string;
+  snapshot?: unknown;
+}
+
+export interface StatTileData {
+  key: string;
+  label: string;
+  value: string | number;
+  hint?: string;
+  tone?: string;
+  icon?: string;
+  feature?: string;
+  pulse?: boolean;
+}
+
+export interface WorkerInstance {
+  worker_id: string;
+  status: string;
+  current_job?: string;
+  heartbeat_age?: number;
+  liveness?: string;
+}
+
+export interface AIProviderPreset {
+  id: string;
+  name: string;
+  provider_type?: string;
+  base_url?: string;
+  api_key?: string;
+  models?: string[];
+}
+
+export interface SystemHealth {
+  workers_running: number;
+  queue_depth: number;
+  uptime?: string;
+}
+
+/* ---- existing types below ---- */
+
+export interface PipelineStage {
+  name: string;
+  state: string;
+  scope: 'job' | 'chunk' | 'segment';
+}
+
+export interface Job {
+  job_id: string;
+  status: string;
+  source_url?: string;
+  title?: string;
+  created_at?: string;
+  updated_at?: string;
+  stages?: Record<string, string>;
+  pipeline_meta?: { stages: PipelineStage[] };
+  target_channels?: string[];
+  voice_id?: string;
+  render_profile_id?: string;
+  num_chunks?: string;
+  remove_vocals?: string;
+}
+
+export interface JobDetailResponse extends Job {
+  output_dir?: string;
+  video_path?: string;
+  final_video_path?: string;
+  pipeline_meta?: { stages: PipelineStage[] };
+}
+
+export interface WorkerInfo {
+  name: string;
+  status: string;
+  activity_status?: string;
+  running: number;
+  expected?: number;
+  queue_size?: number;
+  processed?: number;
+  stale_instances?: number;
+  active_instances?: number;
+}
+
+export interface SystemStats {
+  total_jobs?: number;
+  running_jobs?: number;
+  completed_jobs?: number;
+  failed_jobs?: number;
+}
+
+export interface UploadProfile {
+  id: string;
+  name?: string;
+  platform?: string;
+  facebook_role?: string;
+  fanpage_ready?: boolean;
+  schedule?: { times?: string[]; max_per_day?: number } | null;
+}
+
+export interface RenderProfile {
+  id?: string | number;
+  name?: string;
+}
+
+export interface VoiceItem {
+  id?: string | number;
+  voice_id?: string;
+  name?: string;
+  lang?: string;
+}
+
+export interface LogEntry {
+  timestamp: string;
+  level: string;
+  message: string;
+  worker?: string;
+  job_id?: string;
+}
+
+export interface TranslationTierConfig {
+  provider: string;
+  model?: string;
+  enabled: boolean;
+  base_url?: string;
+  api_key?: string;
+  provider_id?: number;
+  batch_size?: number;
+}
+
+export interface AIProviderConfig {
+  id: number;
+  name: string;
+  provider_type: string;
+  cached_models?: string[];
+}
+
+export interface QueueEntry {
+  job_id?: string;
+  title?: string;
+  channel_id?: string;
+  channel_name?: string;
+  platform?: string;
+  queue_status?: string;
+  created_at?: string;
+  scheduled_time?: string | null;
+}
