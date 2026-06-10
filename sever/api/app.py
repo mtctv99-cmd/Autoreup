@@ -164,7 +164,7 @@ async def api_key_auth_middleware(request: Request, call_next):
     """
     configured_key = get_sever_api_key()
     path = request.url.path
-    if not any(path.startswith(skip) for skip in _SKIP_AUTH_PATHS):
+    if configured_key and not any(path.startswith(skip) for skip in _SKIP_AUTH_PATHS):
         request_key = request.headers.get("X-API-Key") or request.query_params.get("api_key")
         if request_key is None:
             return JSONResponse(

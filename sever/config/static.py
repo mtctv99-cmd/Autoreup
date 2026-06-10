@@ -334,12 +334,13 @@ def ensure_tools_on_path() -> None:
 def get_sever_api_key() -> str:
     """Read the required API key for request authentication.
 
-    Raises ConfigError if SEVER_API_KEY is not set at startup.
+    Returns empty string when SEVER_API_KEY is not set (open access for dev).
+    Production deployments MUST set SEVER_API_KEY.
     """
     raw = os.getenv("SEVER_API_KEY")
     if raw is None:
-        raise ConfigError("SEVER_API_KEY must be set at startup")
+        return ""
     value = raw.strip()
     if not value:
-        raise ConfigError("SEVER_API_KEY must be set at startup")
+        return ""
     return value
