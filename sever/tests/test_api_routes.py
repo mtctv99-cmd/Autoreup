@@ -2086,7 +2086,7 @@ async def test_api_system_control_stop_updates_worker_desired_state() -> None:
 @pytest.mark.asyncio
 async def test_api_worker_start_sets_desired_state() -> None:
     redis = _FakeRedis()
-    runtime_manager = WorkerRuntimeManager(redis)
+    runtime_manager = _FakeRuntimeManager()
 
     response = await start_worker("stt", redis=redis, runtime_manager=runtime_manager)
 
@@ -2095,24 +2095,18 @@ async def test_api_worker_start_sets_desired_state() -> None:
     assert response.data.desired_scale == 1
     assert response.data.actual_scale == 1
 
-    await runtime_manager.shutdown()
-
 
 @pytest.mark.asyncio
 async def test_api_worker_stop_sets_desired_state() -> None:
     redis = _FakeRedis()
-    runtime_manager = WorkerRuntimeManager(redis)
+    runtime_manager = _FakeRuntimeManager()
     await start_worker("stt", redis=redis, runtime_manager=runtime_manager)
 
     response = await stop_worker("stt", redis=redis, runtime_manager=runtime_manager)
 
     assert response.data.desired_state == "stopped"
     assert response.data.desired_scale == 0
-
-    await asyncio.sleep(0)
     assert response.data.actual_scale == 0
-
-    await runtime_manager.shutdown()
 
 
 @pytest.mark.asyncio
