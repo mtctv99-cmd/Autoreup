@@ -12,7 +12,7 @@ from sever.config.activation import (
     rollback_config,
 )
 from sever.config.runtime_settings import ConfigClass, get_runtime_settings
-from sever.config.schemas import frontend_editable_settings, validate_business_settings
+from sever.config.schemas import _mask_secret_values, frontend_editable_settings, validate_business_settings
 from sever.data.db import ProvidersDB, RenderProfilesDB, SettingsDB
 
 
@@ -34,9 +34,10 @@ def settings_payload_from_snapshot(snapshot: dict[str, Any], *, version: dict[st
 
     # Include SQLite-managed fields that the frontend needs for display
     sqlite_overlay = _sqlite_settings_overlay()
-    payload["shared_tier_configs"] = sqlite_overlay.get("shared_tier_configs", [])
-    payload["metadata_tier_configs"] = sqlite_overlay.get("metadata_tier_configs", [])
-    payload["translate_tier_configs"] = sqlite_overlay.get("translate_tier_configs", [])
+    payload["shared_tier_configs"] = _mask_secret_values(sqlite_overlay.get("shared_tier_configs", []))
+    payload["metadata_tier_configs"] = _mask_secret_values(sqlite_overlay.get("metadata_tier_configs", []))
+    payload["translate_tier_configs"] = _mask_secret_values(sqlite_overlay.get("translate_tier_configs", []))
+    payload["ai_providers"] = _mask_secret_values(sqlite_overlay.get("ai_providers", []))
     payload["watcher_bilibili_profile"] = sqlite_overlay.get("watcher_bilibili_profile", "")
     payload["metadata_bilibili_profile"] = sqlite_overlay.get("metadata_bilibili_profile", "")
     payload["downloader_bilibili_profile"] = sqlite_overlay.get("downloader_bilibili_profile", "")
@@ -65,6 +66,8 @@ def _sqlite_settings_overlay() -> dict[str, Any]:
         }
         for profile in RenderProfilesDB.list()
     }
+    # Fetch actual AI providers from SQLite database
+    ai_providers = ProvidersDB.list()
     return {
         "workers": {
             "SHARED_TIER_CONFIGS": shared_tier_configs,
@@ -74,6 +77,7 @@ def _sqlite_settings_overlay() -> dict[str, Any]:
         "shared_tier_configs": shared_tier_configs,
         "metadata_tier_configs": shared_tier_configs,
         "translate_tier_configs": shared_tier_configs,
+        "ai_providers": ai_providers,
         "watcher_bilibili_profile": worker_overrides.get("watcher_bilibili_profile", ""),
         "metadata_bilibili_profile": worker_overrides.get("metadata_bilibili_profile", ""),
         "downloader_bilibili_profile": worker_overrides.get("downloader_bilibili_profile", ""),
@@ -112,9 +116,10 @@ async def build_current_settings_payload() -> dict[str, Any]:
     # Overlay SQLite-managed fields that the frontend needs but aren't part of
     # the BusinessSettings schema (worker profile overrides, pipeline settings, tier configs).
     sqlite_overlay = _sqlite_settings_overlay()
-    payload["shared_tier_configs"] = sqlite_overlay.get("shared_tier_configs", [])
-    payload["metadata_tier_configs"] = sqlite_overlay.get("metadata_tier_configs", [])
-    payload["translate_tier_configs"] = sqlite_overlay.get("translate_tier_configs", [])
+    payload["shared_tier_configs"] = _mask_secret_values(sqlite_overlay.get("shared_tier_configs", []))
+    payload["metadata_tier_configs"] = _mask_secret_values(sqlite_overlay.get("metadata_tier_configs", []))
+    payload["translate_tier_configs"] = _mask_secret_values(sqlite_overlay.get("translate_tier_configs", []))
+    payload["ai_providers"] = _mask_secret_values(sqlite_overlay.get("ai_providers", []))
     payload["watcher_bilibili_profile"] = sqlite_overlay.get("watcher_bilibili_profile", "")
     payload["metadata_bilibili_profile"] = sqlite_overlay.get("metadata_bilibili_profile", "")
     payload["downloader_bilibili_profile"] = sqlite_overlay.get("downloader_bilibili_profile", "")
@@ -158,8 +163,8 @@ def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: s
 
     # 2. Update SQLite for persistent relational data (only on Redis success)
     workers = snapshot.get("workers") if isinstance(snapshot.get("workers"), dict) else {}
-    if "shared_tier_configs" in snapshot or "SHARED_TIER_CONFIGS" in workers:
-        tiers = snapshot.get("shared_tier_configs") or workers.get("SHARED_TIER_CONFIGS") or []
+    if "shared_tier_configs" in snapshot or "translation_tiers" in snapshot or "SHARED_TIER_CONFIGS" in workers:
+        tiers = snapshot.get("shared_tier_configs") or snapshot.get("translation_tiers") or workers.get("SHARED_TIER_CONFIGS") or []
         if tiers:
             SettingsDB.set("shared_tier_configs", tiers)
 

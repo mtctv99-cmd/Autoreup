@@ -22,13 +22,15 @@ import {
   saveSettings,
 } from "../../lib/api";
 import type { WorkerInfo, TranslationTierConfig, AIProviderConfig } from "../../lib/types";
-import { TTSSection, RenderStudioSection, BrowserIdentitiesSection } from "./SettingsSections";
+import { TTSSection, RenderStudioSection, BrowserIdentitiesSection, DefaultConfigSection, AIProvidersSection } from "./SettingsSections";
 import { openRealtimeChannel } from "../../lib/realtime";
 
 /* ── Tab definitions ── */
 const TABS = [
   { key: "workers", label: "Workers" },
   { key: "tiers", label: "Tiers" },
+  { key: "providers", label: "AI Providers" },
+  { key: "defaults", label: "Defaults" },
   { key: "tts", label: "TTS Voices" },
   { key: "render", label: "Render Studio" },
   { key: "browser", label: "Browser Identities" },
@@ -72,6 +74,7 @@ function SettingsPage() {
       const sData = sRaw?.data?.settings ?? sRaw?.settings ?? sRaw;
       if (sData?.shared_tier_configs) setTiers(sData.shared_tier_configs as TranslationTierConfig[]);
       if (sData?.ai_providers) setProviders(sData.ai_providers as AIProviderConfig[]);
+      else if (sData?.providers) setProviders(sData.providers as AIProviderConfig[]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load settings");
     } finally {
@@ -206,7 +209,10 @@ function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-lg font-semibold text-content">Settings</h1>
+      <div className="flex items-center gap-2">
+        <Settings2 weight="bold" className="h-5 w-5 text-content-subtle" />
+        <h1 className="text-lg font-semibold text-content">Settings</h1>
+      </div>
 
       {/* Confirm dialog */}
       {confirmMsg && (
@@ -429,13 +435,33 @@ function SettingsPage() {
                   {/* Model */}
                   <div className="min-w-[120px] flex-1">
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Model</label>
-                    <input
-                      type="text"
-                      value={tier.model ?? ""}
-                      onChange={(e) => updateTier(i, "model", e.target.value)}
-                      placeholder="model name"
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-content placeholder:text-content-subtle focus:border-primary focus:outline-none"
-                    />
+                    {(() => {
+                      const selectedProvider = providers.find((p) => (p.name || p.provider_type) === tier.provider);
+                      const models = selectedProvider?.cached_models || [];
+                      if (models.length > 0) {
+                        return (
+                          <select
+                            value={tier.model ?? ""}
+                            onChange={(e) => updateTier(i, "model", e.target.value)}
+                            className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-content focus:border-primary focus:outline-none"
+                          >
+                            <option value="">Select model</option>
+                            {models.map((m) => (
+                              <option key={m} value={m}>{m}</option>
+                            ))}
+                          </select>
+                        );
+                      }
+                      return (
+                        <input
+                          type="text"
+                          value={tier.model ?? ""}
+                          onChange={(e) => updateTier(i, "model", e.target.value)}
+                          placeholder="model name"
+                          className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-content placeholder:text-content-subtle focus:border-primary focus:outline-none"
+                        />
+                      );
+                    })()}
                   </div>
 
                   {/* Enabled toggle */}
@@ -472,6 +498,12 @@ function SettingsPage() {
 
       {/* ── TTS tab ── */}
       {activeTab === "tts" && <TTSSection />}
+
+      {/* ── AI Providers tab ── */}
+      {activeTab === "providers" && <AIProvidersSection />}
+
+      {/* ── Defaults tab ── */}
+      {activeTab === "defaults" && <DefaultConfigSection />}
 
       {/* ── Render tab ── */}
       {activeTab === "render" && <RenderStudioSection />}
