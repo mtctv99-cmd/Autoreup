@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from sever.adapters_tts import TTSAdapter
-from sever.config.runtime_settings import get_engine_for_voice, get_render_profile
+from sever.config.runtime_settings import get_engine_for_voice, get_render_profile, get_runtime_settings
 from sever.config.static import resolve_ffprobe_path
 from sever.core.enums import StageState
 from sever.core.stage_readiness import check_stage_readiness
@@ -73,9 +73,24 @@ class TTSWorker(StageWorkerBase):
 
     def __init__(self, *args, adapter: TTSAdapter | None = None, **kwargs) -> None:
         super().__init__(*args, **kwargs)
+        self._redis: Any = kwargs.get("redis")
         self._adapter = adapter or TTSAdapter(redis=kwargs.get("redis"))
         self._audio_qc_service = QCService()
         self._gpu_defer_sleep_seconds = _GPU_DEFER_SLEEP_SECONDS
+        self._gpu_lease_task: asyncio.Task | None = None
+
+    async def on_start(self) -> None:
+        """Pre-load OmniVoice model on GPU if this worker owns the GPU lease.
+
+        Non-owner workers (for CPU/cloud engines like tiktok/edge/gtts) skip
+        preloading so they never touch GPU memory.
+        """
+        if await self._holds_gpu_ownership():
+            logger.info("tts_worker: GPU owner — pre-loading OmniVoice model onto GPU...")
+            await self._adapter.warmup_gpu()
+            logger.info("tts_worker: OmniVoice model loaded and warm on GPU")
+        else:
+            logger.info("tts_worker: not GPU owner — skipping GPU model preload")
 
     async def _holds_gpu_ownership(self) -> bool:
         """Return True when this worker holds (or just won) the GPU-owner lease.
@@ -99,6 +114,44 @@ class TTSWorker(StageWorkerBase):
             await redis.expire(_GPU_OWNER_KEY, _GPU_OWNER_TTL_SECONDS)
             return True
         return False
+
+    async def _gpu_lease_renewal_loop(self) -> None:
+        """Background task that renews the GPU lease while processing GPU items.
+
+        Runs every TTL/3 seconds (20s for 60s TTL) to prevent the lease from
+        expiring during long-running GPU TTS generation.
+        """
+        renew_interval = _GPU_OWNER_TTL_SECONDS // 3
+        while True:
+            try:
+                await asyncio.sleep(renew_interval)
+                redis = getattr(self, "_redis", None)
+                if redis is None:
+                    break
+                current = await redis.get(_GPU_OWNER_KEY)
+                if isinstance(current, bytes):
+                    current = current.decode()
+                if current == self.worker_id:
+                    await redis.expire(_GPU_OWNER_KEY, _GPU_OWNER_TTL_SECONDS)
+                    logger.debug("tts_worker: renewed GPU lease")
+                else:
+                    logger.debug("tts_worker: lost GPU lease, stopping renewal")
+                    break
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                logger.exception("tts_worker: GPU lease renewal error")
+
+    def _start_gpu_lease_renewal(self) -> None:
+        """Start background GPU lease renewal if not already running."""
+        if self._gpu_lease_task is None or self._gpu_lease_task.done():
+            self._gpu_lease_task = asyncio.create_task(self._gpu_lease_renewal_loop())
+
+    def _stop_gpu_lease_renewal(self) -> None:
+        """Stop background GPU lease renewal."""
+        if self._gpu_lease_task and not self._gpu_lease_task.done():
+            self._gpu_lease_task.cancel()
+            self._gpu_lease_task = None
 
     async def _measure_audio_duration_ms(self, audio_path: str, *, text: str = "") -> float:
         """Measure exact audio duration in milliseconds using ffprobe.
@@ -166,6 +219,15 @@ class TTSWorker(StageWorkerBase):
                     "engine": render_engine,
                 }
 
+        # No job voice_id and no render_profile_id (or render profile has no voice).
+        # Check settings defaults before falling back to hardcoded BV074_streaming.
+        settings = await get_runtime_settings()
+        defaults = settings.get("defaults") if isinstance(settings.get("defaults"), dict) else {}
+        default_voice_id = (defaults.get("voice_id") or "").strip()
+        if default_voice_id:
+            engine = await get_engine_for_voice(default_voice_id) or tts_cfg["engine"]
+            return {**tts_cfg, "voice_id": default_voice_id, "engine": engine}
+
         return tts_cfg
 
     async def load_input(self, item: dict) -> TTSInput:
@@ -189,7 +251,18 @@ class TTSWorker(StageWorkerBase):
             raise ValueError(f"Missing output_dir for job {job_id}")
             
         tts_dir = Path(output_dir) / "tts" / f"chunk_{chunk_index}"
-        tts_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            tts_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            # output_dir may be a stale path from a renamed data volume
+            # (PermissionError or FileNotFoundError when parent is missing).
+            # Fall back to /tmp so the worker can continue processing.
+            logger.warning(
+                "tts_worker: output_dir %s not usable — falling back to /tmp",
+                output_dir,
+            )
+            tts_dir = Path("/tmp/sever_tts") / job_id / "tts" / f"chunk_{chunk_index}"
+            tts_dir.mkdir(parents=True, exist_ok=True)
         output_path = str(tts_dir / f"seg_{segment_index}.mp3")
         
         return TTSInput(
@@ -237,17 +310,25 @@ class TTSWorker(StageWorkerBase):
         # the GPU. Gate them behind a single-owner lease: non-owners defer the
         # item back to the queue (via TTSGpuBusy) so they never load the model,
         # staying free for CPU/cloud engines (tiktok/edge/gtts).
-        if stage_input.engine in _GPU_TTS_ENGINES and not await self._holds_gpu_ownership():
+        is_gpu_engine = stage_input.engine in _GPU_TTS_ENGINES
+        if is_gpu_engine and not await self._holds_gpu_ownership():
             raise TTSGpuBusy(
                 f"GPU engine {stage_input.engine!r} busy with another worker; deferring"
             )
 
-        success = await self._adapter.generate_audio(
-            text=stage_input.text,
-            voice_id=stage_input.voice_id,
-            engine=stage_input.engine,
-            output_path=stage_input.output_path
-        )
+        if is_gpu_engine:
+            self._start_gpu_lease_renewal()
+
+        try:
+            success = await self._adapter.generate_audio(
+                text=stage_input.text,
+                voice_id=stage_input.voice_id,
+                engine=stage_input.engine,
+                output_path=stage_input.output_path
+            )
+        finally:
+            if is_gpu_engine:
+                self._stop_gpu_lease_renewal()
         
         if not success:
             raise RuntimeError(f"TTS generation failed for segment {stage_input.segment_index}")
@@ -330,47 +411,70 @@ class TTSWorker(StageWorkerBase):
 
         # 2. If retries exceeded, fallback to silent audio
         if retry_count >= 5:
-            logger.warning("tts_worker: retry limit (5) exceeded for %s segment %d:%d. Falling back to silent audio.", job_id, chunk_index, segment_index)
-            
-            # Create a short silent audio file as fallback
-            job_data = await self._blackboard.get_job_fields(job_id)
-            output_dir = job_data.get("output_dir", "")
-            tts_dir = Path(output_dir) / "tts" / f"chunk_{chunk_index}"
-            tts_dir.mkdir(parents=True, exist_ok=True)
-            fallback_path = str(tts_dir / f"seg_{segment_index}_silent.mp3")
-            
-            # Generate 0.5s silence using ffmpeg
-            from sever.config.static import resolve_ffmpeg_path
-            ffmpeg_bin = resolve_ffmpeg_path()
-            cmd = [
-                ffmpeg_bin, "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", 
-                "-t", "0.5", "-c:a", "libmp3lame", fallback_path
-            ]
-            try:
-                proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                await asyncio.wait_for(proc.communicate(), timeout=30)
-            except Exception as e:
-                raise RuntimeError("failed to create fallback silent audio") from e
-            if getattr(proc, "returncode", 0) != 0 or not Path(fallback_path).exists():
-                raise RuntimeError("failed to create fallback silent audio")
-
-            output = TTSOutput(
-                job_id=job_id,
-                chunk_index=chunk_index,
-                segment_index=segment_index,
-                audio_path=fallback_path,
-                audio_check_mode="fallback_silent",
-                tts_duration_ms=500.0,
+            logger.warning(
+                "tts_worker: retry limit (5) exceeded for %s segment %d:%d. Falling back to silent audio.",
+                job_id, chunk_index, segment_index,
             )
-            await self.persist_done(output)
-            await self._mark_stage_done(item)
-            await self.emit_next(output)
-            
-            # Release inflight and heartbeat
-            item_id = item.get("item_id", "unknown")
-            await self._inflight.release(self.stage, item_id)
-            await self._heartbeat.mark_idle(processed=True)
-            return
+
+            # Wrap whole fallback so a bad output_dir (stale path in Redis) or
+            # missing parent does NOT crash the worker — just fall through to
+            # the base retry logic below.
+            try:
+                job_data = await self._blackboard.get_job_fields(job_id)
+                output_dir = job_data.get("output_dir", "")
+                tts_dir = Path(output_dir) / "tts" / f"chunk_{chunk_index}"
+                # Safety: if output_dir points to a path whose root parent does
+                # not exist (e.g. stale path from a renamed data volume), use
+                # /tmp so the silent fallback still succeeds instead of
+                # PermissionError-crashing the worker.
+                try:
+                    tts_dir.mkdir(parents=True, exist_ok=True)
+                except OSError:
+                    logger.warning(
+                        "tts_worker: output_dir %s not usable — falling back to /tmp for silent audio",
+                        output_dir,
+                    )
+                    tts_dir = Path("/tmp/sever_fallback") / job_id / "tts" / f"chunk_{chunk_index}"
+                    tts_dir.mkdir(parents=True, exist_ok=True)
+                fallback_path = str(tts_dir / f"seg_{segment_index}_silent.mp3")
+
+                from sever.config.static import resolve_ffmpeg_path
+                ffmpeg_bin = resolve_ffmpeg_path()
+                cmd = [
+                    ffmpeg_bin, "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
+                    "-t", "0.5", "-c:a", "libmp3lame", fallback_path,
+                ]
+                try:
+                    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                    await asyncio.wait_for(proc.communicate(), timeout=30)
+                except Exception as e:
+                    raise RuntimeError("failed to create fallback silent audio") from e
+                if getattr(proc, "returncode", 0) != 0 or not Path(fallback_path).exists():
+                    raise RuntimeError("failed to create fallback silent audio")
+
+                output = TTSOutput(
+                    job_id=job_id,
+                    chunk_index=chunk_index,
+                    segment_index=segment_index,
+                    audio_path=fallback_path,
+                    audio_check_mode="fallback_silent",
+                    tts_duration_ms=500.0,
+                )
+                await self.persist_done(output)
+                await self._mark_stage_done(item)
+                await self.emit_next(output)
+
+                item_id = item.get("item_id", "unknown")
+                await self._inflight.release(self.stage, item_id)
+                await self._heartbeat.mark_idle(processed=True)
+                return
+            except Exception as silent_error:
+                logger.exception(
+                    "tts_worker: silent audio fallback failed for %s segment %d:%d — "
+                    "falling through to base retry logic: %s",
+                    job_id, chunk_index, segment_index, silent_error,
+                )
+                # Fall through to base handle_controlled_error retry
 
         # 3. Otherwise use base retry logic
         await super().handle_controlled_error(item, error)

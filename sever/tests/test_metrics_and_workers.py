@@ -31,7 +31,10 @@ async def test_metrics_reports_queue_depth_and_worker_health() -> None:
 
     translate_stage = next(stage for stage in response.stages if stage.stage == "translate")
     assert translate_stage.queue_depth == 2
-    assert translate_stage.metrics == {"processed": "12"}
+    assert translate_stage.metrics["processed"] == "12"
+    assert "latency_p50" in translate_stage.metrics
+    assert "latency_p95" in translate_stage.metrics
+    assert "latency_p99" in translate_stage.metrics
 
     workers = {worker.worker_key: worker for worker in response.workers}
     assert workers["worker:translate-1"].healthy is True

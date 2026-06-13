@@ -360,6 +360,20 @@ async def create_job_payload(
         ),
     )
     await blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
+
+    # Write audit trail for job creation
+    from sever.core.events import AuditTrailRecord
+    record = AuditTrailRecord(
+        job_id=job_id,
+        stage="job_init",
+        attempt=0,
+        decision="created",
+        reason=f"Job created via API: source_url={source_url[:100]}",
+        actor="api_create",
+        ts=now,
+    )
+    await blackboard.append_audit_record(record)
+
     return build_job_summary_payload(job_id, JobStatus.PENDING.value, now, title)
 
 

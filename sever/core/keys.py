@@ -160,6 +160,18 @@ def metrics_key(stage: str) -> str:
     return f"metrics:{stage}"
 
 
+def latency_key(stage: str) -> str:
+    """Return the Redis key for a stage's latency Sorted Set.
+
+    Args:
+        stage: Pipeline stage name, e.g. ``"tts"``.
+
+    Returns:
+        Redis key string, e.g. ``"latency:tts"``.
+    """
+    return f"latency:{stage}"
+
+
 def worker_control_key(worker_name: str) -> str:
     """Return the Redis key for a worker type's desired control state."""
     return f"sv2:worker-control:{worker_name}"

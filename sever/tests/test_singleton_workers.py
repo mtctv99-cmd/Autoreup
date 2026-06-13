@@ -184,6 +184,7 @@ def test_process_manager_reconcile_clamps_singleton_to_one() -> None:
     pm._terminal_identifiers = set()
     pm._reap_dead = lambda name: None
     pm._kill_terminating = lambda name: None
+    pm._external_worker_processes = lambda name: []
     pm.start_worker = lambda name: started.append(name) or pm._workers.setdefault(name, []).append(object())
     pm.stop_one = lambda name: bool(stopped.append(name) or pm._workers.get(name, []).pop()) if pm._workers.get(name) else False
 
@@ -206,6 +207,7 @@ def test_process_manager_reconcile_does_not_clamp_non_singleton() -> None:
     pm._terminal_identifiers = set()
     pm._reap_dead = lambda name: None
     pm._kill_terminating = lambda name: None
+    pm._external_worker_processes = lambda name: []
     pm.start_worker = lambda name: started.append(name) or pm._workers.setdefault(name, []).append(object())
     pm.stop_one = lambda name: False
 

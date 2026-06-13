@@ -140,6 +140,20 @@ async def cancel_job(redis: aioredis.Redis, *, job_id: str) -> dict[str, str]:
     await blackboard.set_job_status(job_id, current_status, JobStatus.CANCELLED)
     now = datetime.now(tz=timezone.utc).isoformat()
     await blackboard.set_job_fields(job_id, {"updated_at": now})
+
+    # Write audit trail for job cancellation
+    from sever.core.events import AuditTrailRecord
+    record = AuditTrailRecord(
+        job_id=job_id,
+        stage="job_init",
+        attempt=0,
+        decision="cancelled",
+        reason=f"Job cancelled via API (was {current_status.value})",
+        actor="api_cancel",
+        ts=now,
+    )
+    await blackboard.append_audit_record(record)
+
     return {"job_id": job_id, "status": JobStatus.CANCELLED.value}
 
 

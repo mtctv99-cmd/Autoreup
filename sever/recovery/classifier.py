@@ -270,6 +270,19 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
 
     # ── Artifact reconciliation ────────────────────────────────────────
     if input.error_code == "ArtifactMissing":
+        # Retry budget: if recovery keeps requeueing this item and the
+        # artifact never materializes, we get an infinite loop — recovery
+        # rolls back → cleanup resets retry_count=0 → worker re-runs →
+        # artifact still missing → ArtifactMissing fires again. As a
+        # circuit-breaker, escalate to terminal failure when the
+        # stage-specific budget is exhausted.
+        if input.retry_count >= get_stage_retry_budget(input.stage):
+            return ClassifierDecision(
+                ClassifierDecisionType.TERMINAL_FAILURE,
+                input.stage,
+                f"stage {input.stage} exhausted retry budget ({input.retry_count} >= {get_stage_retry_budget(input.stage)}) "
+                f"with artifact still missing ({input.error_message}) — terminal failure",
+            )
         return ClassifierDecision(
             ClassifierDecisionType.ROLLBACK_TO_STAGE,
             input.stage,
@@ -321,6 +334,16 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
 
     # ── retry_scheduled with item missing from queue ───────────────────
     if input.stage_state == StageState.RETRY_SCHEDULED.value and not input.queue_contains_item:
+        # If queue_state=queued but item is missing from queue, the item was
+        # likely drained by sanitize (which removes items with retry_count > 5).
+        # In this case, requeue without applying budget checks to avoid false
+        # terminal failures for items that were cleaned up at startup.
+        if input.queue_state == "queued":
+            return ClassifierDecision(
+                ClassifierDecisionType.REQUEUE_SAME_STAGE,
+                input.stage,
+                f"stage {input.stage} is retry_scheduled, queue_state=queued but item missing from queue (likely drained by sanitize) — requeue",
+            )
         if input.readiness_ready:
             return _classify_failed_ready(input)
         return ClassifierDecision(

@@ -1,7 +1,8 @@
 """PipelineObserverWorker — read-only pipeline monitor.
 
-Scans Redis for worker heartbeat timeouts, queue depths, and failed/stuck
-segments.  Emits alert events via the EventEmitter.
+Scans Redis for worker heartbeat timeouts, queue depths, stuck jobs,
+and failed/stuck segments.  Emits alert events via the EventEmitter
+and stores alerts in Redis for frontend consumption.
 
 Critical invariant: this worker MUST NOT call ``redis.rpush``, ``redis.lpush``,
 or ``redis.lmove`` on any ``queue:*`` key, and MUST NOT call ``redis.hset`` on
@@ -22,6 +23,7 @@ Usage::
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import datetime, timezone
 from typing import List
@@ -34,6 +36,13 @@ from sever.core.keys import inflight_key, metrics_key, queue_key, worker_id_from
 from sever.core.worker_runtime import WorkerRuntimeBase
 
 logger = logging.getLogger(__name__)
+
+# Redis key for storing active alerts (readable by frontend)
+_ALERTS_KEY = "observer:alerts"
+# Maximum number of alerts to keep (FIFO)
+_MAX_ALERTS = 100
+# How long a job can be in RUNNING state before being considered stuck (seconds)
+_STUCK_JOB_TIMEOUT_SECONDS = 3600  # 1 hour
 
 # ---------------------------------------------------------------------------
 # Pipeline stage order
@@ -70,7 +79,7 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         event_emitter: :class:`~sever.core.event_emitter.EventEmitter` used
             to publish alert events.
         heartbeat_timeout: Seconds after which a worker with no heartbeat is
-            considered timed out.  Defaults to 60.
+            considered timed out.  Defaults to 90 (safely above heartbeat TTL of 60).
         scan_interval: Seconds to sleep between observation cycles.  Defaults to 15.
     """
 
@@ -78,7 +87,7 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         self,
         redis: aioredis.Redis,
         event_emitter: EventEmitter,
-        heartbeat_timeout: int = 60,
+        heartbeat_timeout: int = 90,
         scan_interval: int = 15,
     ) -> None:
         super().__init__()
@@ -110,7 +119,13 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         )
 
         # Ensure the consumer group exists before entering the loop.
-        await self._event_emitter.create_consumer_group(_CONSUMER_GROUP)
+        try:
+            await self._event_emitter.create_consumer_group(_CONSUMER_GROUP)
+        except Exception as exc:
+            logger.warning(
+                "observer: consumer group creation failed — %s, continuing",
+                exc,
+            )
 
         while self._running:
             try:
@@ -122,6 +137,11 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                 await self.observe_queue_depth()
             except Exception as exc:  # noqa: BLE001
                 logger.error("observe_queue_depth error: %s", exc, exc_info=True)
+
+            try:
+                await self.observe_stuck_jobs()
+            except Exception as exc:  # noqa: BLE001
+                logger.error("observe_stuck_jobs error: %s", exc, exc_info=True)
 
             try:
                 await self.observe_event_stream()
@@ -175,6 +195,8 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                             age,
                             self._heartbeat_timeout,
                         )
+                        # Mark worker as DEAD for frontend visibility
+                        await self._redis.hset(key, "runtime_status", "dead")
                         await self.emit_worker_timeout_event(worker_id)
                     else:
                         logger.debug(
@@ -219,6 +241,85 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                 logger.warning(
                     "observe_queue_depth: error for stage=%s — %s", stage, exc
                 )
+
+    # ------------------------------------------------------------------
+    # Stuck job observation
+    # ------------------------------------------------------------------
+
+    async def observe_stuck_jobs(self) -> None:
+        """Scan Redis for jobs stuck in RUNNING state for too long.
+
+        For each job in ``jobs:active``, checks if the job has been in RUNNING
+        state for longer than ``_STUCK_JOB_TIMEOUT_SECONDS``. If so, emits
+        a ``JOB_STUCK`` alert event.
+
+        This method MUST NOT modify any queue or stage state.
+        """
+        now = datetime.now(tz=timezone.utc)
+        cursor = 0
+
+        while True:
+            cursor, keys = await self._redis.scan(
+                cursor=cursor, match="job:*", count=100
+            )
+            for raw_key in keys:
+                key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+                # Only process job root keys (not chunk/segment keys)
+                if ":chunk:" in key or ":segment:" in key:
+                    continue
+                if not key.startswith("job:"):
+                    continue
+
+                job_id = key[4:]  # Remove "job:" prefix
+                try:
+                    # Check if job is in active set
+                    is_active = await self._redis.sismember("jobs:active", job_id)
+                    if not is_active:
+                        continue
+
+                    # Read job status and updated_at
+                    status = await self._redis.hget(key, "status")
+                    if status is None:
+                        continue
+                    status_str = status.decode() if isinstance(status, bytes) else status
+
+                    if status_str != "running":
+                        continue
+
+                    updated_at = await self._redis.hget(key, "updated_at")
+                    if updated_at is None:
+                        continue
+
+                    updated_str = updated_at.decode() if isinstance(updated_at, bytes) else updated_at
+                    try:
+                        last_update = datetime.fromisoformat(updated_str)
+                        age = (now - last_update).total_seconds()
+                    except (ValueError, TypeError):
+                        continue
+
+                    if age > _STUCK_JOB_TIMEOUT_SECONDS:
+                        logger.warning(
+                            "observe_stuck_jobs: job=%s stuck for %.0fs (status=%s)",
+                            job_id, age, status_str,
+                        )
+                        await self.store_alert(
+                            "JOB_STUCK",
+                            f"Job {job_id} has been in RUNNING state for {age:.0f}s",
+                            {"job_id": job_id, "age_seconds": age},
+                        )
+                        await self.emit_alert(
+                            "job_stuck",
+                            f"Job {job_id} has been in RUNNING state for {age:.0f}s",
+                            {"job_id": job_id},
+                        )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "observe_stuck_jobs: error checking job=%s — %s",
+                        job_id, exc,
+                    )
+
+            if cursor == 0:
+                break
 
     # ------------------------------------------------------------------
     # Event stream observation
@@ -274,6 +375,33 @@ class PipelineObserverWorker(WorkerRuntimeBase):
     # Alert emission helpers
     # ------------------------------------------------------------------
 
+    async def store_alert(
+        self,
+        alert_type: str,
+        message: str,
+        context: dict,
+    ) -> None:
+        """Store an alert in Redis for frontend consumption.
+
+        Appends the alert to a Redis List ``observer:alerts`` with a maximum
+        of ``_MAX_ALERTS`` entries (FIFO eviction).
+
+        Args:
+            alert_type: Short identifier for the alert.
+            message: Human-readable alert message.
+            context: Additional context dict.
+        """
+        alert = {
+            "type": alert_type,
+            "message": message,
+            "ts": datetime.now(tz=timezone.utc).isoformat(),
+            **context,
+        }
+        await self._redis.lpush(_ALERTS_KEY, json.dumps(alert))
+        # Trim to max alerts
+        await self._redis.ltrim(_ALERTS_KEY, 0, _MAX_ALERTS - 1)
+        logger.debug("store_alert: type=%s message=%s", alert_type, message)
+
     async def emit_alert(
         self,
         alert_type: str,
@@ -285,6 +413,8 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         Publishes a :class:`~sever.core.events.PipelineEvent` with
         ``status="alert"``, ``actor="pipeline_observer"``, and
         ``stage=alert_type``.
+
+        Also stores the alert in Redis for frontend consumption.
 
         This method MUST NOT push to any workflow queue.
 
@@ -303,6 +433,7 @@ class PipelineObserverWorker(WorkerRuntimeBase):
             error_message=message,
         )
         await self._event_emitter.emit(event)
+        await self.store_alert(alert_type, message, context)
         logger.info(
             "emit_alert: alert_type=%s job_id=%s message=%s",
             alert_type,
@@ -322,6 +453,8 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         ``status="failed"``, ``actor="pipeline_observer"``, and
         ``error_code="SEGMENT_STUCK"``.
 
+        Also stores the alert in Redis for frontend consumption.
+
         This method MUST NOT requeue the segment.
 
         Args:
@@ -339,6 +472,11 @@ class PipelineObserverWorker(WorkerRuntimeBase):
             error_message=f"Segment {item_id} appears stuck at stage {stage} with no inflight key",
         )
         await self._event_emitter.emit(event)
+        await self.store_alert(
+            "SEGMENT_STUCK",
+            f"Segment {item_id} appears stuck at stage {stage}",
+            {"job_id": job_id, "stage": stage, "item_id": item_id},
+        )
         logger.warning(
             "emit_segment_stuck_event: item_id=%s stage=%s job_id=%s",
             item_id,
@@ -352,6 +490,8 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         Publishes a :class:`~sever.core.events.PipelineEvent` with
         ``status="alert"``, ``stage="worker_timeout"``,
         ``actor="pipeline_observer"``, and ``error_code="WORKER_TIMEOUT"``.
+
+        Also stores the alert in Redis for frontend consumption.
 
         This method MUST NOT intervene in the worker's queue.
 
@@ -368,6 +508,11 @@ class PipelineObserverWorker(WorkerRuntimeBase):
             error_message=f"Worker {worker_id} heartbeat has expired",
         )
         await self._event_emitter.emit(event)
+        await self.store_alert(
+            "WORKER_TIMEOUT",
+            f"Worker {worker_id} heartbeat has expired",
+            {"worker_id": worker_id},
+        )
         logger.warning(
             "emit_worker_timeout_event: worker_id=%s", worker_id
         )

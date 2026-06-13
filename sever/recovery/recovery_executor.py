@@ -33,6 +33,7 @@ from sever.recovery.candidate_builder import (
 from sever.recovery.classifier import (
     ClassifierDecision,
     ClassifierDecisionType,
+    _rollback_target,
 )
 from sever.recovery.models import QueueState, RecoveryAction, RecoveryCandidate, RuntimeState
 from sever.telemetry.client import track
@@ -364,12 +365,17 @@ async def _execute_recovery(
 
 
 # ------------------------------------------------------------------
-# Retry matrix
+# Retry matrix (legacy — kept for backward compatibility with tests)
 # ------------------------------------------------------------------
 
 
 def decide_recovery_action(candidate: RecoveryCandidate) -> RecoveryAction:
     """Apply the retry matrix to produce a ``RecoveryAction``.
+
+    .. deprecated::
+        This function is kept for backward compatibility with legacy tests.
+        New code should use :func:`sever.recovery.classifier.classify` directly
+        and map the result via :func:`_decision_to_action`.
 
     See docstring in original ``RecoveryWorker.decide_recovery_action`` for full
     retry-matrix rules.
@@ -567,6 +573,92 @@ def decide_recovery_action(candidate: RecoveryCandidate) -> RecoveryAction:
     )
 
 
+def _decision_to_action(
+    candidate: RecoveryCandidate, decision: ClassifierDecision
+) -> RecoveryAction:
+    """Convert a ``ClassifierDecision`` to a ``RecoveryAction`` for callers using the classifier."""
+    if decision.decision_type == ClassifierDecisionType.SKIP:
+        return RecoveryAction(
+            candidate=candidate,
+            action_type="retry_same_stage",
+            target_stage=candidate.stage,
+            reason=f"skip: {decision.reason}",
+        )
+    if decision.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE:
+        return RecoveryAction(
+            candidate=candidate,
+            action_type="retry_same_stage",
+            target_stage=candidate.stage,
+            reason=decision.reason,
+        )
+    if decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE:
+        return RecoveryAction(
+            candidate=candidate,
+            action_type="rollback",
+            target_stage=decision.rollback_target or candidate.stage,
+            reason=decision.reason,
+        )
+    if decision.decision_type == ClassifierDecisionType.TERMINAL_FAILURE:
+        return RecoveryAction(
+            candidate=candidate,
+            action_type="terminal_failure",
+            target_stage=candidate.stage,
+            reason=decision.reason,
+        )
+    if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
+        return RecoveryAction(
+            candidate=candidate,
+            action_type="retry_same_stage",
+            target_stage=candidate.stage,
+            reason=f"defer: {decision.reason}",
+        )
+    if decision.decision_type == ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE:
+        return RecoveryAction(
+            candidate=candidate,
+            action_type="retry_same_stage",
+            target_stage=candidate.stage,
+            reason=f"cleanup: {decision.reason}",
+        )
+    if decision.decision_type == ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY:
+        return RecoveryAction(
+            candidate=candidate,
+            action_type="retry_same_stage",
+            target_stage=candidate.stage,
+            reason=f"promote: {decision.reason}",
+        )
+    return RecoveryAction(
+        candidate=candidate,
+        action_type="retry_same_stage",
+        target_stage=candidate.stage,
+        reason=decision.reason,
+    )
+
+
+def _rollback_target(stage: str) -> Optional[str]:
+    """Return the previous pipeline stage for *stage*, or None if at floor.
+
+    Scope-aware: skips targets whose scope is narrower than *stage*'s scope.
+    This is the executor's version — uses same-scope check for backward compatibility
+    with legacy tests. The classifier has its own implementation with rank-based logic.
+    """
+    if stage not in PIPELINE_STAGES:
+        logger.warning("_rollback_target: unknown stage %r", stage)
+        return None
+
+    current_idx = PIPELINE_STAGES.index(stage)
+    floor_idx = PIPELINE_STAGES.index(ROLLBACK_FLOOR)
+    schema = QUEUE_ITEM_SCHEMAS.get(stage)
+    current_scope = schema.scope if schema else None
+
+    for target_idx in range(current_idx - 1, floor_idx - 1, -1):
+        target_stage = PIPELINE_STAGES[target_idx]
+        target_schema = QUEUE_ITEM_SCHEMAS.get(target_stage)
+        if current_scope is None or target_schema is None or target_schema.scope == current_scope:
+            return target_stage
+
+    return None
+
+
 async def _refine_action_with_artifacts(
     redis: aioredis.Redis,
     blackboard: BlackboardClient,
@@ -597,25 +689,6 @@ async def _refine_action_with_artifacts(
         target_stage=target.stage,
         reason=f"{action.reason}; artifact-aware target {target.stage}: {target.reason}",
     )
-
-
-def _rollback_target(stage: str) -> Optional[str]:
-    if stage not in PIPELINE_STAGES:
-        logger.warning("_rollback_target: unknown stage %r", stage)
-        return None
-
-    current_idx = PIPELINE_STAGES.index(stage)
-    floor_idx = PIPELINE_STAGES.index(ROLLBACK_FLOOR)
-    schema = QUEUE_ITEM_SCHEMAS.get(stage)
-    current_scope = schema.scope if schema else None
-
-    for target_idx in range(current_idx - 1, floor_idx - 1, -1):
-        target_stage = PIPELINE_STAGES[target_idx]
-        target_schema = QUEUE_ITEM_SCHEMAS.get(target_stage)
-        if current_scope is None or target_schema is None or target_schema.scope == current_scope:
-            return target_stage
-
-    return None
 
 
 # ------------------------------------------------------------------
@@ -1092,10 +1165,14 @@ async def _cleanup_segment_rollback(
     chunk_index = candidate.chunk_index
     segment_index = candidate.segment_index
 
-    await blackboard.set_segment_fields(
-        job_id, chunk_index, segment_index,
-        {"retry_count": "0", "retry_count_current_stage": "0"},
-    )
+    # Preserve retry_count on same-stage rollback so the classifier's
+    # ArtifactMissing retry-budget guard can accumulate and eventually
+    # escalate to terminal failure. Only reset when rolling upstream.
+    if target_stage != candidate.stage:
+        await blackboard.set_segment_fields(
+            job_id, chunk_index, segment_index,
+            {"retry_count": "0", "retry_count_current_stage": "0"},
+        )
 
     if target_stage == "translate":
         await blackboard.clear_segment_fields(

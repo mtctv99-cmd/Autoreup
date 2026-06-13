@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import sys
 import time
 from abc import abstractmethod
@@ -131,6 +132,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         self.worker_id = worker_id
         self._inflight_ttl = _STAGE_INFLIGHT_TTL_OVERRIDES.get(stage, inflight_ttl)
         self._heartbeat_interval = heartbeat_interval
+        self._claim_backoff: int = 0  # consecutive unclaimed inflight attempts
 
     # ------------------------------------------------------------------
     # Abstract interface — subclasses must implement all six methods
@@ -390,6 +392,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
 
                 await self._process_item(item)
         finally:
+            await self._heartbeat.mark_stopping()
             await self._heartbeat.stop()
             logger.info(
                 "StageWorkerBase.run exited: stage=%s worker=%s",
@@ -439,9 +442,15 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 "inflight claim rejected — dropping duplicate queue item: stage=%s item_id=%s worker=%s",
                 self.stage, item_id, self.worker_id,
             )
-            await asyncio.sleep(0.5)
+            # Jittered exponential backoff so N workers contending the same
+            # item don't all wake and retry simultaneously.
+            base = min(0.1 * (2 ** self._claim_backoff), 2.0)
+            jitter = random.uniform(base * 0.5, base * 1.5)
+            self._claim_backoff = min(self._claim_backoff + 1, 5)
+            await asyncio.sleep(jitter)
             return
 
+        self._claim_backoff = 0  # reset backoff on successful claim
         await self._heartbeat.mark_busy(
             stage=self.stage,
             queue=self.queue_name,
@@ -464,25 +473,35 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 return
 
             if not await self._mark_stage_running(item):
-                await self._clear_queue_state(item)
+                # Don't clear queue_state here — item was claimed by another
+                # worker; clearing it could confuse recovery logic that reads
+                # queue_state to decide whether re-queuing is needed.
                 await self._inflight.release(self.stage, item_id)
                 await self._heartbeat.mark_idle()
                 return
             await self._clear_queue_state(item)
-            await self._clear_error_fields(item)
             stage_input = await self.load_input(item)
             await self.validate_preconditions(stage_input)
             output = await self.execute_stage(stage_input)
             await self.persist_done(output)
             await self._mark_stage_done(item)
             await self.emit_next(output)
+            # Clear prior error fields only after successful completion.
+            # This preserves error context for diagnostics if the worker
+            # crashes between loading and execution.
+            await self._clear_error_fields(item)
 
             duration_ms = (time.monotonic() - start_ts) * 1000
             await self._metrics.record_stage_duration(self.stage, duration_ms)
+            await self._metrics.record_stage_success(self.stage)
+            await self._metrics.record_stage_latency(self.stage, duration_ms)
 
             # Release inflight key on success.
             await self._inflight.release(self.stage, item_id)
             await self._heartbeat.mark_idle(processed=True)
+
+            # Emit stage_done event for pipeline observability
+            await self._emit_event(event_type="stage_done", item=item)
 
             logger.info(
                 "item done: stage=%s item_id=%s job_id=%s duration_ms=%.1f",

@@ -15,11 +15,13 @@ from typing import Optional
 
 import redis.asyncio as aioredis
 
+from datetime import datetime, timezone
+
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, SEGMENT_STAGES
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.event_emitter import EventEmitter
-from sever.core.events import PipelineEvent
+from sever.core.events import AuditTrailRecord, PipelineEvent
 from sever.core.keys import chunk_key, inflight_key, job_key, queue_key
 from sever.core.stage_readiness import build_queue_payload_for_stage, choose_artifact_resume_target
 from sever.core.transitions import InvalidTransitionError
@@ -191,6 +193,36 @@ async def _emit_resume_event(
     await event_emitter.emit(event)
 
 
+async def _write_startup_resume_audit(
+    redis: aioredis.Redis,
+    job_id: str,
+    stage: str,
+    reason: str,
+    *,
+    chunk_index: Optional[int] = None,
+    segment_index: Optional[int] = None,
+    retry_count: int = 0,
+) -> None:
+    """Write an audit trail record for a startup resume action."""
+    ts = datetime.now(tz=timezone.utc).isoformat()
+    record = AuditTrailRecord(
+        job_id=job_id,
+        stage=stage,
+        attempt=retry_count,
+        decision="requeue_same_stage",
+        reason=reason,
+        actor="startup_resume",
+        ts=ts,
+        chunk_index=chunk_index,
+        segment_index=segment_index,
+    )
+    await BlackboardClient(redis).append_audit_record(record)
+    logger.debug(
+        "startup_resume audit: job_id=%s stage=%s reason=%s",
+        job_id, stage, reason,
+    )
+
+
 async def _resume_job(
     redis: aioredis.Redis,
     key: str,
@@ -282,6 +314,10 @@ async def _resume_job(
             target.reason,
         )
     await _emit_resume_event(event_emitter, job_id, target.stage)
+    await _write_startup_resume_audit(
+        redis, job_id, target.stage,
+        f"startup resume: requeued from {stage} to {target.stage}",
+    )
     return True
 
 
@@ -377,6 +413,11 @@ async def _resume_chunk(
         job_id,
         target.stage,
         chunk_index=chunk_index if target.scope != "job" else None,
+    )
+    await _write_startup_resume_audit(
+        redis, job_id, target.stage,
+        f"startup resume: requeued chunk {chunk_index} from {stage} to {target.stage}",
+        chunk_index=chunk_index,
     )
     return True
 
@@ -487,6 +528,12 @@ async def _resume_segment(
         target.stage,
         chunk_index=chunk_index if target.scope != "job" else None,
         segment_index=segment_index if target.scope == "segment" else None,
+    )
+    await _write_startup_resume_audit(
+        redis, job_id, target.stage,
+        f"startup resume: requeued segment {chunk_index}:{segment_index} from {stage} to {target.stage}",
+        chunk_index=chunk_index,
+        segment_index=segment_index,
     )
     return True
 

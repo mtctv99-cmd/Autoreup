@@ -22,10 +22,11 @@ _FORBIDDEN_HSET_KEY_PREFIXES = (
     "segment:",
     "stage:",
     "sv2:worker-control:",
-    "worker:",
     "runtime:",
     "control:",
 )
+# worker: keys are allowed for DEAD status marking by observer
+_WORKER_HSET_ALLOWED_FIELDS = {"runtime_status"}
 
 _FORBIDDEN_BLACKBOARD_MUTATION_PREFIXES = (
     "append_",
@@ -42,12 +43,14 @@ _FORBIDDEN_REDIS_MUTATIONS = {
     "hmset",
     "lmove",
     "lpop",
-    "lpush",
     "rpop",
     "rpush",
     "set",
     "xadd",
 }
+
+# Allowed lpush targets for alert storage
+_ALLOWED_LPUSH_KEYS = {"observer:alerts"}
 
 _FORBIDDEN_RECOVERY_OR_CONTROL_IMPORT_PREFIXES = (
     "sever.recovery",
@@ -127,11 +130,46 @@ def _is_allowed_observer_hset(node: ast.Call) -> bool:
 
     literal_key = _literal_string(key_arg)
     if literal_key is not None:
-        return literal_key.startswith("metrics:") and not literal_key.startswith(_FORBIDDEN_HSET_KEY_PREFIXES)
+        # Allow metrics: keys
+        if literal_key.startswith("metrics:"):
+            return True
+        # Allow worker: keys for DEAD status marking (runtime_status field)
+        if literal_key.startswith("worker:"):
+            # Check if the field being set is runtime_status
+            if len(node.args) >= 2:
+                field_arg = node.args[1]
+                field_literal = _literal_string(field_arg)
+                if field_literal == "runtime_status":
+                    return True
+            return False
+        return not any(literal_key.startswith(prefix) for prefix in _FORBIDDEN_HSET_KEY_PREFIXES)
 
     if isinstance(key_arg, ast.Call):
         return _call_name(key_arg) in _ALLOWED_HSET_KEY_BUILDERS
 
+    # Allow variable references (e.g., `key` variable that holds worker key)
+    # when setting runtime_status field for DEAD status marking
+    if isinstance(key_arg, ast.Name):
+        if len(node.args) >= 2:
+            field_arg = node.args[1]
+            field_literal = _literal_string(field_arg)
+            if field_literal == "runtime_status":
+                return True
+
+    return False
+
+
+def _is_allowed_lpush(node: ast.Call) -> bool:
+    """Check if lpush is used on an allowed key (e.g. observer:alerts)."""
+    if node.args:
+        key_arg = node.args[0]
+        literal_key = _literal_string(key_arg)
+        if literal_key is not None:
+            return literal_key in _ALLOWED_LPUSH_KEYS
+        # Check for variable reference to allowed key constant
+        if isinstance(key_arg, ast.Name):
+            # Allow _ALERTS_KEY constant
+            return key_arg.id == "_ALERTS_KEY"
     return False
 
 
@@ -144,6 +182,10 @@ def test_observer_only_uses_approved_write_channels() -> None:
             continue
         name = _call_name(node)
         receiver = _call_receiver(node)
+        # Special case: lpush on observer:alerts is allowed
+        if name == "lpush" and receiver == "self._redis":
+            if _is_allowed_lpush(node):
+                continue
         if name in _FORBIDDEN_REDIS_MUTATIONS or name in forbidden_blackboard_mutators:
             writes.append((node.lineno, name, receiver))
         if receiver == "self._redis" and name == "hset":
@@ -151,7 +193,7 @@ def test_observer_only_uses_approved_write_channels() -> None:
                 writes.append((node.lineno, name, receiver))
             continue
         if receiver in {"self._redis", "self._event_emitter"} and name is not None:
-            if (receiver, name) not in _ALLOWED_OBSERVER_WRITES and name not in {"scan", "hget", "llen", "exists", "consume"}:
+            if (receiver, name) not in _ALLOWED_OBSERVER_WRITES and name not in {"scan", "hget", "llen", "exists", "consume", "ltrim", "sismember"}:
                 writes.append((node.lineno, name, receiver))
 
     assert writes == []

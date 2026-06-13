@@ -58,6 +58,7 @@ def _worker(redis: _FakeRedis) -> TTSWorker:
     worker._heartbeat = AsyncMock()
     worker.queue_name = "queue:tts"
     worker.stage = "tts"
+    worker._gpu_lease_task = None
     return worker
 
 
