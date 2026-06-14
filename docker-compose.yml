@@ -1,0 +1,13 @@
+version: '3.8'
+
+services:
+  frontend:
+    build:
+      context: ./fontend_v3
+      dockerfile: Dockerfile
+    container_name: sever-frontend
+    ports:
+      - "15173:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: always
