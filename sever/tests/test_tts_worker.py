@@ -159,7 +159,7 @@ async def test_tts_worker_derives_engine_from_voice_registry_overriding_profile(
     request with "voice unavailable".
     """
     async def fake_engine_for_voice(voice_id: str):
-        return {"ngoc_huyen_omni": "omnivoice"}.get(voice_id)
+        return {"ngoc_huyen": "f5"}.get(voice_id)
 
     monkeypatch.setattr("sever.workers.tts_worker.get_engine_for_voice", fake_engine_for_voice)
     redis = _FakeRedis()
@@ -168,7 +168,7 @@ async def test_tts_worker_derives_engine_from_voice_registry_overriding_profile(
         mapping={
             "output_dir": str(tmp_path),
             "profile_id": "2",
-            "voice_id": "ngoc_huyen_omni",
+            "voice_id": "ngoc_huyen",
         },
     )
     await redis.hset(segment_key("job-1", 0, 1), mapping={"translated": "xin chào"})
@@ -176,8 +176,8 @@ async def test_tts_worker_derives_engine_from_voice_registry_overriding_profile(
 
     stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
 
-    assert stage_input.voice_id == "ngoc_huyen_omni"
-    assert stage_input.engine == "omnivoice"
+    assert stage_input.voice_id == "ngoc_huyen"
+    assert stage_input.engine == "f5"
 
 @pytest.mark.asyncio
 async def test_tts_worker_keeps_profile_engine_when_job_voice_unknown(
@@ -333,7 +333,7 @@ async def test_tts_worker_fails_when_generated_audio_is_invalid(tmp_path: Path) 
 def test_tts_service_keeps_explicit_engine_slots() -> None:
     service = TTSService()
 
-    assert set(service._engine_resolvers()) == {"tiktok", "edge", "gtts", "remote_tts", "omnivoice"}
+    assert set(service._engine_resolvers()) == {"tiktok", "edge", "gtts", "remote_tts", "f5"}
 
 
 @pytest.mark.asyncio
@@ -502,8 +502,8 @@ async def test_tts_worker_defers_gpu_engine_when_not_owner(tmp_path: Path) -> No
         chunk_index=0,
         segment_index=1,
         text="xin chào",
-        voice_id="ngoc_huyen_omni",
-        engine="omnivoice",
+        voice_id="ngoc_huyen",
+        engine="f5",
         output_path=str(tmp_path / "seg.mp3"),
     )
 
@@ -523,8 +523,8 @@ async def test_tts_worker_runs_gpu_engine_when_owner(tmp_path: Path) -> None:
         chunk_index=0,
         segment_index=1,
         text="xin chào",
-        voice_id="ngoc_huyen_omni",
-        engine="omnivoice",
+        voice_id="ngoc_huyen",
+        engine="f5",
         output_path=str(tmp_path / "seg.mp3"),
     )
 

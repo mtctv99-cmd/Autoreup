@@ -14,6 +14,7 @@ from sever.core.enums import JobStatus, StageState
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import series_episodes_key
 from sever.core.stage_worker_base import StageWorkerBase
+from sever.core.transitions import InvalidTransitionError
 from sever.services.publish_service import PublishService
 from sever.services.thumbnail_service import ThumbnailRequest, ThumbnailService
 from sever.services.thumbnail_vision_service import detect_thumbnail_text_box
@@ -309,9 +310,16 @@ class PublishWorker(StageWorkerBase):
         # Proper state transition through BlackboardClient validation.
         current_status = await self._blackboard.get_job_status(output.job_id)
         if current_status is not None:
-            await self._blackboard.set_job_status(
-                output.job_id, current_status, JobStatus.READY_FOR_UPLOAD
-            )
+            try:
+                await self._blackboard.set_job_status(
+                    output.job_id, current_status, JobStatus.READY_FOR_UPLOAD
+                )
+            except InvalidTransitionError:
+                logger.warning(
+                    "publish_worker: transition %s → ready_for_upload refused for job %s, forcing via set_job_fields",
+                    current_status.value, output.job_id,
+                )
+                await self._blackboard.set_job_fields(output.job_id, {"status": JobStatus.READY_FOR_UPLOAD.value})
 
         logger.info("publish_worker: job %s queued for %d channels", output.job_id, len(output.published_dirs))
 
@@ -420,12 +428,12 @@ class PublishWorker(StageWorkerBase):
 
         # Use ZSET index: only fetch earlier episodes (score < current episode_number).
         zkey = series_episodes_key(stage_input.series_key)
-        raw_members = await self._blackboard._redis.zrangebyscore(
+        raw_members = await self._blackboard.zrangebyscore(
             zkey, "-inf", stage_input.episode_number - 1, withscores=False,
         )
-        if not raw_members and not await self._blackboard._redis.zrangebyscore(zkey, "-inf", "+inf", withscores=False):
+        if not raw_members and not await self._blackboard.zrangebyscore(zkey, "-inf", "+inf", withscores=False):
             await self._backfill_series_episode_index(stage_input.series_key, zkey)
-            raw_members = await self._blackboard._redis.zrangebyscore(
+            raw_members = await self._blackboard.zrangebyscore(
                 zkey, "-inf", stage_input.episode_number - 1, withscores=False,
             )
         for raw_member in raw_members:
@@ -434,7 +442,7 @@ class PublishWorker(StageWorkerBase):
                 continue
             job_data = await self._blackboard.get_job_fields(job_id)
             if not job_data:
-                await self._blackboard._redis.zrem(zkey, job_id)
+                await self._blackboard.zrem(zkey, job_id)
                 continue
             if job_data.get("queued_for_upload") == "true" or job_data.get("status") == "ready_for_upload":
                 continue
@@ -458,7 +466,7 @@ class PublishWorker(StageWorkerBase):
             ep = self._parse_episode_number(job_data.get("episode_number"))
             if ep is None:
                 continue
-            await self._blackboard._redis.zadd(zkey, {job_id: ep})
+            await self._blackboard.zadd(zkey, {job_id: ep})
             members.append(job_id.encode() if isinstance(job_id, str) else job_id)
         return members
 

@@ -987,7 +987,10 @@ async def test_upload_queue_worker_processes_due_manifests_sequentially(tmp_path
 
     worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
 
+    # process_once now processes at most 1 item per cycle to avoid
+    # stale-filesystem ordering bugs. Call twice for 2 items.
     processed = await worker.process_once()
+    processed += await worker.process_once()
 
     assert processed == 2
     assert uploads == ["job-1", "job-2"]

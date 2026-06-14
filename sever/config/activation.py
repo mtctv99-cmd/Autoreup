@@ -37,10 +37,21 @@ logger = logging.getLogger(__name__)
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _DATA_DIR = _PROJECT_ROOT / "data"
 _CONFIG_DIR = _DATA_DIR / "config"
-_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+_CONFIG_DIR_INITIALIZED = False
 
 _CONFIG_HISTORY_PATH = _CONFIG_DIR / "config_history.json"
 _CONFIG_ACTIVE_PATH = _CONFIG_DIR / "config_active.json"
+
+
+def _ensure_config_dir() -> None:
+    """Lazy-init config directory on first use instead of at import time."""
+    global _CONFIG_DIR_INITIALIZED
+    if not _CONFIG_DIR_INITIALIZED:
+        try:
+            _CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        except PermissionError:
+            logger.warning("cannot create config dir %s (permission denied)", _CONFIG_DIR)
+        _CONFIG_DIR_INITIALIZED = True
 _MAX_HISTORY_ENTRIES = 10
 
 
@@ -86,6 +97,7 @@ def _snapshot_checksum(snapshot: dict[str, Any]) -> str:
 
 
 def _load_history() -> ConfigVersionHistory:
+    _ensure_config_dir()
     path = get_config_history_path()
     if not path.exists():
         return ConfigVersionHistory()
@@ -140,6 +152,7 @@ def _save_history(history: ConfigVersionHistory) -> None:
 
 
 def _load_active() -> dict[str, Any] | None:
+    _ensure_config_dir()
     path = get_config_active_path()
     if not path.exists():
         return None

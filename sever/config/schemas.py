@@ -228,12 +228,14 @@ class FrontendEditableSettings:
     render_profiles: dict[str, dict[str, Any]] = field(default_factory=dict)
     publish: dict[str, Any] = field(default_factory=dict)
     workers: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    defaults: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "profiles", copy.deepcopy(self.profiles))
         object.__setattr__(self, "render_profiles", copy.deepcopy(self.render_profiles))
         object.__setattr__(self, "publish", copy.deepcopy(self.publish))
         object.__setattr__(self, "workers", copy.deepcopy(self.workers))
+        object.__setattr__(self, "defaults", copy.deepcopy(self.defaults))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -241,6 +243,7 @@ class FrontendEditableSettings:
             "render_profiles": copy.deepcopy(self.render_profiles),
             "publish": copy.deepcopy(self.publish),
             "workers": copy.deepcopy(self.workers),
+            "defaults": copy.deepcopy(self.defaults),
         }
 
 
@@ -328,6 +331,7 @@ def frontend_editable_settings(settings: dict[str, Any]) -> FrontendEditableSett
         render_profiles=_mask_secret_values(typed.render_profiles),
         publish=_mask_secret_values(typed.publish),
         workers=_mask_secret_values(typed.workers),
+        defaults=copy.deepcopy(settings.get("defaults", {})),
     )
 
 

@@ -41,6 +41,7 @@ from sever.api.services.metrics import (
 )
 from sever.api.services.profiles import ProfileService
 from sever.api.services.logs import LogService
+from sever.services.tts_service import get_tts_service
 from sever.api.services.artifacts import ArtifactService
 from sever.api.services.workers import (
     list_worker_summaries,
@@ -252,6 +253,11 @@ class JobUpdateRequest(BaseModel):
     render_profile_id: Optional[str] = None
 
 
+class TTSPreviewRequest(BaseModel):
+    text: str
+    voice_config: dict[str, Any]
+
+
 def _normalize_runtime_manager(runtime_manager: WorkerRuntimeManager | None) -> WorkerRuntimeManager | None:
     if isinstance(runtime_manager, DependsParam):
         return None
@@ -260,6 +266,11 @@ def _normalize_runtime_manager(runtime_manager: WorkerRuntimeManager | None) -> 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+@router.get("/health")
+async def health():
+    return {"status": "ok"}
 
 
 @router.post("/jobs", response_model=ApiResponse[JobSummary], status_code=status.HTTP_201_CREATED)
@@ -572,6 +583,16 @@ async def control_system(
         _normalize_runtime_manager(runtime_manager),
     )
     return ok(system_control_response_from_payload(payload, SystemControlResponse))
+@router.post("/tts/preview")
+async def tts_preview(
+    body: TTSPreviewRequest,
+    redis: aioredis.Redis = Depends(_get_redis),
+):
+    service = get_tts_service(redis=redis)
+    audio_bytes = await service.generate_preview(body.text, body.voice_config)
+    return Response(content=audio_bytes, media_type="audio/mpeg")
+
+
 # ---------------------------------------------------------------------------
 # Watcher & Playlists
 # ---------------------------------------------------------------------------

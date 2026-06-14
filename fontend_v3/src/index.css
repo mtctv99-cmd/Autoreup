@@ -17,8 +17,8 @@
     --text-muted: 71 85 105;
     --text-subtle: 100 116 139;
     --overlay: 15 23 42;
-    --accent: 219 78 98;
-    --accent-soft: 253 235 238;
+    --accent: 82 112 138;
+    --accent-soft: 235 243 249;
     --accent-contrast: 255 255 255;
     --shadow: 15 23 42;
   }
@@ -35,8 +35,8 @@
     --text-muted: 148 163 184;
     --text-subtle: 120 137 161;
     --overlay: 2 6 23;
-    --accent: 236 110 130;
-    --accent-soft: 47 28 34;
+    --accent: 144 170 192;
+    --accent-soft: 28 40 55;
     --accent-contrast: 255 255 255;
     --shadow: 0 0 0;
   }

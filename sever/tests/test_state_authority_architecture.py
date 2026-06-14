@@ -53,6 +53,8 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (QUEUE_CONSUMER_PATH, "nack", "QueueConsumerBase", "lpush"),
     (CONTROL_RECONCILER_PATH, "write_worker_control_fields", None, "hset"),
     (OBSERVER_WORKER_PATH, "observe_queue_depth", "PipelineObserverWorker", "hset"),
+    (OBSERVER_WORKER_PATH, "observe_worker_heartbeats", "PipelineObserverWorker", "hset"),
+    (OBSERVER_WORKER_PATH, "store_alert", "PipelineObserverWorker", "lpush"),
     (RECOVERY_WORKER_PATH, "execute_recovery", "RecoveryWorker", "set"),
     (RECOVERY_WORKER_PATH, "execute_recovery", "RecoveryWorker", "delete"),
     (REPO_ROOT / "startup" / "sanitize.py", "_scan_and_delete", None, "delete"),

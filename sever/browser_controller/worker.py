@@ -83,7 +83,15 @@ class BrowserControllerWorker(WorkerRuntimeBase):
     async def run(self) -> None:
         self._running = True
         while self._running:
-            item = await self.redis.blpop(browser_controller_commands_key(), timeout=1)
+            try:
+                item = await self.redis.blpop(browser_controller_commands_key(), timeout=1)
+            except Exception as exc:
+                logger.warning(
+                    "browser_controller: blpop failed — %s, retrying in 5s",
+                    exc,
+                )
+                await asyncio.sleep(5)
+                continue
             if item is None:
                 await asyncio.sleep(0)
                 continue

@@ -44,7 +44,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-import sys
 import time
 from abc import abstractmethod
 from datetime import datetime, timezone
@@ -274,11 +273,9 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         # Step 4: Increment retry_count on the owning hash.
         retry_exceeded = False
         try:
-            gap_index: int | None = (
-                int(item.get("no_transcript_index", item["gap_index"]))
-                if item.get("no_transcript_index") is not None or item.get("gap_index") is not None
-                else None
-            )
+            # Safely extract gap_index from either field name
+            raw_gap = item.get("no_transcript_index") or item.get("gap_index")
+            gap_index: int | None = int(raw_gap) if raw_gap is not None else None
             if gap_index is not None:
                 new_retry = await self._increment_retry_count(
                     job_id,

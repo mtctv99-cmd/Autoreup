@@ -205,15 +205,15 @@ async def test_clear_queue_state_uses_chunk_scope(worker, mock_deps):
 
 @pytest.mark.asyncio
 async def test_process_item_clears_queue_state_after_dequeue(worker, mock_deps):
+    """When item is already claimed by another worker, queue_state is NOT
+    cleared (it belongs to the other worker's item scope)."""
     item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0}
     mock_deps["inflight"].claim.return_value = True
     worker._mark_stage_running = AsyncMock(return_value=False)
 
     await worker._process_item(item)
 
-    mock_deps["blackboard"].set_chunk_fields.assert_called_with(
-        "job-1", 0, {"queue_state": "none"}
-    )
+    mock_deps["blackboard"].set_chunk_fields.assert_not_called()
     mock_deps["inflight"].release.assert_called_once_with("translate", "item-1")
 
 

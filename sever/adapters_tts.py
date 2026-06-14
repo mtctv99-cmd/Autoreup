@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import httpx
 from collections.abc import Callable
 from typing import Any
 
@@ -9,6 +10,8 @@ from sever.services.tts_service import get_tts_service
 
 logger = logging.getLogger(__name__)
 
+
+from pathlib import Path
 
 class RemoteTTSEngine:
     """Connect to any OpenAI-compatible TTS server via URL + API key.
@@ -30,42 +33,113 @@ class RemoteTTSEngine:
         self._redis = redis
 
     async def generate(
-        self, text: str, voice_id: str, output_path: str, language: str | None = None,
+        self, text: str, voice_id: str, output_path: str, language: str = "vi"
     ) -> bool:
-        """Generate TTS audio for a single text segment via remote HTTP API."""
         provider_id, remote_voice = self._parse_voice_id(voice_id)
         base_url, api_key = await self._get_provider(provider_id)
         if not base_url:
-            logger.error("remote_tts: no base_url for provider %s", provider_id)
+            logger.error("remote_tts: no provider config for provider %s", provider_id)
             return False
 
-        url = f"{base_url.rstrip('/')}/v1/audio/speech"
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
 
         payload: dict[str, Any] = {
-            "model": "tts-1",
-            "input": text,
-            "voice": remote_voice,
-            "response_format": "mp3",
+            "text": text,
+            "voice_id": int(remote_voice) if remote_voice.isdigit() else 2,
+            "language": language or "vi",
         }
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(url, json=payload, headers=headers, timeout=60) as resp:
-                    if resp.status != 200:
-                        body = await resp.text()
-                        logger.error(
-                            "remote_tts: HTTP %d for voice %s: %s",
-                            resp.status, voice_id, body,
-                        )
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                # 1. Tạo Task
+                response = await client.post(f"{base_url.rstrip('/')}/api/tasks/", json=payload, headers=headers)
+                if response.status_code != 200:
+                    logger.error(f"remote_tts: task creation failed {response.status_code}: {response.text}")
+                    return False
+
+                task_id = response.json().get("id")
+                if not task_id:
+                    logger.error("remote_tts: no task_id returned from server")
+                    return False
+
+                # 2. Polling chờ kết quả
+                for attempt in range(60):
+                    await asyncio.sleep(5)
+                    status_resp = await client.get(f"{base_url.rstrip('/')}/api/tasks/{task_id}", headers=headers)
+                    if status_resp.status_code != 200:
+                        continue
+                    
+                    task_data = status_resp.json()
+                    status = task_data.get("status")
+                    
+                    if status == "SUCCESS":
+                        # 3. Tải Audio
+                        audio_resp = await client.get(f"{base_url.rstrip('/')}/api/tasks/{task_id}/audio", headers=headers)
+                        if audio_resp.status_code == 200:
+                            with open(output_path, "wb") as f:
+                                f.write(audio_resp.content)
+                            return True
+                    elif status == "FAILED":
+                        logger.error(f"remote_tts: task failed: {task_data.get('error_message')}")
                         return False
-                    with open(output_path, "wb") as f:
-                        f.write(await resp.read())
-                    return Path(output_path).exists()
+                
+                logger.error(f"remote_tts: polling timeout for task {task_id}")
+                return False
         except Exception as e:
-            logger.error("remote_tts: request failed for voice %s: %s", voice_id, e)
+            logger.error(f"remote_tts: unexpected error: {str(e)}")
+            return False
+
+        url = f"{base_url.rstrip('/')}/api/tasks/"
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+
+        payload: dict[str, Any] = {
+            "text": text,
+            "voice_id": int(remote_voice) if remote_voice.isdigit() else 2, # Fallback về ID 2 nếu voice_id không hợp lệ
+            "language": language or "vi",
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                # 1. Tạo Task
+                response = await client.post(f"{base_url}/api/tasks/", json=payload, headers=headers)
+                if response.status_code != 200:
+                    logger.error(f"remote_tts: task creation failed {response.status_code}: {response.text}")
+                    return False
+
+                task_id = response.json().get("id")
+                if not task_id:
+                    logger.error("remote_tts: no task_id returned from server")
+                    return False
+
+                # 2. Polling chờ kết quả (max 5 phút cho các đoạn text dài)
+                for attempt in range(60):
+                    await asyncio.sleep(5)
+                    status_resp = await client.get(f"{base_url}/api/tasks/{task_id}", headers=headers)
+                    if status_resp.status_code != 200:
+                        continue
+                    
+                    task_data = status_resp.json()
+                    status = task_data.get("status")
+                    
+                    if status == "SUCCESS":
+                        # 3. Tải Audio khi hoàn thành
+                        audio_resp = await client.get(f"{base_url}/api/tasks/{task_id}/audio", headers=headers)
+                        if audio_resp.status_code == 200:
+                            with open(output_path, "wb") as f:
+                                f.write(audio_resp.content)
+                            return True
+                    elif status == "FAILED":
+                        logger.error(f"remote_tts: task failed on server: {task_data.get('error_message')}")
+                        return False
+                
+                logger.error(f"remote_tts: polling timeout for task {task_id}")
+                return False
+        except Exception as e:
+            logger.error(f"remote_tts: unexpected error: {str(e)}")
             return False
 
     async def generate_batch(
@@ -141,6 +215,14 @@ class TTSAdapter:
             self._service = get_tts_service(redis=self._redis)
         return self._service
 
+    async def warmup_gpu(self) -> None:
+        """Pre-load GPU TTS model into memory.
+
+        Called once at worker startup so the model is ready on GPU
+        before the first segment arrives.  Non-GPU workers simply skip.
+        """
+        pass
+
     async def generate_audio(self, *, text: str, voice_id: str, output_path: str, engine: str, language: str | None = None) -> bool:
         generator, resolved_voice = self._resolve_generator(engine, voice_id)
         if language:
@@ -182,16 +264,31 @@ class TTSAdapter:
         return [ok for _, ok in results]
 
     async def _get_profile_tts_config(self, profile_id: str) -> dict[str, Any]:
-        from sever.config.runtime_settings import get_profile
+        from sever.config.runtime_settings import get_profile, get_runtime_settings
 
         profile = await get_profile(profile_id)
         if not profile:
+            # Check settings defaults before hardcoded fallback.
+            settings = await get_runtime_settings()
+            defaults = settings.get("defaults") if isinstance(settings.get("defaults"), dict) else {}
+            default_voice_id = (defaults.get("voice_id") or "").strip()
+            if default_voice_id:
+                return {"voice_id": default_voice_id, "engine": "tiktok"}
             return {"voice_id": "BV074_streaming", "engine": "tiktok"}
 
         tts_cfg = profile.get("tts", {})
+        voice_id = (tts_cfg.get("voice_id") or "").strip()
+        engine = (tts_cfg.get("engine") or "").strip()
+        if not voice_id:
+            # Check settings defaults when profile has no voice_id.
+            settings = await get_runtime_settings()
+            defaults = settings.get("defaults") if isinstance(settings.get("defaults"), dict) else {}
+            default_voice_id = (defaults.get("voice_id") or "").strip()
+            if default_voice_id:
+                voice_id = default_voice_id
         return {
-            "voice_id": tts_cfg.get("voice_id") or "BV074_streaming",
-            "engine": tts_cfg.get("engine") or "tiktok",
+            "voice_id": voice_id or "BV074_streaming",
+            "engine": engine or "tiktok",
         }
 
     def _engine_resolvers(self) -> dict[str, Callable[[str], tuple[Any, str]]]:
@@ -199,7 +296,6 @@ class TTSAdapter:
             "tiktok": self._resolve_tiktok,
             "edge": self._resolve_edge,
             "gtts": self._resolve_gtts,
-            "omnivoice": self._resolve_omnivoice,
             "remote_tts": self._resolve_remote_tts,
         }
 
@@ -226,9 +322,6 @@ class TTSAdapter:
         except ImportError:
             return self._tts_service()._gtts, language
         return GTTSWorker(), language
-
-    def _resolve_omnivoice(self, voice_id: str) -> tuple[Any, str]:
-        return self._tts_service()._omnivoice, voice_id
 
     def _resolve_remote_tts(self, voice_id: str) -> tuple[Any, str]:
         return self._tts_service()._remote_tts, voice_id

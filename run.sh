@@ -3,12 +3,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$ROOT_DIR/sever"
-FRONTEND_DIR="$ROOT_DIR/Fontend"
+FRONTEND_DIR="$ROOT_DIR/fontend_v3"
 
 BACKEND_HOST="${BACKEND_HOST:-0.0.0.0}"
-BACKEND_PORT="${BACKEND_PORT:-8001}"
+BACKEND_PORT="${BACKEND_PORT:-18001}"
 FRONTEND_HOST="${FRONTEND_HOST:-0.0.0.0}"
-FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+FRONTEND_PORT="${FRONTEND_PORT:-15173}"
 ENV_FILE="${ENV_FILE:-$ROOT_DIR/.env}"
 BACKEND_VENV_DIR="${BACKEND_VENV_DIR:-$ROOT_DIR/.venv}"
 BACKEND_PYTHON="$BACKEND_VENV_DIR/bin/python"
@@ -112,7 +112,8 @@ for mod in sorted(CRITICAL_MODULES):
     except ImportError:
         missing.append(mod)
 if missing:
-    print(f'WARNING: {len(missing)} critical module(s) not found: {', '.join(missing)}', file=sys.stderr)
+    missing_names = ', '.join(missing)
+    print(f'WARNING: {len(missing)} critical module(s) not found: {missing_names}', file=sys.stderr)
     print('The affected workers (STT, TTS, etc.) may fail at runtime.', file=sys.stderr)
 else:
     print('All critical modules verified.')
@@ -194,16 +195,13 @@ orphan_cleanup() {
 orphan_cleanup
 
 backend_pid=""
-frontend_pid=""
+# frontend_pid is obsolete now because frontend runs permanently in Docker
 
 
 cleanup() {
   local killed=0
-  if [[ -n "$backend_pid" ]]; then
+  if [[ -n "${backend_pid:-}" ]]; then
     kill "$backend_pid" 2>/dev/null && killed=1
-  fi
-  if [[ -n "$frontend_pid" ]]; then
-    kill "$frontend_pid" 2>/dev/null && killed=1
   fi
   # Give processes time to shut down gracefully (worker kill timeout is 5s)
   [[ "$killed" -eq 1 ]] && sleep 3
@@ -228,7 +226,9 @@ cleanup() {
   if [[ -n "$term_pids" ]]; then
     kill -TERM $term_pids 2>/dev/null || true
   fi
-  wait "$backend_pid" "$frontend_pid" 2>/dev/null || true
+  if [[ -n "${backend_pid:-}" ]]; then
+    wait "$backend_pid" 2>/dev/null || true
+  fi
 }
 
 trap cleanup EXIT INT TERM
@@ -270,10 +270,7 @@ backend_pid=$!
 
 _wait_for_backend
 
-echo "Starting frontend on http://$FRONTEND_HOST:$FRONTEND_PORT"
-(cd "$FRONTEND_DIR" && VITE_API_BASE_URL="${VITE_API_BASE_URL:-}" \
-  npm run dev -- --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" --strictPort) &
-frontend_pid=$!
+# Starting frontend is skipped because it runs permanently in Docker on port 15173
+echo "Frontend is running in Docker on http://$FRONTEND_HOST:$FRONTEND_PORT"
 
-wait -n "$backend_pid" "$frontend_pid"
-cleanup
+wait "$backend_pid"

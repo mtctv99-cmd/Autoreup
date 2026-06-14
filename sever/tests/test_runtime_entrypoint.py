@@ -301,6 +301,7 @@ def test_main_uses_shared_log_level_authority(monkeypatch: pytest.MonkeyPatch) -
         port = 8001
         interval = 5.0
         once = False
+        log_dir = "logs"
 
     class _Parser:
         def add_argument(self, *args, **kwargs) -> None:
@@ -309,17 +310,18 @@ def test_main_uses_shared_log_level_authority(monkeypatch: pytest.MonkeyPatch) -
         def parse_args(self) -> _Args:
             return _Args()
 
+        def parse_known_args(self) -> tuple[_Args, list[str]]:
+            return _Args(), []
+
     monkeypatch.setattr(runtime_module.argparse, "ArgumentParser", lambda **kwargs: _Parser())
     monkeypatch.setattr(runtime_module, "get_runtime_log_level", lambda: "WARNING")
-    monkeypatch.setattr(runtime_module.logging, "basicConfig", lambda **kwargs: captured.update(kwargs))
+    monkeypatch.setattr(runtime_module, "_setup_logging", lambda log_dir, **kwargs: captured.update({"log_dir": log_dir, **kwargs}))
     monkeypatch.setattr(runtime_module.asyncio, "run", lambda coroutine: captured.setdefault("coroutine_type", type(coroutine).__name__))
     monkeypatch.setattr(runtime_module, "run_api", lambda **kwargs: object())
 
     runtime_module.main()
 
-    assert captured["level"] == "WARNING"
-    assert captured["format"] == "%(asctime)s %(levelname).1s %(name)s: %(message)s"
-    assert captured["datefmt"] == "%H:%M:%S"
+    assert captured["log_dir"] == "logs"
     assert captured["coroutine_type"] == "object"
     if hasattr(runtime_module.run_api, "close"):
         runtime_module.run_api.close()

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import { Card, Button, Badge } from "../../components/ui";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import {
@@ -8,6 +9,9 @@ import {
   Settings,
   ListVideo,
   X,
+  Globe,
+  Microphone,
+  FilmSlate,
 } from "../../lib/icons";
 import {
   getRenderProfiles,
@@ -16,6 +20,33 @@ import {
   createJob,
 } from "../../lib/api";
 import type { RenderProfile, VoiceItem, UploadProfile } from "../../lib/types";
+
+/* ── Toggle switch ── */
+function Toggle({ label, checked, onChange }: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-center gap-3" onClick={() => onChange(!checked)}>
+      <div className={`relative h-5 w-9 rounded-full transition-colors duration-200 ${checked ? "bg-primary" : "bg-border-strong"}`}>
+        <div className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${checked ? "translate-x-4" : ""}`} />
+      </div>
+      <span className="text-sm text-content-muted">{label}</span>
+    </label>
+  );
+}
+
+/* ── Platform badge from URL ── */
+function detectPlatform(url: string): string | null {
+  if (!url) return null;
+  if (/bilibili/i.test(url) || /bilibili\.com/i.test(url)) return "bilibili";
+  if (/youtube/i.test(url) || /youtu\.be/i.test(url)) return "youtube";
+  if (/tiktok/i.test(url) || /douyin/i.test(url)) return "tiktok";
+  if (/facebook/i.test(url) || /fb\.com/i.test(url) || /fb\.watch/i.test(url)) return "facebook";
+  if (/instagram/i.test(url)) return "instagram";
+  return null;
+}
 
 /* ── Target channel card ── */
 function TargetCard({
@@ -27,7 +58,8 @@ function TargetCard({
   selected: boolean;
   onToggle: (id: string) => void;
 }) {
-  const hasTarget = Boolean(profile.facebook_role || profile?.fanpage_ready);
+  const isFb = (profile.platform || "").toLowerCase() === "facebook";
+  const hasTarget = !isFb || Boolean(profile.facebook_role || profile?.fanpage_ready);
 
   return (
     <button
@@ -48,10 +80,8 @@ function TargetCard({
         </span>
       )}
       <div className="flex items-center gap-2">
-        <div className="flex items-center gap-2"><PlatformIcon platform={profile.platform ?? ''} size="sm" /> <span className="font-semibold text-content">{profile.name || profile.id}</span></div>
-        {profile.platform && (
-          <PlatformIcon platform={profile.platform} showLabel size="sm" />
-        )}
+        <PlatformIcon platform={profile.platform ?? ""} size="sm" />
+        <span className="font-semibold text-content">{profile.name || profile.id}</span>
       </div>
       {profile.facebook_role && (
         <span className="text-xs text-content-muted">Role: {profile.facebook_role}</span>
@@ -90,6 +120,8 @@ function AddJobPage() {
   const [uploadImmediately, setUploadImmediately] = useState(false);
   const [removeVocals, setRemoveVocals] = useState(true);
 
+  const platform = detectPlatform(url);
+
   const fetchData = useCallback(async () => {
     try {
       setError(null);
@@ -123,12 +155,13 @@ function AddJobPage() {
     setVoiceId("");
     setTargetChannels([]);
     setUploadImmediately(false);
-    setRemoveVocals(false);
+    setRemoveVocals(true);
     setSuccess(null);
     setError(null);
   }, []);
 
-  const handleSubmit = useCallback(async () => {
+  const handleSubmit = useCallback(async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!url.trim()) {
       setError("URL is required");
       return;
@@ -156,168 +189,214 @@ function AddJobPage() {
     }
   }, [url, downloadType, renderProfileId, voiceId, targetChannels, uploadImmediately, removeVocals, resetForm]);
 
+  /* ── Quick source presets ── */
+  const QUICK_SOURCES = [
+    { label: "Bilibili video", url: "https://www.bilibili.com/video/BV1..." },
+  ];
+
+  const applyQuickSource = useCallback((u: string) => {
+    setUrl(u);
+  }, []);
+
   if (loading) {
     return (
       <div className="space-y-6">
-        <div className="h-8 w-48 animate-pulse rounded bg-surface-muted" />
-        <div className="h-64 animate-pulse rounded-card bg-surface-muted" />
+        <div className="flex items-center gap-2">
+          <div className="h-5 w-5 rounded bg-surface-muted animate-pulse" />
+          <div className="h-7 w-48 rounded bg-surface-muted animate-pulse" />
+        </div>
+        <div className="h-72 animate-pulse rounded-card bg-surface-muted" />
         <div className="h-48 animate-pulse rounded-card bg-surface-muted" />
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-content">Add Pipeline Job</h1>
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="mx-auto max-w-3xl space-y-6"
+    >
+      {/* Header */}
+      <div className="flex items-center gap-2">
+        <Plus weight="bold" className="h-5 w-5 text-primary" />
+        <h1 className="text-lg font-semibold text-content">New Pipeline Job</h1>
       </div>
 
-      {success && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
-          <CheckSquare weight="fill" className="h-4 w-4 shrink-0" />
-          {success}
-          <button className="ml-auto" onClick={() => setSuccess(null)}><X className="h-4 w-4" /></button>
-        </div>
-      )}
+      {/* Messages */}
+      <AnimatePresence>
+        {success && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+          >
+            <CheckSquare weight="fill" className="h-4 w-4 shrink-0" />
+            {success}
+            <button className="ml-auto" onClick={() => setSuccess(null)}><X className="h-4 w-4" /></button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {error && (
         <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
           {error}
         </div>
       )}
 
-      {/* Section 1 — Source */}
-      <Card inset className="space-y-4">
-        <div className="flex items-center gap-2">
-          <Settings weight="fill" className="h-4 w-4 text-content-subtle" />
-          <h2 className="text-sm font-semibold text-content">Source</h2>
-        </div>
+      <form onSubmit={handleSubmit}>
+        {/* Section 1 — Source */}
+        <Card inset className="space-y-5 mb-6">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Globe weight="fill" className="h-4 w-4 text-content-subtle" />
+              <h2 className="text-sm font-semibold text-content">Source</h2>
+            </div>
+            {platform && (
+              <PlatformIcon platform={platform} size="sm" showLabel />
+            )}
+          </div>
 
-        <div className="space-y-3">
-          {/* URL */}
+          {/* URL + quick presets */}
           <div>
             <label className="mb-1 block text-xs font-medium text-content-muted">Source URL</label>
-            <input
-              type="text"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://www.bilibili.com/video/BV1..."
-              className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-            />
-          </div>
-
-          {/* Download type */}
-          <div>
-            <label className="mb-1 block text-xs font-medium text-content-muted">Download Type</label>
-            <select
-              value={downloadType}
-              onChange={(e) => setDownloadType(e.target.value as any)}
-              className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-            >
-              <option value="video">Video</option>
-              <option value="playlist">Playlist / Series</option>
-              <option value="short_film">Short Film</option>
-            </select>
-          </div>
-
-          {/* Render profile */}
-          <div>
-            <label className="mb-1 block text-xs font-medium text-content-muted">Render Profile</label>
-            <select
-              value={renderProfileId}
-              onChange={(e) => setRenderProfileId(e.target.value)}
-              className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-            >
-              <option value="">Default</option>
-              {renderProfiles.map((rp) => (
-                <option key={rp.id ?? rp.name} value={String(rp.id ?? rp.name)}>
-                  {rp.name ?? rp.id}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Voice */}
-          <div>
-            <label className="mb-1 block text-xs font-medium text-content-muted">Voice</label>
-            <select
-              value={voiceId}
-              onChange={(e) => setVoiceId(e.target.value)}
-              className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-            >
-              <option value="">Default</option>
-              {voices.map((v) => (
-                <option key={v.id ?? v.voice_id} value={v.voice_id ?? String(v.id)}>
-                  {v.name ?? v.voice_id ?? v.id}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Checkboxes */}
-          <div className="flex flex-wrap gap-4">
-            <label className="flex items-center gap-2 text-sm text-content-muted">
+            <div className="relative">
+              <Globe weight="bold" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-subtle" />
               <input
-                type="checkbox"
-                checked={uploadImmediately}
-                onChange={(e) => setUploadImmediately(e.target.checked)}
-                className="rounded border-border text-primary focus:ring-primary/30"
+                type="text"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://www.bilibili.com/video/BV1..."
+                autoFocus
+                className="w-full rounded-xl border border-border bg-surface pl-10 pr-4 py-2.5 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
-              Upload immediately
-            </label>
-            <label className="flex items-center gap-2 text-sm text-content-muted">
-              <input
-                type="checkbox"
-                checked={removeVocals}
-                onChange={(e) => setRemoveVocals(e.target.checked)}
-                className="rounded border-border text-primary focus:ring-primary/30"
-              />
-              Remove vocals
-            </label>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {QUICK_SOURCES.map((s) => (
+                <button
+                  key={s.label}
+                  type="button"
+                  onClick={() => applyQuickSource(s.url)}
+                  className="rounded-md border border-border bg-surface-muted px-2 py-1 text-[10px] text-content-muted hover:text-content hover:border-primary/30 transition-colors"
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      </Card>
 
-      {/* Section 2 — Upload Targets */}
-      <Card inset className="space-y-4">
-        <div className="flex items-center gap-2">
-          <ListVideo weight="fill" className="h-4 w-4 text-content-subtle" />
-          <h2 className="text-sm font-semibold text-content">Upload Targets</h2>
-          {targetChannels.length > 0 && (
-            <Badge status={`${targetChannels.length} selected`} />
-          )}
-        </div>
-
-        {uploadProfiles.length === 0 ? (
-          <p className="text-sm text-content-muted">No upload profiles configured.</p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {uploadProfiles.map((p) => (
-              <TargetCard
-                key={p.id}
-                profile={p}
-                selected={targetChannels.includes(p.id)}
-                onToggle={toggleTarget}
-              />
-            ))}
+          {/* Row: download type + render profile + voice */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-content-muted">
+                <span className="flex items-center gap-1">
+                  <FilmSlate className="h-3 w-3" /> Download Type
+                </span>
+              </label>
+              <select
+                value={downloadType}
+                onChange={(e) => setDownloadType(e.target.value as any)}
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="video">Video</option>
+                <option value="playlist">Playlist / Series</option>
+                <option value="short_film">Short Film</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-content-muted">
+                <span className="flex items-center gap-1">
+                  <Settings className="h-3 w-3" /> Render Profile
+                </span>
+              </label>
+              <select
+                value={renderProfileId}
+                onChange={(e) => setRenderProfileId(e.target.value)}
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="">Default</option>
+                {renderProfiles.map((rp) => (
+                  <option key={rp.id ?? rp.name} value={String(rp.id ?? rp.name)}>
+                    {rp.name ?? rp.id}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-content-muted">
+                <span className="flex items-center gap-1">
+                  <Microphone className="h-3 w-3" /> Voice
+                </span>
+              </label>
+              <select
+                value={voiceId}
+                onChange={(e) => setVoiceId(e.target.value)}
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="">Default</option>
+                {voices.map((v) => (
+                  <option key={v.id ?? v.voice_id} value={v.voice_id ?? String(v.id)}>
+                    {v.name ?? v.voice_id ?? v.id}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-        )}
-      </Card>
 
-      {/* Section 3 — Footer */}
-      <div className="flex items-center justify-between gap-4">
-        <Button variant="ghost" size="sm" onClick={resetForm} disabled={submitting}>
-          Reset form
-        </Button>
-        <Button variant="primary" size="lg" onClick={handleSubmit} disabled={submitting}>
-          {submitting ? (
-            <LoaderCircle weight="bold" className="h-4 w-4 animate-spin" />
+          {/* Toggles */}
+          <div className="flex flex-wrap gap-6 border-t border-border pt-4">
+            <Toggle label="Upload immediately" checked={uploadImmediately} onChange={setUploadImmediately} />
+            <Toggle label="Remove original vocals" checked={removeVocals} onChange={setRemoveVocals} />
+          </div>
+        </Card>
+
+        {/* Section 2 — Upload Targets */}
+        <Card inset className="space-y-4 mb-6">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ListVideo weight="fill" className="h-4 w-4 text-content-subtle" />
+              <h2 className="text-sm font-semibold text-content">Upload Targets</h2>
+              {targetChannels.length > 0 && (
+                <Badge status={`${targetChannels.length} selected`} />
+              )}
+            </div>
+          </div>
+
+          {uploadProfiles.length === 0 ? (
+            <p className="text-sm text-content-muted">No upload profiles configured.</p>
           ) : (
-            <Plus weight="bold" className="h-4 w-4" />
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {uploadProfiles.map((p) => (
+                <TargetCard
+                  key={p.id}
+                  profile={p}
+                  selected={targetChannels.includes(p.id)}
+                  onToggle={toggleTarget}
+                />
+              ))}
+            </div>
           )}
-          {submitting ? "Creating..." : "Create Job"}
-        </Button>
-      </div>
-    </div>
+        </Card>
+
+        {/* Section 3 — Footer */}
+        <div className="flex items-center justify-between gap-4">
+          <Button variant="ghost" size="sm" type="button" onClick={resetForm} disabled={submitting}>
+            Reset
+          </Button>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-content-subtle">Press Enter to submit</span>
+            <Button variant="primary" size="lg" type="submit" disabled={submitting}>
+              {submitting ? (
+                <LoaderCircle weight="bold" className="h-4 w-4 animate-spin" />
+              ) : (
+                <Plus weight="bold" className="h-4 w-4" />
+              )}
+              {submitting ? "Creating..." : "Create Job"}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </motion.div>
   );
 }
 

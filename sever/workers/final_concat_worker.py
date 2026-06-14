@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -145,7 +146,7 @@ class FinalConcatWorker(StageWorkerBase):
         )
 
     async def _short_film_pending_queue_count(self, series_key: str) -> int:
-        raw_items = await self._blackboard._redis.lrange(self._series_queue_key(series_key), 0, -1)
+        raw_items = await self._blackboard.lrange(self._series_queue_key(series_key), 0, -1)
         episodes: set[int] = set()
         for raw_item in raw_items:
             text = raw_item.decode() if isinstance(raw_item, bytes) else str(raw_item)

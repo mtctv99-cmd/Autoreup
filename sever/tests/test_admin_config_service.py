@@ -113,6 +113,46 @@ def test_backfill_sqlite_from_active_settings(monkeypatch: pytest.MonkeyPatch) -
     }
 
 
+def test_activate_settings_payload_persists_empty_shared_tiers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from sever.data.db import RenderProfilesDB
+
+    captured = {}
+
+    def fake_activate_config(config_class, snapshot, *, source, actor, reason):
+        return SimpleNamespace(
+            version_id="v-clear",
+            activated_at="2026-06-13T00:00:00Z",
+            config_class=config_class,
+            source=source,
+            schema_version=1,
+            checksum="checksum",
+            actor=actor,
+            reason=reason,
+            snapshot=snapshot,
+        )
+
+    def fake_set(key, value):
+        captured[key] = value
+
+    monkeypatch.setattr(settings_service, "activate_config", fake_activate_config)
+    monkeypatch.setattr(settings_service.SettingsDB, "set", fake_set)
+    monkeypatch.setattr(settings_service.SettingsDB, "get", staticmethod(lambda key: None))
+    monkeypatch.setattr(settings_service.SettingsDB, "hydrated_shared_tier_configs", staticmethod(lambda: []))
+    monkeypatch.setattr(settings_service.ProvidersDB, "list", staticmethod(lambda: []))
+    monkeypatch.setattr(RenderProfilesDB, "list", staticmethod(lambda: []))
+
+    payload = settings_service.activate_settings_payload(
+        {"workers": {"SHARED_TIER_CONFIGS": []}},
+        actor="admin_ui",
+        reason="clear shared tier configs",
+    )
+
+    assert payload["version"]["version_id"] == "v-clear"
+    assert captured["shared_tier_configs"] == []
+
+
 def test_shared_tiers_hydrate_provider_connection_fields(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         ProvidersDB,

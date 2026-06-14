@@ -227,7 +227,7 @@ class JobInitWorker(StageWorkerBase):
         if raw_series_reuse.lower() in {"1", "true", "yes", "on"}:
             options["series_title_reuse"] = True
         
-        service = WatcherService(self._blackboard._redis)
+        service = WatcherService(self._blackboard.redis_client)
         
         request = PlaylistCreateRequest(
             url=url,
@@ -246,7 +246,7 @@ class JobInitWorker(StageWorkerBase):
             from sever.core.keys import playlist_source_key
             source_id = source_data.get("id", "")
             if source_id:
-                await self._blackboard._redis.hset(playlist_source_key(source_id), "voice_id", voice_id)
+                await self._blackboard.hset(playlist_source_key(source_id), "voice_id", voice_id)
 
     async def persist_done(self, output: JobInitOutput) -> None:
         """Ghi updated_at — base class tự chuyển job_init_state sang DONE."""

@@ -139,6 +139,18 @@ class HeartbeatService:
         )
         await self._renew_once()
 
+    async def mark_stopping(self) -> None:
+        """Mark runtime_status as STOPPING and renew once.
+
+        Call this before :meth:`stop` so the observer sees a clean shutdown
+        rather than a silent disappearance.
+        """
+        self._runtime_status = WorkerRuntimeStatus.STOPPING
+        await self._renew_once()
+        logger.info(
+            "HeartbeatService marked STOPPING for worker %s", self._worker_id
+        )
+
     async def stop(self) -> None:
         """Cancel the background heartbeat task and wait for it to finish."""
         if self._task is None or self._task.done():

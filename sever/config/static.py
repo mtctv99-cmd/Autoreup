@@ -271,34 +271,6 @@ def get_f5_tts_voice() -> str:
     return _get_str_env("SEVER_F5_TTS_VOICE", "ngoc_huyen")
 
 
-def get_omnivoice_root() -> str:
-    return _get_str_env("SEVER_OMNIVOICE_ROOT", "data/tools/OmniVoice-Studio")
-
-
-def get_omnivoice_model() -> str:
-    return _get_str_env("SEVER_OMNIVOICE_MODEL", "k2-fsa/OmniVoice")
-
-
-def get_omnivoice_device() -> str:
-    return _get_str_env("SEVER_OMNIVOICE_DEVICE", "auto")
-
-
-def get_omnivoice_timeout_seconds() -> int:
-    return _get_positive_int_env("SEVER_OMNIVOICE_TIMEOUT_SECONDS", 900)
-
-
-def get_omnivoice_num_step() -> int:
-    return _get_positive_int_env("SEVER_OMNIVOICE_NUM_STEP", 16)
-
-
-def get_omnivoice_guidance_scale() -> float:
-    return _get_positive_float_env("SEVER_OMNIVOICE_GUIDANCE_SCALE", 2.0)
-
-
-def get_omnivoice_speed() -> float:
-    return _get_positive_float_env("SEVER_OMNIVOICE_SPEED", 1.0)
-
-
 def get_sever_ffmpeg_path() -> str:
     return _get_str_env("SEVER_FFMPEG_PATH", "ffmpeg")
 

@@ -1207,8 +1207,11 @@ def test_build_ass_subtitle_auto_position_above_detected_blur_box(tmp_path: Path
     assert service._build_ass_subtitle(plan, config, str(ass_path)) is True
     content = ass_path.read_text(encoding="utf-8")
     assert "PlayResX: 1920" in content and "PlayResY: 1080" in content
-    # Blur box starts at y=980, pad=8, so margin = 1080 - 980 + 8 = 108.
-    assert "MarginV=108" in content or "MarginV=108," in content or ",108," in content
+    # With zoom=1.0 (default) + no crop → sub_inside_box=True.
+    # Translated sub rendered INSIDE the blur box via \\pos().
+    # box_x=0, box_w=1920 → center_x=960
+    # box_y=980, box_h=80 → pos_y = round(980 + 80*0.72) = round(1037.6) = 1038
+    assert "{\\pos(960,1038)}" in content
     # Keep profile font size; the detected box height should not inflate subtitles.
     assert "Fontsize=24," in content or "Arial,24," in content
 

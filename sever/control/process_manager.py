@@ -50,16 +50,20 @@ def adopt_orphan_workers() -> int:
     killed.
     """
     tagged: list[psutil.Process] = []
-    for proc in psutil.process_iter(["pid", "environ"]):
-        try:
-            env = proc.info.get("environ")
-            if env is None:
+    try:
+        for proc in psutil.process_iter(["pid", "environ"]):
+            try:
+                env = proc.info.get("environ")
+                if env is None:
+                    continue
+                if env.get("SEVER_SESSION_TAG") != SEVER_SESSION_TAG:
+                    continue
+                tagged.append(proc)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
-            if env.get("SEVER_SESSION_TAG") != SEVER_SESSION_TAG:
-                continue
-            tagged.append(proc)
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            continue
+    except Exception:
+        logger.warning("adopt_orphan_workers: psutil.process_iter() failed", exc_info=True)
+        return 0
 
     if not tagged:
         return 0

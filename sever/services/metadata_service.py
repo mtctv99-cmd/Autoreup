@@ -11,8 +11,8 @@ import asyncio
 import json
 import logging
 import re
-import urllib.parse
 from pathlib import Path
+from urllib import parse as urlparse_lib
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ async def _try_bilibili_api(video_url: str) -> Optional[MetadataResult]:
     if not bvid:
         return None
 
-    api_url = "https://api.bilibili.com/x/web-interface/view?" + urllib.parse.urlencode({"bvid": bvid})
+    api_url = "https://api.bilibili.com/x/web-interface/view?" + urlparse_lib.urlencode({"bvid": bvid})
     try:
         import aiohttp
 
@@ -114,7 +114,7 @@ async def _try_bilibili_api(video_url: str) -> Optional[MetadataResult]:
     # lives in the pages[] array keyed by page/order number.
     duration = int(info.get("duration") or 0)
     if "?p=" in video_url or "&p=" in video_url:
-        qs = urllib.parse.parse_qs(urllib.parse.urlparse(video_url).query)
+        qs = urlparse_lib.parse_qs(urlparse_lib.urlparse(video_url).query)
         page_number = int((qs.get("p") or ["0"])[0])
         pages = info.get("pages") or []
         for page in pages:

@@ -14,7 +14,6 @@ from sever.adapters_translate import TranslateAdapter
 from sever.config.runtime_settings import get_render_profile
 from sever.core.enums import StageState
 from sever.core.keys import queue_key
-from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 
 logger = logging.getLogger(__name__)

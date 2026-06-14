@@ -8,7 +8,6 @@ import pytest
 
 from sever.services.browser_profile_sessions import browser_profile_devtools_port
 from sever.services.tts_service import (
-    OmniVoiceTTSEngine,
     TikTokRateLimitedError,
     TikTokSessionLease,
     TikTokSessionPool,
@@ -313,55 +312,6 @@ def test_tts_service_with_redis_uses_redis_backed_tiktok_engine():
 
     assert service._tiktok._session_pool._redis is redis
 
-
-@pytest.mark.asyncio
-async def test_omnivoice_engine_generates_speech(monkeypatch, tmp_path):
-    from sever.services import tts_service
-
-    root = tmp_path / "OmniVoice-Studio"
-    ref_dir = root / "voice_refs" / "voice-a"
-    ref_dir.mkdir(parents=True)
-    (ref_dir / "ref.wav").write_bytes(b"ref")
-    (ref_dir / "ref.txt").write_text("reference text", encoding="utf-8")
-    output = tmp_path / "out.mp3"
-
-    calls = []
-
-    def fake_generate_infer_sync(self, text, language, ref_audio, ref_text):
-        calls.append((text, language, ref_audio, ref_text))
-        self._model = object()
-        import tempfile
-        tmp = Path(tempfile.mktemp(suffix=".wav"))
-        try:
-            tmp.write_bytes(b"wav_data")
-            return tmp.read_bytes()
-        finally:
-            tmp.unlink()
-
-    class FakeProcess:
-        returncode = 0
-        def __init__(self, args):
-            self._args = args
-        async def communicate(self):
-            # Create the output file (last arg is the output path)
-            Path(self._args[-1]).write_bytes(b"mp3")
-            return b"", b""
-        async def wait(self):
-            pass
-
-    async def fake_create_subprocess_exec(*args, **kwargs):
-        return FakeProcess(args)
-
-    monkeypatch.setattr(tts_service, "get_omnivoice_root", lambda: str(root))
-    monkeypatch.setattr(OmniVoiceTTSEngine, "_generate_infer_sync", fake_generate_infer_sync)
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
-
-    engine = OmniVoiceTTSEngine()
-    result = await engine.generate("hello", "voice-a", str(output), language="vi")
-
-    assert result is True
-    assert Path(output).exists()
-    assert calls == [("hello", "vi", ref_dir / "ref.wav", ref_dir / "ref.txt")]
 
 
 def test_tts_worker_constructs_default_adapter_with_redis():

@@ -93,7 +93,7 @@ class QueueConsumerBase:
     # Public API
     # ------------------------------------------------------------------
 
-    async def dequeue(self, queue_name: str, timeout: int = 5) -> Optional[dict]:
+    async def dequeue(self, queue_name: str, timeout: int = 1) -> Optional[dict]:
         """Block until an item is available on *queue_name* or *timeout* expires.
 
         Uses ``BLPOP`` which atomically pops from the left of the list.  The

@@ -38,7 +38,12 @@ def _worker(redis: _FakeRedis) -> AudioChunkWorker:
     worker._metrics = type(
         "Metrics",
         (),
-        {"record_stage_duration": AsyncMock(), "record_stage_error": AsyncMock()},
+        {
+            "record_stage_duration": AsyncMock(),
+            "record_stage_error": AsyncMock(),
+            "record_stage_success": AsyncMock(),
+            "record_stage_latency": AsyncMock(),
+        },
     )()
     worker._event_emitter = None
     worker._adapter = _Chunker()

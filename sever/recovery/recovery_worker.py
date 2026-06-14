@@ -41,9 +41,6 @@ from sever.recovery.candidate_builder import (
     _GAP_KEY_RE,
     _JOB_KEY_RE,
     _SEGMENT_KEY_RE,
-    queue_contains_item,
-    remove_queue_item,
-    clear_queued_state_for_key,
 )
 from sever.recovery.classifier import (
     ClassifierDecision,

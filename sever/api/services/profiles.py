@@ -12,7 +12,6 @@ import redis.asyncio as aioredis
 from sever.core.keys import browser_profiles_all_key, browser_profile_key, tts_voices_all_key
 from sever.data.db import BrowserProfilesDB, TTSVoicesDB
 from sever.services.upload_schedule import schedule_from_config
-from sever.config.static import get_omnivoice_root
 from sever.config.runtime_settings import reset_voice_engine_cache
 
 logger = logging.getLogger(__name__)
@@ -200,55 +199,13 @@ class ProfileService:
         """List available TTS voices."""
         return TTSVoicesDB.list()
 
-    _VOICE_REF_DIRS = {
-        "omnivoice": "voice_refs",
-    }
-
-    def _voice_ref_root(self, engine: str) -> Path:
-        if engine == "omnivoice":
-            return Path(get_omnivoice_root()) / self._VOICE_REF_DIRS[engine]
-        raise ValueError(f"Unsupported voice clone engine: {engine}")
-
     async def create_voice(
         self, name: str, audio_data: bytes, text: Optional[str] = None, engine: str = "f5", language: Optional[str] = None
     ) -> Dict[str, Any]:
         """Create a new voice clone from uploaded audio + optional transcript."""
-        engine = (engine or "omnivoice").strip().lower()
+        engine = (engine or "f5").strip().lower()
         voice_id = _slugify(name)
-        ref_dir = self._voice_ref_root(engine) / voice_id
-        ref_dir.mkdir(parents=True, exist_ok=True)
-
-        # Write uploaded audio to temp file, then convert to WAV
-        tmp_dir = ref_dir / ".tmp"
-        tmp_dir.mkdir(exist_ok=True)
-        tmp_input = tmp_dir / "input"
-        tmp_input.write_bytes(audio_data)
-
-        audio_path = ref_dir / "ref.wav"
-        from sever.core.ffmpeg import FFmpegRunner
-        runner = FFmpegRunner()
-        proc = await asyncio.create_subprocess_exec(
-            runner.ffmpeg_path, "-y", "-i", str(tmp_input),
-            "-acodec", "pcm_s16le", "-ar", "24000", "-ac", "1",
-            str(audio_path),
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await proc.wait()
-
-        # Cleanup temp
-        import shutil
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-        if not audio_path.exists():
-            raise RuntimeError(f"Failed to convert audio to WAV for voice '{name}'")
-
-        text_path = ref_dir / "ref.txt"
-        if text:
-            text_path.write_text(text.strip(), encoding="utf-8")
-        else:
-            text_path.write_text("", encoding="utf-8")
-
+        
         # Seed into SQLite
         existing = TTSVoicesDB.list()
         if not any(v["voice_id"] == voice_id for v in existing):
@@ -274,15 +231,6 @@ class ProfileService:
                 break
         if row_id is not None:
             TTSVoicesDB.delete(row_id)
-
-        # Remove files from every known clone engine path so legacy rows stay deletable.
-        for engine in self._VOICE_REF_DIRS:
-            ref_dir = self._voice_ref_root(engine) / voice_id
-            if not ref_dir.exists():
-                continue
-            import shutil
-            shutil.rmtree(ref_dir)
-            logger.info("Deleted voice clone files: %s", ref_dir)
 
         logger.info("Deleted voice clone: %s", voice_id)
         reset_voice_engine_cache()

@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 # TTS engines that load a multi-GB model into GPU VRAM. A single GPU only fits
 # one resident copy, so at most one worker may run these at a time.
-_GPU_TTS_ENGINES = {"omnivoice"}
+_GPU_TTS_ENGINES = {"f5"}
 # Single-owner lease: the worker holding this key is the one allowed to run GPU
 # engines. It renews while working; if it stops touching GPU items the lease
 # expires and another worker can take over.
@@ -80,15 +80,15 @@ class TTSWorker(StageWorkerBase):
         self._gpu_lease_task: asyncio.Task | None = None
 
     async def on_start(self) -> None:
-        """Pre-load OmniVoice model on GPU if this worker owns the GPU lease.
+        """Pre-load GPU TTS model on GPU if this worker owns the GPU lease.
 
         Non-owner workers (for CPU/cloud engines like tiktok/edge/gtts) skip
         preloading so they never touch GPU memory.
         """
         if await self._holds_gpu_ownership():
-            logger.info("tts_worker: GPU owner — pre-loading OmniVoice model onto GPU...")
+            logger.info("tts_worker: GPU owner — pre-loading GPU TTS model onto GPU...")
             await self._adapter.warmup_gpu()
-            logger.info("tts_worker: OmniVoice model loaded and warm on GPU")
+            logger.info("tts_worker: GPU TTS model loaded and warm on GPU")
         else:
             logger.info("tts_worker: not GPU owner — skipping GPU model preload")
 
@@ -306,7 +306,7 @@ class TTSWorker(StageWorkerBase):
                 tts_duration_ms=500.0,
             )
 
-        # GPU engines (omnivoice/f5) load a multi-GB model that only fits once on
+        # GPU engines (f5) load a multi-GB model that only fits once on
         # the GPU. Gate them behind a single-owner lease: non-owners defer the
         # item back to the queue (via TTSGpuBusy) so they never load the model,
         # staying free for CPU/cloud engines (tiktok/edge/gtts).

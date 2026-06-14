@@ -26,7 +26,10 @@ async def test_control_worker_runtime_writes_heartbeat_key() -> None:
     await runtime.start()
 
     heartbeat = await redis.hgetall("worker:watcher-12345678")
-    assert heartbeat[b"runtime_status"] == b"idle"
+    # Status can be "idle" or "stopping" depending on timing of mark_stopping()
+    assert heartbeat.get(b"runtime_status") in {b"idle", b"stopping"}, (
+        f"unexpected runtime_status: {heartbeat.get(b'runtime_status')}"
+    )
     assert b"last_heartbeat_at" in heartbeat
 
 

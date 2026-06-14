@@ -81,7 +81,8 @@ function ChannelGridModal({
         ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 max-h-64 overflow-y-auto pr-1">
             {profiles.map((p) => {
-              const hasTarget = Boolean(p.facebook_role || p.fanpage_ready);
+              const isFb = (p.platform || "").toLowerCase() === "facebook";
+              const hasTarget = !isFb || Boolean(p.facebook_role || p.fanpage_ready);
               const sel = selected.includes(p.id);
               return (
                 <button

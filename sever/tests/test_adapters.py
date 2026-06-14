@@ -178,7 +178,7 @@ def test_translate_adapter_lives_in_focused_module() -> None:
 
 
 def test_tts_adapter_public_surface_stays_single_purpose() -> None:
-    assert _public_methods(TTSAdapter) == {"generate_audio", "generate_batch"}
+    assert _public_methods(TTSAdapter) == {"generate_audio", "generate_batch", "warmup_gpu"}
 
 
 def test_tts_adapter_lives_in_focused_module() -> None:
@@ -345,7 +345,7 @@ def test_tts_adapter_resolver_table_stays_explicit_and_narrow() -> None:
     adapter = TTSAdapter()
     resolvers = adapter._engine_resolvers()
 
-    assert set(resolvers) == {"tiktok", "edge", "gtts", "omnivoice", "remote_tts"}
+    assert set(resolvers) == {"tiktok", "edge", "gtts", "f5", "remote_tts"}
     assert all(isinstance(resolve, Callable) for resolve in resolvers.values())
 
 
@@ -438,7 +438,10 @@ def test_download_adapter_prefers_local_tools_ytdlp(monkeypatch, tmp_path: Path)
 
     monkeypatch.setattr("sever.config.static.get_tools_dir", lambda: local_tools)
 
-    assert adapter._ytdlp_command() == [str(local_ytdlp)]
+    cmd = adapter._ytdlp_command()
+    assert cmd[0] == str(local_ytdlp)
+    assert "--user-agent" in cmd
+    assert "--add-headers" in cmd
 
 
 def test_download_adapter_resolves_local_ffmpeg_tools(monkeypatch, tmp_path: Path) -> None:
@@ -535,7 +538,7 @@ def test_tts_adapter_reuses_single_tts_service_across_resolves(monkeypatch: pyte
     """Regression: a fresh TTSService per call reloads GPU models every segment.
 
     The adapter must build the service once and reuse it so engine-level model
-    caches (omnivoice/f5) survive across segments instead of reloading multi-GB
+    caches (f5/f5) survive across segments instead of reloading multi-GB
     weights and exhausting VRAM.
     """
     import sever.adapters_tts as adapters_tts
@@ -545,7 +548,7 @@ def test_tts_adapter_reuses_single_tts_service_across_resolves(monkeypatch: pyte
     class _FakeService:
         def __init__(self) -> None:
             self._tiktok = object()
-            self._omnivoice = object()
+            self._f5 = object()
             self._remote_tts = object()
 
     def _fake_get_tts_service(*, redis=None):
@@ -555,8 +558,8 @@ def test_tts_adapter_reuses_single_tts_service_across_resolves(monkeypatch: pyte
     monkeypatch.setattr(adapters_tts, "get_tts_service", _fake_get_tts_service)
     adapter = TTSAdapter()
 
-    first = adapter._resolve_generator("omnivoice", "ngoc_huyen_omni")[0]
-    second = adapter._resolve_generator("omnivoice", "ngoc_huyen_omni")[0]
+    first = adapter._resolve_generator("f5", "ngoc_huyen_omni")[0]
+    second = adapter._resolve_generator("f5", "ngoc_huyen_omni")[0]
     third = adapter._resolve_generator("tiktok", "BV074_streaming")[0]
 
     assert calls["count"] == 1

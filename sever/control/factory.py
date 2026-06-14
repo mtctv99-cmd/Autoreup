@@ -62,12 +62,13 @@ class ControlWorkerRuntime(WorkerRuntimeBase):
         self._heartbeat = HeartbeatService(redis)
 
     async def run(self) -> None:
-        self._wrapped._running = True
         await self._heartbeat.start(self.worker_id)
         await self._heartbeat.renew_once()
+        self._wrapped._running = True
         try:
             await self._wrapped.run()
         finally:
+            await self._heartbeat.mark_stopping()
             await self._heartbeat.stop()
 
     async def stop(self) -> None:

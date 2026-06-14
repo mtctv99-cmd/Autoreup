@@ -32,6 +32,7 @@ _DEFAULT_RUNTIME_SETTINGS: dict[str, Any] = {
     "profiles": {},
     "render_profiles": {},
     "publish": {"channels": {}},
+    "defaults": {"render_profile_id": "", "voice_id": "", "upload_immediately": False},
 }
 _TOP_LEVEL_SETTINGS_SECTIONS = frozenset(_DEFAULT_RUNTIME_SETTINGS)
 
@@ -306,8 +307,8 @@ def _build_voice_engine_map() -> dict[str, str]:
     """Map voice_id -> engine from the tts_voices registry.
 
     The ``provider`` column of ``tts_voices`` is the source of truth linking a
-    voice to its TTS engine (``tiktok``/``edge``/``gtts``/``omnivoice``/``remote_tts``).
-    Without this link a non-default voice (e.g. an OmniVoice clone) is routed to
+    voice to its TTS engine (``tiktok``/``edge``/``gtts``/``remote_tts``).
+    Without this link a non-default voice is routed to
     whatever engine the profile/default config carries, which sends the voice to
     the wrong backend.
 

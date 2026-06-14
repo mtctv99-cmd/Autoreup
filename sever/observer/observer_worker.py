@@ -302,15 +302,11 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                             "observe_stuck_jobs: job=%s stuck for %.0fs (status=%s)",
                             job_id, age, status_str,
                         )
-                        await self.store_alert(
-                            "JOB_STUCK",
-                            f"Job {job_id} has been in RUNNING state for {age:.0f}s",
-                            {"job_id": job_id, "age_seconds": age},
-                        )
+                        # emit_alert handles both event emission and Redis storage
                         await self.emit_alert(
                             "job_stuck",
                             f"Job {job_id} has been in RUNNING state for {age:.0f}s",
-                            {"job_id": job_id},
+                            {"job_id": job_id, "age_seconds": age},
                         )
                 except Exception as exc:  # noqa: BLE001
                     logger.warning(

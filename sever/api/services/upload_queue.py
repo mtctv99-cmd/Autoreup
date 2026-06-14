@@ -7,6 +7,48 @@ from typing import Any
 
 QUEUE_STATUSES = ("pending", "uploading", "done", "failed", "cancelled")
 
+# Cache browser profile names to avoid repeated DB reads
+_profile_name_cache: dict[str, str] | None = None
+
+def _load_profile_names() -> dict[str, str]:
+    global _profile_name_cache
+    if _profile_name_cache is not None:
+        return _profile_name_cache
+    try:
+        from sever.data.db import BrowserProfilesDB
+        profiles = BrowserProfilesDB.list() or []
+        _profile_name_cache = {
+            str(p.get("id", "")): str(p.get("name", "") or p.get("id", ""))
+            for p in profiles
+        }
+    except Exception:
+        _profile_name_cache = {}
+    return _profile_name_cache
+
+def _resolve_channel_name(manifest: dict[str, Any]) -> str:
+    """Resolve a human-readable channel name from the manifest.
+
+    Priority:
+    1. Manifest's own ``channel_name`` (user-supplied)
+    2. Browser profile name looked up by ``browser_profile_id``
+    3. Browser profile name looked up by ``channel_id`` as profile id
+    4. ``channel_id`` as-is
+    """
+    raw = str(manifest.get("channel_name") or "").strip()
+    if raw and raw != str(manifest.get("channel_id", "")):
+        return raw
+
+    profile_id = str(manifest.get("browser_profile_id") or "").strip()
+    if not profile_id:
+        profile_id = str(manifest.get("channel_id") or "").strip()
+
+    names = _load_profile_names()
+    if profile_id in names:
+        return names[profile_id]
+
+    # Fallback: channel_id with first 8 chars
+    return str(manifest.get("channel_id") or profile_id or "unknown")[:12]
+
 
 def _manifest_dirs(base_dir: Path) -> list[tuple[str, Path]]:
     dirs: list[tuple[str, Path]] = []
@@ -67,6 +109,7 @@ def read_upload_queue_entries(base_dir: str | Path = "data/upload_queue") -> lis
                 "queue_dir": str(job_dir),
                 "uploaded_video_url": _uploaded_video_url(manifest),
                 "channel_url": str(manifest.get("channel_url") or _channel_url(manifest)),
+                "channel_name": _resolve_channel_name(manifest),
             }
         )
     return entries

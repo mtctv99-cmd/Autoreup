@@ -163,10 +163,12 @@ def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: s
 
     # 2. Update SQLite for persistent relational data (only on Redis success)
     workers = snapshot.get("workers") if isinstance(snapshot.get("workers"), dict) else {}
-    if "shared_tier_configs" in snapshot or "translation_tiers" in snapshot or "SHARED_TIER_CONFIGS" in workers:
-        tiers = snapshot.get("shared_tier_configs") or snapshot.get("translation_tiers") or workers.get("SHARED_TIER_CONFIGS") or []
-        if tiers:
-            SettingsDB.set("shared_tier_configs", tiers)
+    if "shared_tier_configs" in snapshot:
+        SettingsDB.set("shared_tier_configs", snapshot["shared_tier_configs"] or [])
+    elif "translation_tiers" in snapshot:
+        SettingsDB.set("shared_tier_configs", snapshot["translation_tiers"] or [])
+    elif "SHARED_TIER_CONFIGS" in workers:
+        SettingsDB.set("shared_tier_configs", workers["SHARED_TIER_CONFIGS"] or [])
 
     if any(
         key in snapshot

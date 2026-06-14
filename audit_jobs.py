@@ -1,5 +1,5 @@
 import redis, json
-r = redis.Redis(host="localhost", port=6379, db=2)
+r = redis.Redis(host="localhost", port=6379, db=0)
 print("=" * 80)
 print("JOB DEEP AUDIT")
 print("=" * 80)

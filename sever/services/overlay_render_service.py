@@ -585,14 +585,23 @@ class OverlayRenderService:
             spacing = round(spacing * scale_horizontal)
 
             auto_box = render_config.get("_subtitle_auto_box")
+            sub_inside_box = False
             if isinstance(auto_box, dict):
                 box_y = int(auto_box.get("y", 0))
                 box_h = int(auto_box.get("h", 0))
                 if box_h > 0 and box_y + box_h // 2 > play_res_y * 0.55:
-                    pad = max(4, box_h // 10)
-                    new_margin = play_res_y - box_y + pad
-                    if new_margin > 0:
-                        margin_v = new_margin
+                    zoom = float(render_config.get("zoom", 1.0))
+                    manual_crop_filter = self._manual_crop_filter(render_config)
+                    if zoom == 1.0 and not manual_crop_filter:
+                        # No zoom/crop → source coords == output coords.
+                        # Render translated sub INSIDE the detected blur box
+                        # instead of pushing above it.
+                        sub_inside_box = True
+                    else:
+                        pad = max(4, box_h // 10)
+                        new_margin = play_res_y - box_y + pad
+                        if new_margin > 0:
+                            margin_v = new_margin
 
             content = f"""[Script Info]
 ScriptType: v4.00+
@@ -618,7 +627,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 )
                 dialogue_text = self._escape_ass_dialogue(translated_text)
 
-                # Apply manual position override if configured
+                # Position override priority:
+                # 1. Manual position from config (bottom/middle/text inside blur box)
+                # 2. Auto-detect: if no zoom/crop, render text INSIDE the detected blur box
+                # 3. Default: at style margin (ASS alignment)
                 if position == "manual":
                     x_raw = subtitle_config.get("x")
                     y_raw = subtitle_config.get("y")
@@ -627,6 +639,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     x = round(x_base * scale_horizontal)
                     y = round(y_base * scale_vertical)
                     dialogue_text = f"{{\\pos({x},{y})}}{dialogue_text}"
+                elif sub_inside_box:
+                    # Place translated sub inside the detected watermark box.
+                    # Center horizontally, position at ~75% of box height so text
+                    # sits comfortably on the blurred background.
+                    box_x = int(auto_box.get("x", 0))
+                    box_w = int(auto_box.get("w", play_res_x))
+                    center_x = round(box_x + box_w / 2)
+                    pos_y = round(box_y + box_h * 0.72)
+                    dialogue_text = f"{{\\pos({center_x},{pos_y})}}{dialogue_text}"
 
                 content += (
                     f"Dialogue: 0,{start_time},{end_time},Main,,0,0,0,,{dialogue_text}\n"

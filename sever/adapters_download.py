@@ -4,6 +4,7 @@ import asyncio
 import logging
 import math
 import os
+import random
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -289,13 +290,28 @@ class DownloadAdapter:
             "playlist": "--yes-playlist",
         }
 
+    _USER_AGENTS = [
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+    ]
+
     def _ytdlp_command(self) -> list[str]:
         from sever.config.static import get_tools_dir
 
         local_ytdlp = get_tools_dir() / "yt-dlp"
         if local_ytdlp.exists():
-            return [str(local_ytdlp)]
-        return ["yt-dlp"]
+            cmd = [str(local_ytdlp)]
+        else:
+            cmd = ["yt-dlp"]
+        # Rotate user-agent to bypass BiliBili anti-scraping (HTTP 412)
+        cmd.extend([
+            "--user-agent", random.choice(self._USER_AGENTS),
+            "--add-headers", "Referer:https://www.bilibili.com/",
+            "--add-headers", "Origin:https://www.bilibili.com",
+        ])
+        return cmd
 
     def _download_tool_env(self) -> dict[str, str]:
         from sever.config.static import get_tools_dir

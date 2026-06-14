@@ -195,14 +195,14 @@ type TTSVoiceItem = {
 
 const TTS_ENGINE_OPTIONS = [
   { value: 'f5', label: 'F5-TTS' },
-  { value: 'omnivoice', label: 'OmniVoice Studio' },
+  
   { value: 'tiktok', label: 'TikTok' },
   { value: 'edge', label: 'Edge' },
   { value: 'gtts', label: 'gTTS' },
   { value: 'remote_tts', label: 'Remote TTS Server' },
 ];
 
-const VOICE_CLONE_ENGINE_OPTIONS = TTS_ENGINE_OPTIONS.filter((engine) => engine.value === 'f5' || engine.value === 'omnivoice');
+const VOICE_CLONE_ENGINE_OPTIONS = TTS_ENGINE_OPTIONS.filter((engine) => engine.value === 'f5' );
 
 const OMNI_LANGUAGE_OPTIONS = [
   { value: '', label: 'Auto-detect' },
@@ -278,7 +278,7 @@ export const TTSSection: React.FC = () => {
       fd.append('engine', engine);
       fd.append('audio', audioFile);
       if (text.trim()) fd.append('text', text.trim());
-      if (engine === 'omnivoice') fd.append('language', createLanguage);
+      
 
       await apiRequest('/api/v2/voices/create', {
         method: 'POST',

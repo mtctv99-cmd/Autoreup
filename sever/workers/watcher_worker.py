@@ -574,7 +574,7 @@ class WatcherWorker(WorkerRuntimeBase):
         logger.info("Watcher: 🎬 Scanning short film %s (%s)", source_id, url)
         videos = await self._source_service.discover_videos(url)
         if not videos:
-            self._update_short_film_status(source_id, "empty")
+            await self._update_short_film_status(source_id, "empty")
             return
         queue_key = self._short_film_queue_key(source_id)
         seen_key = self._short_film_seen_key(source_id)
@@ -596,7 +596,7 @@ class WatcherWorker(WorkerRuntimeBase):
                 await self._watcher_state.push_queue_items(queue_key, [encode_watcher_video_item(item)])
                 tracked.add(identity)
                 new_count += 1
-        self._update_short_film_status(source_id, "queued")
+        await self._update_short_film_status(source_id, "queued")
         logger.info("Watcher: Short film %s found %d new videos", source_id, new_count)
 
     async def _drip_short_films_all(self) -> None:
@@ -680,7 +680,7 @@ class WatcherWorker(WorkerRuntimeBase):
         if rewritten != [item.decode() if isinstance(item, bytes) else str(item) for item in queued_items]:
             await self._watcher_state.rewrite_queue(queue_key, rewritten)
         if pushed:
-            self._update_short_film_status(source_id, "running")
+            await self._update_short_film_status(source_id, "running")
             logger.info("Watcher: 🚀 Activated %d short film episode(s) for %s", pushed, source_id)
 
     def _is_short_film_source(self, source: dict[str, Any]) -> bool:

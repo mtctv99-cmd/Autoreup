@@ -210,6 +210,7 @@ export interface TranslationTierConfig {
   base_url?: string;
   api_key?: string;
   provider_id?: number;
+  provider_name?: string;
   batch_size?: number;
 }
 
@@ -217,6 +218,8 @@ export interface AIProviderConfig {
   id: number;
   name: string;
   provider_type: string;
+  base_url?: string;
+  api_key?: string;
   cached_models?: string[];
 }
 
@@ -234,4 +237,24 @@ export interface QueueEntry {
   translated_title?: string;
   source_url?: string;
   updated_at?: string;
+  description?: string;
+  series_key?: string;
+  tags?: string[];
+  hashtags?: string[];
+  upload_result?: any;
+  video_path?: string;
+  thumbnail_path?: string;
+  episode_number?: number;
+  uploaded_at?: string;
 }
+
+export interface TierTestResult {
+  success: boolean;
+  provider?: string;
+  model?: string;
+  test_kind?: string;
+  output?: string;
+  message?: string;
+  detail?: any;
+}
+

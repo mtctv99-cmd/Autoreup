@@ -120,7 +120,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
     async (key: string) => {
       try {
         const data = await apiRequest<QrPollResult>(
-          `/api/bilibili/qr-poll?qrcode_key=${encodeURIComponent(key)}`
+          `/api/bilibili/qr-poll?qr_key=${encodeURIComponent(key)}`
         );
         setQrStatus(data.status);
 
@@ -178,8 +178,9 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
 
   const forceRefresh = async (profileName: string) => {
     try {
-      await apiRequest(`/api/bilibili/refresh?profile_name=${encodeURIComponent(profileName)}`, {
+      await apiRequest(`/api/bilibili/refresh`, {
         method: 'POST',
+        body: JSON.stringify({ profile_name: profileName }),
       });
       void refreshStatus();
     } catch (err) {
@@ -193,7 +194,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
     try {
       await apiRequest('/api/bilibili/import-cookies', {
         method: 'POST',
-        body: importForm,
+        body: JSON.stringify(importForm),
       });
       setShowImport(false);
       setImportForm({ sessdata: '', bili_jct: '', dedeuserid: '', profile_name: 'default' });

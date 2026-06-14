@@ -29,9 +29,6 @@ from sever.config.static import (
     get_ffmpeg_path,
     get_ffprobe_path,
     get_merge_timeout,
-    get_omnivoice_guidance_scale,
-    get_omnivoice_num_step,
-    get_omnivoice_speed,
     get_redis_url,
     get_render_timeout,
     get_required_bool_env,
@@ -1015,13 +1012,13 @@ async def test_get_engine_for_voice_resolves_provider_from_registry(monkeypatch:
         staticmethod(
             lambda provider=None: [
                 {"voice_id": "BV074_streaming", "provider": "tiktok"},
-                {"voice_id": "ngoc_huyen_omni", "provider": "omnivoice"},
+                {"voice_id": "ngoc_huyen_omni", "provider": "f5"},
                 {"voice_id": "ngoc_huyen", "provider": "f5"},
             ]
         ),
     )
 
-    assert await get_engine_for_voice("ngoc_huyen_omni") == "omnivoice"
+    assert await get_engine_for_voice("ngoc_huyen_omni") == "f5"
     assert await get_engine_for_voice("BV074_streaming") == "tiktok"
     assert await get_engine_for_voice("ngoc_huyen") == "f5"
     reset_voice_engine_cache()
@@ -1054,6 +1051,6 @@ async def test_get_engine_for_voice_reloads_registry_on_cache_miss(monkeypatch: 
 
     assert await get_engine_for_voice("BV074_streaming") == "tiktok"
     # A voice added after the first load should still resolve without restart.
-    rows.append({"voice_id": "new_omni_voice", "provider": "omnivoice"})
-    assert await get_engine_for_voice("new_omni_voice") == "omnivoice"
+    rows.append({"voice_id": "new_omni_voice", "provider": "f5"})
+    assert await get_engine_for_voice("new_omni_voice") == "f5"
     reset_voice_engine_cache()

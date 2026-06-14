@@ -27,7 +27,9 @@ WORKER_TYPE_DEFINITIONS: tuple[WorkerTypeDefinition, ...] = (
     WorkerTypeDefinition("audio_chunk", "pipeline", default_scale=2),
     WorkerTypeDefinition("stt", "pipeline", default_scale=2),
     WorkerTypeDefinition("translate", "pipeline", default_scale=3),
-    WorkerTypeDefinition("tts", "pipeline", default_scale=3),
+    WorkerTypeDefinition("tts", "pipeline", default_scale=1),
+    # ^ default_scale=1 to prevent GPU OOM (OmniVoice model uses ~2.4 GB).
+    #   Scale up only when using non-GPU engines (tiktok/edge/gtts).
     WorkerTypeDefinition("overlay_chunk", "pipeline", default_scale=2),
     WorkerTypeDefinition("final_concat", "pipeline"),
     WorkerTypeDefinition("publish", "pipeline", supports_scale=False, default_scale=1, singleton=True),

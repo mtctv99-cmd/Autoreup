@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
@@ -71,6 +72,17 @@ _blackboard: BlackboardClient | None = None
 _runtime_manager: WorkerRuntimeManager | None = None
 
 
+async def _check_redis(redis: aioredis.Redis, url: str) -> None:
+    """Ping Redis at startup; warn on failure."""
+    try:
+        await redis.ping()
+    except AttributeError:
+        logger.debug("Redis ping not available (likely test mock) — skipping")
+    except (aioredis.ConnectionError, OSError, Exception) as exc:
+        logger.critical("Redis not reachable at %s: %s", url, exc)
+        sys.exit(1)
+
+
 async def initialize_runtime(
     *,
     redis_url: str | None = None,
@@ -90,7 +102,14 @@ async def initialize_runtime(
         else startup_resume_enabled
     )
 
-    redis = aioredis.from_url(resolved_redis_url, decode_responses=False)
+    redis = aioredis.from_url(
+        resolved_redis_url,
+        decode_responses=False,
+        health_check_interval=30,
+        retry_on_timeout=True,
+        retry_on_error=[aioredis.ConnectionError, aioredis.TimeoutError],
+    )
+    await _check_redis(redis, resolved_redis_url)
     blackboard = BlackboardClient(redis)
     runtime_manager = WorkerRuntimeManager(redis, redis_url=resolved_redis_url)
 
@@ -150,7 +169,7 @@ app.include_router(short_films.router)
 # API Key authentication middleware
 # ---------------------------------------------------------------------------
 
-_SKIP_AUTH_PATHS = frozenset({"/docs", "/health", "/openapi.json"})
+_SKIP_AUTH_PATHS = frozenset({"/docs", "/health", "/openapi.json", "/api/v2/health"})
 
 
 @app.middleware("http")

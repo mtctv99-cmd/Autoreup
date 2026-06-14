@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, memo } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Card, Button, Badge, SkeletonPanel, StatusIndicator, EmptyState } from "../../components/ui";
 import { fadeRise } from "../../components/ui/motion-tokens";
@@ -10,6 +11,7 @@ import {
   CheckCircle2,
   TrendingUp,
   Server,
+  Plus,
 } from "../../lib/icons";
 import {
   getWorkers,
@@ -92,15 +94,9 @@ const WorkerCard = memo(function WorkerCard({ worker, onStart, onStop, onRestart
       </div>
 
       <div className="flex gap-2">
-        <Button size="sm" variant="primary" onClick={() => onStart(worker.name)} disabled={isRunning}>
-          Start
-        </Button>
-        <Button size="sm" variant="secondary" onClick={() => onStop(worker.name)} disabled={!isRunning}>
-          Stop
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => onRestart(worker.name)}>
-          Restart
-        </Button>
+        <Button size="sm" variant="primary" onClick={() => onStart(worker.name)} disabled={isRunning}>Start</Button>
+        <Button size="sm" variant="secondary" onClick={() => onStop(worker.name)} disabled={!isRunning}>Stop</Button>
+        <Button size="sm" variant="ghost" onClick={() => onRestart(worker.name)}>Restart</Button>
       </div>
     </motion.div>
   );
@@ -108,6 +104,7 @@ const WorkerCard = memo(function WorkerCard({ worker, onStart, onStop, onRestart
 
 /* ── Main page ── */
 function MonitorPage() {
+  const navigate = useNavigate();
   const [workers, setWorkers] = useState<WorkerInfo[]>([]);
   const [systemStats, setSystemStats] = useState<SystemStats | null>(null);
   const [recentJobs, setRecentJobs] = useState<Job[]>([]);
@@ -140,7 +137,7 @@ function MonitorPage() {
     const interval = setInterval(() => {
       getWorkers()
         .then((w) => setWorkers(w as WorkerInfo[]))
-        .catch((e) => setError(e instanceof Error ? e.message : "Poll error"));
+        .catch(() => {});
     }, 10_000);
     return () => clearInterval(interval);
   }, [fetchData]);
@@ -173,9 +170,7 @@ function MonitorPage() {
           ))}
         </div>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <div className="lg:col-span-2">
-            <SkeletonPanel lines={6} />
-          </div>
+          <div className="lg:col-span-2"><SkeletonPanel lines={6} /></div>
           <SkeletonPanel lines={4} />
         </div>
       </div>
@@ -197,75 +192,66 @@ function MonitorPage() {
         </div>
       )}
 
-      {/* Row 1 — Stats pills */}
-      <motion.div variants={fadeRise} className="flex flex-wrap gap-2">
-        {statsPills.map((p) => (
-          <StatsPill key={p.label} {...p} />
-        ))}
-      </motion.div>
+      {/* Stats + Add Job FAB */}
+      <div className="flex items-start justify-between gap-4">
+        <motion.div variants={fadeRise} className="flex flex-wrap gap-2">
+          {statsPills.map((p) => (<StatsPill key={p.label} {...p} />))}
+        </motion.div>
+        <Button variant="primary" size="md" onClick={() => navigate("/jobs/add")}>
+          <Plus weight="bold" className="h-4 w-4" />
+          Add Job
+        </Button>
+      </div>
 
-      {/* Row 2 — 3-col grid */}
+      {/* Main grid */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Pipeline Workers */}
         <div className="lg:col-span-2">
           <Card inset className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-content">Pipeline Workers</h2>
-              <div className="flex gap-2">
-                <Button size="sm" variant="ghost" onClick={fetchData}>Refresh</Button>
-              </div>
+              <Button size="sm" variant="ghost" onClick={fetchData}>Refresh</Button>
             </div>
             {workers.length === 0 ? (
-              <EmptyState
-                icon={Server}
-                title="No workers configured"
-                description="Start workers in Settings to begin processing."
-              />
+              <EmptyState icon={Server} title="No workers configured" description="Start workers in Settings to begin processing." />
             ) : (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {workers.map((worker) => (
-                  <WorkerCard
-                    key={worker.name}
-                    worker={worker}
+                  <WorkerCard key={worker.name} worker={worker}
                     onStart={(n) => handleWorkerAction(n, "start")}
                     onStop={(n) => handleWorkerAction(n, "stop")}
-                    onRestart={(n) => handleWorkerAction(n, "restart")}
-                  />
+                    onRestart={(n) => handleWorkerAction(n, "restart")} />
                 ))}
               </div>
             )}
           </Card>
         </div>
 
-        {/* Recent Activity */}
         <Card inset className="space-y-4">
-          <h2 className="text-sm font-semibold text-content">Recent Activity</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-content">Recent Activity</h2>
+            <Link to="/jobs" className="text-xs font-medium text-primary hover:underline">View all</Link>
+          </div>
           {recentJobs.length === 0 ? (
             <p className="text-sm text-content-muted">No recent jobs.</p>
           ) : (
             <div className="space-y-3">
               {recentJobs.map((job) => (
-                <div key={job.job_id} className="rounded-lg border border-border bg-surface-muted/50 p-3">
-                  <div className="font-mono text-[11px] text-sky-600 dark:text-sky-400">
-                    {job.job_id?.slice(0, 12)}...
-                  </div>
-                  <div className="mt-0.5 text-xs text-content-muted truncate max-w-[220px]">
-                    {job.title || "Untitled"}
-                  </div>
+                <Link key={job.job_id} to={`/jobs/${job.job_id}`}
+                  className="block rounded-lg border border-border bg-surface-muted/50 p-3 hover:bg-primary/5 transition-colors">
+                  <div className="font-mono text-[11px] text-sky-600 dark:text-sky-400">{job.job_id?.slice(0, 12)}...</div>
+                  <div className="mt-0.5 text-xs text-content-muted truncate max-w-[220px]">{job.title || "Untitled"}</div>
                   <div className="mt-1.5 flex items-center justify-between">
                     <Badge status={job.status} />
-                    <span className="text-[10px] text-content-subtle">
-                      {toVietnamTime(job.created_at ?? "")}
-                    </span>
+                    <span className="text-[10px] text-content-subtle">{toVietnamTime(job.created_at ?? "")}</span>
                   </div>
-                </div>
+                </Link>
               ))}
             </div>
           )}
         </Card>
       </div>
 
-      {/* Row 3 — Recent events */}
+      {/* System Events */}
       {recentLogs.length > 0 && (
         <Card inset className="space-y-3">
           <h2 className="text-sm font-semibold text-content">System Events</h2>

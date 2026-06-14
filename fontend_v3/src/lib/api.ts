@@ -1,4 +1,4 @@
-import type { JobDetailResponse, QueueEntry } from './types';
+import type { JobDetailResponse, QueueEntry, TierTestResult, TranslationTierConfig } from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
@@ -81,8 +81,11 @@ interface GetJobsParams {
 function getJobs(params?: GetJobsParams) {
   const sp = new URLSearchParams();
   if (params?.status) sp.set('status', params.status);
-  if (params?.page) sp.set('page', String(params.page));
-  if (params?.page_size) sp.set('page_size', String(params.page_size));
+  // backend uses limit/offset, not page/page_size
+  if (params?.page != null && params?.page_size != null) {
+    sp.set('offset', String((params.page - 1) * params.page_size));
+    sp.set('limit', String(params.page_size));
+  }
   const qs = sp.toString();
   return apiRequest<unknown>(`/api/v2/jobs${qs ? '?' + qs : ''}`).then(r => unwrapArray(r, 'items'));
 }
@@ -146,17 +149,42 @@ function saveSettings(settings: unknown, reason: string) {
   });
 }
 
+async function testTranslationTier(tier: TranslationTierConfig): Promise<TierTestResult> {
+  const response = await apiRequest<any>('/api/settings/test-tier', {
+    method: 'POST',
+    body: JSON.stringify({ tier }),
+  });
+  const data = response?.data ?? response;
+  return {
+    success: Boolean(response?.success ?? data?.success),
+    provider: data?.provider ?? tier.provider,
+    model: data?.model ?? tier.model ?? '',
+    test_kind: data?.test_kind,
+    output: data?.output,
+    message: response?.message ?? data?.message,
+    detail: response?.detail ?? data?.detail,
+  };
+}
+
 /* ---- Queue & Profiles ---- */
 
 interface QueueParams {
   status?: string;
   page?: number;
+  platform?: string;
+  channel?: string;
+  series?: string;
+  search?: string;
 }
 
 function getUploadQueue(params?: QueueParams) {
   const sp = new URLSearchParams();
   if (params?.status) sp.set('status', params.status);
   if (params?.page) sp.set('page', String(params.page));
+  if (params?.platform) sp.set('platform', params.platform);
+  if (params?.channel) sp.set('channel', params.channel);
+  if (params?.series) sp.set('series', params.series);
+  if (params?.search) sp.set('search', params.search);
   const qs = sp.toString();
   return apiRequest<unknown>(`/api/upload-queue/entries${qs ? '?' + qs : ''}`).then(r => unwrapArray(r, 'entries'));
 }
@@ -183,8 +211,10 @@ function stopWorker(name: string) {
   return apiRequest<unknown>(`/api/v2/workers/${name}/stop`, { method: 'POST' });
 }
 
-function restartWorker(name: string) {
-  return apiRequest<unknown>(`/api/v2/workers/${name}/restart`, { method: 'POST' });
+/** No single restart route exists — stop then start. */
+async function restartWorker(name: string) {
+  await stopWorker(name);
+  await startWorker(name);
 }
 
 function scaleWorker(name: string, count: number) {
@@ -406,6 +436,10 @@ function retryUpload(channelId: string, jobId: string) {
   return apiRequest<unknown>(`/api/upload-queue/retry/${channelId}/${jobId}`, { method: 'POST' });
 }
 
+function uploadNow(channelId: string, jobId: string) {
+  return apiRequest<unknown>(`/api/upload-queue/upload-now/${channelId}/${jobId}`, { method: 'POST' });
+}
+
 function cancelUpload(channelId: string, jobId: string) {
   return apiRequest<void>(`/api/upload-queue/cancel/${channelId}/${jobId}`, { method: 'DELETE' });
 }
@@ -455,6 +489,7 @@ export {
   getLogs,
   getSettings,
   saveSettings,
+  testTranslationTier,
   getUploadQueue,
   getRenderProfiles,
   getVoices,
@@ -491,6 +526,7 @@ export {
   rollbackSettings,
   getQueueStats,
   retryUpload,
+  uploadNow,
   cancelUpload,
   deleteUpload,
   requeueUpload,

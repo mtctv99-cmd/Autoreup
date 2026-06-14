@@ -106,6 +106,7 @@ class BlackboardClient:
         # automatically on subsequent calls. ``_FakeRedis`` exposes the same
         # method for tests so production and unit-test paths stay identical.
         self._cas_hash_field = redis.register_script(_LUA_CAS_HASH_FIELD)
+        self.redis_client = redis
         self._enqueue_dedup = redis.register_script(_LUA_ENQUEUE_DEDUP)
 
     # ------------------------------------------------------------------
@@ -1054,6 +1055,31 @@ class BlackboardClient:
         )
         raw: bytes | None = await self._redis.hget(key, field)
         return raw.decode() if isinstance(raw, bytes) else (str(raw) if raw is not None else None)
+
+
+    # ------------------------------------------------------------------
+    # Redis primitives for workers (hiding _redis)
+    # ------------------------------------------------------------------
+
+    async def hset(self, name: str, key: str | None = None, value: str | None = None, mapping: dict | None = None) -> int:
+        if mapping:
+            return await self._redis.hset(name, mapping=mapping)
+        return await self._redis.hset(name, key, value)
+
+    async def lrange(self, name: str, start: int, end: int) -> list:
+        return await self._redis.lrange(name, start, end)
+
+    async def zrangebyscore(self, name: str, min: str | int | float, max: str | int | float, withscores: bool = False) -> list:
+        return await self._redis.zrangebyscore(name, min, max, withscores=withscores)
+
+    async def zadd(self, name: str, mapping: dict) -> int:
+        return await self._redis.zadd(name, mapping)
+
+    async def zrem(self, name: str, *values: str) -> int:
+        return await self._redis.zrem(name, *values)
+
+    async def delete_key(self, name: str) -> int:
+        return await self._redis.delete(name)
 
     # ------------------------------------------------------------------
     # Series-title cache (key namespace: ``series_title:{key}``)

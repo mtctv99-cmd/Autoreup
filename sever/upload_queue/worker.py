@@ -148,29 +148,70 @@ class UploadQueueWorker(WorkerRuntimeBase):
     async def process_once(self) -> int:
         processed = 0
         entry_dirs = self._active_entry_dirs()
-        manifests = [(entry_dir, self._read_manifest(entry_dir)) for entry_dir in entry_dirs]
-        for entry_dir, manifest in manifests:
-            if entry_dir.parent.name == "uploading":
-                self._recover_stale_uploading_entry(entry_dir, manifest)
+
+        # Track which channels are already busy with an upload in this cycle.
+        # We only want at most one active upload per channel to avoid
+        # browser profile / session contention.
+        busy_channels = set()
+
+        manifests = []
+        for entry_dir in entry_dirs:
+            try:
+                manifests.append((entry_dir, self._read_manifest(entry_dir)))
+            except Exception:
+                logger.warning("upload_queue: failed to read manifest in %s", entry_dir)
                 continue
+
+        # Phase 1: Recovery and Busy detection
+        for entry_dir, manifest in manifests:
+            channel_id = str(manifest.get("channel_id") or entry_dir.parent.parent.name)
+
+            if entry_dir.parent.name == "uploading":
+                # If it's stale, recover it. If not, it marks the channel as busy.
+                if self._recover_stale_uploading_entry(entry_dir, manifest):
+                    processed += 1
+                else:
+                    busy_channels.add(channel_id)
+                continue
+
             if entry_dir.parent.name == "failed":
                 if str(manifest.get("retry_exhausted") or "").lower() == "true":
-                    # Already classified as terminal; do not log or rewrite
-                    # the manifest on every cycle.
                     continue
-                self._recover_failed_entry(entry_dir, manifest)
+                if self._recover_failed_entry(entry_dir, manifest):
+                    processed += 1
                 continue
+
+        # Phase 2: Process Pending
+        for entry_dir, manifest in manifests:
+            if entry_dir.parent.name != "pending":
+                continue
+
+            channel_id = str(manifest.get("channel_id") or entry_dir.parent.parent.name)
+            if channel_id in busy_channels:
+                # This channel already has an active or just-recovered upload.
+                continue
+
             if str(manifest.get("move_conflict") or "").lower() == "true":
-                # The uploading/ slot was occupied last cycle and we already
-                # logged the conflict once; stay quiet until an operator
-                # resolves the duplicate.
                 continue
             if not self._is_due(manifest):
                 continue
-            if self._has_unready_earlier_manifest(manifest, manifests):
+
+            if await self._has_unready_earlier_manifest(manifest, entry_dirs):
+                logger.debug(
+                    "upload_queue: blocked by earlier episode — chan=%s series=%s ep=%s",
+                    channel_id,
+                    manifest.get("series_key", "?"),
+                    manifest.get("episode_number", "?"),
+                )
                 continue
+
             if await self._process_entry(entry_dir):
                 processed += 1
+                busy_channels.add(channel_id)
+                # We can process multiple items in one cycle as long as they are
+                # for DIFFERENT channels. This significantly improves throughput
+                # and prevents one stuck channel from blocking the whole queue.
+
         return processed
 
     def _active_entry_dirs(self) -> list[Path]:
@@ -266,16 +307,28 @@ class UploadQueueWorker(WorkerRuntimeBase):
         (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return True
 
-    def _has_unready_earlier_manifest(
+    async def _has_unready_earlier_manifest(
         self,
         manifest: dict[str, Any],
-        manifests: list[tuple[Path, dict[str, Any]]],
+        entry_dirs: list[Path],
     ) -> bool:
+        """Check if an earlier episode exists (same channel+series) that hasn't
+        reached ``done/`` yet. Scans filesystem entry directories fresh from
+        disk — callers must pass a current *entry_dirs* list, not a cached one.
+
+        Also consults the Redis ZSET to catch episodes that have jobs but no
+        filesystem manifest yet (e.g. publish crashed before writing files).
+        """
         series_key = str(manifest.get("series_key") or "")
         episode_number = _parse_episode_number(manifest.get("episode_number"))
         channel_id = str(manifest.get("channel_id") or "")
         if not series_key or episode_number is None:
             return False
+
+        # Build current manifest dicts from directory paths.
+        manifests = [(d, self._read_manifest(d)) for d in entry_dirs if (d / "manifest.json").is_file()]
+
+        # 1. Check filesystem manifests for earlier episodes not yet done.
         for other_dir, other in manifests:
             if str(other.get("channel_id") or "") != channel_id:
                 continue
@@ -285,7 +338,63 @@ class UploadQueueWorker(WorkerRuntimeBase):
             if other_episode is None or other_episode >= episode_number:
                 continue
             if other_dir.parent.name != "done":
+                if other_dir.parent.name == "failed" and str(other.get("retry_exhausted") or "").lower() == "true":
+                    continue
                 return True
+
+        # 2. Check Redis ZSET for earlier series episodes that have no
+        #    filesystem manifest at all (e.g. publish crashed before writing
+        #    the manifest). Without this check, episode 3 could upload before
+        #    episode 1 if episode 1's manifest never arrived.
+        try:
+            zkey = f"series:{series_key}:episodes"
+            earlier = await self._redis.zrangebyscore(
+                zkey, "-inf", episode_number - 1, withscores=False,
+            )
+            if earlier:
+                for raw_job_id in earlier:
+                    job_id = raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)
+                    job_data = await self._blackboard.get_job_fields(job_id)
+                    if not job_data:
+                        await self._redis.zrem(zkey, raw_job_id)
+                        logger.warning(
+                            "upload_queue: pruned ghost episode from ordering ZSET — chan=%s series=%s job=%s reason=missing_job",
+                            channel_id, series_key, job_id,
+                        )
+                        continue
+                    upload_state = str(job_data.get("upload_state") or "")
+                    status = str(job_data.get("status") or "")
+                    if upload_state in ("done", "uploaded") or status in ("uploaded", "completed", "failed", "cancelled", "upload_failed"):
+                        continue
+                    # This earlier episode is not yet uploaded — check whether
+                    # it has any filesystem manifest at all. If not, block.
+                    has_manifest = any(
+                        str(other.get("series_key") or "") == series_key
+                        and _parse_episode_number(other.get("episode_number")) == _parse_episode_number(job_data.get("episode_number"))
+                        and str(other.get("channel_id") or "") == channel_id
+                        for _, other in manifests
+                    )
+                    if not has_manifest:
+                        # GHOST EPISODE: Job is in ZSET and not DONE/UPLOADED, but
+                        # has no manifest on disk.
+                        if status in ("failed", "cancelled", "upload_failed"):
+                            await self._redis.zrem(zkey, raw_job_id)
+                            logger.info(
+                                "upload_queue: auto-pruned terminal failure ghost from ZSET — chan=%s series=%s ep=%s job=%s status=%s",
+                                channel_id, series_key, job_data.get("episode_number", "?"), job_id, status
+                            )
+                            continue
+
+                        # Blocking here causes a deadlock if the job is stuck.
+                        logger.warning(
+                            "upload_queue: ghost episode detected — chan=%s series=%s ep=%s job=%s. "
+                            "Job is in ordering ZSET but has no manifest on disk. BLOCKING.",
+                            channel_id, series_key, job_data.get("episode_number", "?"), job_id
+                        )
+                        return True
+        except Exception:
+            logger.debug("_has_unready_earlier_manifest: ZSET check failed", exc_info=True)
+
         return False
 
     async def _process_entry(self, pending_dir: Path) -> bool:
@@ -638,11 +747,28 @@ class UploadQueueWorker(WorkerRuntimeBase):
             else:
                 try:
                     await self._blackboard.set_job_status(job_id, current_status, target_status)
-                except Exception:
+                except Exception as exc:
                     logger.warning(
-                        "upload_queue: status transition %s -> %s failed for job %s",
-                        current_status.value, target_status.value, job_id, exc_info=True,
+                        "upload_queue: status transition %s -> %s failed for job %s: %s",
+                        current_status.value, target_status.value, job_id, exc,
                     )
+                    # CAS divergence: the expected current status did not match Redis.
+                    # Common when another process raced the same transition.  Fall
+                    # back to a direct hset so the job status *does* get set even
+                    # when the CAS misses — leaving it at PENDING would strand the
+                    # job when a subsequent call tries PENDING -> UPLOADED (invalid
+                    # transition).  The fallback is gated on the target status being
+                    # a valid next step from where we think we are: if not we bail.
+                    from sever.core.transitions import validate_job_transition
+                    try:
+                        validate_job_transition(current_status, target_status)
+                        mapping["status"] = target_status.value
+                    except Exception:
+                        logger.warning(
+                            "upload_queue: cannot fallback-set status for job %s: "
+                            "%s -> %s is not a valid transition",
+                            job_id, current_status.value, target_status.value,
+                        )
         await self._blackboard.set_job_fields(job_id, mapping)
 
 

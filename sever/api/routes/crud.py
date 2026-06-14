@@ -712,6 +712,12 @@ async def connect_provider(provider_id: int) -> dict:
 
                 # Register each voice in tts_voices with provider ID
                 from sever.data.db import TTSVoicesDB
+                
+                # First, clear old voices for this provider to prevent duplication/bloat
+                with get_db() as conn:
+                    conn.execute("DELETE FROM tts_voices WHERE provider = ?", (f"remote:{provider_id}",))
+                    conn.commit()
+
                 registered = 0
                 for v in voices:
                     remote_voice_id = f"remote:{provider_id}:{v['voice_id']}"
@@ -1231,9 +1237,40 @@ async def get_upload_queue_stats() -> dict:
 
 
 @router.get("/upload-queue/entries")
-async def list_upload_queue_entries() -> dict:
-    """List upload queue entries from manifest folders."""
-    return _envelope(data={"entries": read_upload_queue_entries()})
+async def list_upload_queue_entries(
+    status: Optional[str] = None,
+    platform: Optional[str] = None,
+    channel: Optional[str] = None,
+    series: Optional[str] = None,
+    search: Optional[str] = None,
+) -> dict:
+    """List upload queue entries with optional filters."""
+    entries = read_upload_queue_entries()
+    if status:
+        status_set = {s.strip() for s in status.split(",")}
+        entries = [e for e in entries if str(e.get("queue_status", "")).strip() in status_set]
+    if platform:
+        platform_set = {p.strip().lower() for p in platform.split(",")}
+        entries = [e for e in entries if str(e.get("platform", "")).strip().lower() in platform_set]
+    if channel:
+        channel_set = {c.strip() for c in channel.split(",")}
+        entries = [
+            e for e in entries
+            if str(e.get("channel_id", "")).strip() in channel_set
+            or str(e.get("channel_name", "")).strip().lower() in {c.lower() for c in channel_set}
+        ]
+    if series:
+        entries = [e for e in entries if str(e.get("series_key", "")).strip() == series]
+    if search:
+        q = search.lower()
+        entries = [
+            e for e in entries
+            if q in (e.get("title") or "").lower()
+            or q in (e.get("job_id") or "").lower()
+            or q in (e.get("source_url") or "").lower()
+            or q in (e.get("channel_name") or "").lower()
+        ]
+    return _envelope(data={"entries": entries})
 
 
 @router.get("/upload-queue/open/{channel}/{job}")
@@ -1247,6 +1284,25 @@ async def open_upload_queue_entry(channel: str, job: str) -> FileResponse:
     return FileResponse(video_path)
 
 
+@router.get("/upload-queue/thumb/{channel}/{job}")
+async def upload_thumbnail(channel: str, job: str) -> FileResponse:
+    entry = find_upload_queue_entry(channel, job)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Upload queue entry not found")
+    thumb_path = Path(str(entry.get("thumbnail_path") or ""))
+    if not thumb_path.is_file():
+        # Fallback: try resolving relative to the manifest's own directory.
+        # Handles stale absolute paths after volume renames.
+        queue_dir = Path(str(entry.get("queue_dir") or ""))
+        if queue_dir.is_dir():
+            candidate = queue_dir / "thumbnail.jpg"
+            if candidate.is_file():
+                thumb_path = candidate
+        if not thumb_path.is_file():
+            raise HTTPException(status_code=404, detail="Thumbnail not found")
+    return FileResponse(thumb_path)
+
+
 @router.post("/upload-queue/retry/{channel}/{job}")
 async def retry_upload_queue(channel: str, job: str) -> dict:
     try:
@@ -1254,6 +1310,26 @@ async def retry_upload_queue(channel: str, job: str) -> dict:
     except FileNotFoundError:
         return _envelope(success=False, message="Upload queue entry not found")
     return _envelope(data=entry, message="Upload requeued")
+
+
+@router.post("/upload-queue/upload-now/{channel}/{job}")
+async def upload_now_queue(channel: str, job: str) -> dict:
+    try:
+        # 1. Update manifest to upload_immediately
+        entry = find_upload_queue_entry(channel, job)
+        if entry:
+            manifest_path = Path(str(entry["queue_dir"])) / "manifest.json"
+            if manifest_path.exists():
+                import json
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest["upload_immediately"] = True
+                manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        # 2. Move to pending
+        entry = move_upload_queue_entry(channel, job, "pending")
+    except FileNotFoundError:
+        return _envelope(success=False, message="Upload queue entry not found")
+    return _envelope(data=entry, message="Upload scheduled for immediate processing")
 
 
 @router.delete("/upload-queue/cancel/{channel}/{job}")
