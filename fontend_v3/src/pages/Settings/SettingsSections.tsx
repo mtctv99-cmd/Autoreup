@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type FormEvent } from "react";
+import { useState, useEffect, useRef, useCallback, type FormEvent } from "react";
 import {
   Card,
   CardTitle,
@@ -19,6 +19,9 @@ import {
   Trash2,
   ExternalLink,
   RefreshCw,
+  Play,
+  Settings2,
+  Activity,
 } from "../../lib/icons";
 import {
   apiRequest,
@@ -26,6 +29,8 @@ import {
   openBrowserProfile,
   getVoices,
   getRenderProfiles,
+  getSettings,
+  saveSettings,
 } from "../../lib/api";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import { BilibiliLoginCard } from "../../components/BilibiliLoginCard";
@@ -47,16 +52,89 @@ interface CreateVoiceResponse {
   provider: string;
 }
 
+/* ───────────────────────────────────────────
+   Render-profile types
+   ─────────────────────────────────────────── */
+
+interface RenderProfileConfig {
+  video: {
+    output_scale: number;
+    orientation: "horizontal" | "vertical";
+    zoom: number;
+    crop_w: number;
+    crop_h: number;
+    crop_x: number;
+    crop_y: number;
+    flip: boolean;
+    crop_offset_x: number;
+    crop_offset_y: number;
+    background_blur: boolean;
+    blur_regions: Array<{ x: number; y: number; w: number; h: number; sigma: number }>;
+  };
+  subtitle: {
+    enabled: boolean;
+    font_family: string;
+    font_size: number;
+    font_color: string;
+    outline_width: number;
+    outline_color: string;
+    back_color: string;
+    shadow: number;
+    position: "bottom" | "manual";
+    margin_v: number;
+    margin_l: number;
+    margin_r: number;
+    bold: boolean;
+    italic: boolean;
+    alignment: string;
+    x: number;
+    y: number;
+  };
+  logo: {
+    enabled: boolean;
+    path: string;
+    scale: number;
+    opacity: number;
+    position: "top-right" | "top-left" | "bottom-right" | "bottom-left";
+    x: number;
+    y: number;
+    margin_h: number;
+    margin_v: number;
+  };
+  lip_sync: {
+    enabled: boolean;
+    model: "wav2lip_gan" | "wav2lip";
+    resize_factor: number;
+  };
+  tts: {
+    voice_id: string;
+    engine: string;
+    rate: string;
+    volume: string;
+  };
+  sync: {
+    pre_slow_ratio: number;
+    silence_threshold_db: number;
+    safe_margin_seconds: number;
+    max_additional_speed: number;
+    min_additional_speed: number;
+  };
+  workflow: {
+    mode: "tts_dubbed" | "subtitle_only";
+  };
+  final_speed: number;
+  translation: {
+    target_lang: string;
+    tiers: unknown;
+    tier_configs: unknown;
+  };
+}
+
 interface RenderProfile {
   id: string;
   name: string;
-  resolution_w: number;
-  resolution_h: number;
-  fps: number;
-  orientation: string;
-  voice_id?: string;
-  subtitle_enabled: boolean;
-  logo_enabled: boolean;
+  config: RenderProfileConfig;
+  enabled: boolean;
 }
 
 interface BrowserProfile {
@@ -73,10 +151,10 @@ interface BrowserProfile {
 
 const ENGINE_OPTIONS = [
   { value: "f5", label: "F5 TTS" },
-  { value: "omnivoice", label: "OmniVoice" },
   { value: "tiktok", label: "TikTok" },
   { value: "edge", label: "Edge TTS" },
   { value: "gtts", label: "Google TTS" },
+  { value: "remote_tts", label: "Remote TTS" },
 ] as const;
 
 function TTSSection() {
@@ -88,6 +166,8 @@ function TTSSection() {
   const [language, setLanguage] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [transcript, setTranscript] = useState("");
+  const [previewing, setPreviewing] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -110,7 +190,7 @@ function TTSSection() {
     const fd = new FormData();
     fd.append("name", name.trim());
     fd.append("engine", engine);
-    if (engine === "omnivoice" && language) fd.append("language", language);
+    if (language) fd.append("language", language);
     if (file) fd.append("audio", file);
     if (transcript.trim()) fd.append("text", transcript.trim());
 
@@ -140,6 +220,63 @@ function TTSSection() {
       setVoices((prev) => prev.filter((v) => v.voice_id !== voiceId));
     } catch {
       /* ignore */
+    }
+  };
+
+  const [testingVoiceId, setTestingVoiceId] = useState<string | null>(null);
+
+  const handleTest = async (voiceId: string) => {
+    if (testingVoiceId) return; // already testing something
+    setTestingVoiceId(voiceId);
+    try {
+      const res = await apiRequest<{ url: string }>("/api/v2/voices/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ voice_id: voiceId }),
+      });
+      const audio = new Audio(res.url);
+      audio.addEventListener("ended", () => setTestingVoiceId(null));
+      audio.addEventListener("error", () => setTestingVoiceId(null));
+      await audio.play();
+    } catch {
+      setTestingVoiceId(null);
+    }
+  };
+
+  const handlePreview = async () => {
+    if (!transcript.trim()) return;
+    setPreviewing("loading");
+    try {
+      // Wait for Blob directly from response
+      const response = await fetch(`${window.location.origin}/api/v2/tts/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: transcript.trim(),
+          voice_config: { engine }
+        }),
+      });
+      
+      if (!response.ok) throw new Error("TTS failed");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.src = url;
+        audioRef.current.play();
+      } else {
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.play();
+      }
+      
+      setPreviewing("playing");
+      audioRef.current?.addEventListener("ended", () => setPreviewing(null));
+      audioRef.current?.addEventListener("error", () => setPreviewing(null));
+    } catch (e) {
+      console.error(e);
+      setPreviewing(null);
     }
   };
 
@@ -189,7 +326,16 @@ function TTSSection() {
                   <td className="py-2 pr-4">
                     <Badge status={v.provider} />
                   </td>
-                  <td className="py-2 text-right">
+                  <td className="py-2 text-right flex items-center justify-end gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={testingVoiceId !== null}
+                      onClick={() => handleTest(v.voice_id)}
+                    >
+                      <Play size={14} />
+                      {testingVoiceId === v.voice_id ? "Playing..." : "Test"}
+                    </Button>
                     <Button
                       variant="danger"
                       size="sm"
@@ -210,31 +356,33 @@ function TTSSection() {
       <form onSubmit={handleCreate} className="mt-6 space-y-4 border-t border-border pt-6">
         <p className="text-sm font-semibold text-content">Create voice clone</p>
 
-        <Field label="Name" required>
-          <input
-            className={inputClass}
-            placeholder="My custom voice"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Field>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Name" required>
+            <input
+              className={inputClass}
+              placeholder="My custom voice"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
 
-        <Field label="Engine" required>
-          <select
-            className={inputClass}
-            value={engine}
-            onChange={(e) => setEngine(e.target.value)}
-          >
-            {ENGINE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </Field>
+          <Field label="Engine" required>
+            <select
+              className={inputClass}
+              value={engine}
+              onChange={(e) => setEngine(e.target.value)}
+            >
+              {ENGINE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
 
-        {engine === "omnivoice" && (
-          <Field label="Language">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Language (optional)">
             <input
               className={inputClass}
               placeholder="e.g. vi, en, zh"
@@ -242,25 +390,43 @@ function TTSSection() {
               onChange={(e) => setLanguage(e.target.value)}
             />
           </Field>
-        )}
 
-        <Field label="Audio file (optional)">
-          <input
-            ref={fileRef}
-            type="file"
-            accept="audio/*"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="text-sm text-content file:mr-3 file:rounded-xl file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary-contrast"
-          />
-        </Field>
+          <Field label="Audio file (optional)">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="audio/*"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              className="text-sm text-content file:mr-3 file:rounded-xl file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary-contrast"
+            />
+          </Field>
+        </div>
 
         <Field label="Transcript (optional)">
-          <textarea
-            className={`${inputClass} min-h-[72px] resize-y`}
-            placeholder="Transcription of the audio file..."
-            value={transcript}
-            onChange={(e) => setTranscript(e.target.value)}
-          />
+          <div className="flex flex-col gap-2">
+            <textarea
+              className={`${inputClass} min-h-[72px] resize-y`}
+              placeholder="Transcription of the audio file or text to preview..."
+              value={transcript}
+              onChange={(e) => setTranscript(e.target.value)}
+            />
+            <div className="flex justify-start">
+              <Button 
+                type="button" 
+                variant="secondary" 
+                size="sm" 
+                onClick={handlePreview}
+                disabled={!transcript.trim() || previewing === "loading"}
+              >
+                {previewing === "loading" ? (
+                  <RefreshCw size={14} className="animate-spin" />
+                ) : (
+                  <Play size={14} />
+                )}
+                {previewing === "loading" ? "Generating..." : "Nghe thử"}
+              </Button>
+            </div>
+          </div>
         </Field>
 
         <div className="flex justify-end">
@@ -280,20 +446,260 @@ function TTSSection() {
         </div>
       </form>
 
-      {/* ── Test voice (future) ── */}
+      {/* ── Remote TTS / Cloud Provider ── */}
       <div className="mt-6 border-t border-border pt-6">
-        <p className="text-sm font-semibold text-content">Test voice</p>
-        <p className="mt-1 text-xs text-content-subtle">
-          Voice testing will be available in a future update.
+        <p className="text-sm font-semibold text-content">Cloud TTS Provider</p>
+        <p className="mt-1 mb-4 text-xs text-content-subtle">
+          Connect to a remote TTS server (OpenAI-compatible API) to fetch its voices.
         </p>
+        <div className="rounded-lg border border-border bg-surface-muted p-4">
+          <p className="text-sm font-medium mb-2">Default Remote Server</p>
+          <p className="text-xs text-content-subtle mb-4">
+            Endpoint: <code className="bg-surface px-1 py-0.5 rounded">http://0.0.0.0:8090</code>
+          </p>
+          <RemoteTTSForm onVoicesChanged={fetchVoices} />
+        </div>
       </div>
     </Card>
   );
 }
 
 /* ───────────────────────────────────────────
-   RenderStudioSection
+   RemoteTTSForm
    ─────────────────────────────────────────── */
+
+function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
+  const [providers, setProviders] = useState<Array<{ id: number; name: string; provider_type: string; base_url: string }>>([]);
+  const [saving, setSaving] = useState(false);
+  const [name, setName] = useState("Default Remote TTS");
+  const [baseUrl, setBaseUrl] = useState("http://0.0.0.0:8090");
+  const [apiKey, setApiKey] = useState("6e7195e6e4f50003de2c136ec2bfa6e5cce6582dd11dffa7f58953aa66c5fda9");
+  const [connectId, setConnectId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const fetchProviders = () => {
+    apiRequest<unknown>("/api/providers/")
+      .then(r => {
+        const data = r as any;
+        const list = Array.isArray(data) ? data : data?.data ?? data?.providers ?? [];
+        setProviders(list.filter((p: any) => p.provider_type === "remote_tts"));
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    const checkAndAddDefault = async () => {
+      try {
+        await apiRequest("/api/providers/", {
+          method: "POST",
+          body: JSON.stringify({
+            name: "Default Remote TTS",
+            provider_type: "remote_tts",
+            base_url: "http://0.0.0.0:8090",
+            api_key: "6e7195e6e4f50003de2c136ec2bfa6e5cce6582dd11dffa7f58953aa66c5fda9",
+          }),
+        });
+        setName("Default Remote TTS");
+        setBaseUrl("http://0.0.0.0:8090");
+        setApiKey("6e7195e6e4f50003de2c136ec2bfa6e5cce6582dd11dffa7f58953aa66c5fda9");
+        fetchProviders();
+        onVoicesChanged();
+      } catch (e) {
+        // ignore if already exists or other error
+      }
+    };
+    checkAndAddDefault();
+  }, [onVoicesChanged]);
+
+  const handleAdd = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !baseUrl.trim()) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await apiRequest("/api/providers/", {
+        method: "POST",
+        body: JSON.stringify({
+          name: name.trim(),
+          provider_type: "remote_tts",
+          base_url: baseUrl.trim(),
+          api_key: apiKey.trim() || undefined,
+        }),
+      });
+      setName("");
+      setBaseUrl("");
+      setApiKey("");
+      fetchProviders();
+      onVoicesChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to add provider");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConnect = async (id: number) => {
+    setConnectId(id);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/api/providers/${id}/connect`, { method: "POST" });
+      setMessage(res?.message ?? "Connected — voices imported");
+      onVoicesChanged();
+      fetchProviders();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Connection failed");
+    } finally {
+      setConnectId(null);
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    try {
+      await apiRequest(`/api/providers/${id}`, { method: "DELETE" });
+      fetchProviders();
+      onVoicesChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Delete failed");
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {message && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+          {message}
+        </div>
+      )}
+      {error && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {/* Existing providers */}
+      {providers.length > 0 && (
+        <div className="space-y-2">
+          {providers.map((p) => (
+            <div key={p.id} className="flex items-center justify-between rounded-lg border border-border bg-surface-muted px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-content">{p.name}</p>
+                <p className="text-xs text-content-subtle truncate">{p.base_url}</p>
+              </div>
+              <div className="flex items-center gap-2 ml-3">
+                <Button size="sm" variant="secondary" onClick={() => handleConnect(p.id)} disabled={connectId === p.id}>
+                  {connectId === p.id ? "Connecting..." : "Sync voices"}
+                </Button>
+                <Button size="sm" variant="danger" onClick={() => handleDelete(p.id)}>
+                  <Trash2 size={14} />
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Add form */}
+      <form onSubmit={handleAdd} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto]">
+        <Field label="Name">
+          <input className={inputClass} placeholder="My TTS cloud" value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Base URL">
+          <input className={inputClass} placeholder="https://tts.example.com/v1" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+        </Field>
+        <Field label="API Key">
+          <input className={inputClass} placeholder="sk-..." value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+        </Field>
+        <div className="sm:col-span-3 flex justify-end">
+          <Button type="submit" disabled={saving || !name.trim() || !baseUrl.trim()}>
+            {saving ? "Adding..." : "Add Provider"}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/* ───────────────────────────────────────────
+   RenderStudioSection — nested config
+   ─────────────────────────────────────────── */
+
+function defaultConfig(): RenderProfileConfig {
+  return {
+    video: {
+      output_scale: 1080,
+      orientation: "horizontal",
+      zoom: 1,
+      crop_w: 0,
+      crop_h: 0,
+      crop_x: 0,
+      crop_y: 0,
+      flip: false,
+      crop_offset_x: 0,
+      crop_offset_y: 0,
+      background_blur: false,
+      blur_regions: [],
+    },
+    subtitle: {
+      enabled: true,
+      font_family: "",
+      font_size: 24,
+      font_color: "#FFFFFF",
+      outline_width: 1,
+      outline_color: "#000000",
+      back_color: "#00000000",
+      shadow: 1,
+      position: "bottom",
+      margin_v: 10,
+      margin_l: 10,
+      margin_r: 10,
+      bold: false,
+      italic: false,
+      alignment: "center",
+      x: 0,
+      y: 0,
+    },
+    logo: {
+      enabled: false,
+      path: "",
+      scale: 0.5,
+      opacity: 1,
+      position: "top-right",
+      x: 0,
+      y: 0,
+      margin_h: 10,
+      margin_v: 10,
+    },
+    lip_sync: {
+      enabled: false,
+      model: "wav2lip_gan",
+      resize_factor: 1,
+    },
+    tts: {
+      voice_id: "",
+      engine: "",
+      rate: "+0%",
+      volume: "+0%",
+    },
+    sync: {
+      pre_slow_ratio: 0.8,
+      silence_threshold_db: -30,
+      safe_margin_seconds: 0.5,
+      max_additional_speed: 1.5,
+      min_additional_speed: 0.75,
+    },
+    workflow: {
+      mode: "tts_dubbed",
+    },
+    final_speed: 1,
+    translation: {
+      target_lang: "vi",
+      tiers: null,
+      tier_configs: null,
+    },
+  };
+}
 
 function RenderStudioSection() {
   const [profiles, setProfiles] = useState<RenderProfile[]>([]);
@@ -301,21 +707,59 @@ function RenderStudioSection() {
   const [saving, setSaving] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [profileName, setProfileName] = useState("");
+  const [profileEnabled, setProfileEnabled] = useState(true);
+  const [config, setConfig] = useState<RenderProfileConfig>(defaultConfig);
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [voices, setVoices] = useState<Voice[]>([]);
 
-  /* form fields */
-  const [name, setName] = useState("");
-  const [resolutionW, setResolutionW] = useState(1920);
-  const [resolutionH, setResolutionH] = useState(1080);
-  const [fps, setFps] = useState(30);
-  const [orientation, setOrientation] = useState("landscape");
-  const [voiceId, setVoiceId] = useState("");
-  const [subtitleEnabled, setSubtitleEnabled] = useState(true);
-  const [logoEnabled, setLogoEnabled] = useState(false);
+  useEffect(() => {
+    getVoices()
+      .then((r) => setVoices(r as Voice[]))
+      .catch(() => {});
+  }, []);
+
+  /* ── nested-config setters ── */
+  const setVideo = useCallback(
+    (patch: Partial<RenderProfileConfig["video"]>) =>
+      setConfig((c) => ({ ...c, video: { ...c.video, ...patch } })),
+    [],
+  );
+  const setSubtitle = useCallback(
+    (patch: Partial<RenderProfileConfig["subtitle"]>) =>
+      setConfig((c) => ({ ...c, subtitle: { ...c.subtitle, ...patch } })),
+    [],
+  );
+  const setLogo = useCallback(
+    (patch: Partial<RenderProfileConfig["logo"]>) =>
+      setConfig((c) => ({ ...c, logo: { ...c.logo, ...patch } })),
+    [],
+  );
+  const setLipSync = useCallback(
+    (patch: Partial<RenderProfileConfig["lip_sync"]>) =>
+      setConfig((c) => ({ ...c, lip_sync: { ...c.lip_sync, ...patch } })),
+    [],
+  );
+  const setTts = useCallback(
+    (patch: Partial<RenderProfileConfig["tts"]>) =>
+      setConfig((c) => ({ ...c, tts: { ...c.tts, ...patch } })),
+    [],
+  );
+  const setSync = useCallback(
+    (patch: Partial<RenderProfileConfig["sync"]>) =>
+      setConfig((c) => ({ ...c, sync: { ...c.sync, ...patch } })),
+    [],
+  );
+  const setWorkflow = useCallback(
+    (patch: Partial<RenderProfileConfig["workflow"]>) =>
+      setConfig((c) => ({ ...c, workflow: { ...c.workflow, ...patch } })),
+    [],
+  );
 
   const fetchProfiles = () => {
     setLoading(true);
     getRenderProfiles()
-      .then(r => setProfiles(r as RenderProfile[]))
+      .then((r) => setProfiles(r as RenderProfile[]))
       .catch(() => {})
       .finally(() => setLoading(false));
   };
@@ -324,47 +768,49 @@ function RenderStudioSection() {
     fetchProfiles();
   }, []);
 
-  const resetForm = () => {
-    setName("");
-    setResolutionW(1920);
-    setResolutionH(1080);
-    setFps(30);
-    setOrientation("landscape");
-    setVoiceId("");
-    setSubtitleEnabled(true);
-    setLogoEnabled(false);
-    setShowAddForm(false);
+  const resetForm = useCallback(() => {
+    setProfileName("");
+    setProfileEnabled(true);
+    setConfig(defaultConfig());
     setEditingId(null);
-  };
+    setShowAddForm(false);
+    setDeleteConfirm(null);
+  }, []);
 
-  const openEdit = (p: RenderProfile) => {
-    setName(p.name);
-    setResolutionW(p.resolution_w);
-    setResolutionH(p.resolution_h);
-    setFps(p.fps);
-    setOrientation(p.orientation);
-    setVoiceId(p.voice_id ?? "");
-    setSubtitleEnabled(p.subtitle_enabled);
-    setLogoEnabled(p.logo_enabled);
+  const openEdit = useCallback((p: RenderProfile) => {
+    setProfileName(p.name);
+    setProfileEnabled(p.enabled);
+    setConfig(p.config);
     setEditingId(p.id);
     setShowAddForm(true);
+  }, []);
+
+  const handleClone = async (p: RenderProfile) => {
+    const body = {
+      name: `${p.name} (copy)`,
+      enabled: p.enabled,
+      config: p.config,
+    };
+    setSaving(true);
+    try {
+      await apiRequest<{ id?: string }>("/api/render-profiles/", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      fetchProfiles();
+    } catch {
+      /* ignore */
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!profileName.trim()) return;
     setSaving(true);
 
-    const body = {
-      name: name.trim(),
-      resolution_w: resolutionW,
-      resolution_h: resolutionH,
-      fps,
-      orientation,
-      voice_id: voiceId || null,
-      subtitle_enabled: subtitleEnabled,
-      logo_enabled: logoEnabled,
-    };
+    const body = { name: profileName.trim(), enabled: profileEnabled, config };
 
     try {
       if (editingId) {
@@ -391,10 +837,44 @@ function RenderStudioSection() {
     try {
       await apiRequest<void>(`/api/render-profiles/${id}`, { method: "DELETE" });
       setProfiles((prev) => prev.filter((p) => p.id !== id));
+      setDeleteConfirm(null);
     } catch {
       /* ignore */
     }
   };
+
+  /* ── blur region helpers ── */
+  const addBlurRegion = () => {
+    setVideo({
+      blur_regions: [
+        ...config.video.blur_regions,
+        { x: 0, y: 0, w: 100, h: 100, sigma: 15 },
+      ],
+    });
+  };
+  const updateBlurRegion = (
+    i: number,
+    patch: Partial<{ x: number; y: number; w: number; h: number; sigma: number }>,
+  ) => {
+    const regions = config.video.blur_regions.map((r, j) =>
+      j === i ? { ...r, ...patch } : r,
+    );
+    setVideo({ blur_regions: regions });
+  };
+  const removeBlurRegion = (i: number) => {
+    setVideo({
+      blur_regions: config.video.blur_regions.filter((_, j) => j !== i),
+    });
+  };
+
+  /* ── display helpers ── */
+  const resolutionLabel = (c: RenderProfileConfig): string => {
+    const scale = c.video.output_scale;
+    const orient = c.video.orientation === "vertical" ? "Vertical" : "Horizontal";
+    return `${scale}p ${orient}`;
+  };
+  const workflowLabel = (mode: string): string =>
+    mode === "subtitle_only" ? "Subtitle Only" : "TTS Dubbed";
 
   if (loading) return <SkeletonPanel lines={6} />;
 
@@ -402,116 +882,577 @@ function RenderStudioSection() {
     <Card inset>
       <CardHeader>
         <CardTitle>Render Studio</CardTitle>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => {
-            resetForm();
-            setShowAddForm(!showAddForm);
-          }}
-        >
-          <Plus size={14} />
-          {showAddForm ? "Close" : "Add profile"}
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="ghost" size="sm" onClick={fetchProfiles}>
+            <RefreshCw size={14} />
+            Refresh
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              if (showAddForm && !editingId) {
+                resetForm();
+                return;
+              }
+              resetForm();
+              setShowAddForm(true);
+            }}
+          >
+            <Plus size={14} />
+            {showAddForm && !editingId ? "Close" : "Add Profile"}
+          </Button>
+        </div>
       </CardHeader>
 
       {/* ── Add / Edit form ── */}
       {showAddForm && (
-        <form
-          onSubmit={handleSubmit}
-          className="mb-6 rounded-xl border border-border bg-surface-muted p-4 space-y-4"
-        >
+        <form onSubmit={handleSubmit} className="mb-6 space-y-5">
           <p className="text-sm font-semibold text-content">
-            {editingId ? "Edit profile" : "New profile"}
+            {editingId ? "Edit Profile" : "New Profile"}
           </p>
 
-          <Field label="Name" required>
-            <input
-              className={inputClass}
-              placeholder="1080p landscape"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </Field>
-
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Width (px)" required>
-              <input
-                className={inputClass}
-                type="number"
-                min={1}
-                value={resolutionW}
-                onChange={(e) => setResolutionW(Number(e.target.value))}
-              />
-            </Field>
-            <Field label="Height (px)" required>
-              <input
-                className={inputClass}
-                type="number"
-                min={1}
-                value={resolutionH}
-                onChange={(e) => setResolutionH(Number(e.target.value))}
-              />
-            </Field>
+          {/* General */}
+          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
+            <p className="text-xs font-semibold text-content uppercase tracking-wider">
+              General
+            </p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Name" required>
+                <input
+                  className={inputClass}
+                  placeholder="My profile"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                />
+              </Field>
+              <label className="flex items-center gap-2 text-sm text-content self-end pb-2">
+                <input
+                  type="checkbox"
+                  checked={profileEnabled}
+                  onChange={(e) => setProfileEnabled(e.target.checked)}
+                  className="rounded border-border"
+                />
+                Enabled
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Workflow mode">
+                <select
+                  className={inputClass}
+                  value={config.workflow.mode}
+                  onChange={(e) =>
+                    setWorkflow({
+                      mode: e.target.value as "tts_dubbed" | "subtitle_only",
+                    })
+                  }
+                >
+                  <option value="tts_dubbed">TTS Dubbed</option>
+                  <option value="subtitle_only">Subtitle Only</option>
+                </select>
+              </Field>
+              <Field label="Final speed">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={0.5}
+                  max={2}
+                  step={0.1}
+                  value={config.final_speed}
+                  onChange={(e) =>
+                    setConfig((c) => ({ ...c, final_speed: Number(e.target.value) }))
+                  }
+                />
+              </Field>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="FPS" required>
-              <input
-                className={inputClass}
-                type="number"
-                min={1}
-                value={fps}
-                onChange={(e) => setFps(Number(e.target.value))}
-              />
-            </Field>
-            <Field label="Orientation" required>
-              <select
-                className={inputClass}
-                value={orientation}
-                onChange={(e) => setOrientation(e.target.value)}
-              >
-                <option value="landscape">Landscape</option>
-                <option value="portrait">Portrait</option>
-              </select>
-            </Field>
+          {/* Video & Output */}
+          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
+            <p className="text-xs font-semibold text-content uppercase tracking-wider">
+              Video &amp; Output
+            </p>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              <Field label="Output scale (px)">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={1}
+                  value={config.video.output_scale}
+                  onChange={(e) => setVideo({ output_scale: Number(e.target.value) })}
+                />
+              </Field>
+              <Field label="Orientation">
+                <select
+                  className={inputClass}
+                  value={config.video.orientation}
+                  onChange={(e) =>
+                    setVideo({
+                      orientation: e.target.value as "horizontal" | "vertical",
+                    })
+                  }
+                >
+                  <option value="horizontal">Horizontal</option>
+                  <option value="vertical">Vertical</option>
+                </select>
+              </Field>
+              <Field label="Zoom">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={0.5}
+                  max={3}
+                  step={0.1}
+                  value={config.video.zoom}
+                  onChange={(e) => setVideo({ zoom: Number(e.target.value) })}
+                />
+              </Field>
+            </div>
+            <div className="flex flex-wrap gap-6">
+              <label className="flex items-center gap-2 text-sm text-content">
+                <input
+                  type="checkbox"
+                  checked={config.video.flip}
+                  onChange={(e) => setVideo({ flip: e.target.checked })}
+                  className="rounded border-border"
+                />
+                Flip
+              </label>
+              <label className="flex items-center gap-2 text-sm text-content">
+                <input
+                  type="checkbox"
+                  checked={config.video.background_blur}
+                  onChange={(e) => setVideo({ background_blur: e.target.checked })}
+                  className="rounded border-border"
+                />
+                Background blur
+              </label>
+            </div>
+            {/* Blur regions */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-content">Blur regions</span>
+                <Button type="button" variant="ghost" size="sm" onClick={addBlurRegion}>
+                  <Plus size={12} />
+                  Add region
+                </Button>
+              </div>
+              {config.video.blur_regions.map((r, i) => (
+                <div
+                  key={i}
+                  className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-surface p-2"
+                >
+                  <Field label="X">
+                    <input
+                      className={`${inputClass} w-20`}
+                      type="number"
+                      value={r.x}
+                      onChange={(e) => updateBlurRegion(i, { x: Number(e.target.value) })}
+                    />
+                  </Field>
+                  <Field label="Y">
+                    <input
+                      className={`${inputClass} w-20`}
+                      type="number"
+                      value={r.y}
+                      onChange={(e) => updateBlurRegion(i, { y: Number(e.target.value) })}
+                    />
+                  </Field>
+                  <Field label="W">
+                    <input
+                      className={`${inputClass} w-20`}
+                      type="number"
+                      value={r.w}
+                      onChange={(e) => updateBlurRegion(i, { w: Number(e.target.value) })}
+                    />
+                  </Field>
+                  <Field label="H">
+                    <input
+                      className={`${inputClass} w-20`}
+                      type="number"
+                      value={r.h}
+                      onChange={(e) => updateBlurRegion(i, { h: Number(e.target.value) })}
+                    />
+                  </Field>
+                  <Field label="Sigma">
+                    <input
+                      className={`${inputClass} w-20`}
+                      type="number"
+                      value={r.sigma}
+                      onChange={(e) => updateBlurRegion(i, { sigma: Number(e.target.value) })}
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    onClick={() => removeBlurRegion(i)}
+                  >
+                    <Trash2 size={12} />
+                  </Button>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <Field label="Voice ID (optional)">
-            <input
-              className={inputClass}
-              placeholder="Leave blank for default"
-              value={voiceId}
-              onChange={(e) => setVoiceId(e.target.value)}
-            />
-          </Field>
-
-          <div className="flex flex-wrap gap-6">
-            <label className="flex items-center gap-2 text-sm text-content">
-              <input
-                type="checkbox"
-                checked={subtitleEnabled}
-                onChange={(e) => setSubtitleEnabled(e.target.checked)}
-                className="rounded border-border"
-              />
-              Subtitles
-            </label>
-            <label className="flex items-center gap-2 text-sm text-content">
-              <input
-                type="checkbox"
-                checked={logoEnabled}
-                onChange={(e) => setLogoEnabled(e.target.checked)}
-                className="rounded border-border"
-              />
-              Logo
-            </label>
+          {/* Subtitle */}
+          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-content uppercase tracking-wider">
+                Subtitle
+              </p>
+              <label className="flex items-center gap-2 text-sm text-content">
+                <input
+                  type="checkbox"
+                  checked={config.subtitle.enabled}
+                  onChange={(e) => setSubtitle({ enabled: e.target.checked })}
+                  className="rounded border-border"
+                />
+                Enabled
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              <Field label="Font family">
+                <input
+                  className={inputClass}
+                  value={config.subtitle.font_family}
+                  onChange={(e) => setSubtitle({ font_family: e.target.value })}
+                />
+              </Field>
+              <Field label="Font size">
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={config.subtitle.font_size}
+                  onChange={(e) => setSubtitle({ font_size: Number(e.target.value) })}
+                />
+              </Field>
+              <Field label="Font color">
+                <input
+                  className={inputClass}
+                  value={config.subtitle.font_color}
+                  onChange={(e) => setSubtitle({ font_color: e.target.value })}
+                />
+              </Field>
+              <Field label="Outline width">
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={config.subtitle.outline_width}
+                  onChange={(e) =>
+                    setSubtitle({ outline_width: Number(e.target.value) })
+                  }
+                />
+              </Field>
+              <Field label="Outline color">
+                <input
+                  className={inputClass}
+                  value={config.subtitle.outline_color}
+                  onChange={(e) => setSubtitle({ outline_color: e.target.value })}
+                />
+              </Field>
+              <Field label="Shadow">
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={config.subtitle.shadow}
+                  onChange={(e) => setSubtitle({ shadow: Number(e.target.value) })}
+                />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <Field label="Position">
+                <select
+                  className={inputClass}
+                  value={config.subtitle.position}
+                  onChange={(e) =>
+                    setSubtitle({
+                      position: e.target.value as "bottom" | "manual",
+                    })
+                  }
+                >
+                  <option value="bottom">Bottom</option>
+                  <option value="manual">Manual</option>
+                </select>
+              </Field>
+              <Field label="Alignment">
+                <select
+                  className={inputClass}
+                  value={config.subtitle.alignment}
+                  onChange={(e) => setSubtitle({ alignment: e.target.value })}
+                >
+                  <option value="center">Center</option>
+                  <option value="left">Left</option>
+                  <option value="right">Right</option>
+                </select>
+              </Field>
+              <Field label="Margin V">
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={config.subtitle.margin_v}
+                  onChange={(e) => setSubtitle({ margin_v: Number(e.target.value) })}
+                />
+              </Field>
+              <Field label="Margin L">
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={config.subtitle.margin_l}
+                  onChange={(e) => setSubtitle({ margin_l: Number(e.target.value) })}
+                />
+              </Field>
+              <Field label="Margin R">
+                <input
+                  className={inputClass}
+                  type="number"
+                  value={config.subtitle.margin_r}
+                  onChange={(e) => setSubtitle({ margin_r: Number(e.target.value) })}
+                />
+              </Field>
+            </div>
+            <div className="flex flex-wrap gap-6">
+              <label className="flex items-center gap-2 text-sm text-content">
+                <input
+                  type="checkbox"
+                  checked={config.subtitle.bold}
+                  onChange={(e) => setSubtitle({ bold: e.target.checked })}
+                  className="rounded border-border"
+                />
+                Bold
+              </label>
+              <label className="flex items-center gap-2 text-sm text-content">
+                <input
+                  type="checkbox"
+                  checked={config.subtitle.italic}
+                  onChange={(e) => setSubtitle({ italic: e.target.checked })}
+                  className="rounded border-border"
+                />
+                Italic
+              </label>
+            </div>
           </div>
 
+          {/* Logo */}
+          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-content uppercase tracking-wider">
+                Logo
+              </p>
+              <label className="flex items-center gap-2 text-sm text-content">
+                <input
+                  type="checkbox"
+                  checked={config.logo.enabled}
+                  onChange={(e) => setLogo({ enabled: e.target.checked })}
+                  className="rounded border-border"
+                />
+                Enabled
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <Field label="Path">
+                <input
+                  className={inputClass}
+                  value={config.logo.path}
+                  onChange={(e) => setLogo({ path: e.target.value })}
+                />
+              </Field>
+              <Field label="Scale">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.1}
+                  value={config.logo.scale}
+                  onChange={(e) => setLogo({ scale: Number(e.target.value) })}
+                />
+              </Field>
+              <Field label="Opacity">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.1}
+                  value={config.logo.opacity}
+                  onChange={(e) => setLogo({ opacity: Number(e.target.value) })}
+                />
+              </Field>
+              <Field label="Position">
+                <select
+                  className={inputClass}
+                  value={config.logo.position}
+                  onChange={(e) =>
+                    setLogo({
+                      position: e.target.value as
+                        | "top-right"
+                        | "top-left"
+                        | "bottom-right"
+                        | "bottom-left",
+                    })
+                  }
+                >
+                  <option value="top-right">Top Right</option>
+                  <option value="top-left">Top Left</option>
+                  <option value="bottom-right">Bottom Right</option>
+                  <option value="bottom-left">Bottom Left</option>
+                </select>
+              </Field>
+            </div>
+          </div>
+
+          {/* Audio & Sync */}
+          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
+            <p className="text-xs font-semibold text-content uppercase tracking-wider">
+              Audio &amp; Sync
+            </p>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              <Field label="Pre-slow ratio">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={0.5}
+                  max={1}
+                  step={0.05}
+                  value={config.sync.pre_slow_ratio}
+                  onChange={(e) =>
+                    setSync({ pre_slow_ratio: Number(e.target.value) })
+                  }
+                />
+              </Field>
+              <Field label="Silence threshold (dB)">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={-60}
+                  max={0}
+                  value={config.sync.silence_threshold_db}
+                  onChange={(e) =>
+                    setSync({ silence_threshold_db: Number(e.target.value) })
+                  }
+                />
+              </Field>
+              <Field label="Safe margin (s)">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={0}
+                  step={0.1}
+                  value={config.sync.safe_margin_seconds}
+                  onChange={(e) =>
+                    setSync({ safe_margin_seconds: Number(e.target.value) })
+                  }
+                />
+              </Field>
+              <Field label="Max additional speed">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={1}
+                  max={2}
+                  step={0.05}
+                  value={config.sync.max_additional_speed}
+                  onChange={(e) =>
+                    setSync({ max_additional_speed: Number(e.target.value) })
+                  }
+                />
+              </Field>
+              <Field label="Min additional speed">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={0.5}
+                  max={1}
+                  step={0.05}
+                  value={config.sync.min_additional_speed}
+                  onChange={(e) =>
+                    setSync({ min_additional_speed: Number(e.target.value) })
+                  }
+                />
+              </Field>
+            </div>
+          </div>
+
+          {/* TTS & Voice */}
+          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
+            <p className="text-xs font-semibold text-content uppercase tracking-wider">
+              TTS &amp; Voice
+            </p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="TTS Voice">
+                <select
+                  className={inputClass}
+                  value={config.tts.voice_id}
+                  onChange={(e) => setTts({ voice_id: e.target.value })}
+                >
+                  <option value="">Auto</option>
+                  {voices.map((v) => (
+                    <option key={v.voice_id} value={v.voice_id}>
+                      {v.name} ({v.provider})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </div>
+
+          {/* Lip Sync */}
+          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-content uppercase tracking-wider">
+                Lip Sync
+              </p>
+              <label className="flex items-center gap-2 text-sm text-content">
+                <input
+                  type="checkbox"
+                  checked={config.lip_sync.enabled}
+                  onChange={(e) => setLipSync({ enabled: e.target.checked })}
+                  className="rounded border-border"
+                />
+                Enabled
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              <Field label="Model">
+                <select
+                  className={inputClass}
+                  value={config.lip_sync.model}
+                  onChange={(e) =>
+                    setLipSync({
+                      model: e.target.value as "wav2lip_gan" | "wav2lip",
+                    })
+                  }
+                >
+                  <option value="wav2lip_gan">Wav2Lip GAN</option>
+                  <option value="wav2lip">Wav2Lip</option>
+                </select>
+              </Field>
+              <Field label="Resize factor">
+                <input
+                  className={inputClass}
+                  type="number"
+                  min={1}
+                  max={4}
+                  value={config.lip_sync.resize_factor}
+                  onChange={(e) =>
+                    setLipSync({ resize_factor: Number(e.target.value) })
+                  }
+                />
+              </Field>
+            </div>
+          </div>
+
+          {/* Form actions */}
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={resetForm}>
+            <Button variant="ghost" size="sm" onClick={resetForm} type="button">
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={saving || !name.trim()}>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={saving || !profileName.trim()}
+            >
               {saving ? (
                 <>
                   <RefreshCw size={14} className="animate-spin" />
@@ -520,7 +1461,7 @@ function RenderStudioSection() {
               ) : (
                 <>
                   <Save size={14} />
-                  {editingId ? "Update" : "Create"}
+                  {editingId ? "Update" : "Save"}
                 </>
               )}
             </Button>
@@ -529,11 +1470,11 @@ function RenderStudioSection() {
       )}
 
       {/* ── Profile cards ── */}
-      {profiles.length === 0 ? (
+      {profiles.length === 0 && !showAddForm ? (
         <EmptyState
           icon={Palette}
           title="No render profiles"
-          description="Add a profile to define resolution, orientation, and overlay settings."
+          description="Add a profile to define render settings for your videos."
           action={
             <Button
               size="sm"
@@ -543,7 +1484,7 @@ function RenderStudioSection() {
               }}
             >
               <Plus size={14} />
-              Add profile
+              Add Profile
             </Button>
           }
         />
@@ -552,7 +1493,8 @@ function RenderStudioSection() {
           {profiles.map((p) => (
             <div
               key={p.id}
-              className="rounded-card border border-border bg-surface p-4 space-y-3"
+              className="rounded-card border border-border bg-surface p-4 space-y-3 cursor-pointer transition-all duration-150 hover:border-primary/40 hover:shadow-sm"
+              onClick={() => openEdit(p)}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -560,42 +1502,62 @@ function RenderStudioSection() {
                     {p.name}
                   </p>
                   <p className="text-xs text-content-subtle mt-0.5">
-                    {p.resolution_w}&times;{p.resolution_h} @ {p.fps}fps
+                    {resolutionLabel(p.config)}
                   </p>
                 </div>
-                <Badge status={p.orientation} />
+                {!p.enabled && <Badge status="disabled" />}
               </div>
               <div className="flex flex-wrap gap-1.5 text-xs text-content-muted">
-                {p.subtitle_enabled && (
+                <span className="rounded-md bg-surface-muted px-2 py-0.5">
+                  {workflowLabel(p.config.workflow.mode)}
+                </span>
+                {p.config.subtitle.enabled && (
                   <span className="rounded-md bg-surface-muted px-2 py-0.5">
                     Subtitles
                   </span>
                 )}
-                {p.logo_enabled && (
+                {p.config.logo.enabled && (
                   <span className="rounded-md bg-surface-muted px-2 py-0.5">
                     Logo
                   </span>
                 )}
-                {p.voice_id && (
-                  <span className="rounded-md bg-surface-muted px-2 py-0.5 font-mono">
-                    Voice: {p.voice_id.length > 8
-                      ? `${p.voice_id.slice(0, 8)}...`
-                      : p.voice_id}
-                  </span>
-                )}
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px] text-content-subtle">
+                <span>Zoom: {p.config.video.zoom}x</span>
+                <span>Speed: {p.config.final_speed}x</span>
               </div>
               <div className="flex gap-2 pt-1">
-                <Button variant="ghost" size="sm" onClick={() => openEdit(p)}>
-                  Edit
+                <Button variant="ghost" size="sm" onClick={() => handleClone(p)}>
+                  <Plus size={14} />
+                  Clone
                 </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => handleDelete(p.id)}
-                >
-                  <Trash2 size={14} />
-                  Delete
-                </Button>
+                {deleteConfirm === p.id ? (
+                  <div className="flex gap-1 items-center">
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => handleDelete(p.id)}
+                    >
+                      Confirm
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setDeleteConfirm(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() => setDeleteConfirm(p.id)}
+                  >
+                    <Trash2 size={14} />
+                    Delete
+                  </Button>
+                )}
               </div>
             </div>
           ))}
@@ -831,4 +1793,427 @@ function BrowserIdentitiesSection({
   );
 }
 
-export { TTSSection, RenderStudioSection, BrowserIdentitiesSection };
+/* ───────────────────────────────────────────
+   DefaultConfigSection — defaults tab
+   ─────────────────────────────────────────── */
+
+interface DefaultsData {
+  render_profile_id: string;
+  voice_id: string;
+  upload_immediately: boolean;
+}
+
+const DEFAULTS_EMPTY: DefaultsData = {
+  render_profile_id: "",
+  voice_id: "",
+  upload_immediately: false,
+};
+
+function DefaultConfigSection() {
+  const [profiles, setProfiles] = useState<RenderProfile[]>([]);
+  const [voices, setVoices] = useState<Voice[]>([]);
+  const [defaults, setDefaults] = useState<DefaultsData>(DEFAULTS_EMPTY);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const fetchAll = useCallback(async () => {
+    setError(null);
+    try {
+      const [p, v, s] = await Promise.all([
+        getRenderProfiles(),
+        getVoices(),
+        getSettings(),
+      ]);
+      setProfiles(p as RenderProfile[]);
+      setVoices(v as Voice[]);
+
+      // Extract defaults from settings response
+      const sRaw = s as any;
+      const sData = sRaw?.data?.settings ?? sRaw?.settings ?? sRaw;
+      const raw = sData?.defaults ?? {};
+      setDefaults({
+        render_profile_id: (raw.render_profile_id ?? "") as string,
+        voice_id: (raw.voice_id ?? "") as string,
+        upload_immediately: Boolean(raw.upload_immediately),
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load defaults");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchAll();
+  }, [fetchAll]);
+
+  const handleSave = async () => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await saveSettings(
+        { defaults },
+        "Update default config",
+      );
+      setSuccess("Defaults saved successfully");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save defaults");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) return <SkeletonPanel lines={4} />;
+
+  return (
+    <Card inset>
+      <CardHeader>
+        <CardTitle>Default Configuration</CardTitle>
+      </CardHeader>
+
+      {success && (
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+          {success}
+        </div>
+      )}
+      {error && (
+        <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
+          {error}
+        </div>
+      )}
+
+      <div className="space-y-5">
+        {/* Default Render Profile */}
+        <Field label="Default Render Profile">
+          <select
+            className={inputClass}
+            value={defaults.render_profile_id}
+            onChange={(e) =>
+              setDefaults((d) => ({ ...d, render_profile_id: e.target.value }))
+            }
+          >
+            <option value="">None (use built-in default)</option>
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        {/* Default Voice */}
+        <Field label="Default Voice">
+          <select
+            className={inputClass}
+            value={defaults.voice_id}
+            onChange={(e) =>
+              setDefaults((d) => ({ ...d, voice_id: e.target.value }))
+            }
+          >
+            <option value="">None (use built-in default)</option>
+            {voices.map((v) => (
+              <option key={v.voice_id} value={v.voice_id}>
+                {v.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        {/* Upload Immediately toggle */}
+        <label className="flex items-center gap-2 text-sm text-content">
+          <input
+            type="checkbox"
+            checked={defaults.upload_immediately}
+            onChange={(e) =>
+              setDefaults((d) => ({ ...d, upload_immediately: e.target.checked }))
+            }
+            className="rounded border-border"
+          />
+          Upload Immediately
+        </label>
+
+        <div className="flex justify-end">
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={handleSave}
+            disabled={saving}
+          >
+            {saving ? (
+              <>
+                <RefreshCw size={14} className="animate-spin" />
+                Saving...
+              </>
+            ) : (
+              <>
+                <Save size={14} />
+                Save Defaults
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/* ───────────────────────────────────────────
+   AIProvidersSection
+   ─────────────────────────────────────────── */
+
+interface AIProvider {
+  id: number;
+  name: string;
+  provider_type: string;
+  base_url?: string;
+  api_key_set?: boolean;
+  models?: string[];
+}
+
+const PROVIDER_TYPE_OPTIONS = [
+  { value: "openai_compatible", label: "OpenAI compatible" },
+  { value: "ollama", label: "Ollama" },
+  { value: "copilot", label: "Copilot" },
+  { value: "remote_tts", label: "Remote TTS" },
+] as const;
+
+function AIProvidersSection() {
+  const [providers, setProviders] = useState<AIProvider[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [testingId, setTestingId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  /* ── Form state ── */
+  const [name, setName] = useState("");
+  const [providerType, setProviderType] = useState("openai_compatible");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const fetchProviders = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    apiRequest<unknown>("/api/providers/")
+      .then((r) => {
+        const arr = Array.isArray(r) ? r : (r as any).providers ?? (r as any).items ?? [];
+        setProviders(arr as AIProvider[]);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load providers"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { fetchProviders(); }, [fetchProviders]);
+
+  /* ── Add provider ── */
+  const handleAdd = async (e: FormEvent) => {
+    e.preventDefault();
+    const requiresApiKey = !["ollama", "copilot"].includes(providerType);
+    if (!name.trim() || (requiresApiKey && !apiKey.trim())) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await apiRequest<AIProvider>("/api/providers/", {
+        method: "POST",
+        body: JSON.stringify({
+          name: name.trim(),
+          provider_type: providerType,
+          base_url: baseUrl.trim() || undefined,
+          api_key: apiKey.trim() || undefined,
+        }),
+      });
+      setName("");
+      setProviderType("openai_compatible");
+      setBaseUrl("");
+      setApiKey("");
+      await fetchProviders();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to add provider");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /* ── Test connection ── */
+  const handleTest = async (id: number) => {
+    if (testingId !== null) return;
+    setTestingId(id);
+    setError(null);
+    try {
+      await apiRequest<{ success?: boolean; message?: string }>(
+        `/api/providers/${id}/connect`,
+        { method: "POST" },
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Connection test failed");
+    } finally {
+      setTestingId(null);
+    }
+  };
+
+  /* ── Delete provider ── */
+  const handleDelete = async (id: number) => {
+    setError(null);
+    try {
+      await apiRequest<void>(`/api/providers/${id}`, { method: "DELETE" });
+      setProviders((prev) => prev.filter((p) => p.id !== id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete provider");
+    }
+  };
+
+  const requiresApiKey = !["ollama", "copilot"].includes(providerType);
+
+  if (loading) return <SkeletonPanel lines={4} />;
+
+  return (
+    <Card inset>
+      <CardHeader>
+        <CardTitle>AI Providers</CardTitle>
+        <Button variant="ghost" size="sm" onClick={fetchProviders}>
+          <RefreshCw size={14} />
+          Refresh
+        </Button>
+      </CardHeader>
+
+      {error && (
+        <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {/* ── Add form ── */}
+      <form onSubmit={handleAdd} className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Name" required>
+            <input
+              className={inputClass}
+              placeholder="My AI provider"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+
+          <Field label="Provider type" required>
+            <select
+              className={inputClass}
+              value={providerType}
+              onChange={(e) => setProviderType(e.target.value)}
+            >
+              {PROVIDER_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Base URL (optional)">
+            <input
+              className={inputClass}
+              placeholder="https://api.openai.com/v1"
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+            />
+          </Field>
+
+          <Field label={requiresApiKey ? "API Key" : "API Key (optional)"} required={requiresApiKey}>
+            <input
+              className={inputClass}
+              type="password"
+              placeholder="sk-..."
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+            />
+          </Field>
+        </div>
+
+        <div className="flex justify-end">
+          <Button type="submit" disabled={saving || !name.trim() || (requiresApiKey && !apiKey.trim())}>
+            {saving ? (
+              <>
+                <RefreshCw size={14} className="animate-spin" />
+                Saving...
+              </>
+            ) : (
+              <>
+                <Plus size={14} />
+                Add Provider
+              </>
+            )}
+          </Button>
+        </div>
+      </form>
+
+      {/* ── Provider list ── */}
+      <div className="mt-6">
+        {providers.length === 0 ? (
+          <EmptyState
+            icon={Settings2}
+            title="No AI providers"
+            description="Add a provider above to connect AI services."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-border text-xs font-semibold text-content-subtle uppercase tracking-wider">
+                  <th className="py-2 pr-4">Name</th>
+                  <th className="py-2 pr-4">Type</th>
+                  <th className="py-2 pr-4">Base URL</th>
+                  <th className="py-2 pr-4">API Key</th>
+                  <th className="py-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {providers.map((p) => (
+                  <tr key={p.id} className="border-b border-border/50">
+                    <td className="py-2 pr-4 font-medium text-content">{p.name}</td>
+                    <td className="py-2 pr-4 text-content-muted">{p.provider_type}</td>
+                    <td className="py-2 pr-4 text-content-subtle font-mono text-xs">
+                      {p.base_url ? (
+                        <span className="truncate max-w-[200px] inline-block align-middle">
+                          {p.base_url}
+                        </span>
+                      ) : (
+                        <span className="italic text-content-muted">default</span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-4">
+                      <Badge status={p.api_key_set ? "active" : "disabled"} />
+                    </td>
+                    <td className="py-2 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={testingId !== null}
+                          onClick={() => handleTest(p.id)}
+                        >
+                          <Activity size={14} />
+                          {testingId === p.id ? "Testing..." : "Test Connection"}
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => handleDelete(p.id)}
+                        >
+                          <Trash2 size={14} />
+                          Delete
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+export { TTSSection, RenderStudioSection, BrowserIdentitiesSection, DefaultConfigSection, AIProvidersSection };
