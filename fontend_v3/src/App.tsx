@@ -17,7 +17,7 @@ const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then(m => ({def
 const ShortFilmsPage = lazy(() => import('./pages/ShortFilmsPage').then(m => ({default: m.ShortFilmsPage})));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then(m => ({default: m.AnalyticsPage})));
 const BrowserIdentitiesPage = lazy(() => import('./pages/BrowserIdentitiesPage').then(m => ({default: m.BrowserIdentitiesPage})));
-const RenderStudioPage = lazy(() => import('./pages/RenderStudioPage').then(m => ({default: m.RenderStudioPage})));
+// RenderStudioPage removed — use Settings > Render Studio tab instead
 
 const FB = <div className="space-y-4"><SkeletonPanel lines={6}/></div>;
 function NotFound() { return <div className="flex flex-col items-center justify-center py-20"><h1 className="text-4xl font-bold text-gray-400">404</h1><p className="mt-2 text-gray-500">Page not found</p></div>; }
@@ -33,11 +33,10 @@ function AppRoutes() {
       <Route path="queue" element={<Suspense fallback={FB}><UploadQueuePage/></Suspense>}/>
       <Route path="playlists" element={<Suspense fallback={FB}><PlaylistsPage/></Suspense>}/>
       <Route path="short-films" element={<Suspense fallback={FB}><ShortFilmsPage/></Suspense>}/>
-      <Route path="logs" element={<Suspense fallback={FB}><AnalyticsPage/></Suspense>}/>
+      <Route path="analytics" element={<Suspense fallback={FB}><AnalyticsPage/></Suspense>}/>
       <Route path="settings" element={<Suspense fallback={FB}><SettingsPage/></Suspense>}/>
       <Route path="settings/history" element={<Suspense fallback={FB}><SettingsHistoryPage/></Suspense>}/>
       <Route path="browser-identities" element={<Suspense fallback={FB}><BrowserIdentitiesPage/></Suspense>}/>
-      <Route path="render-studio" element={<Suspense fallback={FB}><RenderStudioPage/></Suspense>}/>
       <Route path="*" element={<NotFound/>}/>
     </Route>
   </Routes></Suspense>);
