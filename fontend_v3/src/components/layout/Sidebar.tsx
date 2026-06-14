@@ -12,7 +12,7 @@ import {
   BarChart3,
   FilmSlate,
   Globe,
-  Palette,
+  NoteBlank,
 } from '../../lib/icons';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -35,7 +35,8 @@ const navGroups: { title: string; items: NavItem[] }[] = [
       { icon: LayoutDashboard, label: 'Dashboard', to: '/', end: true },
       { icon: ListVideo, label: 'Jobs', to: '/jobs' },
       { icon: UploadCloud, label: 'Queue', to: '/queue' },
-      { icon: BarChart3, label: 'Analytics', to: '/logs' },
+      { icon: BarChart3, label: 'Analytics', to: '/analytics' },
+      { icon: NoteBlank, label: 'Logs', to: '/logs' },
     ],
   },
   {
@@ -50,7 +51,6 @@ const navGroups: { title: string; items: NavItem[] }[] = [
     items: [
       { icon: Settings, label: 'Settings', to: '/settings' },
       { icon: Globe, label: 'Browser IDs', to: '/browser-identities' },
-      { icon: Palette, label: 'Render Studio', to: '/render-studio' },
     ],
   },
 ];
