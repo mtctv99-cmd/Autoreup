@@ -16,7 +16,7 @@ from sever.upload_queue.youtube_upload_helpers import YouTubeUploadHelpers
 logger = logging.getLogger(__name__)
 
 YOUTUBE_CONFIRM_TIMEOUT_SECONDS = 30 * 60
-YOUTUBE_PROCESSING_FALLBACK_SECONDS = 300
+YOUTUBE_PROCESSING_FALLBACK_SECONDS = 1800
 YOUTUBE_VIDEOS_PAGE_POLL_SECONDS = 60
 # YouTube shows the "Bạn đã có quyền sử dụng tính năng này rồi / Hãy thử làm
 # mới trang" trust-tiers wizard (which silently drops the upload) when the
@@ -311,12 +311,16 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
 
 
     def _advance_to_visibility(self) -> bool:
-        for _ in range(3):
+        # Increase attempts to 10 to handle multiple intermediate steps (Ad Suitability, Checks, etc.)
+        for i in range(10):
             if self._on_visibility_step():
                 return True
-            if not self._click_first(("#next-button", "text:Next", "text:Tiếp"), "next"):
+            # YouTube sometimes shows a "Features granted" popup that blocks the Next button
+            self._dismiss_already_granted_popup()
+            if not self._click_first(("ytcp-button#next-button", "#next-button", "text:Next", "text:Tiếp"), "next"):
                 return False
-            time.sleep(3)
+            self.logger.info("YouTube upload: advancing to visibility (attempt %d/10)", i + 1)
+            time.sleep(6) # Increased wait for step transition
         deadline = time.time() + 30
         while time.time() < deadline:
             if self._on_visibility_step():
@@ -351,15 +355,16 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
             return False
 
     def _set_visibility(self, privacy: str) -> bool:
-        absolute_xpaths = {
-            "private": "xpath:/html/body/ytcp-uploads-dialog/tp-yt-paper-dialog/div/ytcp-animatable[1]/ytcp-uploads-review/div[2]/div[1]/ytcp-video-visibility-select/div[2]/tp-yt-paper-radio-group/tp-yt-paper-radio-button[1]",
-            "unlisted": "xpath:/html/body/ytcp-uploads-dialog/tp-yt-paper-dialog/div/ytcp-animatable[1]/ytcp-uploads-review/div[2]/div[1]/ytcp-video-visibility-select/div[2]/tp-yt-paper-radio-group/tp-yt-paper-radio-button[2]",
-            "public": "xpath:/html/body/ytcp-uploads-dialog/tp-yt-paper-dialog/div/ytcp-animatable[1]/ytcp-uploads-review/div[2]/div[1]/ytcp-video-visibility-select/div[2]/tp-yt-paper-radio-group/tp-yt-paper-radio-button[3]",
+        # Use relative XPaths for visibility options to handle dialog structure changes.
+        relative_xpaths = {
+            "private": "xpath://tp-yt-paper-radio-button[@name='PRIVATE']",
+            "unlisted": "xpath://tp-yt-paper-radio-button[@name='UNLISTED']",
+            "public": "xpath://tp-yt-paper-radio-button[@name='PUBLIC']",
         }
         labels = {
-            "private": (absolute_xpaths["private"], "xpath://tp-yt-paper-radio-button[contains(., 'Private') or contains(., 'Riêng tư')]", "text:Private", "text:Riêng tư"),
-            "unlisted": (absolute_xpaths["unlisted"], "xpath://tp-yt-paper-radio-button[contains(., 'Unlisted') or contains(., 'Không công khai')]", "text:Unlisted", "text:Không công khai"),
-            "public": (absolute_xpaths["public"], "xpath://tp-yt-paper-radio-button[contains(., 'Public') or contains(., 'Công khai')]", "text:Public", "text:Công khai"),
+            "private": (relative_xpaths["private"], "xpath://tp-yt-paper-radio-button[contains(., 'Private') or contains(., 'Riêng tư')]", "text:Private", "text:Riêng tư"),
+            "unlisted": (relative_xpaths["unlisted"], "xpath://tp-yt-paper-radio-button[contains(., 'Unlisted') or contains(., 'Không công khai')]", "text:Unlisted", "text:Không công khai"),
+            "public": (relative_xpaths["public"], "xpath://tp-yt-paper-radio-button[contains(., 'Public') or contains(., 'Công khai')]", "text:Public", "text:Công khai"),
         }
         if self._click_first(labels[privacy], privacy):
             return True

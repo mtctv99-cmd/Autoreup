@@ -1,5 +1,5 @@
 import redis, json, time
-r = redis.Redis(host="localhost", port=6379, db=2)
+r = redis.Redis(host="localhost", port=6379, db=0)
 now = time.time()
 print("=" * 80)
 print("1. ALL REDIS KEY PATTERNS AND COUNTS")
@@ -23,9 +23,15 @@ print("=" * 80)
 workers = []
 for w in r.scan_iter("worker:*"):
     data = r.hgetall(w)
-    hb = float(data.get(b"heartbeat_at", 0) or 0)
-    status = data.get(b"status", b"").decode()
-    wtype = data.get(b"worker_type", b"").decode()
+    from datetime import datetime
+    import dateutil.parser
+    try:
+        hb_val = data.get(b"last_heartbeat_at", b"0").decode()
+        hb = dateutil.parser.parse(hb_val).timestamp() if hb_val != "0" else 0
+    except:
+        hb = 0
+    status = data.get(b"runtime_status", b"").decode()
+    wtype = data.get(b"name", b"").decode()
     wname = w.decode().split(":")[-1]
     age = int(now - hb) if hb > 0 else 999999999
     workers.append((age, wname, status, wtype))
