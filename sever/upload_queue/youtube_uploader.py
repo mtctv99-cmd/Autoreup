@@ -48,6 +48,7 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
                 raise RuntimeError("YouTube file input was not found or upload did not start")
             self._fill_details(metadata)
             if not self._advance_to_visibility():
+                self._dump_dom_for_debug("visibility_timeout")
                 raise RuntimeError("YouTube upload did not reach visibility step")
             privacy = self._normalize_privacy(metadata.get("privacy"))
             if not self._set_visibility(privacy):
