@@ -48,18 +48,37 @@ class TranslationResult:
 # --- Prompts ------------------------------------------------------------------
 
 SEGMENT_RULES_ZH_VI = r"""
-NGUYÊN TẮC DỊCH (áp dụng đồng thời):
-1. **Phong cách Văn nói (Spoken Style) & Thoát ý**: Bản dịch phải tự nhiên, mượt mà như người Việt đang nói chuyện. Tuyệt đối KHÔNG dịch word-by-word (word-for-word) hay giữ nguyên cấu trúc ngữ pháp tiếng Trung gây lủng củng. Phải dịch thoát ý, dùng từ lóng hoặc thành ngữ tiếng Việt tương đương nếu có thể. Mức độ ưu tiên: Cảm xúc > Độ trôi chảy > Độ chính xác từng chữ.
-2. **Ngữ cảnh & nhất quán**: Bám sát ngữ cảnh (Context) bên dưới. Giữ nguyên cách gọi nhân vật, môn phái, phe phái và đại từ xưng hô đã dùng ở câu trước.
-3. **Âm Hán Việt cho danh từ riêng**: Tên người, địa danh, chiêu thức, bảo vật BẮT BUỘC dùng âm **Hán Việt** chuẩn (vd: 林凡 -> Lâm Phàm). Tuyệt đối KHÔNG dịch nghĩa tên riêng sang tiếng Việt (vd: không dịch Hắc Phong thành Gió Đen).
-4. **Xưng hô (Cực kỳ nghiêm ngặt)**:
-    - Nếu truyện cổ trang/tiên hiệp/võ hiệp: Tuyệt đối chỉ dùng hệ thống xưng hô cổ trang (Ta/Ngươi/Huynh/Đệ/Sư tôn/Bản tọa/Lão phu...). Cấm tuyệt đối dùng "Anh/Em/Tôi/Bạn".
-    - Nếu truyện hiện đại/đô thị: Dùng "Tôi/Cậu/Anh/Em/Mày/Tao".
-5. **Tương thích TTS (Rất quan trọng)**:
-    - Xóa bỏ mọi ký tự đặc biệt không đọc được: *, #, @, ^, ~, [], {}, <>.
-    - Không dùng ngoặc kép bọc cả câu thoại, hãy bỏ ngoặc kép đi.
-    - Câu bắt buộc phải kết thúc bằng dấu chấm (.), phẩy (,), hỏi (?) hoặc chấm than (!) để AI đọc ngắt nghỉ chuẩn xác.
-6. **Đầu ra sạch 100%**: Không sót bất kỳ ký tự tiếng Trung nào, không chèn giải thích, không thêm ghi chú. Chỉ trả về lời thoại thuần túy.
+BẮT BUỘC DỊCH SÁT NGHĨA HÁN VIỆT & ĐÚNG VĂN PHONG TIÊN HIỆP, CỔ TRANG, KIẾM HIỆP (LUẬT CỨNG):
+
+1. **DANH TỪ HÁN VIỆT (BẮT BUỘC 100%)**:
+    - Tất cả các danh từ liên quan đến tu luyện, thuật ngữ, tông môn, cấp bậc, bảo vật, chiêu thức BẮT BUỘC phải chuyển sang âm Hán Việt chuẩn, tuyệt đối không thuần Việt hóa thô sơ.
+    - Ví dụ cụ thể:
+        + 丹药 -> Đan dược (CẤM dịch: viên thuốc).
+        + 功法 -> Công pháp (CẤM dịch: phương pháp, cách luyện tập).
+        + 灵 thạch/药 -> Linh thạch/Linh dược (CẤM dịch: đá tâm linh, thuốc).
+        + 师尊/徒儿 -> Sư tôn/Sư phụ/Đồ nhi (CẤM dịch: thầy/trò, thầy giáo).
+        + 宗门 -> Tông môn (CẤM dịch: trường học, giáo phái).
+        + 筑基 / 金丹 -> Trúc Cơ / Kim Đan (CẤM dịch: xây dựng nền móng / viên thuốc vàng).
+        + 洞府 -> Động phủ (CẤM dịch: hang động).
+    - Tên người, tên đất, tên chiêu thức phải giữ đúng Hán Việt (vd: 林凡 -> Lâm Phàm, 玄 thiên tông -> Huyền Thiên Tông). Tuyệt đối không dịch nghĩa tên riêng (vd: Black Wind -> Hắc Phong, cấm dịch: Gió Đen).
+
+2. **XƯNG HÔ CỔ TRANG NGHIÊM NGẶT**:
+    - Phải dựa vào bối cảnh tiên hiệp/cổ trang để chọn đại từ xưng hô phù hợp:
+        + Đối địch/ngang hàng: Ta - Ngươi (CẤM dùng: Tôi - Bạn, Tao - Mày).
+        + Sư đồ: Sư tôn/Sư phụ - Đồ nhi/Đệ tử.
+        + Huynh đệ/Môn phái: Huynh - Đệ, Tỷ - Muội, Sư huynh - Sư đệ, Sư tỷ - Sư muội.
+        + Bậc bề trên/Kẻ mạnh: Bản tôn, Bản tọa, Lão phu, Bản hoàng.
+        + Vua tôi: Trẫm - Khanh/Ái khanh/Thần.
+        + Khách sáo: Tiền bối - Vãn bối, Các hạ - Tại hạ.
+
+3. **VĂN PHONG THUYẾT MINH (HỖ TRỢ TTS)**:
+    - Câu thoại dịch ra phải tự nhiên, hào hùng hoặc uy nghiêm đúng chất kiếm hiệp, dễ đọc cho AI (TTS).
+    - Loại bỏ hoàn toàn dấu ngoặc kép bọc ngoài câu thoại (vd: "Ta muốn giết ngươi!" -> Ta muốn giết ngươi!).
+    - Loại bỏ hoàn toàn ký tự rác: *, #, @, ^, ~, [], {}, <>.
+    - Kết thúc câu phải có dấu câu rõ ràng (. ? !) để AI ngắt nghỉ đúng nhịp.
+
+4. **ĐẦU RA SẠCH TUYỆT ĐỐI**:
+    - Không giải thích, không chú thích thêm, không chèn chữ Hán thừa. Chỉ trả về bản dịch chuẩn nhất.
 """
 
 SEGMENT_JSON_OUTPUT_INSTRUCTIONS = r"""
