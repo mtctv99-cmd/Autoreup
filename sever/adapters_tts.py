@@ -51,96 +51,60 @@ class RemoteTTSEngine:
             "language": language or "vi",
         }
 
-        try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                # 1. Tạo Task
-                response = await client.post(f"{base_url.rstrip('/')}/api/tasks/", json=payload, headers=headers)
-                if response.status_code != 200:
-                    logger.error(f"remote_tts: task creation failed {response.status_code}: {response.text}")
-                    return False
-
-                task_id = response.json().get("id")
-                if not task_id:
-                    logger.error("remote_tts: no task_id returned from server")
-                    return False
-
-                # 2. Polling chờ kết quả
-                for attempt in range(60):
-                    await asyncio.sleep(5)
-                    status_resp = await client.get(f"{base_url.rstrip('/')}/api/tasks/{task_id}", headers=headers)
-                    if status_resp.status_code != 200:
+        retry_count = 0
+        max_retries = 3
+        while retry_count < max_retries:
+            try:
+                async with httpx.AsyncClient(timeout=60.0) as client:
+                    # 1. Tạo Task
+                    response = await client.post(f"{base_url.rstrip('/')}/api/tasks/", json=payload, headers=headers)
+                    
+                    if response.status_code == 503 or response.status_code == 500:
+                        retry_count += 1
+                        wait = 2 ** retry_count
+                        logger.warning(f"remote_tts: server busy ({response.status_code}), retrying in {wait}s...")
+                        await asyncio.sleep(wait)
                         continue
-                    
-                    task_data = status_resp.json()
-                    status = task_data.get("status")
-                    
-                    if status == "SUCCESS":
-                        # 3. Tải Audio
-                        audio_resp = await client.get(f"{base_url.rstrip('/')}/api/tasks/{task_id}/audio", headers=headers)
-                        if audio_resp.status_code == 200:
-                            with open(output_path, "wb") as f:
-                                f.write(audio_resp.content)
-                            return True
-                    elif status == "FAILED":
-                        logger.error(f"remote_tts: task failed: {task_data.get('error_message')}")
+
+                    if response.status_code != 200:
+                        logger.error(f"remote_tts: task creation failed {response.status_code}: {response.text}")
                         return False
-                
-                logger.error(f"remote_tts: polling timeout for task {task_id}")
-                return False
-        except Exception as e:
-            logger.error(f"remote_tts: unexpected error: {str(e)}")
-            return False
 
-        url = f"{base_url.rstrip('/')}/api/tasks/"
-        headers = {"Content-Type": "application/json"}
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-
-        payload: dict[str, Any] = {
-            "text": text,
-            "voice_id": int(remote_voice) if remote_voice.isdigit() else 2, # Fallback về ID 2 nếu voice_id không hợp lệ
-            "language": language or "vi",
-        }
-
-        try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                # 1. Tạo Task
-                response = await client.post(f"{base_url}/api/tasks/", json=payload, headers=headers)
-                if response.status_code != 200:
-                    logger.error(f"remote_tts: task creation failed {response.status_code}: {response.text}")
-                    return False
-
-                task_id = response.json().get("id")
-                if not task_id:
-                    logger.error("remote_tts: no task_id returned from server")
-                    return False
-
-                # 2. Polling chờ kết quả (max 5 phút cho các đoạn text dài)
-                for attempt in range(60):
-                    await asyncio.sleep(5)
-                    status_resp = await client.get(f"{base_url}/api/tasks/{task_id}", headers=headers)
-                    if status_resp.status_code != 200:
-                        continue
-                    
-                    task_data = status_resp.json()
-                    status = task_data.get("status")
-                    
-                    if status == "SUCCESS":
-                        # 3. Tải Audio khi hoàn thành
-                        audio_resp = await client.get(f"{base_url}/api/tasks/{task_id}/audio", headers=headers)
-                        if audio_resp.status_code == 200:
-                            with open(output_path, "wb") as f:
-                                f.write(audio_resp.content)
-                            return True
-                    elif status == "FAILED":
-                        logger.error(f"remote_tts: task failed on server: {task_data.get('error_message')}")
+                    task_id = response.json().get("id")
+                    if not task_id:
+                        logger.error("remote_tts: no task_id returned from server")
                         return False
-                
-                logger.error(f"remote_tts: polling timeout for task {task_id}")
-                return False
-        except Exception as e:
-            logger.error(f"remote_tts: unexpected error: {str(e)}")
-            return False
+
+                    # 2. Polling chờ kết quả
+                    for attempt in range(60):
+                        await asyncio.sleep(5)
+                        status_resp = await client.get(f"{base_url.rstrip('/')}/api/tasks/{task_id}", headers=headers)
+                        if status_resp.status_code != 200:
+                            continue
+                        
+                        task_data = status_resp.json()
+                        status = task_data.get("status")
+                        
+                        if status == "SUCCESS":
+                            # 3. Tải Audio
+                            audio_resp = await client.get(f"{base_url.rstrip('/')}/api/tasks/{task_id}/audio", headers=headers)
+                            if audio_resp.status_code == 200:
+                                with open(output_path, "wb") as f:
+                                    f.write(audio_resp.content)
+                                return True
+                        elif status == "FAILED":
+                            logger.error(f"remote_tts: task failed: {task_data.get('error_message')}")
+                            return False
+                    
+                    logger.error(f"remote_tts: polling timeout for task {task_id}")
+                    return False
+            except httpx.HTTPError:
+                retry_count += 1
+                wait = 2 ** retry_count
+                logger.warning(f"remote_tts: connection error, retrying in {wait}s...")
+                await asyncio.sleep(wait)
+        return False
+
 
     async def generate_batch(
         self,

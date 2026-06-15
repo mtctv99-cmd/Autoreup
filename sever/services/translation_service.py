@@ -49,16 +49,17 @@ class TranslationResult:
 
 SEGMENT_RULES_ZH_VI = r"""
 NGUYÊN TẮC DỊCH (áp dụng đồng thời):
-1. **Phong cách Văn nói (Spoken Style)**: Bản dịch phải tự nhiên như người Việt đang nói chuyện. Ưu tiên ý nghĩa và cảm xúc của lời thoại, không dịch word-by-word. Có thể gộp/nới câu để tiếng Việt trôi chảy, phù hợp cho việc thuyết minh (dubbing/TTS).
-2. **Ngữ cảnh & nhất quán**: Nếu có NGỮ CẢNH bên dưới, bám theo cách gọi nhân vật, môn phái, phe phái và đại từ xưng hô đã dùng; không đổi tên cùng một người giữa các đoạn liền kề.
-3. **Âm Hán Việt cho tên riêng**: Tên người, địa danh, môn phái, chiêu thức trong bối cảnh Trung Quốc/cổ trang/manhua BẮT BUỘC dùng âm **Hán Việt** chuẩn (ví dụ: 林凡 -> Lâm Phàm, 萧炎 -> Tiêu Viêm). Không dịch nghĩa tên người (ví dụ: Black Wind -> Hắc Phong, không dịch Gió Đen).
-4. **Tương thích TTS (Cực kỳ quan trọng)**:
-    - Loại bỏ hoàn toàn các ký tự đặc biệt như: *, #, @, ^, ~, [], {}, <>.
-    - Không để dấu ngoặc kép bọc cả câu.
-    - Tránh các chuỗi chỉ có dấu chấm, dấu phẩy hoặc ký hiệu. Nếu câu gốc không có nghĩa hoặc chỉ là tiếng động, hãy dịch thành một từ mô tả ngắn (ví dụ: [Tiếng động], [Im lặng]) hoặc bỏ trống.
-    - Đảm bảo câu có dấu kết thúc rõ ràng (. ! ?) để TTS ngắt nghỉ đúng.
-5. **Xưng hô**: Cổ trang — Huynh/Đệ/Ta/Ngươi/Mỗ…; hiện đại — Anh/Em/Tôi/Cậu… theo bối cảnh.
-6. **Đầu ra sạch**: Không để sót chữ Hán, không chèn giải thích, không thêm ghi chú của người dịch.
+1. **Phong cách Văn nói (Spoken Style) & Thoát ý**: Bản dịch phải tự nhiên, mượt mà như người Việt đang nói chuyện. Tuyệt đối KHÔNG dịch word-by-word (word-for-word) hay giữ nguyên cấu trúc ngữ pháp tiếng Trung gây lủng củng. Phải dịch thoát ý, dùng từ lóng hoặc thành ngữ tiếng Việt tương đương nếu có thể. Mức độ ưu tiên: Cảm xúc > Độ trôi chảy > Độ chính xác từng chữ.
+2. **Ngữ cảnh & nhất quán**: Bám sát ngữ cảnh (Context) bên dưới. Giữ nguyên cách gọi nhân vật, môn phái, phe phái và đại từ xưng hô đã dùng ở câu trước.
+3. **Âm Hán Việt cho danh từ riêng**: Tên người, địa danh, chiêu thức, bảo vật BẮT BUỘC dùng âm **Hán Việt** chuẩn (vd: 林凡 -> Lâm Phàm). Tuyệt đối KHÔNG dịch nghĩa tên riêng sang tiếng Việt (vd: không dịch Hắc Phong thành Gió Đen).
+4. **Xưng hô (Cực kỳ nghiêm ngặt)**:
+    - Nếu truyện cổ trang/tiên hiệp/võ hiệp: Tuyệt đối chỉ dùng hệ thống xưng hô cổ trang (Ta/Ngươi/Huynh/Đệ/Sư tôn/Bản tọa/Lão phu...). Cấm tuyệt đối dùng "Anh/Em/Tôi/Bạn".
+    - Nếu truyện hiện đại/đô thị: Dùng "Tôi/Cậu/Anh/Em/Mày/Tao".
+5. **Tương thích TTS (Rất quan trọng)**:
+    - Xóa bỏ mọi ký tự đặc biệt không đọc được: *, #, @, ^, ~, [], {}, <>.
+    - Không dùng ngoặc kép bọc cả câu thoại, hãy bỏ ngoặc kép đi.
+    - Câu bắt buộc phải kết thúc bằng dấu chấm (.), phẩy (,), hỏi (?) hoặc chấm than (!) để AI đọc ngắt nghỉ chuẩn xác.
+6. **Đầu ra sạch 100%**: Không sót bất kỳ ký tự tiếng Trung nào, không chèn giải thích, không thêm ghi chú. Chỉ trả về lời thoại thuần túy.
 """
 
 SEGMENT_JSON_OUTPUT_INSTRUCTIONS = r"""
