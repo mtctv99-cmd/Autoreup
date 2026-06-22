@@ -15,33 +15,13 @@ from typing import Any
 from sever.adapters_tts import TTSAdapter
 from sever.config.runtime_settings import get_engine_for_voice, get_render_profile, get_runtime_settings
 from sever.config.static import resolve_ffprobe_path
-from sever.core.enums import StageState
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
+from sever.data.db import TTSVoicesDB
 from sever.services.qc_service import QCService
 
 logger = logging.getLogger(__name__)
 
-# TTS engines that load a multi-GB model into GPU VRAM. A single GPU only fits
-# one resident copy, so at most one worker may run these at a time.
-_GPU_TTS_ENGINES = {"f5"}
-# Single-owner lease: the worker holding this key is the one allowed to run GPU
-# engines. It renews while working; if it stops touching GPU items the lease
-# expires and another worker can take over.
-_GPU_OWNER_KEY = "tts:gpu_owner"
-_GPU_OWNER_TTL_SECONDS = 60
-# How long a non-owner waits after deferring a GPU item, so the owner wins the
-# next dequeue instead of the deferring worker hot-spinning on the same item.
-_GPU_DEFER_SLEEP_SECONDS = 1.5
-
-
-class TTSGpuBusy(Exception):
-    """A GPU-engine segment was dequeued by a worker that is not the GPU owner.
-
-    The item is deferred back to the queue (no retry increment) so the single
-    GPU owner processes it, keeping exactly one worker resident on the GPU while
-    the others stay free for CPU/cloud engines (tiktok/edge/gtts).
-    """
 
 @dataclass
 class TTSInput:
@@ -52,6 +32,7 @@ class TTSInput:
     voice_id: str
     engine: str
     output_path: str
+    language: str = "vi"
 
 @dataclass
 class TTSOutput:
@@ -62,13 +43,16 @@ class TTSOutput:
     audio_check_mode: str = "validated"
     trimmed: bool = False
     tts_duration_ms: float = 0.0
+    language: str = "vi"
 
 class TTSWorker(StageWorkerBase):
     _ENGINE_DEFAULT_VOICE = {
-        "f5": "ngoc_huyen",
         "tiktok": "BV074_streaming",
-        "edge": "vi-VN-HoaiMyNeural",
         "gtts": "gtts:vi",
+    }
+
+    _LANGUAGE_VOICE_MAP = {
+        "vi": {"voice": "BV074_streaming", "engine": "tiktok"},
     }
 
     def __init__(self, *args, adapter: TTSAdapter | None = None, **kwargs) -> None:
@@ -76,82 +60,6 @@ class TTSWorker(StageWorkerBase):
         self._redis: Any = kwargs.get("redis")
         self._adapter = adapter or TTSAdapter(redis=kwargs.get("redis"))
         self._audio_qc_service = QCService()
-        self._gpu_defer_sleep_seconds = _GPU_DEFER_SLEEP_SECONDS
-        self._gpu_lease_task: asyncio.Task | None = None
-
-    async def on_start(self) -> None:
-        """Pre-load GPU TTS model on GPU if this worker owns the GPU lease.
-
-        Non-owner workers (for CPU/cloud engines like tiktok/edge/gtts) skip
-        preloading so they never touch GPU memory.
-        """
-        if await self._holds_gpu_ownership():
-            logger.info("tts_worker: GPU owner — pre-loading GPU TTS model onto GPU...")
-            await self._adapter.warmup_gpu()
-            logger.info("tts_worker: GPU TTS model loaded and warm on GPU")
-        else:
-            logger.info("tts_worker: not GPU owner — skipping GPU model preload")
-
-    async def _holds_gpu_ownership(self) -> bool:
-        """Return True when this worker holds (or just won) the GPU-owner lease.
-
-        Acquires the lease if free, renews it if already ours. Returns False when
-        another worker owns it, signalling that this worker must defer GPU items.
-        """
-        redis = getattr(self, "_redis", None)
-        if redis is None:
-            return True
-        acquired = await redis.set(
-            _GPU_OWNER_KEY, self.worker_id, nx=True, ex=_GPU_OWNER_TTL_SECONDS
-        )
-        if acquired:
-            logger.info("tts_worker: acquired GPU owner lease (worker=%s)", self.worker_id)
-            return True
-        current = await redis.get(_GPU_OWNER_KEY)
-        if isinstance(current, bytes):
-            current = current.decode()
-        if current == self.worker_id:
-            await redis.expire(_GPU_OWNER_KEY, _GPU_OWNER_TTL_SECONDS)
-            return True
-        return False
-
-    async def _gpu_lease_renewal_loop(self) -> None:
-        """Background task that renews the GPU lease while processing GPU items.
-
-        Runs every TTL/3 seconds (20s for 60s TTL) to prevent the lease from
-        expiring during long-running GPU TTS generation.
-        """
-        renew_interval = _GPU_OWNER_TTL_SECONDS // 3
-        while True:
-            try:
-                await asyncio.sleep(renew_interval)
-                redis = getattr(self, "_redis", None)
-                if redis is None:
-                    break
-                current = await redis.get(_GPU_OWNER_KEY)
-                if isinstance(current, bytes):
-                    current = current.decode()
-                if current == self.worker_id:
-                    await redis.expire(_GPU_OWNER_KEY, _GPU_OWNER_TTL_SECONDS)
-                    logger.debug("tts_worker: renewed GPU lease")
-                else:
-                    logger.debug("tts_worker: lost GPU lease, stopping renewal")
-                    break
-            except asyncio.CancelledError:
-                break
-            except Exception:
-                logger.exception("tts_worker: GPU lease renewal error")
-
-    def _start_gpu_lease_renewal(self) -> None:
-        """Start background GPU lease renewal if not already running."""
-        if self._gpu_lease_task is None or self._gpu_lease_task.done():
-            self._gpu_lease_task = asyncio.create_task(self._gpu_lease_renewal_loop())
-
-    def _stop_gpu_lease_renewal(self) -> None:
-        """Stop background GPU lease renewal."""
-        if self._gpu_lease_task and not self._gpu_lease_task.done():
-            self._gpu_lease_task.cancel()
-            self._gpu_lease_task = None
 
     async def _measure_audio_duration_ms(self, audio_path: str, *, text: str = "") -> float:
         """Measure exact audio duration in milliseconds using ffprobe.
@@ -230,10 +138,33 @@ class TTSWorker(StageWorkerBase):
 
         return tts_cfg
 
+    async def _resolve_voice_for_language(self, language: str, job_data: dict) -> dict[str, str]:
+        lang_voice = self._LANGUAGE_VOICE_MAP.get(language)
+        if lang_voice:
+            return {"voice_id": lang_voice["voice"], "engine": lang_voice["engine"]}
+        return {"voice_id": "", "engine": ""}
+
+    async def _find_remote_tts_voice(self, language: str) -> dict | None:
+        voices = await asyncio.to_thread(TTSVoicesDB.list, provider="remote_tts")
+        if not voices:
+            return None
+        lang_lower = language.lower()
+        for v in voices:
+            vl = (v.get("language") or "").lower()
+            if vl.startswith(lang_lower) or vl == "multi":
+                return v
+        return voices[0]
+
     async def load_input(self, item: dict) -> TTSInput:
         job_id = item["job_id"]
         chunk_index = int(item["chunk_index"])
         segment_index = int(item["segment_index"])
+        language = item.get("language", "vi")
+
+        translated_field = f"translated_{language}" if language != "vi" else "translated"
+        tts_state_field = f"tts_state:{language}" if language != "vi" else "tts_state"
+        audio_path_field = f"audio_path:{language}" if language != "vi" else "audio_path"
+        duration_field = f"tts_duration_ms:{language}" if language != "vi" else "tts_duration_ms"
 
         segment_data = await self._blackboard.get_segment_fields(job_id, chunk_index, segment_index)
         if not segment_data:
@@ -241,10 +172,31 @@ class TTSWorker(StageWorkerBase):
                 f"No translated segment found for job {job_id} chunk {chunk_index} segment {segment_index}"
             )
 
-        text = segment_data.get("translated") or segment_data.get("text", "")
+        text = segment_data.get(translated_field) or segment_data.get("text", "")
 
         job_data = await self._blackboard.get_job_fields(job_id)
-        tts_cfg = await self._resolve_tts_config(job_data)
+
+        # Non-Vietnamese → thẳng remote TTS, không qua tiktok/gtts
+        if language != "vi":
+            remote_voice = await self._find_remote_tts_voice(language)
+            if remote_voice:
+                tts_cfg = {
+                    "voice_id": remote_voice["voice_id"],
+                    "engine": "remote_tts",
+                }
+                logger.info(
+                    "tts_worker: using remote_tts voice=%s for lang=%s",
+                    remote_voice["voice_id"], language,
+                )
+            else:
+                text = ""
+                tts_cfg = {"voice_id": "", "engine": ""}
+                logger.info(
+                    "tts_worker: silent fallback for lang=%s (no remote_tts voice)",
+                    language,
+                )
+        else:
+            tts_cfg = await self._resolve_tts_config(job_data)
 
         output_dir = job_data.get("output_dir", "")
         if not output_dir:
@@ -254,16 +206,13 @@ class TTSWorker(StageWorkerBase):
         try:
             tts_dir.mkdir(parents=True, exist_ok=True)
         except OSError:
-            # output_dir may be a stale path from a renamed data volume
-            # (PermissionError or FileNotFoundError when parent is missing).
-            # Fall back to /tmp so the worker can continue processing.
             logger.warning(
                 "tts_worker: output_dir %s not usable — falling back to /tmp",
                 output_dir,
             )
             tts_dir = Path("/tmp/sever_tts") / job_id / "tts" / f"chunk_{chunk_index}"
             tts_dir.mkdir(parents=True, exist_ok=True)
-        output_path = str(tts_dir / f"seg_{segment_index}.mp3")
+        output_path = str(tts_dir / f"seg_{segment_index}_{language}.mp3")
         
         return TTSInput(
             job_id=job_id,
@@ -273,11 +222,15 @@ class TTSWorker(StageWorkerBase):
             voice_id=tts_cfg["voice_id"],
             engine=tts_cfg["engine"],
             output_path=output_path,
+            language=language,
         )
 
     async def validate_preconditions(self, stage_input: TTSInput) -> None:
-        # We allow empty text now, but we'll handle it in execute_stage by generating silence
-        pass
+        if not stage_input.voice_id and not stage_input.engine:
+            raise ValueError(f"No TTS voice available for language={stage_input.language}")
+        if not stage_input.text.strip():
+            logger.info("tts_worker: empty text for segment %d:%d lang=%s", 
+                        stage_input.chunk_index, stage_input.segment_index, stage_input.language)
 
     async def execute_stage(self, stage_input: TTSInput) -> TTSOutput:
         if not stage_input.text.strip():
@@ -304,31 +257,15 @@ class TTSWorker(StageWorkerBase):
                 audio_path=stage_input.output_path,
                 audio_check_mode="silent_empty_text",
                 tts_duration_ms=500.0,
+                language=stage_input.language,
             )
 
-        # GPU engines (f5) load a multi-GB model that only fits once on
-        # the GPU. Gate them behind a single-owner lease: non-owners defer the
-        # item back to the queue (via TTSGpuBusy) so they never load the model,
-        # staying free for CPU/cloud engines (tiktok/edge/gtts).
-        is_gpu_engine = stage_input.engine in _GPU_TTS_ENGINES
-        if is_gpu_engine and not await self._holds_gpu_ownership():
-            raise TTSGpuBusy(
-                f"GPU engine {stage_input.engine!r} busy with another worker; deferring"
-            )
-
-        if is_gpu_engine:
-            self._start_gpu_lease_renewal()
-
-        try:
-            success = await self._adapter.generate_audio(
-                text=stage_input.text,
-                voice_id=stage_input.voice_id,
-                engine=stage_input.engine,
-                output_path=stage_input.output_path
-            )
-        finally:
-            if is_gpu_engine:
-                self._stop_gpu_lease_renewal()
+        success = await self._adapter.generate_audio(
+            text=stage_input.text,
+            voice_id=stage_input.voice_id,
+            engine=stage_input.engine,
+            output_path=stage_input.output_path
+        )
         
         if not success:
             raise RuntimeError(f"TTS generation failed for segment {stage_input.segment_index}")
@@ -364,43 +301,29 @@ class TTSWorker(StageWorkerBase):
             audio_check_mode=audio_check_mode,
             trimmed=trimmed,
             tts_duration_ms=await self._measure_audio_duration_ms(stage_input.output_path, text=stage_input.text),
+            language=stage_input.language,
         )
 
     async def persist_done(self, output: TTSOutput) -> None:
+        lang = output.language
+        audio_path_field = f"audio_path:{lang}" if lang != "vi" else "audio_path"
+        duration_field = f"tts_duration_ms:{lang}" if lang != "vi" else "tts_duration_ms"
+
         await self._blackboard.set_segment_fields(
             output.job_id,
             output.chunk_index,
             output.segment_index,
             {
-                "audio_path": output.audio_path,
+                audio_path_field: output.audio_path,
                 "tts_audio_check_mode": output.audio_check_mode,
                 "tts_trimmed": str(output.trimmed).lower(),
-                "tts_duration_ms": str(output.tts_duration_ms),
+                duration_field: str(output.tts_duration_ms),
             },
         )
-        logger.info("tts_worker: segment %d:%d audio generated (%.1fms)", 
-                    output.chunk_index, output.segment_index, output.tts_duration_ms)
+        logger.info("tts_worker: segment %d:%d audio generated (%.1fms) lang=%s", 
+                    output.chunk_index, output.segment_index, output.tts_duration_ms, lang)
 
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:
-        if isinstance(error, TTSGpuBusy):
-            item_id = item.get("item_id", "unknown")
-            # Release the claim, roll RUNNING → RETRY_SCHEDULED (no retry_count
-            # bump, no error fields, no stage_failed event), and requeue so the
-            # GPU owner drains it. Then back off briefly to avoid hot-spinning.
-            try:
-                await self._inflight.release(self.stage, item_id)
-            except Exception:
-                logger.exception("tts_worker: failed to release inflight on GPU defer for %s", item_id)
-            await self._blackboard.cas_stage_state_for_item(
-                item, self.stage, StageState.RUNNING, StageState.RETRY_SCHEDULED
-            )
-            await self._queue_consumer.enqueue(self.queue_name, item)
-            logger.debug(
-                "tts_worker: GPU busy — deferred %s for the GPU owner (worker=%s)",
-                item_id, self.worker_id,
-            )
-            await asyncio.sleep(self._gpu_defer_sleep_seconds)
-            return
         job_id = item.get("job_id", "unknown")
         chunk_index = int(item["chunk_index"])
         segment_index = int(item["segment_index"])
@@ -459,6 +382,7 @@ class TTSWorker(StageWorkerBase):
                     audio_path=fallback_path,
                     audio_check_mode="fallback_silent",
                     tts_duration_ms=500.0,
+                    language=item.get("language", "vi"),
                 )
                 await self.persist_done(output)
                 await self._mark_stage_done(item)
@@ -480,14 +404,15 @@ class TTSWorker(StageWorkerBase):
         await super().handle_controlled_error(item, error)
 
     async def emit_next(self, output: TTSOutput) -> None:
+        lang = output.language
         readiness = await check_stage_readiness(
             self._blackboard,
             output.job_id,
-            "overlay_chunk",
+            f"overlay_chunk:{lang}" if lang != "vi" else "overlay_chunk",
             chunk_index=output.chunk_index,
         )
         if not readiness.ready:
-            logger.info("tts_worker: overlay_chunk barrier waiting: %s", readiness.reason)
+            logger.info("tts_worker: overlay_chunk barrier waiting for lang=%s: %s", lang, readiness.reason)
             return
 
         await self._queue_consumer.enqueue(
@@ -495,6 +420,7 @@ class TTSWorker(StageWorkerBase):
             {
                 "job_id": output.job_id,
                 "chunk_index": output.chunk_index,
-                "item_id": f"{output.job_id}:chunk:{output.chunk_index}",
+                "item_id": f"{output.job_id}:chunk:{output.chunk_index}:{lang}",
+                "language": lang,
             },
         )

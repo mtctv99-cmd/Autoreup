@@ -36,5 +36,15 @@
 - `fontend_v3/vite.config.ts` proxies `/api` and `/ws` to backend; `Fontend/vite.config.ts` also proxies `/jobs`, `/workers`, `/metrics`. Keep frontend API paths aligned with backend routes and the active vite config.
 - If `SEVER_API_KEY` is set, backend requires `X-API-Key` except `/docs`, `/health`, `/openapi.json`; frontend propagates key via API helpers and WebSocket `api_key` query.
 
-## Existing deeper docs
-- `CLAUDE.md` has fuller command/architecture notes; `ARCHITECTURE.md` has design rationale. Trust executable code/tests over prose if they conflict.
+## Multi-language channel design (BẮT BUỘC ĐỌC TRƯỚC KHI SỬA)
+- **TikTok TTS + gTTS = CHỈ cho tiếng Việt.** Khi job có bất kỳ channel non-Việt nào:
+  - Voice dropdown: **CHỈ** show `provider === 'remote_tts'`
+  - Render profile: **CHỈ** profile dùng remote_tts voice
+  - TikTok/gTTS bị ẩn hoàn toàn. Muốn dùng → chỉ chọn channel Việt.
+- **Nếu remote TTS không có voice nào → silent fallback** (subtitle-only, TTS worker generate audio silent).
+- **Remote TTS auto-detect language từ text**, không cần match language field trong DB. `_find_remote_tts_voice()` ưu tiên voice match language, fallback voice đầu tiên.
+- **TTS worker load_input**: nếu engine ∈ (tiktok, gtts) VÀ language ≠ "vi" → `_find_remote_tts_voice()` → nếu có remote_tts thì override engine+voice, nếu không → silent fallback.
+- **Frontend AddJobPage**: `isRemoteOnly` = có channel non-Việt → filter voices/RP như trên.
+- **Channel CRUD**: `language` field lưu trong `config` qua `BROWSER_PROFILE_CONFIG_FIELDS`.
+- **Seed voices** chỉ gồm: tiktok (BV074, BV075), gtts:vi. Edge/omni/f5/gtts:en đã dọn. Voice `remote:{provider_id}:{voice_id}` tạo động khi sync remote TTS server.
+- Khi thêm voice mới → seed vào `tts_voices` table với provider tương ứng → tự động xuất hiện.

@@ -13,6 +13,7 @@ Constitution-compliant: worker chỉ delegate, không own business logic.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from sever.config.dynamic import get_worker_bilibili_profile_override
 from sever.config.runtime_settings import get_bilibili_tier_config
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.services.bilibili_service import BilibiliService
+from sever.services.translation_service import translate_title
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,7 @@ class MetadataOutput:
     raw_metadata: dict[str, Any]
     cookie_path: Optional[str]
     profile_id: Optional[str]
+    source_language: str = "zh"
 
 
 class MetadataWorker(StageWorkerBase):
@@ -169,6 +172,14 @@ class MetadataWorker(StageWorkerBase):
         translated_title = await self._resolve_series_title(stage_input.job_id, result.translated_title)
         output_dir = self._move_output_dir_to_title(result.output_dir, translated_title, stage_input.job_id)
         thumbnail_path = self._relocate_thumbnail(result.thumbnail_path, result.output_dir, output_dir)
+
+        job_data = await self._blackboard.get_job_fields(stage_input.job_id)
+        raw_languages = job_data.get("target_languages", '["vi"]')
+        try:
+            target_languages = json.loads(raw_languages) if isinstance(raw_languages, str) else list(raw_languages)
+        except (json.JSONDecodeError, TypeError):
+            target_languages = ["vi"]
+
         return MetadataOutput(
             job_id=stage_input.job_id,
             original_title=result.original_title,
@@ -179,6 +190,7 @@ class MetadataWorker(StageWorkerBase):
             raw_metadata=result.raw_metadata,
             cookie_path=stage_input.cookie_path,
             profile_id=stage_input.profile_id,
+            source_language=result.source_language,
         )
 
     async def persist_done(self, output: MetadataOutput) -> None:
@@ -189,19 +201,38 @@ class MetadataWorker(StageWorkerBase):
         trả về. Ghi raw state ở đây sẽ bypass invariant đó.
         """
         now = datetime.now(tz=timezone.utc).isoformat()
-        await self._blackboard.set_job_fields(
-            output.job_id,
-            {
-                "title": output.original_title,
-                "translated_title": output.translated_title,
-                "output_dir": output.output_dir,
-                "duration": str(output.duration),
-                "thumbnail_path": output.thumbnail_path or "",
-                "cookie_path": output.cookie_path or "",
-                "profile_id": output.profile_id or "",
-                "updated_at": now,
-            },
-        )
+        fields: dict[str, str] = {
+            "title": output.original_title,
+            "translated_title": output.translated_title,
+            "output_dir": output.output_dir,
+            "duration": str(output.duration),
+            "thumbnail_path": output.thumbnail_path or "",
+            "cookie_path": output.cookie_path or "",
+            "profile_id": output.profile_id or "",
+            "source_language": output.source_language,
+            "updated_at": now,
+        }
+
+        job_data = await self._blackboard.get_job_fields(output.job_id)
+        raw_languages = job_data.get("target_languages", '["vi"]')
+        try:
+            target_languages = json.loads(raw_languages) if isinstance(raw_languages, str) else list(raw_languages)
+        except (json.JSONDecodeError, TypeError):
+            target_languages = ["vi"]
+
+        source_lang = output.source_language or "zh"
+        for lang in target_languages:
+            if lang == "vi":
+                fields["translated_title"] = output.translated_title
+            else:
+                translated = await translate_title(
+                    output.original_title,
+                    source_language=source_lang,
+                    target_language=lang,
+                )
+                fields[f"translated_title:{lang}"] = translated
+
+        await self._blackboard.set_job_fields(output.job_id, fields)
 
     async def persist_failed(self, error: Exception) -> None:
         """Được gọi bởi handle_controlled_error trong StageWorkerBase."""

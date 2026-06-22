@@ -29,7 +29,7 @@ def test_stage_fields_are_owned_by_exactly_one_scope() -> None:
 def test_queue_item_schemas_are_declared_for_priority_stages() -> None:
     assert QUEUE_ITEM_SCHEMAS["audio_chunk"].scope is QueueItemScope.JOB
     assert QUEUE_ITEM_SCHEMAS["stt"].scope is QueueItemScope.CHUNK
-    assert QUEUE_ITEM_SCHEMAS["translate"].scope is QueueItemScope.CHUNK
+    assert QUEUE_ITEM_SCHEMAS["translate"].scope is QueueItemScope.JOB
     assert QUEUE_ITEM_SCHEMAS["tts"].scope is QueueItemScope.SEGMENT
     assert QUEUE_ITEM_SCHEMAS["overlay_chunk"].scope is QueueItemScope.CHUNK
     assert QUEUE_ITEM_SCHEMAS["final_concat"].scope is QueueItemScope.JOB

@@ -40,6 +40,7 @@ from sever.api.services.metrics import (
     build_worker_metrics_snapshot,
 )
 from sever.api.services.profiles import ProfileService
+from sever.services.translation_service import LANGUAGE_RULES
 from sever.api.services.logs import LogService
 from sever.services.tts_service import get_tts_service
 from sever.api.services.artifacts import ArtifactService
@@ -76,6 +77,10 @@ from sever.api.services.watcher import (
 )
 from sever.control.runtime import WorkerRuntimeManager
 from sever.telemetry.client import track
+from sever.api.routes.short_films import create_short_film_source
+from sever.adapters_tts import TTSAdapter
+from pathlib import Path
+import tempfile
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +108,7 @@ class CreateJobRequest(BaseModel):
     target_channels: Optional[List[str]] = None
     upload_immediately: Optional[bool] = None
     series_title_reuse: Optional[bool] = None
+    remove_vocals: Optional[bool] = False
 
 
 class JobSummary(BaseModel):
@@ -258,6 +264,29 @@ class TTSPreviewRequest(BaseModel):
     voice_config: dict[str, Any]
 
 
+class PlaylistUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    url: Optional[str] = None
+    profile_id: Optional[str] = None
+    target_channels: Optional[List[str]] = None
+    active: Optional[bool] = None
+
+
+class PlaylistVideoConfigUpdateRequest(BaseModel):
+    render_profile_id: Optional[str] = None
+    voice_id: Optional[str] = None
+    target_channels: Optional[List[str]] = None
+    title: Optional[str] = None
+
+
+class PlaylistReorderRequest(BaseModel):
+    video_ids: List[str]
+
+
+class PlaylistReupRequest(BaseModel):
+    target_channels: Optional[List[str]] = None
+
+
 def _normalize_runtime_manager(runtime_manager: WorkerRuntimeManager | None) -> WorkerRuntimeManager | None:
     if isinstance(runtime_manager, DependsParam):
         return None
@@ -279,9 +308,9 @@ async def create_job(
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[JobSummary]:
     now = _now_iso()
+    if not body.source_url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="Invalid source_url")
     if body.download_type == "short_film":
-        from sever.api.routes.short_films import create_short_film_source
-
         result = await create_short_film_source(
             redis,
             url=body.source_url,
@@ -298,7 +327,6 @@ async def create_job(
         return ok(job_summary_response_from_payload(payload, JobSummary))
 
     if body.download_type == "playlist":
-        from sever.api.services.watcher import WatcherService, PlaylistCreateRequest
 
         service = WatcherService(redis)
         result = await service.add_playlist(PlaylistCreateRequest(
@@ -326,6 +354,7 @@ async def create_job(
         target_channels=body.target_channels,
         upload_immediately=body.upload_immediately,
         series_title_reuse=body.series_title_reuse,
+        remove_vocals=body.remove_vocals,
     )
     return ok(job_summary_response_from_payload(payload, JobSummary))
 
@@ -420,7 +449,7 @@ async def update_job(
     body: JobUpdateRequest,
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[JobDetail]:
-    payload = await update_job_payload(redis, job_id, body.dict(exclude_unset=True))
+    payload = await update_job_payload(redis, job_id, body.model_dump(exclude_unset=True))
     return ok(job_detail_response_from_payload(payload, JobDetail))
 
 
@@ -627,8 +656,6 @@ async def create_playlist(
 ):
     """Thêm một playlist mới vào hệ thống theo dõi."""
     if str(request.source_type or "").strip().lower() == "short_film":
-        from sever.api.routes.short_films import create_short_film_source
-
         result = await create_short_film_source(
             redis,
             url=request.url,
@@ -672,12 +699,12 @@ async def delete_playlist(
 @router.patch("/playlists/{playlist_id}", response_model=ApiResponse)
 async def update_playlist(
     playlist_id: str,
-    updates: Dict[str, Any],
+    body: PlaylistUpdateRequest,
     redis: aioredis.Redis = Depends(_get_redis),
 ):
     """Cập nhật thông tin cấu hình của một playlist."""
     service = WatcherService(redis)
-    result = await service.update_playlist(playlist_id, updates)
+    result = await service.update_playlist(playlist_id, body.model_dump(exclude_unset=True))
     if not result:
         raise HTTPException(status_code=404, detail="Playlist not found")
     return ok(result)
@@ -698,12 +725,12 @@ async def rescan_playlist(
 async def update_playlist_video_config(
     playlist_id: str,
     video_id: str,
-    updates: Dict[str, Any],
+    body: PlaylistVideoConfigUpdateRequest,
     redis: aioredis.Redis = Depends(_get_redis),
 ):
     """Cập nhật cấu hình reup cho một video cụ thể trong queue."""
     service = WatcherService(redis)
-    success = await service.update_video_config(playlist_id, video_id, updates)
+    success = await service.update_video_config(playlist_id, video_id, body.model_dump(exclude_unset=True))
     if not success:
         raise HTTPException(status_code=404, detail="Video not found")
     return ok({"message": "Video config updated"})
@@ -712,13 +739,12 @@ async def update_playlist_video_config(
 @router.post("/playlists/{playlist_id}/reorder", response_model=ApiResponse)
 async def reorder_playlist_videos(
     playlist_id: str,
-    request: Dict[str, List[str]],
+    body: PlaylistReorderRequest,
     redis: aioredis.Redis = Depends(_get_redis),
 ):
     """Sắp xếp lại thứ tự ưu tiên của các video trong queue."""
-    video_ids = request.get("video_ids", [])
     service = WatcherService(redis)
-    await service.reorder_videos(playlist_id, video_ids)
+    await service.reorder_videos(playlist_id, body.video_ids)
     return ok({"message": "Playlist reordered"})
 
 
@@ -738,11 +764,11 @@ async def remove_video_from_playlist(
 async def activate_reup_job(
     playlist_id: str,
     video_id: str,
-    request: Dict[str, List[str]],
+    body: PlaylistReupRequest,
     redis: aioredis.Redis = Depends(_get_redis),
 ):
     """Kích hoạt một video từ hàng đợi playlist vào pipeline xử lý (reup)."""
-    target_channels = request.get("target_channels", [])
+    target_channels = body.target_channels or []
     service = WatcherService(redis)
     success = await service.create_reup_job(playlist_id, video_id, target_channels)
     if not success:
@@ -786,12 +812,23 @@ async def get_browser_profiles(
     return ok(payload)
 
 
+@router.get("/profiles/languages", response_model=ApiResponse)
+async def get_languages():
+    return ok({code: info["name"] for code, info in LANGUAGE_RULES.items()})
+
 @router.get("/profiles/voices", response_model=ApiResponse)
 async def get_voices(
+    engine: Optional[str] = Query(None),
+    language: Optional[str] = Query(None),
     redis: aioredis.Redis = Depends(_get_redis),
 ):
     service = ProfileService(redis)
     voices = await service.list_voices()
+    if engine:
+        voices = [v for v in voices if v.get("provider", "").lower() == engine.lower()]
+    if language:
+        lang_lower = language.lower()
+        voices = [v for v in voices if v.get("language") and v["language"].lower().startswith(lang_lower)]
     return ok(voices)
 
 
@@ -832,9 +869,6 @@ async def test_voice(
     body: VoiceTestRequest,
     redis: aioredis.Redis = Depends(_get_redis),
 ):
-    import tempfile
-    from pathlib import Path
-    from sever.adapters_tts import TTSAdapter
 
     tmp = tempfile.NamedTemporaryFile(suffix=".mp3", delete=False)
     tmp.close()
@@ -889,9 +923,15 @@ async def get_job_artifacts(
 
 @router.get("/artifacts/download", response_class=FileResponse)
 async def download_artifact(
+    job_id: str = Query(...),
     path: str = Query(...),
+    redis: aioredis.Redis = Depends(_get_redis),
 ):
     """Tải xuống hoặc xem một file artifact."""
+    # Verify job exists
+    job_key = f"sv2:job:{job_id}"
+    if not await redis.exists(job_key):
+        raise HTTPException(status_code=404, detail="Job not found")
     service = ArtifactService()
     try:
         abs_path = service.get_artifact_path(path)

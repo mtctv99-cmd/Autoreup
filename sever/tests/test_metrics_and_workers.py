@@ -56,9 +56,15 @@ async def test_metrics_handles_invalid_heartbeat_timestamp() -> None:
     assert worker.heartbeat_age_seconds is None
 
 
+from unittest.mock import patch, MagicMock
 @pytest.mark.asyncio
-async def test_stt_worker_emits_translate() -> None:
+@patch("sever.core.stage_readiness.check_stage_readiness")
+async def test_stt_worker_emits_translate(mock_check_readiness) -> None:
+    from sever.core.stage_readiness import StageReadiness
+    mock_check_readiness.return_value = StageReadiness(True)
+    
     worker = STTWorker.__new__(STTWorker)
+    worker._blackboard = MagicMock()
     worker._queue_consumer = MagicMock()
     worker._queue_consumer.enqueue = AsyncMock()
 
@@ -71,5 +77,6 @@ async def test_stt_worker_emits_translate() -> None:
 
     await worker.emit_next(output)
 
-    expected_item = {"job_id": "job-1", "chunk_index": 3, "item_id": "job-1:chunk:3"}
+    expected_item = {"job_id": "job-1", "item_id": "job-1:translate"}
     worker._queue_consumer.enqueue.assert_awaited_once_with("queue:translate", expected_item)
+

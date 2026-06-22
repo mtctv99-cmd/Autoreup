@@ -213,6 +213,7 @@ async def test_publish_worker_resolves_upload_targets_for_manifest_profiles(monk
             "facebook_mode": "placeholder",
             "series_key": "series-1",
             "episode_number": 7,
+            "language": "vi",
         },
         {
             "job_id": "job-1",
@@ -235,6 +236,7 @@ async def test_publish_worker_resolves_upload_targets_for_manifest_profiles(monk
             "facebook_mode": "placeholder",
             "series_key": "series-1",
             "episode_number": 7,
+            "language": "vi",
         },
     ]
 
@@ -322,6 +324,7 @@ async def test_short_film_tiktok_only_writes_episode_manifest(monkeypatch, tmp_p
             "facebook_mode": "placeholder",
             "series_key": "short-series-1",
             "episode_number": 2,
+            "language": "vi",
         }
     ]
 
@@ -888,8 +891,9 @@ def test_publish_service_copies_thumbnail_per_manifest(tmp_path: Path) -> None:
     assert first_manifest["thumbnail_path"] != second_manifest["thumbnail_path"]
     assert Path(first_manifest["thumbnail_path"]).exists()
     assert Path(second_manifest["thumbnail_path"]).exists()
-    assert first_manifest["cleanup_paths"] == [first_manifest["thumbnail_path"]]
-    assert second_manifest["cleanup_paths"] == [second_manifest["thumbnail_path"]]
+    # cleanup_paths should contain both the caller's original path and the copied thumbnail
+    assert first_manifest["thumbnail_path"] in first_manifest["cleanup_paths"]
+    assert second_manifest["thumbnail_path"] in second_manifest["cleanup_paths"]
     assert thumbnail_path.exists()
 
 

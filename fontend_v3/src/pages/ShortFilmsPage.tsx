@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, Fragment } from 'react';
 import { Button, Badge, SkeletonTable, EmptyState } from '../components/ui';
 import { FilmSlate, Plus, RefreshCw, ExternalLink, Trash2, CaretDown, CaretUp } from '../lib/icons';
 import { getShortFilms, createShortFilm, deleteShortFilm, toVietnamTime } from '../lib/api';
+import { safeHref } from '../lib/url-safety';
 
 interface ShortFilmJob {
   job_id: string;
@@ -190,7 +191,7 @@ export function ShortFilmsPage() {
                       {toVietnamTime(film.updated_at)}
                     </td>
                     <td className="px-4 py-2">
-                      <a href={film.url} target="_blank" rel="noopener noreferrer">
+                      <a href={safeHref(film.url)} target="_blank" rel="noopener noreferrer">
                         <ExternalLink className="h-4 w-4" />
                       </a>
                     </td>

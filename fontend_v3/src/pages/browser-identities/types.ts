@@ -30,6 +30,7 @@ export type BrowserProfile = {
   fanpage_ready?: boolean;
   last_used?: string | null;
   tts_profile_id?: number | string | null;
+  language?: string;
 };
 
 export type FacebookReadinessResponse = {
@@ -77,12 +78,12 @@ export async function fetchBrowserProfiles(): Promise<{
   upload_profiles: BrowserProfile[];
   system_profiles: BrowserProfile[];
 }> {
-  const browserData = await apiRequest<{
-    upload_profiles: BrowserProfile[];
-    system_profiles: BrowserProfile[];
-  }>('/api/profiles/browser');
+  const raw = await apiRequest<unknown>('/api/profiles/browser');
+  const data = (raw && typeof raw === 'object' && 'data' in (raw as Record<string, unknown>))
+    ? (raw as Record<string, unknown>).data as Record<string, unknown>
+    : raw as Record<string, unknown>;
   return {
-    upload_profiles: (browserData.upload_profiles || []).map((item) => ({ ...item, type: 'upload' as const })),
-    system_profiles: (browserData.system_profiles || []).map((item) => ({ ...item, type: 'system' as const })),
+    upload_profiles: ((data.upload_profiles || []) as BrowserProfile[]).map((item) => ({ ...item, type: 'upload' as const })),
+    system_profiles: ((data.system_profiles || []) as BrowserProfile[]).map((item) => ({ ...item, type: 'system' as const })),
   };
 }

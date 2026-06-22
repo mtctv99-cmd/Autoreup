@@ -26,6 +26,7 @@ class OverlayChunkInput:
     output_path: str
     render_config: dict[str, Any]
     duration_ms: float
+    language: str = "vi"
 
 
 @dataclass
@@ -34,6 +35,7 @@ class OverlayChunkOutput:
     chunk_index: int
     output_path: str
     duration_ms: float
+    language: str = "vi"
 
 
 class OverlayChunkWorker(StageWorkerBase):
@@ -44,6 +46,11 @@ class OverlayChunkWorker(StageWorkerBase):
     async def load_input(self, item: dict) -> OverlayChunkInput:
         job_id = item["job_id"]
         chunk_index = int(item["chunk_index"])
+        language = item.get("language", "vi")
+        audio_path_field = f"audio_path:{language}" if language != "vi" else "audio_path"
+        duration_field = f"tts_duration_ms:{language}" if language != "vi" else "tts_duration_ms"
+        translated_field = f"translated_{language}" if language != "vi" else "translated"
+
         job_data = await self._blackboard.get_job_fields(job_id)
         chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
 
@@ -64,12 +71,10 @@ class OverlayChunkWorker(StageWorkerBase):
         segments: list[dict[str, Any]] = []
         for segment_index in range(total_segments):
             segment_data = await self._blackboard.get_segment_fields(job_id, chunk_index, segment_index)
-            tts_path = segment_data.get("audio_path", "")
-            tts_duration_ms = float(segment_data.get("tts_duration_ms", 0.0))
-            if not tts_path or not Path(tts_path).exists() or tts_duration_ms <= 0:
-                raise FileNotFoundError(
-                    f"Missing TTS for job {job_id} chunk {chunk_index} segment {segment_index}: {tts_path}"
-                )
+            tts_path = segment_data.get(audio_path_field, "")
+            tts_duration_ms = float(segment_data.get(duration_field, 0.0))
+            if tts_path and not Path(tts_path).exists():
+                tts_path = ""
 
             if "start_ms" in segment_data:
                 start_ms = float(segment_data["start_ms"])
@@ -88,7 +93,7 @@ class OverlayChunkWorker(StageWorkerBase):
                     "abs_end_ms": abs_end_ms,
                     "tts_path": tts_path,
                     "tts_duration_ms": tts_duration_ms,
-                    "translated_text": segment_data.get("translated") or segment_data.get("text", ""),
+                    "translated_text": segment_data.get(translated_field) or segment_data.get("translated") or segment_data.get("text", ""),
                     "chunk_index": chunk_index,
                     "segment_index": segment_index,
                 }
@@ -97,7 +102,7 @@ class OverlayChunkWorker(StageWorkerBase):
         render_profile_id = job_data.get("render_profile_id") or "0"
         render_config = await get_render_profile(str(render_profile_id))
         render_config = self._merge_detected_blur_regions(render_config, job_data)
-        output_path = str(Path(output_dir) / "overlay_chunks" / f"chunk_{chunk_index:04d}.mp4")
+        output_path = str(Path(output_dir) / "overlay_chunks" / f"chunk_{chunk_index:04d}_{language}.mp4")
 
         return OverlayChunkInput(
             job_id=job_id,
@@ -107,6 +112,7 @@ class OverlayChunkWorker(StageWorkerBase):
             output_path=output_path,
             render_config=render_config,
             duration_ms=chunk_duration_ms,
+            language=language,
         )
 
     async def validate_preconditions(self, stage_input: OverlayChunkInput) -> None:
@@ -130,6 +136,7 @@ class OverlayChunkWorker(StageWorkerBase):
                 chunk_index=stage_input.chunk_index,
                 output_path=stage_input.output_path,
                 duration_ms=stage_input.duration_ms,
+                language=stage_input.language,
             )
         success = await self._service._render_single_pass(
             source_video,
@@ -148,26 +155,32 @@ class OverlayChunkWorker(StageWorkerBase):
             chunk_index=stage_input.chunk_index,
             output_path=stage_input.output_path,
             duration_ms=stage_input.duration_ms,
+            language=stage_input.language,
         )
 
     async def persist_done(self, output: OverlayChunkOutput) -> None:
+        lang = output.language
+        path_field = f"overlay_chunk_path:{lang}" if lang != "vi" else "overlay_chunk_path"
+        duration_field = f"overlay_chunk_duration_ms:{lang}" if lang != "vi" else "overlay_chunk_duration_ms"
+
         await self._blackboard.set_chunk_fields(
             output.job_id,
             output.chunk_index,
             {
-                "overlay_chunk_path": output.output_path,
-                "overlay_chunk_duration_ms": f"{output.duration_ms:.1f}",
+                path_field: output.output_path,
+                duration_field: f"{output.duration_ms:.1f}",
             },
         )
 
     async def emit_next(self, output: OverlayChunkOutput) -> None:
-        readiness = await check_stage_readiness(self._blackboard, output.job_id, "final_concat")
+        lang = output.language
+        readiness = await check_stage_readiness(self._blackboard, output.job_id, f"final_concat:{lang}" if lang != "vi" else "final_concat")
         if not readiness.ready:
-            logger.info("overlay_chunk: final_concat barrier waiting: %s", readiness.reason)
+            logger.info("overlay_chunk: final_concat barrier waiting for lang=%s: %s", lang, readiness.reason)
             return
         await self._queue_consumer.enqueue(
             "queue:final_concat",
-            {"job_id": output.job_id, "item_id": output.job_id},
+            {"job_id": output.job_id, "item_id": f"{output.job_id}:{lang}", "language": lang},
         )
 
     def _merge_detected_blur_regions(self, render_config: dict[str, Any], job_data: dict[str, str]) -> dict[str, Any]:
@@ -179,7 +192,12 @@ class OverlayChunkWorker(StageWorkerBase):
         config["blur_regions"] = [*profile_regions, *detected_regions]
         if detected_regions:
             bottom = max(detected_regions, key=lambda r: int(r.get("y", 0)) + int(r.get("h", 0)))
-            config["_subtitle_auto_box"] = {"y": int(bottom.get("y", 0)), "h": int(bottom.get("h", 0))}
+            config["_subtitle_auto_box"] = {
+                "x": int(bottom.get("x", 0)),
+                "y": int(bottom.get("y", 0)),
+                "w": int(bottom.get("w", bottom.get("width", 0))),
+                "h": int(bottom.get("h", 0)),
+            }
         return config
 
     def _parse_blur_regions(self, raw: str) -> list[dict[str, Any]]:

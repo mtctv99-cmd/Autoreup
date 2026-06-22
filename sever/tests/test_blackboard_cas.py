@@ -73,14 +73,15 @@ async def test_cas_rejects_invalid_transition() -> None:
 async def test_cas_works_for_chunk_scoped_stage() -> None:
     redis = _FakeRedis()
     bb = BlackboardClient(redis)
-    await redis.hset(chunk_key("job-1", 2), mapping={"translate_state": "pending"})
+    # stt is chunk-scoped — use it to verify chunk-key CAS routing
+    await redis.hset(chunk_key("job-1", 2), mapping={"stt_state": "pending"})
 
     applied = await bb.set_job_stage_state_cas(
-        "job-1", "translate", StageState.PENDING, StageState.RUNNING, chunk_index=2
+        "job-1", "stt", StageState.PENDING, StageState.RUNNING, chunk_index=2
     )
 
     assert applied is True
-    raw = await redis.hget(chunk_key("job-1", 2), "translate_state")
+    raw = await redis.hget(chunk_key("job-1", 2), "stt_state")
     assert raw == b"running"
 
 
@@ -104,9 +105,10 @@ async def test_cas_works_for_segment_scoped_stage() -> None:
 async def test_cas_requires_chunk_index_for_chunk_scope() -> None:
     redis = _FakeRedis()
     bb = BlackboardClient(redis)
+    # stt is chunk-scoped — omitting chunk_index should raise
     with pytest.raises(ValueError, match="chunk_index"):
         await bb.set_job_stage_state_cas(
-            "job-1", "translate", StageState.PENDING, StageState.RUNNING
+            "job-1", "stt", StageState.PENDING, StageState.RUNNING
         )
 
 

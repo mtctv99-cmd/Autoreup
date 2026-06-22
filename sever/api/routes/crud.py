@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sqlite3
 import time
 import uuid
@@ -48,16 +49,62 @@ from sever.data.db import (
     SettingsDB,
     TikTokAccountDB,
     TTSVoicesDB,
+    get_db,
 )
 from sever.services.admin_config import AdminConfigService
 from sever.services.upload_schedule import apply_default_schedule
 from sever.core.keys import browser_controller_commands_key
+from sever.services.translation_service import LANGUAGE_RULES
 from sever.services.browser_profile_sessions import (
     browser_profile_devtools_port,
     read_tiktok_session_from_browser_profile,
 )
 
 logger = logging.getLogger(__name__)
+
+import ipaddress
+import socket as _socket
+import urllib.parse
+
+
+def _validate_base_url(url: str, *, allow_private: bool = False) -> str:
+    """Validate base_url isn't pointing at internal networks (SSRF guard).
+
+    Set *allow_private=True* for local services (e.g. Ollama) that legitimately
+    run on localhost/private IPs.
+    """
+    if not url:
+        return url
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ('https', 'http'):
+        raise HTTPException(status_code=400, detail=f"Invalid scheme: {parsed.scheme}. Only https allowed.")
+    host = parsed.hostname
+    if not host:
+        raise HTTPException(status_code=400, detail="No hostname in URL.")
+    if not allow_private:
+        try:
+            addr = ipaddress.ip_address(host)
+            if addr.is_private or addr.is_loopback or addr.is_link_local:
+                raise HTTPException(status_code=400, detail=f"URL targets internal network: {host}")
+        except ValueError:
+            # hostname (not IP literal) — resolve and check
+            try:
+                resolved = _socket.getaddrinfo(host, None)
+                for family, _type, _proto, _canonname, sockaddr in resolved:
+                    raw = sockaddr[0]
+                    try:
+                        addr = ipaddress.ip_address(raw)
+                        if addr.is_private or addr.is_loopback or addr.is_link_local:
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"URL hostname {host} resolves to internal IP: {raw}",
+                            )
+                    except ValueError:
+                        continue
+            except OSError:
+                raise HTTPException(status_code=400, detail=f"Could not resolve hostname: {host}")
+    return url
+
 
 router = APIRouter(prefix="/api", tags=["legacy"])
 
@@ -505,6 +552,7 @@ async def test_tier(request: dict) -> dict:
     provider = tier.get("provider", "")
     model = tier.get("model", "")
     base_url = tier.get("base_url") or tier.get("baseUrl") or ""
+    base_url = _validate_base_url(base_url)
     api_key = tier.get("api_key") or tier.get("apiKey") or ""
     provider_key = str(provider).strip().lower()
 
@@ -671,6 +719,12 @@ async def connect_provider(provider_id: int) -> dict:
         base_url = "http://localhost:11434"
     if provider_type == "copilot" and not base_url:
         base_url = "http://localhost:8002/v1"
+
+    try:
+        allow_private = provider_type in ("ollama", "copilot")
+        base_url = _validate_base_url(base_url, allow_private=allow_private)
+    except HTTPException:
+        return _envelope(success=False, message="Invalid or blocked base_url for this provider")
 
     if not base_url:
         return _envelope(success=False, message="No base_url configured")
@@ -1070,6 +1124,12 @@ async def list_tts_voices(provider: Optional[str] = None) -> dict:
     return _envelope(data={"voices": voices})
 
 
+@router.get("/profiles/languages")
+async def list_languages() -> dict:
+    """List supported translation languages."""
+    return _envelope(data={code: info["name"] for code, info in LANGUAGE_RULES.items()})
+
+
 # ---------------------------------------------------------------------------
 # Bilibili
 # ---------------------------------------------------------------------------
@@ -1098,14 +1158,13 @@ async def bilibili_status() -> dict:
 @router.post("/bilibili/qr-generate")
 async def bilibili_qr_generate() -> dict:
     """Generate Bilibili QR code."""
-    import uuid
-    return _envelope(data={"qr_url": f"https://passport.bilibili.com/qrcode?oauthKey={uuid.uuid4().hex[:16]}"})
+    raise HTTPException(status_code=501, detail="Not Implemented")
 
 
 @router.get("/bilibili/qr-poll")
 async def bilibili_qr_poll(qr_key: str) -> dict:
     """Poll QR code result."""
-    return _envelope(data={"status": "pending"})
+    raise HTTPException(status_code=501, detail="Not Implemented")
 
 
 @router.post("/bilibili/refresh")
@@ -1125,7 +1184,9 @@ async def bilibili_import_cookies(request: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Playlists
+# Playlists — legacy /api/playlists/* stubs
+# These overlap with /api/v2/playlists/* in api.py (sourced from WatcherService).
+# Both are mounted; v2 is the canonical implementation for new clients.
 # ---------------------------------------------------------------------------
 
 
@@ -1314,18 +1375,29 @@ async def retry_upload_queue(channel: str, job: str) -> dict:
 
 @router.post("/upload-queue/upload-now/{channel}/{job}")
 async def upload_now_queue(channel: str, job: str) -> dict:
+    """Set entry to upload_immediately and move to pending.
+    Uses ``fcntl.flock`` to prevent the UploadQueueWorker from processing
+    the entry while we're modifying it."""
     try:
-        # 1. Update manifest to upload_immediately
         entry = find_upload_queue_entry(channel, job)
-        if entry:
-            manifest_path = Path(str(entry["queue_dir"])) / "manifest.json"
-            if manifest_path.exists():
-                import json
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                manifest["upload_immediately"] = True
-                manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        if not entry:
+            raise FileNotFoundError(f"Upload queue entry not found: {channel}/{job}")
+        manifest_path = Path(str(entry["queue_dir"])) / "manifest.json"
+        if not manifest_path.exists():
+            raise FileNotFoundError(f"Manifest not found: {manifest_path}")
 
-        # 2. Move to pending
+        # Lock the manifest to prevent TOCTOU with the upload worker
+        import fcntl
+        fd = os.open(str(manifest_path), os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["upload_immediately"] = True
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
         entry = move_upload_queue_entry(channel, job, "pending")
     except FileNotFoundError:
         return _envelope(success=False, message="Upload queue entry not found")
@@ -1370,4 +1442,4 @@ async def requeue_upload_queue(request: dict) -> dict:
 
 @router.post("/short-films")
 async def create_short_film() -> dict:
-    return _envelope(success=False, message="Short films not supported in v2")
+    return _envelope(success=False, message="Use POST /api/v2/jobs with download_type=short_film")

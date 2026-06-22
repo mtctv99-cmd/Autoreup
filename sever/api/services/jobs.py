@@ -7,13 +7,13 @@ from uuid import uuid4
 
 import redis.asyncio as aioredis
 from fastapi import HTTPException
-from fastapi.params import Query as QueryParam
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, PIPELINE_STAGES, SEGMENT_STAGES
 from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord
 from sever.core.keys import audit_key, chunk_key, job_key, segment_key
+from sever.workers.publish_bridge import get_upload_target
 
 
 ORPHAN_PRUNE_SETS = ("jobs:active", "jobs:pending", "jobs:completed", "jobs:failed")
@@ -44,6 +44,8 @@ def build_create_job_fields(
     target_channels: list[str] | None = None,
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
+    target_languages: list[str] | None = None,
+    remove_vocals: bool | None = None,
 ) -> dict[str, str]:
     fields: dict[str, str] = {
         "status": JobStatus.PENDING.value,
@@ -52,6 +54,8 @@ def build_create_job_fields(
         "title": title or "",
         "created_at": now,
         "updated_at": now,
+        "source_language": "zh",
+        "target_languages": json.dumps(target_languages or ["vi"]),
     }
     if download_type is not None:
         fields["download_type"] = download_type
@@ -65,6 +69,8 @@ def build_create_job_fields(
         fields["upload_immediately"] = str(upload_immediately).lower()
     if series_title_reuse is not None:
         fields["series_title_reuse"] = str(series_title_reuse).lower()
+    if remove_vocals is not None:
+        fields["remove_vocals"] = str(remove_vocals).lower()
     for stage in STAGES:
         fields[f"{stage}_state"] = StageState.PENDING.value
     return fields
@@ -77,6 +83,10 @@ def build_job_summary_payload(job_id: str, status: str, created_at: str, title: 
         "created_at": created_at,
         "title": title,
     }
+
+
+# --- Legacy cruft: thin dict(payload) wrappers kept for backwards compat.
+#     These will be removed once all callers migrate to direct payload usage.
 
 
 def job_summary_from_payload(payload: dict[str, object]) -> dict[str, object]:
@@ -180,10 +190,38 @@ async def hydrate_scoped_stage_rollups(redis: aioredis.Redis, job_id: str, data:
     except ValueError:
         total_chunks = 0
 
+    # Batch-read all chunk hashes and segment hashes via pipeline
     chunk_hashes: list[tuple[int, dict[str, str]]] = []
-    for chunk_index in range(max(total_chunks, 0)):
-        raw_chunk = await redis.hgetall(chunk_key(job_id, chunk_index))
-        chunk_hashes.append((chunk_index, decode_hash(raw_chunk) if raw_chunk else {}))
+    segment_keys_collected: list[str] = []
+
+    if total_chunks > 0:
+        async with redis.pipeline(transaction=False) as pipe:
+            for chunk_index in range(total_chunks):
+                pipe.hgetall(chunk_key(job_id, chunk_index))
+            chunk_results = await pipe.execute()
+
+        for chunk_index, raw_chunk in enumerate(chunk_results):
+            decoded = decode_hash(raw_chunk) if raw_chunk else {}
+            chunk_hashes.append((chunk_index, decoded))
+            if decoded:
+                try:
+                    chunk_segments = int(decoded.get("total_segments") or 0)
+                except ValueError:
+                    chunk_segments = 0
+                for segment_index in range(chunk_segments):
+                    segment_keys_collected.append(segment_key(job_id, chunk_index, segment_index))
+    else:
+        chunk_hashes = []
+
+    # Batch-read all segment hashes
+    segment_raws: dict[str, dict[str, str]] = {}
+    if segment_keys_collected:
+        async with redis.pipeline(transaction=False) as pipe:
+            for sk in segment_keys_collected:
+                pipe.hgetall(sk)
+            segment_results = await pipe.execute()
+        for sk, raw_seg in zip(segment_keys_collected, segment_results):
+            segment_raws[sk] = decode_hash(raw_seg) if raw_seg else {}
 
     if chunk_hashes:
         result["stt_state"] = _rollup_states([chunk.get("stt_state", StageState.PENDING.value) for _, chunk in chunk_hashes])
@@ -205,13 +243,13 @@ async def hydrate_scoped_stage_rollups(redis: aioredis.Redis, job_id: str, data:
             chunk_segments = 0
         total_segments += chunk_segments
         for segment_index in range(chunk_segments):
-            raw_segment = await redis.hgetall(segment_key(job_id, chunk_index, segment_index))
-            if not raw_segment:
+            sk = segment_key(job_id, chunk_index, segment_index)
+            segment = segment_raws.get(sk, {})
+            if not segment:
                 segment_states.append("")
                 if not first_missing:
                     first_missing = f"chunk:{chunk_index}:segment:{segment_index}"
                 continue
-            segment = decode_hash(raw_segment)
             state = segment.get("tts_state", "")
             segment_states.append(state)
             if state == StageState.DONE.value:
@@ -271,19 +309,19 @@ def build_job_detail_payload(job_id: str, data: dict[str, str]) -> dict[str, obj
 
 
 def normalize_status_filters(status_values: list[str] | None) -> list[str]:
-    if isinstance(status_values, QueryParam):
+    if not isinstance(status_values, list):
         return []
     return status_values or []
 
 
 def normalize_pagination_limit(limit: int) -> int:
-    if isinstance(limit, QueryParam):
+    if not isinstance(limit, int):
         return 100
     return limit
 
 
 def normalize_pagination_offset(offset: int) -> int:
-    if isinstance(offset, QueryParam):
+    if not isinstance(offset, int):
         return 0
     return offset
 
@@ -328,6 +366,20 @@ def paginate_job_summary_payloads(
     }
 
 
+async def _resolve_target_languages(redis, target_channels: list[str] | None) -> list[str]:
+    if not target_channels:
+        return ["vi"]
+    languages: set[str] = set()
+    for cid in target_channels:
+        try:
+            target = await get_upload_target(cid)
+            if target:
+                languages.add(str(target.get("language") or "vi").lower())
+        except Exception:
+            languages.add("vi")
+    return sorted(languages) if languages else ["vi"]
+
+
 async def create_job_payload(
     redis: aioredis.Redis,
     *,
@@ -339,10 +391,12 @@ async def create_job_payload(
     target_channels: list[str] | None = None,
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
+    remove_vocals: bool | None = None,
 ) -> dict[str, object]:
     """Create a new job record on the Blackboard."""
     job_id = str(uuid4())
     now = datetime.now(tz=timezone.utc).isoformat()
+    target_languages = await _resolve_target_languages(redis, target_channels)
 
     blackboard = BlackboardClient(redis)
     await blackboard.create_job_record(
@@ -357,9 +411,15 @@ async def create_job_payload(
             target_channels=target_channels,
             upload_immediately=upload_immediately,
             series_title_reuse=series_title_reuse,
+            target_languages=target_languages,
+            remove_vocals=remove_vocals,
         ),
     )
-    await blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
+    try:
+        await blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
+    except Exception:
+        await blackboard.delete_job_cascade(job_id)
+        raise
 
     # Write audit trail for job creation
     from sever.core.events import AuditTrailRecord
@@ -397,6 +457,7 @@ async def build_job_list_payload(
     limit: int,
     offset: int,
 ) -> dict[str, object]:
+    # TODO: Add secondary index (e.g. sorted set by created_at) to avoid full SCAN on every listing.
     keys_and_hashes: list[tuple[str, dict[str, str]]] = []
     cursor = 0
     while True:
@@ -564,16 +625,23 @@ async def update_job_payload(
     if not job_data:
         raise KeyError(job_id)
 
-    # Filter allowed fields to update
+    # Filter allowed fields to update with type validation
     allowed_fields = {"title", "target_channels", "voice_id", "render_profile_id"}
     fields_to_set = {}
 
     for k, v in updates.items():
-        if k in allowed_fields:
-            if isinstance(v, (list, dict)):
-                fields_to_set[k] = json.dumps(v)
-            else:
-                fields_to_set[k] = str(v)
+        if k not in allowed_fields:
+            continue
+        if k == "title" and not isinstance(v, str):
+            raise ValueError(f"Field '{k}' must be a string")
+        if k == "target_channels" and not isinstance(v, list):
+            raise ValueError(f"Field '{k}' must be a list")
+        if k in ("voice_id", "render_profile_id") and v is not None and not isinstance(v, str):
+            raise ValueError(f"Field '{k}' must be a string or null")
+        if isinstance(v, (list, dict)):
+            fields_to_set[k] = json.dumps(v)
+        else:
+            fields_to_set[k] = str(v)
 
     if fields_to_set:
         fields_to_set["updated_at"] = datetime.now(timezone.utc).isoformat()

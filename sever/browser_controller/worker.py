@@ -30,9 +30,16 @@ class BrowserProfileProcessManager:
 
         profile_dir = Path(profile_path)
         if not profile_dir.is_dir():
-            raise FileNotFoundError(f"Browser profile path not found: {profile_path}")
+            profile_dir.mkdir(parents=True, exist_ok=True)
+            logger.info(
+                "browser_controller: created profile directory %s for profile %s",
+                profile_path, profile_id,
+            )
         if not (profile_dir / "Default").is_dir():
-            raise FileNotFoundError(f"Browser profile Default directory not found: {profile_path}")
+            logger.info(
+                "browser_controller: profile %s has no Default dir yet (first launch), Chrome will create it",
+                profile_id,
+            )
         browser = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
         if browser is None:
             raise RuntimeError("Không tìm thấy Chrome/Chromium trên máy để mở browser profile")

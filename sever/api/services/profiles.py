@@ -49,6 +49,7 @@ BROWSER_PROFILE_CONFIG_FIELDS = (
     "tiktok_mode",
     "facebook_mode",
     "page_target",
+    "language",
     "tts_profile_id",
     "health",
     "has_cookies",
@@ -86,6 +87,7 @@ def flatten_browser_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
             "tts_session_ready": profile.get("tts_session_ready") if "tts_session_ready" in profile else config.get("tts_session_ready"),
             "auth_source": profile.get("auth_source") or config.get("auth_source"),
             "fanpage_ready": profile.get("fanpage_ready") if "fanpage_ready" in profile else config.get("fanpage_ready"),
+            "language": profile.get("language") or config.get("language") or "vi",
         }
     )
     for key in FACEBOOK_PAGE_METADATA_FIELDS:
@@ -106,6 +108,7 @@ def upload_target_from_browser_profile(profile: Dict[str, Any]) -> Dict[str, Any
         "privacy": str(flattened.get("privacy") or "public"),
         "tiktok_mode": str(flattened.get("tiktok_mode") or ""),
         "facebook_mode": str(flattened.get("facebook_mode") or "placeholder"),
+        "language": str(flattened.get("language") or "vi"),
     }
     if platform.lower() == "tiktok":
         target["browser_profile_id"] = str(flattened.get("id") or "")

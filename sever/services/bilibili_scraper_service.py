@@ -46,9 +46,9 @@ class BilibiliScraperService:
         Quét danh sách video: Chỉ lấy những gì hiển thị trong khung Playlist chính.
         """
         self._init_browser()
-        videos = []
-        
         try:
+            videos = []
+
             logger.info("Scraping playlist with UI-JSON hybrid logic: %s", url)
             self.page.get(url)
             time.sleep(5)
@@ -139,5 +139,7 @@ class BilibiliScraperService:
                     
         except Exception as e:
             logger.error("Scraping error: %s", e)
-            
+            videos = []
+        finally:
+            self.close()
         return videos

@@ -19,13 +19,9 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _DB_PATH = _PROJECT_ROOT / "data" / "sever.db"
 
 DEFAULT_TTS_VOICES = (
-    ("vi-VN-NamMinhNeural", "Edge - Giọng nam Việt Nam", "vi-VN", "male", "edge"),
-    ("vi-VN-HoaiMyNeural", "Edge - Giọng nữ Việt Nam", "vi-VN", "female", "edge"),
     ("BV074_streaming", "TikTok - Giọng nữ Việt Nam", "vi-VN", "female", "tiktok"),
     ("BV075_streaming", "TikTok - Giọng nam Việt Nam", "vi-VN", "male", "tiktok"),
     ("gtts:vi", "gTTS - Giọng Việt mặc định", "vi", None, "gtts"),
-    ("gtts:en", "gTTS - Giọng Anh mặc định", "en", None, "gtts"),
-    ("ngoc_huyen", "Ngọc Huyền", "vi-VN", "female", "f5"),
 )
 
 _INIT_SQL = """
@@ -141,7 +137,9 @@ def _get_connection() -> sqlite3.Connection:
         _connection = sqlite3.connect(str(_DB_PATH), check_same_thread=False)
         _connection.row_factory = sqlite3.Row
         _connection.execute("PRAGMA foreign_keys = ON")
-        
+        _connection.execute("PRAGMA journal_mode=WAL")
+        _connection.execute("PRAGMA busy_timeout=5000")
+
         # Ensure tables exist
         _connection.executescript(_INIT_SQL)
         

@@ -10,6 +10,18 @@ from sever.core.contracts import QUEUE_ITEM_SCHEMAS, QueueItemScope, validate_qu
 from sever.core.enums import StageState
 from sever.core.keys import chunk_key, job_key, segment_key
 
+# TODO(Q6): Missing upstream checks throughout check_stage_readiness:
+#   - audio_chunk: no check that download (watermark) stage is done.
+#   - overlay_chunk: no check that all prior chunk-level stages
+#     (audio_chunk, stt, translate, tts) are DONE before proceeding.
+#   - final_concat: no check that each chunk's overlay_chunk is DONE
+#     (currently only checks overlay_chunk_path file presence, not state).
+#   - publish: no check that final_concat state is DONE (only checks file).
+#   - download: no is_authoritative / jobs:all membership check.
+#   These gaps mean readiness can pass when upstream stages are incomplete
+#   but their side-effect artifacts happen to exist. Add explicit state
+#   checks for each upstream stage before declaring readiness.
+
 
 @dataclass(frozen=True)
 class StageReadiness:
@@ -73,7 +85,9 @@ def _parse_non_empty_list(raw: str | None) -> list[str]:
     return [str(value)] if value else []
 
 
-def _done(fields: dict[str, str], stage: str) -> bool:
+def _done(fields: dict[str, str], stage: str, language: str | None = None) -> bool:
+    if language:
+        return fields.get(f"{stage}_state:{language}") == StageState.DONE.value
     return fields.get(f"{stage}_state") == StageState.DONE.value
 
 
@@ -117,6 +131,7 @@ def build_queue_payload_for_stage(
     chunk_index: int | None = None,
     segment_index: int | None = None,
     item_id: str | None = None,
+    language: str | None = None,
 ) -> dict[str, object]:
     schema = QUEUE_ITEM_SCHEMAS[stage]
     payload: dict[str, object] = {"job_id": job_id, "item_id": item_id or job_id}
@@ -134,6 +149,10 @@ def build_queue_payload_for_stage(
                 "segment_index": segment_index,
             }
         )
+    if "language" in schema.required_fields:
+        payload["language"] = language or "vi"
+        if language and language != "vi":
+            payload["item_id"] = f"{payload['item_id']}:{language}"
     validate_queue_item(stage, payload)
     return payload
 
@@ -158,12 +177,12 @@ async def choose_artifact_resume_target(
     if _has_file(job.get("final_video_path")):
         return ResumeTarget("publish", "job", "final video exists; resuming publish", source_stage=stage)
 
-    video_exists = _has_file(job.get("video_path") or job.get("vocals_path"))
+    video_exists = _has_file(job.get("video_path")) or _has_file(job.get("vocals_path"))
     if video_exists and stage in {"download", "watermark", "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:
         return ResumeTarget("watermark", "job", "source video exists; resuming from watermark", source_stage=stage)
 
     if not video_exists and stage in {"watermark", "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:
-        return ResumeTarget("download", "job", "source video missing; restarting from download", source_stage=stage, missing_artifacts=("video_path",))
+        return ResumeTarget("download", "job", "source video missing; restarting from download", source_stage=stage, missing_artifacts=("video_path", "vocals_path"))
 
     return _fallback_target(stage, reason=f"keeping requested stage {stage}")
 
@@ -211,13 +230,28 @@ async def check_stage_readiness(
             missing.append("audio_source")
         return _not_ready(*missing)
 
-    if stage in {"stt", "translate"}:
+    if stage == "stt":
         if chunk_index is None:
             return _not_ready("chunk_index")
         chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
         if not chunk:
             return _not_ready("chunk", reason="chunk record missing")
         return _check_chunk_stage(stage, job, chunk)
+
+    if stage == "translate":
+        num_chunks_raw = job.get("num_chunks") or job.get("total_chunks")
+        if num_chunks_raw is None:
+            return _not_ready("num_chunks")
+        total_chunks = int(num_chunks_raw)
+        for i in range(total_chunks):
+            c = await blackboard.get_chunk_fields(job_id, i)
+            if not c:
+                return _not_ready(f"chunk:{i}", reason="chunk record missing")
+            if not _done(c, "stt"):
+                return _not_ready(f"chunk:{i}:stt_state")
+            if not c.get("segments"):
+                return _not_ready(f"chunk:{i}:segments")
+        return _ready()
 
     if stage == "tts":
         if chunk_index is None or segment_index is None:
@@ -230,12 +264,24 @@ async def check_stage_readiness(
             return _not_ready("segment", reason="segment record missing")
         return await _check_segment_stage(stage, job, chunk, segment)
 
+    if stage.startswith("final_concat:"):
+        language = stage.split(":", 1)[1]
+        return await _check_final_concat_readiness(blackboard, job_id, job, language=language)
+    if stage == "final_concat":
+        return await _check_final_concat_readiness(blackboard, job_id, job)
     if stage == "overlay_chunk":
         if chunk_index is None:
             return _not_ready("chunk_index")
         return await _check_overlay_chunk_readiness(blackboard, job_id, chunk_index)
-    if stage == "final_concat":
-        return await _check_final_concat_readiness(blackboard, job_id, job)
+    if stage.startswith("publish:"):
+        language = stage.split(":", 1)[1]
+        missing = []
+        if not _done(job, "final_concat", language=language):
+            missing.append(f"final_concat_state:{language}")
+        path_field = f"final_video_path:{language}" if language else "final_video_path"
+        if not _has_file(job.get(path_field)):
+            missing.append(path_field)
+        return _not_ready(*missing) if missing else _ready()
     if stage == "publish":
         missing = []
         if not _done(job, "final_concat"):
@@ -273,7 +319,7 @@ async def _check_segment_stage(
 
     if stage == "tts":
         missing = []
-        if not _done(chunk, "translate"):
+        if not _done(job, "translate"):
             missing.append("translate_state")
         if not text:
             missing.append("translated")
@@ -288,6 +334,7 @@ async def _check_overlay_chunk_readiness(
     blackboard: BlackboardClient,
     job_id: str,
     chunk_index: int,
+    language: str | None = None,
 ) -> StageReadiness:
     chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
     if not chunk:
@@ -295,29 +342,39 @@ async def _check_overlay_chunk_readiness(
     if not _has_file(chunk.get("video_chunk_path")):
         return _not_ready(f"chunk:{chunk_index}:video_chunk_path")
 
-    total_segments = int(chunk.get("total_segments", 0) or 0)
+    total_segments_raw = chunk.get("total_segments")
+    total_segments = int(total_segments_raw) if total_segments_raw is not None else 0
     if total_segments == 0:
         total_segments = len(_parse_segments(chunk.get("segments")))
     if total_segments == 0:
-        if _done(chunk, "translate"):
+        if _done(chunk, "translate", language=language):
             return _ready()
         return _not_ready(f"chunk:{chunk_index}:segments")
+    # total_segments > 0 at this point — proceed to per-segment checks.
+
+    audio_path_field = f"audio_path:{language}" if language else "audio_path"
+    duration_field = f"tts_duration_ms:{language}" if language else "tts_duration_ms"
 
     for segment_index in range(total_segments):
         segment = await blackboard.get_segment_fields(job_id, chunk_index, segment_index)
         if not segment:
             return _not_ready(f"chunk:{chunk_index}:segment:{segment_index}", reason="segment record missing")
         prefix = f"chunk:{chunk_index}:segment:{segment_index}"
-        if not _done(segment, "tts"):
+        if language:
+            if not _done(segment, "tts", language=language):
+                if not _done(segment, "tts"):
+                    state = f"tts_state:{language}"
+                    return _not_ready(f"{prefix}:{state}")
+        elif not _done(segment, "tts"):
             return _not_ready(f"{prefix}:tts_state")
-        if not _has_file(segment.get("audio_path")):
-            return _not_ready(f"{prefix}:audio_path")
+        if not _has_file(segment.get(audio_path_field)):
+            return _not_ready(f"{prefix}:{audio_path_field}")
         try:
-            tts_duration = float(segment.get("tts_duration_ms", 0.0))
+            tts_duration = float(segment.get(duration_field, 0.0))
         except (TypeError, ValueError):
-            return _not_ready(f"{prefix}:tts_duration_ms")
+            return _not_ready(f"{prefix}:{duration_field}")
         if tts_duration <= 0:
-            return _not_ready(f"{prefix}:tts_duration_ms")
+            return _not_ready(f"{prefix}:{duration_field}")
 
     return _ready()
 
@@ -326,6 +383,7 @@ async def _check_final_concat_readiness(
     blackboard: BlackboardClient,
     job_id: str,
     job: dict[str, str],
+    language: str | None = None,
 ) -> StageReadiness:
     total_chunks_raw = job.get("num_chunks") or job.get("total_chunks")
     if not total_chunks_raw:
@@ -335,13 +393,16 @@ async def _check_final_concat_readiness(
     except ValueError:
         return _not_ready("num_chunks")
 
+    path_field = f"overlay_chunk_path:{language}" if language else "overlay_chunk_path"
+
     for chunk_index in range(total_chunks):
         chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
         if not chunk:
             return _not_ready(f"chunk:{chunk_index}", reason="chunk record missing")
-        if not _done(chunk, "overlay_chunk"):
-            return _not_ready(f"chunk:{chunk_index}:overlay_chunk_state")
-        if not _has_file(chunk.get("overlay_chunk_path")):
-            return _not_ready(f"chunk:{chunk_index}:overlay_chunk_path")
+        if not _done(chunk, "overlay_chunk", language=language):
+            state_field = f"overlay_chunk_state:{language}" if language else "overlay_chunk_state"
+            return _not_ready(f"chunk:{chunk_index}:{state_field}")
+        if not _has_file(chunk.get(path_field)):
+            return _not_ready(f"chunk:{chunk_index}:{path_field}")
 
     return _ready()

@@ -3,9 +3,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import warnings
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+warnings.warn(
+    "video_clip_service.py is dead code — segment_render/merge/video_clip were removed from the pipeline. "
+    "See ARCHITECTURE.md for details.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 from sever.config.static import resolve_ffmpeg_path, resolve_ffprobe_path
 

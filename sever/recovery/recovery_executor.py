@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+import uuid
 from typing import Optional
 
 import redis.asyncio as aioredis
@@ -260,11 +261,15 @@ async def _execute_recovery(
 
     Uses Redis ``SET NX`` to acquire a per-item recovery lock (TTL 30s) so
     that concurrent RecoveryWorker instances cannot double-recover the same item.
+
+    Order is: enqueue first, then CAS state to RETRY_SCHEDULED. If the CAS
+    fails (state diverged), the queue item is removed to avoid orphaned work.
     """
     candidate = action.candidate
 
+    instance_id = uuid.uuid4().hex
     lock_key = recovery_lock_key(candidate.item_id)
-    acquired = await redis.set(lock_key, "1", nx=True, ex=_RECOVERY_LOCK_TTL)
+    acquired = await redis.set(lock_key, instance_id, nx=True, ex=_RECOVERY_LOCK_TTL)
     if not acquired:
         logger.debug(
             "execute_recovery: lock not acquired for item_id=%s — skipping",
@@ -329,9 +334,24 @@ async def _execute_recovery(
                 await _reset_target_stage_for_requeue(blackboard, target_candidate, target_stage)
             elif target_candidate.chunk_index is None and target_stage in {"download", "audio_chunk"}:
                 await _reset_job_resume_target_for_requeue(blackboard, target_candidate, target_stage)
-            await _mark_candidate_retry_scheduled(blackboard, target_candidate)
+
+            # Enqueue before CAS: if enqueue raises, CAS never attempted — no cleanup needed.
             payload = _build_queue_payload(target_candidate, target_stage)
             await blackboard.enqueue_stage_item(target_stage, payload)
+
+            # CAS state to RETRY_SCHEDULED after enqueue.  If CAS fails (state
+            # diverged), remove the queue item so we don't orphan work.
+            cas_applied = await _mark_candidate_retry_scheduled(blackboard, target_candidate)
+            if not cas_applied:
+                await remove_queue_item(redis, target_stage, target_candidate.item_id)
+                logger.info(
+                    "execute_recovery: CAS not applied for item_id=%s stage=%s — enqueued item removed",
+                    candidate.item_id,
+                    target_stage,
+                )
+                await write_audit_trail(redis, action)
+                return
+
             logger.info(
                 "execute_recovery: requeued item_id=%s to stage=%s action=%s",
                 candidate.item_id,
@@ -355,7 +375,15 @@ async def _execute_recovery(
             raise
     finally:
         try:
-            await redis.delete(lock_key)
+            # Only delete if we still own the lock
+            lua = """
+            if redis.call('get', KEYS[1]) == ARGV[1] then
+                return redis.call('del', KEYS[1])
+            else
+                return 0
+            end
+            """
+            await redis.eval(lua, 1, lock_key, instance_id)
         except Exception:
             logger.debug(
                 "execute_recovery: failed to release lock for item_id=%s",
@@ -664,6 +692,12 @@ async def _refine_action_with_artifacts(
     blackboard: BlackboardClient,
     action: RecoveryAction,
 ) -> RecoveryAction:
+    """Check artifact presence and adjust target stage when artifacts are missing.
+
+    Only applies to retry_same_stage and rollback actions targeting download
+    or audio_chunk.  Returns the input action unchanged when artifact
+    adjustment is not needed or the requested stage matches.
+    """
     if action.action_type == "terminal_failure":
         return action
     if action.action_type == "retry_same_stage" and action.target_stage not in {"download", "audio_chunk"}:
@@ -697,6 +731,12 @@ async def _refine_action_with_artifacts(
 
 
 def _compatible_target_stage(candidate: RecoveryCandidate, stage: str) -> str:
+    """Downgrade a SEGMENT-scoped target stage when the candidate lacks segment identity.
+
+    If the candidate has no segment_index, a SEGMENT-scoped target (e.g. tts)
+    cannot be meaningfully addressed — downgrade to translate (has chunk_index)
+    or audio_chunk (job-scoped only).
+    """
     schema = QUEUE_ITEM_SCHEMAS.get(stage)
     if schema is None or schema.scope != QueueItemScope.SEGMENT:
         return stage
@@ -718,6 +758,11 @@ def _compatible_target_stage(candidate: RecoveryCandidate, stage: str) -> str:
 
 
 def _target_candidate(candidate: RecoveryCandidate, stage: str) -> RecoveryCandidate:
+    """Produce a RecoveryCandidate scoped to the queue item for *stage*.
+
+    The returned candidate has item_id and chunk/segment indices set to match
+    the scope required by *stage*'s schema (job, chunk, or segment).
+    """
     schema = QUEUE_ITEM_SCHEMAS.get(stage)
     if schema is None:
         return candidate
@@ -772,6 +817,11 @@ def _target_candidate(candidate: RecoveryCandidate, stage: str) -> RecoveryCandi
 
 
 def _build_queue_payload(candidate: RecoveryCandidate, stage: str) -> dict[str, object]:
+    """Build the queue payload dict for *stage* from a RecoveryCandidate.
+
+    Sets item_id, chunk_index, segment_index as required by the stage schema.
+    Defaults "language" to "vi" when the schema requires it.
+    """
     payload: dict[str, object] = {
         "job_id": candidate.job_id,
         "item_id": _target_item_id(candidate, stage),
@@ -790,11 +840,21 @@ def _build_queue_payload(candidate: RecoveryCandidate, stage: str) -> dict[str, 
                     f"segment_index is required to requeue {stage} for candidate {candidate.item_id}"
                 )
             payload["segment_index"] = candidate.segment_index
+        # publish, final_concat, overlay_chunk schemas require language.
+        # Default to "vi" when the candidate doesn't carry it.
+        if "language" not in payload and "language" in schema.required_fields:
+            payload["language"] = "vi"
         validate_queue_item(stage, payload)
     return payload
 
 
 def _target_item_id(candidate: RecoveryCandidate, stage: str) -> str:
+    """Return the item_id string for a queue payload targeting *stage*.
+
+    Uses the schema scope to determine whether the item_id is job-level
+    (just the job_id), chunk-level (``job:{id}:chunk:{n}``), or segment-level
+    (``job:{id}:chunk:{n}:segment:{m}``).
+    """
     schema = QUEUE_ITEM_SCHEMAS.get(stage)
     if schema is None:
         return candidate.item_id
@@ -819,6 +879,13 @@ async def _skip_stale_done_candidate(
     candidate: RecoveryCandidate,
     stage: str,
 ) -> bool:
+    """Check if the stage is already DONE and skip requeue if so.
+
+    When DONE is detected, removes any stale queue item and clears runtime
+    fields so the candidate is not picked up again on the next scan cycle.
+    Returns True when skipped (already done), False when recovery should
+    proceed.
+    """
     current = await blackboard.get_stage_state(
         candidate.job_id,
         stage,
@@ -853,8 +920,13 @@ async def _skip_stale_done_candidate(
 async def _mark_candidate_retry_scheduled(
     blackboard: BlackboardClient,
     candidate: RecoveryCandidate,
-) -> None:
-    """Atomically set stage to RETRY_SCHEDULED using CAS."""
+) -> bool:
+    """Atomically set stage to RETRY_SCHEDULED using CAS.
+
+    Returns True when the effective state is RETRY_SCHEDULED (via CAS or
+    already), allowing the caller to proceed.  Returns False when the CAS
+    failed (state diverged) and the caller should undo any prior enqueue.
+    """
     current = await blackboard.get_stage_state(
         candidate.job_id,
         candidate.stage,
@@ -862,7 +934,7 @@ async def _mark_candidate_retry_scheduled(
         segment_index=candidate.segment_index,
     )
     if current == StageState.DONE:
-        return
+        return False
     if current not in {
         StageState.RUNNING,
         StageState.FAILED,
@@ -876,7 +948,7 @@ async def _mark_candidate_retry_scheduled(
         logger.error(message)
         raise RuntimeError(message)
     if current in {StageState.PENDING, StageState.RETRY_SCHEDULED}:
-        return
+        return True
     applied = await blackboard.set_job_stage_state_cas(
         candidate.job_id,
         candidate.stage,
@@ -892,6 +964,8 @@ async def _mark_candidate_retry_scheduled(
             candidate.item_id,
             candidate.stage,
         )
+        return False
+    return True
 
 
 async def _reset_target_stage_for_requeue(
@@ -899,6 +973,11 @@ async def _reset_target_stage_for_requeue(
     candidate: RecoveryCandidate,
     stage: str,
 ) -> None:
+    """Reset scope-level stage state to PENDING for a rollback target.
+
+    Sets ``{stage}_state`` on the owning job/chunk/segment hash so the
+    state machine allows the next worker to pick up the item.
+    """
     updates = {f"{stage}_state": StageState.PENDING.value}
     schema = QUEUE_ITEM_SCHEMAS.get(stage)
     scope = schema.scope if schema else None
@@ -921,6 +1000,7 @@ async def _mark_interrupted_job_running(
     blackboard: BlackboardClient,
     job_id: str,
 ) -> None:
+    """Transition job status from INTERRUPTED back to RUNNING when requeued."""
     current_status = await blackboard.get_job_status(job_id)
     if current_status is JobStatus.INTERRUPTED:
         await blackboard.set_job_status(job_id, current_status, JobStatus.RUNNING)
@@ -971,6 +1051,9 @@ async def _increment_candidate_retry_count(
 ) -> None:
     # Seed retry_count from candidate value if scope key has a lower value.
     # Rollback carries retry counts across scopes.
+    #
+    # Job-level retry_count is only incremented for JOB-scope recovery.
+    # Segment and chunk recovery must not bump the job counter.
     old_val = int(candidate.retry_count) if candidate.retry_count else 0
     if candidate.segment_index is not None and candidate.chunk_index is not None:
         existing = int(
@@ -988,7 +1071,6 @@ async def _increment_candidate_retry_count(
             chunk_index=candidate.chunk_index,
             segment_index=candidate.segment_index,
         )
-        await blackboard.increment_retry_count(candidate.job_id)
     elif candidate.chunk_index is not None:
         existing = int(
             (await blackboard.get_chunk_fields(
@@ -1147,6 +1229,7 @@ async def _cleanup_job_rollback(
         await blackboard.reset_stage_state_for_recovery(job_id, "download")
         for stage in ("watermark", "audio_chunk", "final_concat", "publish"):
             await blackboard.reset_stage_state_for_recovery(job_id, stage)
+        await _rollback_chunk_segment_states(redis, blackboard, job_id)
         return
 
     if target_stage == "final_concat":

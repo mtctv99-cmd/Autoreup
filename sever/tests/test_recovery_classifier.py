@@ -391,18 +391,18 @@ def test_retry_budget_exhausted_rolls_back_to_upstream() -> None:
     budget = get_stage_retry_budget("translate")
     d = classify(_input(
         stage="translate",
-        scope="chunk",
+        scope="job",
         stage_state="failed",
         readiness_ready=True,
         retry_count=budget,
     ))
     assert d.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
-    assert d.rollback_target == "stt"
+    assert d.rollback_target == "audio_chunk"
 
 
 def test_output_owner_stage_exhausted_with_ready_inputs_rolls_back() -> None:
     """tts/final_concat at budget rolls back to the previous stage."""
-    expected_targets = {"tts": "translate", "final_concat": "audio_chunk"}
+    expected_targets = {"tts": "translate", "final_concat": "translate"}
     for stage, scope in (
         ("tts", "segment"),
         ("final_concat", "job"),
@@ -436,13 +436,13 @@ def test_retry_budget_strict_boundary() -> None:
 
     d_at = classify(_input(
         stage="translate",
-        scope="chunk",
+        scope="job",
         stage_state="failed",
         readiness_ready=True,
         retry_count=budget,
     ))
     assert d_at.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
-    assert d_at.rollback_target == "stt"
+    assert d_at.rollback_target == "audio_chunk"
 
 def test_retry_budget_exhausted_at_floor_requeues() -> None:
     budget = get_stage_retry_budget("audio_chunk")
@@ -472,10 +472,10 @@ def test_download_budget_exhausted_requeues() -> None:
 
 def test_rollback_target_basic() -> None:
     assert _rollback_target("stt") == "audio_chunk"
-    assert _rollback_target("translate") == "stt"
+    assert _rollback_target("translate") == "audio_chunk"
     assert _rollback_target("tts") == "translate"
     assert _rollback_target("overlay_chunk") == "translate"
-    assert _rollback_target("final_concat") == "audio_chunk"
+    assert _rollback_target("final_concat") == "translate"
     assert _rollback_target("publish") == "final_concat"
 
 

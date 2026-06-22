@@ -1,15 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { SkeletonPanel } from '../components/ui';
+import { Card, SkeletonPanel } from '../components/ui';
 import {
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
+  Info,
   Save,
   ShieldCheck,
   Trash2,
 } from '../lib/icons';
 import { useNavigate, useParams } from 'react-router-dom';
-import { apiRequest, statusClassName, toVietnamTime } from '../lib/api';
+import { apiRequest, getLanguages, statusClassName, toVietnamTime } from '../lib/api';
 import { BrowserIdentityListPage } from './browser-identities/BrowserIdentityListPage';
 import {
   clone,
@@ -42,6 +43,7 @@ export const BrowserIdentityEditorPage: React.FC<{
   const [facebookPageCandidates, setFacebookPageCandidates] = useState<FacebookPageCandidate[]>([]);
   const [scanningFacebookPages, setScanningFacebookPages] = useState(false);
   const [creatingFacebookPageTarget, setCreatingFacebookPageTarget] = useState<string | null>(null);
+  const [languages, setLanguages] = useState<Record<string, string>>({});
 
   const loadProfiles = async () => {
     setLoading(true);
@@ -59,6 +61,7 @@ export const BrowserIdentityEditorPage: React.FC<{
 
   useEffect(() => {
     void loadProfiles();
+    getLanguages().then(setLanguages).catch(() => {});
   }, [profileId]);
 
   const selectedProfile = useMemo(() => {
@@ -95,6 +98,7 @@ export const BrowserIdentityEditorPage: React.FC<{
           channel_name: editingProfile.channel_name || null,
           page_target: editingProfile.page_target || null,
           schedule: editingProfile.schedule || null,
+          language: editingProfile.language || 'vi',
         }),
       });
       setMessage('Browser identity updated successfully.');
@@ -218,19 +222,27 @@ export const BrowserIdentityEditorPage: React.FC<{
   if (loading) return <SkeletonPanel lines={6} />;
 
   if (!editingProfile) {
-    return (
-      <div className="space-y-6">
-        <button
-          type="button"
-          onClick={() => (onBack ? onBack() : navigate('/browser-identities'))}
-          className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
-        >
-          <ArrowLeft size={16} />
-          Back to Browser Identities
-        </button>
-        <div className="card px-6 py-10 text-sm text-content-subtle">Profile not found.</div>
-      </div>
-    );
+    if (profileId) {
+      return (
+        <div className="space-y-6">
+          <button
+            type="button"
+            onClick={() => navigate('/browser-identities')}
+            className="mb-3 inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
+          >
+            <ArrowLeft size={16} />
+            Back to Browser Identities
+          </button>
+          <Card inset className="flex flex-col items-center gap-3 py-12 text-center">
+            <Info weight="bold" className="h-8 w-8 text-content-subtle" />
+            <p className="text-sm text-content-muted">
+              {error || 'Profile not found'}
+            </p>
+          </Card>
+        </div>
+      );
+    }
+    return <BrowserIdentityListPage />;
   }
 
   return (
@@ -371,6 +383,26 @@ export const BrowserIdentityEditorPage: React.FC<{
                   <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
                     <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Last Used</p>
                     <p className="mt-2 text-sm font-semibold text-content">{toVietnamTime(editingProfile.last_used)}</p>
+                  </div>
+                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Language</p>
+                    <select
+                      value={editingProfile.language || 'vi'}
+                      onChange={(event) =>
+                        setEditingProfile((current) =>
+                          current ? { ...current, language: event.target.value } : current
+                        )
+                      }
+                      className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-sm shadow-sm"
+                    >
+                      {Object.entries(languages).length === 0 ? (
+                        <option value="vi">Vietnamese</option>
+                      ) : (
+                        Object.entries(languages).map(([code, name]) => (
+                          <option key={code} value={code}>{name}</option>
+                        ))
+                      )}
+                    </select>
                   </div>
                   {editingProfile.platform === 'tiktok' ? (
                     <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">

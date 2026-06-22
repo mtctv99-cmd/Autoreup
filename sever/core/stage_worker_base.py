@@ -80,6 +80,21 @@ _STAGE_INFLIGHT_TTL_OVERRIDES = {"download": 300}
 _MAX_CONTROLLED_RETRY: int = 5
 
 
+def _parse_segment_index(item: dict) -> int | None:
+    """Extract segment-like index from item dict with explicit None checks.
+
+    Checks segment_index, then no_transcript_index, then gap_index.
+    Returns None if none are present.
+    """
+    if item.get("segment_index") is not None:
+        return int(item["segment_index"])
+    if item.get("no_transcript_index") is not None:
+        return int(item["no_transcript_index"])
+    if item.get("gap_index") is not None:
+        return int(item["gap_index"])
+    return None
+
+
 class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
     """Abstract base class for all pipeline stage workers.
 
@@ -235,13 +250,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         chunk_index: int | None = (
             int(item["chunk_index"]) if item.get("chunk_index") is not None else None
         )
-        segment_index: int | None = (
-            int(item["segment_index"]) if item.get("segment_index") is not None else (
-                int(item.get("no_transcript_index") or item.get("gap_index"))
-                if item.get("no_transcript_index") is not None or item.get("gap_index") is not None
-                else None
-            )
-        )
+        segment_index: int | None = _parse_segment_index(item)
 
         # Step 1: Release inflight key.
         try:
@@ -274,8 +283,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         retry_exceeded = False
         try:
             # Safely extract gap_index from either field name
-            raw_gap = item.get("no_transcript_index") or item.get("gap_index")
-            gap_index: int | None = int(raw_gap) if raw_gap is not None else None
+            gap_index: int | None = _parse_segment_index(item)
             if gap_index is not None:
                 new_retry = await self._increment_retry_count(
                     job_id,
@@ -481,8 +489,8 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             await self.validate_preconditions(stage_input)
             output = await self.execute_stage(stage_input)
             await self.persist_done(output)
-            await self._mark_stage_done(item)
             await self.emit_next(output)
+            await self._mark_stage_done(item)
             # Clear prior error fields only after successful completion.
             # This preserves error context for diagnostics if the worker
             # crashes between loading and execution.
@@ -555,11 +563,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         # Neither CAS matched — read once for diagnostics and skip.
         job_id = item["job_id"]
         chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
-        segment_index = int(item["segment_index"]) if item.get("segment_index") is not None else (
-            int(item["no_transcript_index"]) if item.get("no_transcript_index") is not None else (
-                int(item["gap_index"]) if item.get("gap_index") is not None else None
-            )
-        )
+        segment_index = _parse_segment_index(item)
         current = await self._blackboard.get_stage_state(
             job_id,
             self.stage,
@@ -577,6 +581,22 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
     async def _clear_error_fields(self, item: dict) -> None:
         job_id = item["job_id"]
         fields = ("error_code", "error_message")
+        if item.get("no_transcript_index") is not None and item.get("chunk_index") is not None:
+            await self._blackboard.clear_no_transcript_fields(
+                job_id,
+                int(item["chunk_index"]),
+                int(item["no_transcript_index"]),
+                fields,
+            )
+            return
+        if item.get("gap_index") is not None and item.get("chunk_index") is not None:
+            await self._blackboard.clear_gap_fields(
+                job_id,
+                int(item["chunk_index"]),
+                int(item["gap_index"]),
+                fields,
+            )
+            return
         if item.get("segment_index") is not None and item.get("chunk_index") is not None:
             await self._blackboard.clear_segment_fields(
                 job_id,
@@ -608,99 +628,33 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
 
     async def _mark_stage_done(self, item: dict) -> None:
         job_id = item["job_id"]
-        if item.get("no_transcript_index") is not None and item.get("chunk_index") is not None:
-            await self._blackboard.set_no_transcript_fields(
-                job_id,
-                int(item["chunk_index"]),
-                int(item["no_transcript_index"]),
-                {f"{self.stage}_state": StageState.DONE.value},
-            )
-            return
-        if item.get("gap_index") is not None and item.get("chunk_index") is not None:
-            await self._blackboard.set_gap_fields(
-                job_id,
-                int(item["chunk_index"]),
-                int(item["gap_index"]),
-                {f"{self.stage}_state": StageState.DONE.value},
-            )
-            return
-        if item.get("segment_index") is not None and item.get("chunk_index") is not None:
-            await self._blackboard.set_segment_stage_state(
-                job_id,
-                int(item["chunk_index"]),
-                int(item["segment_index"]),
-                self.stage,
-                StageState.RUNNING,
-                StageState.DONE,
-            )
-            return
-        if item.get("chunk_index") is not None:
-            await self._blackboard.set_chunk_stage_state(
-                job_id,
-                int(item["chunk_index"]),
-                self.stage,
-                StageState.RUNNING,
-                StageState.DONE,
-            )
-            return
-        await self._blackboard.set_job_stage_state(
-            job_id,
-            self.stage,
-            StageState.RUNNING,
-            StageState.DONE,
+        # Use CAS for all scopes — cas_stage_state_for_item routes through
+        # no_transcript / gap / segment / chunk / job hashes automatically.
+        applied = await self._blackboard.cas_stage_state_for_item(
+            item, self.stage, StageState.RUNNING, StageState.DONE,
         )
+        if not applied:
+            logger.warning(
+                "_mark_stage_done CAS failed for job %s stage %s item_id=%s",
+                job_id, self.stage, item.get("item_id", "unknown"),
+            )
 
     async def _mark_stage_failed(self, item: dict) -> None:
         job_id = item["job_id"]
-        if item.get("no_transcript_index") is not None and item.get("chunk_index") is not None:
-            await self._blackboard.set_no_transcript_fields(
-                job_id,
-                int(item["chunk_index"]),
-                int(item["no_transcript_index"]),
-                {f"{self.stage}_state": StageState.FAILED.value},
-            )
-            return
-        if item.get("gap_index") is not None and item.get("chunk_index") is not None:
-            await self._blackboard.set_gap_fields(
-                job_id,
-                int(item["chunk_index"]),
-                int(item["gap_index"]),
-                {f"{self.stage}_state": StageState.FAILED.value},
-            )
-            return
-        if item.get("segment_index") is not None and item.get("chunk_index") is not None:
-            await self._blackboard.set_segment_stage_state(
-                job_id,
-                int(item["chunk_index"]),
-                int(item["segment_index"]),
-                self.stage,
-                StageState.RUNNING,
-                StageState.FAILED,
-            )
-            return
-        if item.get("chunk_index") is not None:
-            await self._blackboard.set_chunk_stage_state(
-                job_id,
-                int(item["chunk_index"]),
-                self.stage,
-                StageState.RUNNING,
-                StageState.FAILED,
-            )
-            return
-        await self._blackboard.set_job_stage_state(
-            job_id,
-            self.stage,
-            StageState.RUNNING,
-            StageState.FAILED,
+        applied = await self._blackboard.cas_stage_state_for_item(
+            item, self.stage, StageState.RUNNING, StageState.FAILED,
         )
+        if not applied:
+            logger.warning(
+                "_mark_stage_failed CAS failed for job %s stage %s item_id=%s",
+                job_id, self.stage, item.get("item_id", "unknown"),
+            )
 
     async def _mark_stage_retry_scheduled(self, item: dict) -> None:
         """Transition RUNNING/FAILED → RETRY_SCHEDULED for this stage."""
         job_id = item["job_id"]
         chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
-        segment_index = int(item["segment_index"]) if item.get("segment_index") is not None else (
-            int(item.get("no_transcript_index") or item.get("gap_index")) if item.get("no_transcript_index") is not None or item.get("gap_index") is not None else None
-        )
+        segment_index = _parse_segment_index(item)
         current = await self._blackboard.get_stage_state(
             job_id, self.stage, chunk_index=chunk_index, segment_index=segment_index,
         )

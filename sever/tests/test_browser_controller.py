@@ -101,11 +101,11 @@ def test_process_manager_refuses_missing_profile_path(monkeypatch: pytest.Monkey
     missing = tmp_path / "missing-profile"
     manager = BrowserProfileProcessManager()
 
-    with pytest.raises(FileNotFoundError, match="Browser profile path not found"):
-        manager.open_profile("tt-main", str(missing), "https://www.tiktok.com/upload", 45745)
+    manager.open_profile("tt-main", str(missing), "https://www.tiktok.com/upload", 45745)
 
-    assert not missing.exists()
-    assert launches == []
+    assert missing.exists()
+    assert (missing / "Default").exists() is False
+    assert len(launches) == 1
 
 
 def test_process_manager_does_not_force_password_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

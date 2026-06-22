@@ -63,9 +63,15 @@ def _worker(redis: _FakeRedis, segments: list[dict]) -> STTWorker:
     return worker
 
 
+from unittest.mock import patch
 @pytest.mark.asyncio
-async def test_stt_worker_emits_translate_only() -> None:
+@patch("sever.core.stage_readiness.check_stage_readiness")
+async def test_stt_worker_emits_translate_only(mock_check_readiness) -> None:
+    from sever.core.stage_readiness import StageReadiness
+    mock_check_readiness.return_value = StageReadiness(True)
+    
     worker = STTWorker.__new__(STTWorker)
+    worker._blackboard = type("Blackboard", (), {})()
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
     output = STTOutput(
         job_id="job-1",
@@ -76,8 +82,9 @@ async def test_stt_worker_emits_translate_only() -> None:
 
     await worker.emit_next(output)
 
-    item = {"job_id": "job-1", "chunk_index": 3, "item_id": "job-1:chunk:3"}
+    item = {"job_id": "job-1", "item_id": "job-1:translate"}
     worker._queue_consumer.enqueue.assert_awaited_once_with("queue:translate", item)
+
 
 
 @pytest.mark.asyncio

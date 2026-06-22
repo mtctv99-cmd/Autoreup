@@ -21,6 +21,8 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       signal: controller.signal,
     });
 
+    if (res.status === 204) return undefined as T;
+
     if (!res.ok) {
       let msg = `HTTP ${res.status}`;
       try {
@@ -30,7 +32,6 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       throw new Error(msg);
     }
 
-    if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   } finally {
     clearTimeout(id);
@@ -193,12 +194,22 @@ function getRenderProfiles() {
   return apiRequest<unknown>('/api/render-profiles/').then(r => unwrapArray(r, 'profiles'));
 }
 
-function getVoices() {
-  return apiRequest<unknown>('/api/profiles/voices').then(r => unwrapArray(r, 'voices'));
+function getVoices(params?: { engine?: string; language?: string }) {
+  const qs = params
+    ? '?' + new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([_, v]) => v))).toString()
+    : '';
+  return apiRequest<unknown>(`/api/profiles/voices${qs}`).then(r => unwrapArray(r, 'voices'));
 }
 
 function getUploadProfiles() {
   return apiRequest<unknown>('/api/profiles/browser?type=upload').then(r => unwrapArray(r, 'upload_profiles', 'profiles'));
+}
+
+function getLanguages(): Promise<Record<string, string>> {
+  return apiRequest<unknown>('/api/profiles/languages').then(r => {
+    const data = (r as any)?.data ?? r;
+    return typeof data === 'object' ? data : {};
+  });
 }
 
 /* ---- Worker control ---- */
@@ -516,6 +527,7 @@ export {
   getShortFilms,
   createShortFilm,
   deleteShortFilm,
+  getLanguages,
   getBrowserProfiles,
   createBrowserProfile,
   updateBrowserProfile,

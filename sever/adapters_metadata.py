@@ -17,6 +17,7 @@ class MetadataResult:
     duration: int
     thumbnail_path: str | None
     raw_metadata: dict[str, Any]
+    source_language: str = "zh"
 
 
 class MetadataAdapter:
@@ -62,6 +63,8 @@ class MetadataAdapter:
         output_dir = str(_PROJECT_ROOT / "output" / output_folder)
         os.makedirs(output_dir, exist_ok=True)
         thumbnail_path = await download_thumbnail(metadata.thumbnail, output_dir)
+
+        source_language = self._detect_source_language(stage_input.video_url)
         return MetadataResult(
             original_title=original_title,
             translated_title=translated_title,
@@ -74,7 +77,13 @@ class MetadataAdapter:
                 "uploader": metadata.uploader,
                 "webpage_url": metadata.webpage_url,
             },
+            source_language=source_language,
         )
+
+    def _detect_source_language(self, url: str) -> str:
+        if "bilibili.com" in url or "b23.tv" in url:
+            return "zh"
+        return "zh"
 
     def _safe_output_title(self, title: str, *, fallback: str) -> str:
         safe_title = re.sub(r'[<>:"/\\|?*]', "-", title)

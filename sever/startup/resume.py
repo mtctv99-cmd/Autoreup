@@ -43,8 +43,11 @@ _SEGMENT_KEY_RE = re.compile(
 
 
 def _parse_int(value: str | None) -> int:
+    """Parse *value* as int, defaulting to 0 when None (not falsy)."""
+    if value is None:
+        return 0
     try:
-        return int(value or "0")
+        return int(value)
     except ValueError:
         return 0
 
@@ -90,6 +93,8 @@ async def _mark_job_interrupted(redis: aioredis.Redis, job_id: str) -> None:
     blackboard = BlackboardClient(redis)
     current_status = await blackboard.get_job_status(job_id)
     if current_status is None or current_status in TERMINAL_JOB_STATUSES:
+        return
+    if current_status == JobStatus.INTERRUPTED:
         return
     if current_status != JobStatus.RUNNING:
         logger.debug(
@@ -306,8 +311,9 @@ async def _resume_job(
     await blackboard.enqueue_stage_item(target.stage, payload)
     await _mark_job_interrupted(redis, job_id)
     if target.stage != stage:
-        logger.info(
-            "startup_resume: artifact-aware target job=%s source_stage=%s target_stage=%s reason=%s",
+        logger.warning(
+            "startup_resume: artifact-aware target overrides classifier rollback for job=%s "
+            "source_stage=%s target_stage=%s reason=%s",
             job_id,
             stage,
             target.stage,
@@ -401,8 +407,9 @@ async def _resume_chunk(
     await blackboard.enqueue_stage_item(target.stage, payload)
     await _mark_job_interrupted(redis, job_id)
     if target.stage != stage:
-        logger.info(
-            "startup_resume: artifact-aware target chunk=%s source_stage=%s target_stage=%s reason=%s",
+        logger.warning(
+            "startup_resume: artifact-aware target overrides classifier rollback for chunk=%s "
+            "source_stage=%s target_stage=%s reason=%s",
             key,
             stage,
             target.stage,
@@ -515,8 +522,9 @@ async def _resume_segment(
     await blackboard.enqueue_stage_item(target.stage, payload)
     await _mark_job_interrupted(redis, job_id)
     if target.stage != stage:
-        logger.info(
-            "startup_resume: artifact-aware target segment=%s source_stage=%s target_stage=%s reason=%s",
+        logger.warning(
+            "startup_resume: artifact-aware target overrides classifier rollback for segment=%s "
+            "source_stage=%s target_stage=%s reason=%s",
             key,
             stage,
             target.stage,
@@ -536,6 +544,22 @@ async def _resume_segment(
         segment_index=segment_index,
     )
     return True
+
+
+def _lang_state(fields: dict, base: str) -> str:
+    """Return the first non-empty field value matching *base* or ``{base}:*``.
+
+    Chunk-level fields like ``overlay_chunk_state`` may be stored as
+    ``overlay_chunk_state:<chunk_index>``.  This helper finds the value
+    regardless of which variant is present.
+    """
+    val = fields.get(base, "")
+    if val:
+        return val
+    for key, val in fields.items():
+        if key.startswith(f"{base}:") and val:
+            return val
+    return ""
 
 
 def _job_id_from_scanned_key(key: str) -> str | None:
@@ -627,7 +651,7 @@ async def _scan_scope(
             }
 
             for stage in stages:
-                stage_state = fields.get(f"{stage}_state", "")
+                stage_state = _lang_state(fields, f"{stage}_state")
                 if stage_state not in {
                     StageState.RUNNING.value,
                     StageState.RETRY_SCHEDULED.value,

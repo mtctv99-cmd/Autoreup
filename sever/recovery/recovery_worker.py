@@ -110,6 +110,14 @@ class RecoveryWorker(WorkerRuntimeBase):
         3. Sleeps ``scan_interval`` seconds before the next cycle.
 
         Scan errors are caught and logged without crashing the loop.
+
+        Notes:
+            * Default scan interval is **30 seconds** (configurable via
+              ``RecoveryWorker.__init__(scan_interval=...)``).
+            * Deduplication: candidates are deduped by ``(stage, item_id)``
+              after SCAN.  Downstream candidates blocked by an upstream
+              artifact redo are suppressed via
+              :meth:`_filter_shadowed_candidates`.
         """
         logger.info("RecoveryWorker started (scan_interval=%ds)", self._scan_interval)
         while self._running:

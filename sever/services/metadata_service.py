@@ -102,8 +102,11 @@ async def _try_bilibili_api(video_url: str) -> Optional[MetadataResult]:
         logger.warning("metadata: Bilibili API failed: %s", exc)
         return None
 
-    if payload.get("code") != 0 or not isinstance(payload.get("data"), dict):
-        logger.warning("metadata: Bilibili API returned code=%s message=%s", payload.get("code"), payload.get("message"))
+    api_code = payload.get("code", 0)
+    if api_code in (-101, -403):
+        logger.warning("Bilibili API returned auth error code=%s — cookies may be expired", api_code)
+    if api_code != 0 or not isinstance(payload.get("data"), dict):
+        logger.warning("metadata: Bilibili API returned code=%s message=%s", api_code, payload.get("message"))
         return None
 
     info = payload["data"]

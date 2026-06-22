@@ -89,6 +89,11 @@ function TargetCard({
       {profile.fanpage_ready && (
         <span className="text-xs text-emerald-600 dark:text-emerald-400">Fanpage ready</span>
       )}
+      {profile.language && (
+        <span className="text-xs text-content-muted">
+          Language: {profile.language.toUpperCase()}
+        </span>
+      )}
       {profile.schedule && (
         <span className="text-xs text-content-subtle">
           Schedule: {(profile.schedule.times ?? []).join(", ") || "unscheduled"}
@@ -122,6 +127,25 @@ function AddJobPage() {
 
   const platform = detectPlatform(url);
 
+  const selectedLangs = targetChannels
+    .map((id) => uploadProfiles.find((p) => p.id === id)?.language)
+    .filter(Boolean) as string[];
+  const isRemoteOnly = targetChannels.length > 0 && selectedLangs.some((l) => l !== 'vi');
+
+  const filteredVoices = isRemoteOnly
+    ? voices.filter((v) => (v.provider || '').toLowerCase() === 'remote_tts')
+    : voices;
+
+  const filteredRenderProfiles = isRemoteOnly
+    ? renderProfiles.filter((rp) => {
+        const tts = rp.config?.tts;
+        if (!tts?.voice_id || !tts?.engine) return false;
+        const voice = voices.find((v) => v.voice_id === tts.voice_id);
+        if (!voice) return false;
+        return (voice.provider || '').toLowerCase() === 'remote_tts';
+      })
+    : renderProfiles;
+
   const fetchData = useCallback(async () => {
     try {
       setError(null);
@@ -143,10 +167,23 @@ function AddJobPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const toggleTarget = useCallback((id: string) => {
-    setTargetChannels((prev) =>
-      prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id],
-    );
-  }, []);
+    setTargetChannels((prev) => {
+      const next = prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id];
+      const langs = next.map((c) => uploadProfiles.find((p) => p.id === c)?.language).filter(Boolean) as string[];
+      if (langs.some((l) => l !== 'vi')) {
+        const match = voices.find((v) => (v.provider || '').toLowerCase() === 'remote_tts');
+        setVoiceId(match ? (match.voice_id ?? '') : '');
+        const compat = renderProfiles.find((rp) => {
+          const t = rp.config?.tts;
+          if (!t?.voice_id || !t?.engine) return false;
+          const v = voices.find((vv) => vv.voice_id === t.voice_id);
+          return v && (v.provider || '').toLowerCase() === 'remote_tts';
+        });
+        setRenderProfileId(compat ? String(compat.id ?? compat.name ?? '') : '');
+      }
+      return next;
+    });
+  }, [uploadProfiles, voices, renderProfiles]);
 
   const resetForm = useCallback(() => {
     setUrl("");
@@ -164,6 +201,17 @@ function AddJobPage() {
     e?.preventDefault();
     if (!url.trim()) {
       setError("URL is required");
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(url.trim());
+    } catch {
+      setError("Invalid URL format");
+      return;
+    }
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+      setError("URL must start with http:// or https://");
       return;
     }
     setError(null);
@@ -314,12 +362,17 @@ function AddJobPage() {
                 onChange={(e) => setRenderProfileId(e.target.value)}
                 className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
-                <option value="">Default</option>
-                {renderProfiles.map((rp) => (
+                <option value="">{isRemoteOnly ? 'Auto (remote TTS)' : 'Default'}</option>
+                {filteredRenderProfiles.map((rp) => (
                   <option key={rp.id ?? rp.name} value={String(rp.id ?? rp.name)}>
                     {rp.name ?? rp.id}
                   </option>
                 ))}
+                {isRemoteOnly && renderProfiles.length > filteredRenderProfiles.length && (
+                  <option value="" disabled className="text-content-subtle">
+                    — {renderProfiles.length - filteredRenderProfiles.length} profiles filtered (need remote TTS) —
+                  </option>
+                )}
               </select>
             </div>
             <div>
@@ -334,9 +387,9 @@ function AddJobPage() {
                 className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">Default</option>
-                {voices.map((v) => (
+                {filteredVoices.map((v) => (
                   <option key={v.id ?? v.voice_id} value={v.voice_id ?? String(v.id)}>
-                    {v.name ?? v.voice_id ?? v.id}
+                    {v.name ?? v.voice_id ?? v.id}{v.provider ? ` (${v.provider})` : ''}
                   </option>
                 ))}
               </select>

@@ -49,6 +49,7 @@ class PublishService:
         series_key: str = "",
         episode_number: int | None = None,
         now: datetime | None = None,
+        language: str = "",
     ) -> str:
         """Create a manifest and video in the pending folder for a specific channel."""
         upload_window = upload_window or {}
@@ -69,7 +70,7 @@ class PublishService:
             dest_thumbnail_path = job_dir / f"thumbnail{thumbnail_ext}"
             shutil.copy2(thumbnail_path, dest_thumbnail_path)
             manifest_thumbnail_path = str(dest_thumbnail_path.absolute())
-            manifest_cleanup_paths = [str(dest_thumbnail_path.absolute())]
+            manifest_cleanup_paths.append(str(dest_thumbnail_path.absolute()))
 
         manifest = {
             "job_id": job_id,
@@ -104,6 +105,7 @@ class PublishService:
             "page_url": page_url,
             "status": "pending",
             "artifact_kind": artifact_kind,
+            "language": language or "vi",
         }
 
         manifest_path = job_dir / "manifest.json"
@@ -140,7 +142,7 @@ class PublishService:
 
     def _scheduled_slots(self, channel_id: str, tz: timezone) -> set[datetime]:
         slots: set[datetime] = set()
-        for manifest_path in self.base_dir.glob(f"{channel_id}/*/*/manifest.json"):
+        for manifest_path in self.base_dir.glob(f"{channel_id}/pending/*/manifest.json"):
             try:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
 
-from sever.core.contracts import QUEUE_ITEM_SCHEMAS, QueueItemScope
+from sever.core.contracts import PIPELINE_STAGES, QUEUE_ITEM_SCHEMAS, QueueItemScope
 from sever.core.enums import TERMINAL_JOB_STATUSES, StageState
 
 
@@ -142,24 +142,6 @@ def get_stage_retry_budget(stage: str) -> int:
     """Return the same-stage retry budget for *stage*."""
     return RETRY_BUDGETS.get(stage, 3)
 
-
-# ---------------------------------------------------------------------------
-# Pipeline stage order (used for rollback target resolution)
-# ---------------------------------------------------------------------------
-
-PIPELINE_STAGES: list[str] = [
-    "job_init",
-    "metadata",
-    "download",
-    "watermark",
-    "audio_chunk",
-    "stt",
-    "translate",
-    "tts",
-    "overlay_chunk",
-    "final_concat",
-    "publish",
-]
 
 ROLLBACK_FLOOR = "audio_chunk"  # inclusive lower bound — cannot rollback past this
 

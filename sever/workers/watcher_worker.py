@@ -342,6 +342,20 @@ class WatcherWorker(WorkerRuntimeBase):
             if should_drip:
                 await self._drip_feed_source(sid, limit=1)
 
+    async def _resolve_target_languages(self, target_channels: list[str]) -> list[str]:
+        if not target_channels:
+            return ["vi"]
+        languages: set[str] = set()
+        for cid in target_channels:
+            try:
+                from sever.workers.publish_bridge import get_upload_target
+                target = await get_upload_target(cid)
+                if target:
+                    languages.add(str(target.get("language") or "vi").lower())
+            except Exception:
+                languages.add("vi")
+        return sorted(languages) if languages else ["vi"]
+
     def _effective_video_config(self, source_data: dict[str, Any], video: dict[str, Any], job_data: dict[str, Any] | None = None) -> dict[str, str]:
         job_data = job_data or {}
         render_profile_id = job_data.get("render_profile_id") or video.get("render_profile_id") or source_data.get("render_profile_id") or video.get("profile_id") or source_data.get("profile_id")
@@ -431,6 +445,10 @@ class WatcherWorker(WorkerRuntimeBase):
                         video["block_reason"] = block_reason
                         rewritten_items.append(encode_watcher_video_item(video))
                         continue
+                    target_langs = await self._resolve_target_languages(
+                        self._parse_target_channels(config.get("target_channels"))
+                    )
+                    config["target_languages"] = json.dumps(target_langs)
                     updates.update(config)
                     if source_options.get("series_title_reuse") is True:
                         updates["series_title_reuse"] = "true"
@@ -462,6 +480,10 @@ class WatcherWorker(WorkerRuntimeBase):
                 video["block_reason"] = block_reason
                 rewritten_items.append(encode_watcher_video_item(video))
                 continue
+            target_langs = await self._resolve_target_languages(
+                self._parse_target_channels(config.get("target_channels"))
+            )
+            config["target_languages"] = json.dumps(target_langs)
             job_fields = build_job_creation_fields(url, title=title, now=now)
             job_fields.update({
                 "job_id": job_id,

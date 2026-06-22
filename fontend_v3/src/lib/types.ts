@@ -1,13 +1,17 @@
 export interface AuditRecord {
-  timestamp: string;
-  job_id?: string;
-  stage?: string;
-  status: string;
-  message?: string;
-  error?: string;
+  job_id: string;
+  stage: string;
+  attempt: number;
+  decision: string;
+  reason?: string;
   actor?: string;
+  ts: string;
   chunk_index?: number;
   segment_index?: number;
+  language?: string;
+  retry_count?: number;
+  error_code?: string;
+  error_message?: string;
 }
 
 export interface PlaylistItem {
@@ -66,6 +70,7 @@ export interface ShortFilmItem {
   updated_at?: string;
 }
 
+/* BrowserProfile — 3 definitions exist: here, browser-identities/types.ts (leanest), and pages/BrowserIdentitiesPage.tsx (inline). Keep in sync. */
 export interface BrowserProfile {
   id: string;
   name?: string;
@@ -79,6 +84,7 @@ export interface BrowserProfile {
   last_login?: string;
   group_name?: string;
   channel_name?: string;
+  language?: string;
 }
 
 export interface SettingsHistoryItem {
@@ -145,7 +151,7 @@ export interface Job {
   voice_id?: string;
   render_profile_id?: string;
   num_chunks?: string;
-  remove_vocals?: string;
+  remove_vocals?: boolean;
 }
 
 export interface JobDetailResponse extends Job {
@@ -153,6 +159,8 @@ export interface JobDetailResponse extends Job {
   video_path?: string;
   final_video_path?: string;
   pipeline_meta?: { stages: PipelineStage[] };
+  recovery_attempts?: number;
+  recovery_state?: string;
 }
 
 export interface WorkerInfo {
@@ -181,18 +189,27 @@ export interface UploadProfile {
   facebook_role?: string;
   fanpage_ready?: boolean;
   schedule?: { times?: string[]; max_per_day?: number } | null;
+  language?: string;
 }
 
+/* RenderProfile — 3 definitions: here (types.ts), renderStudio.ts (full), and possibly others. Keep in sync. */
 export interface RenderProfile {
-  id?: string | number;
+  id?: string;
   name?: string;
+  config?: {
+    tts?: {
+      voice_id?: string;
+      engine?: string;
+    };
+  };
 }
 
 export interface VoiceItem {
-  id?: string | number;
+  id?: string;
   voice_id?: string;
   name?: string;
-  lang?: string;
+  language?: string;
+  provider?: string;
 }
 
 export interface LogEntry {

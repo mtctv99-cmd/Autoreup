@@ -26,6 +26,7 @@ class FinalConcatInput:
     content_type: str = "video"
     series_key: str = ""
     episode_number: int | None = None
+    language: str = "vi"
 
 
 @dataclass
@@ -33,6 +34,7 @@ class FinalConcatOutput:
     job_id: str
     final_video_path: str
     full_series_video_path: str = ""
+    language: str = "vi"
 
 
 class FinalConcatWorker(StageWorkerBase):
@@ -42,6 +44,9 @@ class FinalConcatWorker(StageWorkerBase):
 
     async def load_input(self, item: dict) -> FinalConcatInput:
         job_id = item["job_id"]
+        language = item.get("language", "vi")
+        overlay_path_field = f"overlay_chunk_path:{language}" if language != "vi" else "overlay_chunk_path"
+
         job_data = await self._blackboard.get_job_fields(job_id)
         total_chunks = int(job_data.get("num_chunks") or job_data.get("total_chunks") or 0)
         if total_chunks <= 0:
@@ -50,15 +55,15 @@ class FinalConcatWorker(StageWorkerBase):
         chunk_paths: list[str] = []
         for chunk_index in range(total_chunks):
             chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
-            chunk_path = chunk_data.get("overlay_chunk_path", "")
+            chunk_path = chunk_data.get(overlay_path_field, "")
             if not chunk_path or not Path(chunk_path).exists():
-                raise FileNotFoundError(f"Missing overlay chunk for job {job_id} chunk {chunk_index}: {chunk_path}")
+                raise FileNotFoundError(f"Missing overlay chunk ({overlay_path_field}) for job {job_id} chunk {chunk_index}: {chunk_path}")
             chunk_paths.append(chunk_path)
 
         output_dir = job_data.get("output_dir", "")
         if not output_dir:
             raise ValueError(f"Missing output_dir for job {job_id}")
-        output_path = str(Path(output_dir) / self._final_filename(job_data))
+        output_path = str(Path(output_dir) / self._final_filename(job_data, language))
 
         content_type = self._content_type(job_data)
         series_key = job_data.get("series_key") or job_data.get("source_id") or ""
@@ -71,6 +76,7 @@ class FinalConcatWorker(StageWorkerBase):
             content_type=content_type,
             series_key=series_key,
             episode_number=episode_number,
+            language=language,
         )
 
     async def validate_preconditions(self, stage_input: FinalConcatInput) -> None:
@@ -81,16 +87,17 @@ class FinalConcatWorker(StageWorkerBase):
         Path(stage_input.output_path).parent.mkdir(parents=True, exist_ok=True)
         success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, stage_input.output_path, reencode=True)
         if not success:
-            raise RuntimeError(f"Final concat failed for job {stage_input.job_id}")
+            raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
 
         full_series_path = ""
-        if stage_input.content_type == "short_film" and stage_input.series_key:
+        if stage_input.content_type == "short_film" and stage_input.series_key and stage_input.language == "vi":
             full_series_path = await self._concat_short_film_series(stage_input)
 
         return FinalConcatOutput(
             job_id=stage_input.job_id,
             final_video_path=stage_input.output_path,
             full_series_video_path=full_series_path,
+            language=stage_input.language,
         )
 
     async def _concat_short_film_series(self, stage_input: FinalConcatInput) -> str:
@@ -160,7 +167,9 @@ class FinalConcatWorker(StageWorkerBase):
         return len(episodes)
 
     async def persist_done(self, output: FinalConcatOutput) -> None:
-        fields = {"final_video_path": output.final_video_path}
+        lang = output.language
+        final_video_field = f"final_video_path:{lang}" if lang != "vi" else "final_video_path"
+        fields = {final_video_field: output.final_video_path}
         if output.full_series_video_path:
             fields["full_series_video_path"] = output.full_series_video_path
             await self._persist_short_film_full_series(output.job_id, output.full_series_video_path)
@@ -197,14 +206,15 @@ class FinalConcatWorker(StageWorkerBase):
     async def emit_next(self, output: FinalConcatOutput) -> None:
         await self._queue_consumer.enqueue(
             "queue:publish",
-            {"job_id": output.job_id, "item_id": output.job_id},
+            {"job_id": output.job_id, "item_id": f"{output.job_id}:{output.language}", "language": output.language},
         )
 
-    def _final_filename(self, job_data: dict[str, str]) -> str:
+    def _final_filename(self, job_data: dict[str, str], language: str = "vi") -> str:
         title = job_data.get("translated_title") or job_data.get("title") or "final"
         safe_title = re.sub(r'[<>:"/\\|?*]', " ", title)
         safe_title = re.sub(r"\s+", " ", safe_title).strip().rstrip(".")[:80]
-        return f"{safe_title or 'final'}.mp4"
+        lang_suffix = f"_{language}" if language != "vi" else ""
+        return f"{safe_title or 'final'}{lang_suffix}.mp4"
 
     @staticmethod
     def _content_type(job_data: dict[str, str]) -> str:

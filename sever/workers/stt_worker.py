@@ -108,9 +108,18 @@ class STTWorker(StageWorkerBase):
             logger.info("stt_worker: saved segments to %s", stt_file)
 
     async def emit_next(self, output: STTOutput) -> None:
-        item = {
-            "job_id": output.job_id,
-            "chunk_index": output.chunk_index,
-            "item_id": f"{output.job_id}:chunk:{output.chunk_index}",
-        }
-        await self._queue_consumer.enqueue("queue:translate", item)
+        from sever.core.stage_readiness import check_stage_readiness
+        readiness = await check_stage_readiness(
+            self._blackboard,
+            output.job_id,
+            "translate"
+        )
+        if readiness.ready:
+            item = {
+                "job_id": output.job_id,
+                "item_id": f"{output.job_id}:translate",
+            }
+            logger.info("stt_worker: all chunks STT done for job %s, emitting to translate", output.job_id)
+            await self._queue_consumer.enqueue("queue:translate", item)
+        else:
+            logger.info("stt_worker: waiting for other chunks STT for job %s (reason: %s)", output.job_id, readiness.reason)

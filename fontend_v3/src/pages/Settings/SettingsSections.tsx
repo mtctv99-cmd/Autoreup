@@ -152,7 +152,6 @@ interface BrowserProfile {
 const ENGINE_OPTIONS = [
   { value: "f5", label: "F5 TTS" },
   { value: "tiktok", label: "TikTok" },
-  { value: "edge", label: "Edge TTS" },
   { value: "gtts", label: "Google TTS" },
   { value: "remote_tts", label: "Remote TTS" },
 ] as const;
@@ -175,7 +174,7 @@ function TTSSection() {
     setLoading(true);
     getVoices()
       .then(r => setVoices(r as Voice[]))
-      .catch(() => {})
+      .catch((err) => { console.error("Failed to fetch voices:", err); })
       .finally(() => setLoading(false));
   };
 
@@ -473,7 +472,7 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState("Default Remote TTS");
   const [baseUrl, setBaseUrl] = useState("http://0.0.0.0:8090");
-  const [apiKey, setApiKey] = useState("6e7195e6e4f50003de2c136ec2bfa6e5cce6582dd11dffa7f58953aa66c5fda9");
+  const [apiKey, setApiKey] = useState(import.meta.env.VITE_DEFAULT_TTS_API_KEY ?? "");
   const [connectId, setConnectId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -485,7 +484,7 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
         const list = Array.isArray(data) ? data : data?.data ?? data?.providers ?? [];
         setProviders(list.filter((p: any) => p.provider_type === "remote_tts"));
       })
-      .catch(() => {});
+      .catch((err) => { console.error("Failed to fetch voices:", err); });
   };
 
   useEffect(() => {
@@ -497,12 +496,12 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
             name: "Default Remote TTS",
             provider_type: "remote_tts",
             base_url: "http://0.0.0.0:8090",
-            api_key: "6e7195e6e4f50003de2c136ec2bfa6e5cce6582dd11dffa7f58953aa66c5fda9",
+            api_key: import.meta.env.VITE_DEFAULT_TTS_API_KEY ?? "",
           }),
         });
         setName("Default Remote TTS");
         setBaseUrl("http://0.0.0.0:8090");
-        setApiKey("6e7195e6e4f50003de2c136ec2bfa6e5cce6582dd11dffa7f58953aa66c5fda9");
+        setApiKey(import.meta.env.VITE_DEFAULT_TTS_API_KEY ?? "");
         fetchProviders();
         onVoicesChanged();
       } catch (e) {
@@ -716,7 +715,7 @@ function RenderStudioSection() {
   useEffect(() => {
     getVoices()
       .then((r) => setVoices(r as Voice[]))
-      .catch(() => {});
+      .catch((err) => { console.error("Failed to fetch voices:", err); });
   }, []);
 
   /* ── nested-config setters ── */
@@ -760,7 +759,7 @@ function RenderStudioSection() {
     setLoading(true);
     getRenderProfiles()
       .then((r) => setProfiles(r as RenderProfile[]))
-      .catch(() => {})
+      .catch((err) => { console.error("Failed to fetch voices:", err); })
       .finally(() => setLoading(false));
   };
 
@@ -1380,6 +1379,17 @@ function RenderStudioSection() {
               TTS &amp; Voice
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="TTS Engine">
+                <select
+                  className={inputClass}
+                  value={config.tts.engine || 'tiktok'}
+                  onChange={(e) => setTts({ engine: e.target.value })}
+                >
+                  <option value="tiktok">TikTok</option>
+                  <option value="gtts">gTTS</option>
+                  <option value="remote_tts">Remote TTS</option>
+                </select>
+              </Field>
               <Field label="TTS Voice">
                 <select
                   className={inputClass}
@@ -1601,7 +1611,7 @@ function BrowserIdentitiesSection({
     setLoading(true);
     getBrowserProfiles()
       .then((data) => setProfiles(data as BrowserProfile[]))
-      .catch(() => {})
+      .catch((err) => { console.error("Failed to fetch voices:", err); })
       .finally(() => setLoading(false));
   };
 
@@ -1763,10 +1773,18 @@ function BrowserIdentitiesSection({
                   <Button
                     variant="secondary"
                     size="sm"
+                    onClick={() => window.location.href = `/browser-identities/${p.id}`}
+                  >
+                    <Settings2 size={14} />
+                    Edit
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => handleOpen(p.id)}
                   >
                     <ExternalLink size={14} />
-                    Open Browser
+                    Open
                   </Button>
                   <Button
                     variant="danger"
@@ -1916,7 +1934,7 @@ function DefaultConfigSection() {
             <option value="">None (use built-in default)</option>
             {voices.map((v) => (
               <option key={v.voice_id} value={v.voice_id}>
-                {v.name}
+                {v.name}{v.provider ? ` (${v.provider})` : ''}
               </option>
             ))}
           </select>

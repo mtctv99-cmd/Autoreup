@@ -150,6 +150,17 @@ def build_validation_error(exc: ValueError) -> HTTPException:
 
 
 def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: str) -> dict[str, Any]:
+    # 0. Merge incoming delta with active config so partial saves don't drop
+    #    fields absent from both the delta and SQLite overlay (e.g. defaults).
+    #    Keep original_delta for SQLite persistence decisions below — only the
+    #    *hydrated* snapshot goes to the config file.
+    original_delta = snapshot
+    active = get_active_config(ConfigClass.BUSINESS_PROFILE)
+    if active:
+        snapshot = {**active, **snapshot}
+    else:
+        snapshot = dict(snapshot)
+
     # 1. Synchronize to Global Config Authority (Redis/File) first
     hydrated_snapshot = _compose_settings_snapshot(snapshot)
 
@@ -161,41 +172,48 @@ def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: s
         reason=reason,
     )
 
-    # 2. Update SQLite for persistent relational data (only on Redis success)
-    workers = snapshot.get("workers") if isinstance(snapshot.get("workers"), dict) else {}
-    if "shared_tier_configs" in snapshot:
-        SettingsDB.set("shared_tier_configs", snapshot["shared_tier_configs"] or [])
-    elif "translation_tiers" in snapshot:
-        SettingsDB.set("shared_tier_configs", snapshot["translation_tiers"] or [])
-    elif "SHARED_TIER_CONFIGS" in workers:
-        SettingsDB.set("shared_tier_configs", workers["SHARED_TIER_CONFIGS"] or [])
+    # 2. Update SQLite for persistent relational data.
+    #    NOTE: SHARED_TIER_CONFIGS, METADATA_TIER_CONFIGS, TRANSLATE_TIER_CONFIGS
+    #    all read from the same source — they are identical keys returning same data.
+    try:
+        workers = original_delta.get("workers") if isinstance(original_delta.get("workers"), dict) else {}
+        if "shared_tier_configs" in original_delta:
+            SettingsDB.set("shared_tier_configs", original_delta["shared_tier_configs"] or [])
+        elif "translation_tiers" in original_delta:
+            SettingsDB.set("shared_tier_configs", original_delta["translation_tiers"] or [])
+        elif "SHARED_TIER_CONFIGS" in workers:
+            SettingsDB.set("shared_tier_configs", workers["SHARED_TIER_CONFIGS"] or [])
 
-    if any(
-        key in snapshot
-        for key in (
-            "watcher_bilibili_profile",
-            "metadata_bilibili_profile",
-            "downloader_bilibili_profile",
-        )
-    ):
-        SettingsDB.set(
-            "worker_profile_overrides",
-            {
-                "watcher_bilibili_profile": str(snapshot.get("watcher_bilibili_profile") or ""),
-                "metadata_bilibili_profile": str(snapshot.get("metadata_bilibili_profile") or ""),
-                "downloader_bilibili_profile": str(snapshot.get("downloader_bilibili_profile") or ""),
-            },
-        )
+        if any(
+            key in original_delta
+            for key in (
+                "watcher_bilibili_profile",
+                "metadata_bilibili_profile",
+                "downloader_bilibili_profile",
+            )
+        ):
+            SettingsDB.set(
+                "worker_profile_overrides",
+                {
+                    "watcher_bilibili_profile": str(original_delta.get("watcher_bilibili_profile") or ""),
+                    "metadata_bilibili_profile": str(original_delta.get("metadata_bilibili_profile") or ""),
+                    "downloader_bilibili_profile": str(original_delta.get("downloader_bilibili_profile") or ""),
+                },
+            )
 
-    if "keep_job_output_artifacts" in snapshot:
-        SettingsDB.set(
-            "pipeline_output",
-            {"keep_job_output_artifacts": bool(snapshot.get("keep_job_output_artifacts"))},
-        )
+        if "keep_job_output_artifacts" in original_delta:
+            SettingsDB.set(
+                "pipeline_output",
+                {"keep_job_output_artifacts": bool(original_delta.get("keep_job_output_artifacts"))},
+            )
 
-    publish = snapshot.get("publish") if isinstance(snapshot.get("publish"), dict) else None
-    if publish and isinstance(publish.get("channels"), dict):
-        SettingsDB.set("publish_channels", publish["channels"])
+        publish = original_delta.get("publish") if isinstance(original_delta.get("publish"), dict) else None
+        if publish and isinstance(publish.get("channels"), dict):
+            SettingsDB.set("publish_channels", publish["channels"])
+    except Exception:
+        # SQLite write failed — rollback the file activation so state stays consistent
+        rollback_config(ConfigClass.BUSINESS_PROFILE, record.version_id)
+        raise
 
     return settings_payload_from_snapshot(
         _compose_settings_snapshot(record.snapshot),
@@ -224,6 +242,25 @@ def rollback_settings_payload(target_version_id: str | None = None) -> dict[str,
     latest = get_config_history(ConfigClass.BUSINESS_PROFILE, limit=1)
     latest_record = latest[0] if latest else target
     active = get_active_config(ConfigClass.BUSINESS_PROFILE) or latest_record.snapshot or target.snapshot
+
+    # Sync SQLite tables from the rolled-back snapshot so relational state matches
+    if "shared_tier_configs" in active:
+        SettingsDB.set("shared_tier_configs", active.get("shared_tier_configs") or [])
+    if any(k in active for k in ("watcher_bilibili_profile", "metadata_bilibili_profile", "downloader_bilibili_profile")):
+        SettingsDB.set(
+            "worker_profile_overrides",
+            {
+                "watcher_bilibili_profile": str(active.get("watcher_bilibili_profile") or ""),
+                "metadata_bilibili_profile": str(active.get("metadata_bilibili_profile") or ""),
+                "downloader_bilibili_profile": str(active.get("downloader_bilibili_profile") or ""),
+            },
+        )
+    if "keep_job_output_artifacts" in active:
+        SettingsDB.set("pipeline_output", {"keep_job_output_artifacts": bool(active.get("keep_job_output_artifacts"))})
+    publish_channels = active.get("publish", {}).get("channels") if isinstance(active.get("publish"), dict) else None
+    if publish_channels and isinstance(publish_channels, dict):
+        SettingsDB.set("publish_channels", publish_channels)
+
     return settings_payload_from_snapshot(active, version=_record_payload(latest_record))
 
 

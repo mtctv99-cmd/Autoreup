@@ -244,6 +244,7 @@ class PublishWorker(StageWorkerBase):
             if parent:
                 fb_parent_path = str(parent.get("path") or parent.get("profile_path") or parent.get("config", {}).get("profile_path") or "")
         resolved_profile_path = fb_parent_path or str(target.get("profile_path") or f"{platform}/{channel_id}")
+        language = str(target.get("language") or "vi")
         return self._service.write_manifest(
             job_id=job_id or stage_input.job_id,
             video_path=video_path or stage_input.video_path,
@@ -265,6 +266,7 @@ class PublishWorker(StageWorkerBase):
             facebook_mode=str(target.get("facebook_mode") or "placeholder"),
             series_key=stage_input.series_key,
             episode_number=stage_input.episode_number if episode_number is ... else episode_number,
+            language=language,
             **platform_metadata,
         )
 

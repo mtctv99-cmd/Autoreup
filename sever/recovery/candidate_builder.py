@@ -34,19 +34,7 @@ logger = logging.getLogger(__name__)
 # Pipeline stage order and rollback floor
 # ---------------------------------------------------------------------------
 
-PIPELINE_STAGES: List[str] = [
-    "job_init",
-    "metadata",
-    "download",
-    "watermark",
-    "audio_chunk",
-    "stt",
-    "translate",
-    "tts",
-    "overlay_chunk",
-    "final_concat",
-    "publish",
-]
+from sever.core.contracts import PIPELINE_STAGES
 
 ROLLBACK_FLOOR = "audio_chunk"
 
@@ -477,13 +465,27 @@ class CandidateBuilder:
             for k, v in raw.items()
         }
 
+        def _language_state(fields: dict, base: str) -> str | None:
+            val = fields.get(base)
+            if val:
+                return val
+            prefix = f"{base}:"
+            for key, val in fields.items():
+                if key.startswith(prefix) and val in {
+                    StageState.FAILED.value,
+                    StageState.RETRY_SCHEDULED.value,
+                    StageState.RUNNING.value,
+                }:
+                    return val
+            return None
+
         stage = fields.get("current_stage", fields.get("stage", ""))
         if not stage:
             stage = next(
                 (
                     candidate_stage
                     for candidate_stage in stages
-                    if fields.get(f"{candidate_stage}_state")
+                    if _language_state(fields, f"{candidate_stage}_state")
                     in {
                         StageState.FAILED.value,
                         StageState.RETRY_SCHEDULED.value,
@@ -496,7 +498,7 @@ class CandidateBuilder:
                 (
                     candidate_stage
                     for candidate_stage in stages
-                    if fields.get(f"{candidate_stage}_state")
+                    if _language_state(fields, f"{candidate_stage}_state")
                     == StageState.RUNNING.value
                 ),
                 "",
@@ -583,6 +585,17 @@ class CandidateBuilder:
                 segment_index = None
                 key = f"job:{job_id}:chunk:{chunk_index}"
                 fields = chunk_fields
+            elif stage in JOB_STAGES:
+                job_fields = await self._blackboard.get_job_fields(job_id)
+                if (
+                    job_fields.get(f"{stage}_state")
+                    != StageState.FAILED.value
+                ):
+                    return None
+                segment_index = None
+                chunk_index = None
+                key = f"job:{job_id}"
+                fields = job_fields
 
         queue_gap_stage = ""
         had_stale_queued_state = False

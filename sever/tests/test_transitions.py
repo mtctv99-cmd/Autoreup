@@ -24,6 +24,7 @@ class TestStageStateTransitions:
         valid_cases = [
             # From PENDING
             (StageState.PENDING, StageState.RUNNING),
+            (StageState.PENDING, StageState.FAILED),
             (StageState.PENDING, StageState.SKIPPED),
             (StageState.PENDING, StageState.RETRY_SCHEDULED),
             # From RUNNING
@@ -55,7 +56,6 @@ class TestStageStateTransitions:
             (StageState.SKIPPED, StageState.RUNNING),
             # Invalid from PENDING
             (StageState.PENDING, StageState.DONE),
-            (StageState.PENDING, StageState.FAILED),
             # Invalid from RUNNING
             (StageState.RUNNING, StageState.PENDING),
             (StageState.RUNNING, StageState.SKIPPED),

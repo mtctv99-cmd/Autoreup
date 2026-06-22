@@ -526,23 +526,25 @@ def test_translate_worker_load_input_uses_chunk_and_job_readers() -> None:
 
     import asyncio
 
-    asyncio.run(redis.hset("job:job-1:chunk:2", mapping={
+    asyncio.run(redis.hset(job_key("job-1"), mapping={
+        "num_chunks": "1",
+    }))
+    asyncio.run(redis.hset("job:job-1:chunk:0", mapping={
         "segments": '[{"text": "hello", "start": 0.0, "end": 1.0}]',
     }))
-    asyncio.run(redis.hset(job_key("job-1"), mapping={"output_dir": "/tmp/out"}))
     worker = _worker_without_init(TranslateWorker, redis)
 
-    assert asyncio.run(worker._blackboard.get_chunk_fields("job-1", 2)) == {
+    assert asyncio.run(worker._blackboard.get_chunk_fields("job-1", 0)) == {
         "segments": '[{"text": "hello", "start": 0.0, "end": 1.0}]',
     }
-    assert asyncio.run(worker._blackboard.get_job_fields("job-1")) == {"output_dir": "/tmp/out"}
-    stage_input = asyncio.run(worker.load_input({"job_id": "job-1", "chunk_index": 2, "item_id": "job-1:2"}))
+    assert asyncio.run(worker._blackboard.get_job_fields("job-1")) == {"num_chunks": "1"}
+    stage_input = asyncio.run(worker.load_input({"job_id": "job-1", "item_id": "job-1"}))
 
     assert stage_input == TranslateInput(
         job_id="job-1",
-        chunk_index=2,
-        segments=[{"text": "hello", "start": 0.0, "end": 1.0}],
-        history=[],
+        target_language="vi",
+        target_language_name="Vietnamese",
+        all_chunks_segments={0: [{"text": "hello", "start": 0.0, "end": 1.0}]},
         context="Title: ",
     )
 
@@ -552,24 +554,27 @@ def test_translate_worker_persists_done_via_blackboard_scope_fields() -> None:
     worker = _worker_without_init(TranslateWorker, redis)
 
     import asyncio
+    asyncio.run(redis.hset("job:job-1:chunk:0", mapping={
+        "segments": '[{"text": "xin chao", "start": 0.0, "end": 1.0}]',
+    }))
     asyncio.run(
         worker.persist_done(
             TranslateOutput(
                 job_id="job-1",
-                chunk_index=2,
-                translated_segments=[
-                    {"index": 0, "text": "xin chao", "translated": "hello", "start": 0.0, "end": 1.0}
-                ],
+                language="vi",
+                translated_segments_by_chunk={
+                    0: [{"index": 0, "text": "xin chao", "translated": "hello", "start": 0.0, "end": 1.0}]
+                },
 
             )
         )
     )
 
-    segment = asyncio.run(redis.hgetall("job:job-1:chunk:2:segment:0"))
-    chunk = asyncio.run(redis.hgetall("job:job-1:chunk:2"))
-    assert segment[b"tts_state"] == b"pending"
-    assert segment[b"translated"] == b"hello"
-    assert chunk[b"translated_segments_count"] == b"1"
+    segment = asyncio.run(redis.hgetall("job:job-1:chunk:0:segment:0"))
+    chunk = asyncio.run(redis.hgetall("job:job-1:chunk:0"))
+    assert segment[b"tts_state:vi"] == b"pending"
+    assert segment[b"translated:vi"] == b"hello"
+    assert chunk[b"translate_state:vi"] == b"done"
 
 
 class _FakeAudioQCService:

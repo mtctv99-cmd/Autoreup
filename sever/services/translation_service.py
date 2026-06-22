@@ -37,6 +37,8 @@ class TranslationBatch:
     history: Optional[List[TranslatedSegment]] = None
     context: Optional[str] = None
     title_mode: bool = False
+    source_language: str = "zh"
+    target_language: str = "vi"
 
 @dataclass
 class TranslationResult:
@@ -45,48 +47,129 @@ class TranslationResult:
     error: Optional[str] = None
     tier_used: Optional[str] = None
 
-# --- Prompts ------------------------------------------------------------------
+# --- Dynamic Prompt Builders ---------------------------------------------------
 
-SEGMENT_RULES_ZH_VI = r"""
-BẮT BUỘC DỊCH SÁT NGHĨA HÁN VIỆT & ĐÚNG VĂN PHONG TIÊN HIỆP, CỔ TRANG, KIẾM HIỆP (LUẬT CỨNG):
+LANGUAGE_RULES = {
+    "vi": {
+        "name": "Vietnamese",
+        "segment_extra": """
+- NGUYEN TAC HAN VIET: Danh tu lien quan den tu luyen, vo thuat, tieu thuyet BAT BUOC dung am Han Viet (VD: dan duoc, cong phap, linh thach). KHONG viet thuan Viet.
+- XUNG HO: dung xung ho co trang phu hop (Ta-Ngươi, Su Ton-Do Nhi, Truâm-Khanh). KHONG dung xung ho hien dai.
+- VAN PHONG: giu chat kiem hiep, tran tuc, tu nhien. Cai bo ngoac kep, ky tu rac.
+""",
+    },
+    "en": {
+        "name": "English",
+        "segment_extra": """
+- PRONOUNS: Use natural English pronouns relevant to the context (I/you, he/she, they). For ancient settings, use "thou/thee" sparingly only if it fits.
+- CULTURAL TERMS: Keep Chinese cultivation terms as transliterated loanwords: "dantian", "qi", "jindan", "yuanying" — do NOT translate literally. Explain through context.
+- TONE: Match speaker register — formal for superiors, casual for friends, arrogant for villains. Use contractions for natural dialogue.
+- FIGHT SCENES: Keep punchy and fast-paced. Use active voice. Short sentences for action, longer for exposition.
+""",
+    },
+    "th": {
+        "name": "Thai",
+        "segment_extra": """
+- PRONOUNS: Use appropriate Thai pronouns based on social hierarchy (ผม/ฉัน for self, คุณ/เธอ/ท่าน for others). Royal/noble contexts require higher register.
+- CULTURAL TERMS: Keep Chinese cultivation terms as Thai-transliterated loanwords (丹 -> ยาเม็ด, 功法 -> วิชาพลัง). Use familiar Thai fantasy-novel terms.
+- TONE: Respectful for superiors, casual for peers. Use polite particles (ครับ/ค่ะ) for formal speech, drop for intimate.
+- FIGHT SCENES: Dynamic and vivid. Use onomatopoeia where natural in Thai.
+""",
+    },
+    "id": {
+        "name": "Indonesian",
+        "segment_extra": """
+- PRONOUNS: Use natural Indonesian pronouns (saya/aku for self, Anda/kamu/ia for others). "Kau" for casual/angry tone.
+- CULTURAL TERMS: Keep Chinese terms as loanwords where recognized (kungfu, chi), otherwise translate naturally. Martial arts terms use standard Indonesian fantasy translations.
+- TONE: Formal with superiors (use "Bapak/Ibu"), casual with peers. "Dia" for third person narration.
+- FIGHT SCENES: Use active, energetic language. "Siaaap!" for battle cries — keep dramatic.
+""",
+    },
+    "ms": {
+        "name": "Malay",
+        "segment_extra": """
+- PRONOUNS: Use Malay pronouns (saya/aku, awak/kamu, dia). "Beta" for royalty. "Kau" for casual.
+- CULTURAL TERMS: Adopt Chinese cultivation terms into Malay naturalized forms. Use familiar Malay fantasy vocabulary.
+- TONE: Formal register uses "Encik/Cik". Casual uses "kau". Royalty uses "Tuanku".
+- FIGHT SCENES: Energetic and fluid. Malay pantun-style rhythm where appropriate.
+""",
+    },
+    "km": {
+        "name": "Cambodian (Khmer)",
+        "segment_extra": """
+- PRONOUNS: Use Khmer pronouns with proper social hierarchy (ខ្ញុំ/អញ for self, លោក/អ្នក/គេ for others). Royal context requires ព្រះករុណា.
+- CULTURAL TERMS: Khmer-transliterate Chinese cultivation terms. Use familiar Khmer fantasy-novel vocabulary from translated Chinese webnovels.
+- TONE: Very polite with superiors. Casual with close friends. Drop formality in anger.
+- FIGHT SCENES: Vivid action language. Use Khmer descriptive styles common in translated martial arts content.
+""",
+    },
+    "lo": {
+        "name": "Lao",
+        "segment_extra": """
+- PRONOUNS: Use Lao pronouns (ຂ້ອຍ/ຂ້ານ້ອຍ, ເຈົ້າ/ທ່ານ, ລາວ/ເຂົາ). Monks/royalty require specific honorifics.
+- CULTURAL TERMS: Lao-transliterate Chinese cultivation terms. Use familiar Lao fantasy vocabulary from translated works.
+- TONE: Soft and polite generally. Can be direct in conflict scenes.
+- FIGHT SCENES: Descriptive but fluid. Use Lao idioms where natural.
+""",
+    },
+    "hi": {
+        "name": "Hindi",
+        "segment_extra": """
+- PRONOUNS: Use Hindi pronouns (मैं/हम, तुम/आप, वह/वे). "तू" for intimate/angry. "आप" for formal respect.
+- CULTURAL TERMS: Sanskritize Chinese cultivation terms where possible — Hindi audience is familiar with ध्यान, मंत्र, आध्यात्मिक शक्ति. Keep proper names as transliterated.
+- TONE: Formal with elders (use जी suffix). Intimate with close ones. Dramatic for action.
+- FIGHT SCENES: Use action-heavy Hindi vocabulary. Bollywood-style drama is acceptable.
+""",
+    },
+    "ja": {
+        "name": "Japanese",
+        "segment_extra": """
+- PRONOUNS: Use Japanese pronouns matching status (私/僕/俺 for self, あなた/君/お前 for others). 殿/様 for high-status.
+- CULTURAL TERMS: Chinese cultivation terms use standard Japanese readings (丹药 → 丹薬, 功法 → 功夫/技法). Keep proper names in on'yomi.
+- TONE: Polite with superiors (です/ます). Casual with equals. Rough/commanding for villains (だ/である).
+- FIGHT SCENES: Sharp and rhythmic. Use Japanese battle manga style vocabulary.
+""",
+    },
+    "ko": {
+        "name": "Korean",
+        "segment_extra": """
+- PRONOUNS: Use Korean pronouns (저/나 for self, 당신/너/그대 for others). Honorifics critical: 님/씨 suffixes.
+- CULTURAL TERMS: Chinese cultivation terms use standard Korean readings (단약, 공법, 영석). Korean webtoon/munpia style.
+- TONE: Respectful to elders (존댓말). Casual to close friends (반말). Drop honorifics in anger.
+- FIGHT SCENES: Dynamic, webtoon-style dramatic language. Short punchy exclamations.
+""",
+    },
+}
 
-1. **DANH TỪ HÁN VIỆT (BẮT BUỘC 100%)**:
-    - Tất cả các danh từ liên quan đến tu luyện, thuật ngữ, tông môn, cấp bậc, bảo vật, chiêu thức BẮT BUỘC phải chuyển sang âm Hán Việt chuẩn, tuyệt đối không thuần Việt hóa thô sơ.
-    - Ví dụ cụ thể:
-        + 丹药 -> Đan dược (CẤM dịch: viên thuốc).
-        + 功法 -> Công pháp (CẤM dịch: phương pháp, cách luyện tập).
-        + 灵 thạch/药 -> Linh thạch/Linh dược (CẤM dịch: đá tâm linh, thuốc).
-        + 师尊/徒儿 -> Sư tôn/Sư phụ/Đồ nhi (CẤM dịch: thầy/trò, thầy giáo).
-        + 宗门 -> Tông môn (CẤM dịch: trường học, giáo phái).
-        + 筑基 / 金丹 -> Trúc Cơ / Kim Đan (CẤM dịch: xây dựng nền móng / viên thuốc vàng).
-        + 洞府 -> Động phủ (CẤM dịch: hang động).
-    - Tên người, tên đất, tên chiêu thức phải giữ đúng Hán Việt (vd: 林凡 -> Lâm Phàm, 玄 thiên tông -> Huyền Thiên Tông). Tuyệt đối không dịch nghĩa tên riêng (vd: Black Wind -> Hắc Phong, cấm dịch: Gió Đen).
+def _base_segment_prompt(source_lang: str, target_lang: str) -> str:
+    src_upper = source_lang.upper()
+    tgt_upper = target_lang.upper()
+    rules = LANGUAGE_RULES.get(target_lang, {})
+    extra = rules.get("segment_extra", "- Translate naturally into {tgt_upper}.")
+    return f"""Translate the following segments from {src_upper} to {tgt_upper}.
 
-2. **XƯNG HÔ CỔ TRANG NGHIÊM NGẶT**:
-    - Phải dựa vào bối cảnh tiên hiệp/cổ trang để chọn đại từ xưng hô phù hợp:
-        + Đối địch/ngang hàng: Ta - Ngươi (CẤM dùng: Tôi - Bạn, Tao - Mày).
-        + Sư đồ: Sư tôn/Sư phụ - Đồ nhi/Đệ tử.
-        + Huynh đệ/Môn phái: Huynh - Đệ, Tỷ - Muội, Sư huynh - Sư đệ, Sư tỷ - Sư muội.
-        + Bậc bề trên/Kẻ mạnh: Bản tôn, Bản tọa, Lão phu, Bản hoàng.
-        + Vua tôi: Trẫm - Khanh/Ái khanh/Thần.
-        + Khách sáo: Tiền bối - Vãn bối, Các hạ - Tại hạ.
+LANGUAGE-SPECIFIC RULES ({tgt_upper}):
+{extra}
 
-3. **VĂN PHONG THUYẾT MINH (HỖ TRỢ TTS)**:
-    - Câu thoại dịch ra phải tự nhiên, hào hùng hoặc uy nghiêm đúng chất kiếm hiệp, dễ đọc cho AI (TTS).
-    - Loại bỏ hoàn toàn dấu ngoặc kép bọc ngoài câu thoại (vd: "Ta muốn giết ngươi!" -> Ta muốn giết ngươi!).
-    - Loại bỏ hoàn toàn ký tự rác: *, #, @, ^, ~, [], {}, <>.
-    - Kết thúc câu phải có dấu câu rõ ràng (. ? !) để AI ngắt nghỉ đúng nhịp.
-
-4. **ĐẦU RA SẠCH TUYỆT ĐỐI**:
-    - Không giải thích, không chú thích thêm, không chèn chữ Hán thừa. Chỉ trả về bản dịch chuẩn nhất.
+GENERAL RULES:
+1. ACCURATE: Convey meaning naturally in {tgt_upper}. Preserve original intent, tone, and emotion.
+2. NAMES: Keep character names, place names, and unique terms as transliterated. Do NOT translate them by meaning.
+3. TTS-READY: Clean punctuation (. ? !). No quotation marks around dialogue lines. No special chars: *, #, @, ^, ~.
+4. CLEAN OUTPUT: Return ONLY valid JSON. No explanations. No notes. No {src_upper} characters in translated text.
+5. FORMAT: [{{"index": 0, "translated": "..."}}, {{"index": 1, "translated": "..."}}, ...]
 """
 
-SEGMENT_JSON_OUTPUT_INSTRUCTIONS = r"""
-QUY TẮC KỸ THUẬT:
-- Giữ nguyên SỐ LƯỢNG và THỨ TỰ segment (theo index).
-- Output CHỈ là JSON hợp lệ (không markdown, không bọc ```).
-BẮT BUỘC Trả về đúng format list JSON, không được thêm bất kỳ text nào khác ngoài JSON.
-OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": "..."}, ...]
+def _base_title_prompt(source_lang: str, target_lang: str) -> str:
+    rules = LANGUAGE_RULES.get(target_lang, {})
+    name = rules.get("name", target_lang.upper())
+    return f"""Translate or summarize the following title from {source_lang.upper()} to {name}.
+
+RULES:
+1. Translate the core content accurately. Can trim unnecessary details for brevity.
+2. MAXIMUM 100 CHARACTERS. Concise and impactful.
+3. Proper names → use appropriate transliteration for {name}.
+4. Clean output: the "translated" field is the title text only, no notes.
+5. Output JSON only: [{{"index": 0, "translated": "..."}}]
 """
 
 # --- Validator ----------------------------------------------------------------
@@ -104,31 +187,22 @@ class TranslationValidator:
 
     def clean_text(self, text: str) -> str:
         fixed = text.strip()
-        # Remove markdown blocks
         fixed = re.sub(r'^```(?:json)?\s*', '', fixed, flags=re.IGNORECASE)
         fixed = re.sub(r'\s*```$', '', fixed)
-
-        # Remove common LLM artifacts
         for pattern in self.ARTIFACT_REGEX:
             fixed = pattern.sub('', fixed).strip()
-
-        # Remove "You said:", "Current request:", "Translated:", etc.
         garbage_prefixes = [
-            r'^you\s+said:?\s*',
-            r'^current\s+request:?\s*',
-            r'^translated:?\s*',
-            r'^kết\s+quả\s+dịch:?\s*',
-            r'^bản\s+dịch:?\s*'
+            r'^you\s+said:?\s*', r'^current\s+request:?\s*', r'^translated:?\s*',
+            r'^kết\s+quả\s+dịch:?\s*', r'^bản\s+dịch:?\s*'
         ]
         for gp in garbage_prefixes:
             fixed = re.sub(gp, '', fixed, flags=re.IGNORECASE | re.MULTILINE).strip()
-
         return fixed
 
     def is_valid(self, original: str, translated: str) -> bool:
         if not translated or not translated.strip(): return False
         if self.has_chinese(translated): return False
-        if not re.search(r'[a-zA-Z0-9\u00C0-\u1EF9]', translated):
+        if not re.search(r'[a-zA-Z0-9\u00C0-\u1EF9\u0E00-\u0E7F\u0E80-\u0EFF\u1780-\u17FF\u0900-\u097F\u3040-\u309F\uAC00-\uD7AF]', translated):
             return False
         if len(original) > 10 and len(translated) < 2: return False
         return True
@@ -173,21 +247,31 @@ class TranslationService:
             
             tier_successful = True
             for sub in sub_batches:
-                try:
-                    res = await asyncio.wait_for(
-                        self._call_tier(tier, sub, batch.history, batch.context, batch.title_mode),
-                        timeout=25.0 if not batch.title_mode else 10.0
-                    )
-                    if res:
-                        for r in res:
-                            all_translated_map[r.index] = r
-                        if on_partial_success:
-                            await on_partial_success(res)
-                    else:
+                for attempt in range(self.max_retries):
+                    try:
+                        res = await asyncio.wait_for(
+                            self._call_tier(tier, sub, batch.history, batch.context, batch.title_mode,
+                                           source_language=batch.source_language, target_language=batch.target_language),
+                            timeout=25.0 if not batch.title_mode else 10.0
+                        )
+                        if res:
+                            for r in res:
+                                all_translated_map[r.index] = r
+                            if on_partial_success:
+                                await on_partial_success(res)
+                        else:
+                            tier_successful = False
+                        break
+                    except Exception as exc:
+                        if attempt < self.max_retries - 1:
+                            logger.warning(
+                                "translation_service: tier [%s] attempt %d/%d failed: %s — retrying",
+                                tier_name, attempt + 1, self.max_retries, exc,
+                            )
+                            await asyncio.sleep(2 ** attempt)
+                            continue
+                        logger.warning("translation_service: tier [%s] failed after %d attempts: %s", tier_name, self.max_retries, exc)
                         tier_successful = False
-                except Exception as exc:
-                    logger.warning("translation_service: tier [%s] failed: %s", tier_name, exc)
-                    tier_successful = False
 
             if not tier_successful:
                 await self._start_tier_cooldown(tier_name)
@@ -196,21 +280,21 @@ class TranslationService:
 
         # --- Final Fallback: Google Translate ---
         if pending:
-            logger.info("translation_service: using google fallback for %d segments", len(pending))
+            target = batch.target_language or "vi"
+            logger.info("translation_service: using google fallback for %d segments to %s", len(pending), target)
             try:
-                translator = GoogleTranslator(source='auto', target='vi')
+                translator = GoogleTranslator(source='auto', target=target)
                 for seg in pending:
-                    # Wrap synchronous GoogleTranslator.translate() in to_thread
-                    # to avoid blocking the async event loop.
                     translated = await asyncio.to_thread(translator.translate, seg.text)
                     all_translated_map[seg.index] = TranslatedSegment(
                         index=seg.index, text=seg.text, translated=translated or seg.text,
                         start=seg.start, end=seg.end, tier_used="google_fallback"
                     )
                 pending = []
+                if on_partial_success:
+                    await on_partial_success(list(all_translated_map.values()))
             except Exception as e:
                 logger.error("translation_service: google fallback failed: %s", e)
-                # Don't re-raise — google is best-effort fallback
 
         final_results = sorted(all_translated_map.values(), key=lambda x: x.index)
         
@@ -250,7 +334,9 @@ class TranslationService:
     async def _call_tier(
         self, tier: Dict[str, Any], segments: List[TranslationSegment],
         history: Optional[List[TranslatedSegment]], context: Optional[str],
-        title_mode: bool
+        title_mode: bool,
+        source_language: str = "zh",
+        target_language: str = "vi",
     ) -> Optional[List[TranslatedSegment]]:
         url = tier.get("base_url") or tier.get("baseUrl")
         api_key = tier.get("api_key") or tier.get("apiKey")
@@ -260,13 +346,16 @@ class TranslationService:
             return None
 
         model = tier.get("model") or "gpt-3.5-turbo"
-        system_prompt = TITLE_RULES_ZH_VI if title_mode else SEGMENT_RULES_ZH_VI
-        output_instr = TITLE_OUTPUT_INSTRUCTIONS if title_mode else SEGMENT_JSON_OUTPUT_INSTRUCTIONS
+        system_prompt = _base_title_prompt(source_language, target_language) if title_mode else _base_segment_prompt(source_language, target_language)
         
-        user_content = f"{output_instr}\n\n"
+        output_fmt = """
+CRITICAL: Return ONLY valid JSON. No markdown, no code fences, no explanations.
+OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": "..."}, ...]
+"""
+        user_content = output_fmt
         if context:
-            user_content += f"CONTEXT:\n{context}\n\n"
-        user_content += "SEGMENTS TO TRANSLATE:\n"
+            user_content += f"\nCONTEXT:\n{context}\n\n"
+        user_content += "\nSEGMENTS TO TRANSLATE:\n"
         user_content += json.dumps([{"index": s.index, "text": s.text} for s in segments], ensure_ascii=False)
 
         payload = {
@@ -339,24 +428,18 @@ class TranslationService:
                 except: continue
         return clean
 
-TITLE_RULES_ZH_VI = r"""
-NGUYÊN TẮC DỊCH TIÊU ĐỀ (áp dụng đồng thời):
-1. **Dịch tiêu đề phim/truyện** từ Trung sang Việt, giữ nguyên nội dung chính và cảm xúc kịch tính.
-2. **Âm Hán Việt cho tên riêng**: Người, địa danh, môn phái → dùng Hán Việt thông dụng.
-3. **TỐI ĐA 100 KÝ TỰ**. Cô đọng, súc tích, giữ được drama và hấp dẫn. Tuyệt đối không quá 100 ký tự.
-4. **Đầu ra sạch**: Giá trị trong trường translated là tiêu đề thuần, không thêm ghi chú.
-""".strip()
 
-TITLE_OUTPUT_INSTRUCTIONS = r"""
-OUTPUT FORMAT (CHỈ là JSON): [{"index": 0, "translated": "..."}]
-""".strip()
-
-async def translate_title(title: str, redis: Any | None = None) -> str:
+async def translate_title(title: str, redis: Any | None = None, source_language: str = "zh", target_language: str = "vi") -> str:
     from sever.adapters import get_shared_translate_tiers
     tier_configs = await get_shared_translate_tiers()
     service = TranslationService(tier_configs=tier_configs or [], redis=redis)
     result = await service.translate_batch(
-        TranslationBatch(segments=[TranslationSegment(index=0, text=title)], title_mode=True)
+        TranslationBatch(
+            segments=[TranslationSegment(index=0, text=title)],
+            title_mode=True,
+            source_language=source_language,
+            target_language=target_language,
+        )
     )
     if not result.success or not result.segments:
         return title

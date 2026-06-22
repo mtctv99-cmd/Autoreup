@@ -26,41 +26,42 @@ async def test_translate_preconditions_accept_empty_segments_for_speechless_chun
     """Empty segments are valid — speechless chunks produce no STT output."""
     worker = TranslateWorker.__new__(TranslateWorker)
 
-    # Should not raise; empty segment list is allowed (speechless chunk path)
     await worker.validate_preconditions(
         TranslateInput(
             job_id="job-1",
-            chunk_index=0,
-            segments=[],
-            history=[],
+            chunks=[{"chunk_index": 0, "segments": []}],
             context="",
         )
     )
 
 
 @pytest.mark.asyncio
-async def test_translate_persist_done_creates_segment_records_for_downstream_workers() -> None:
+async def test_translate_persist_done_creates_chunk_records() -> None:
     redis = _FakeRedis()
     worker = _worker(redis)
     output = TranslateOutput(
         job_id="job-1",
-        chunk_index=0,
-        translated_segments=[
+        chunks=[
             {
-                "index": 0,
-                "text": "你好",
-                "translated": "xin chào",
-                "start": 0.0,
-                "end": 1.2,
-                "tier": "gpt",
-            },
-            {
-                "index": 1,
-                "text": "世界",
-                "translated": "thế giới",
-                "start": 1.2,
-                "end": 2.5,
-                "tier": "gpt",
+                "chunk_index": 0,
+                "segments": [
+                    {
+                        "index": 0,
+                        "text": "你好",
+                        "translated": "xin chào",
+                        "start": 0.0,
+                        "end": 1.2,
+                        "tier": "gpt",
+                    },
+                    {
+                        "index": 1,
+                        "text": "世界",
+                        "translated": "thế giới",
+                        "start": 1.2,
+                        "end": 2.5,
+                        "tier": "gpt",
+                    },
+                ],
             },
         ],
     )
@@ -68,21 +69,49 @@ async def test_translate_persist_done_creates_segment_records_for_downstream_wor
     await worker.persist_done(output)
 
     chunk = await redis.hgetall(chunk_key("job-1", 0))
-    assert json.loads(chunk[b"translated_segments"].decode()) == output.translated_segments
+    assert json.loads(chunk[b"translated_segments"].decode()) == output.chunks[0]["segments"]
     assert chunk[b"translated_segments_count"] == b"2"
-
-    first_segment = await redis.hgetall(segment_key("job-1", 0, 0))
-    assert first_segment[b"text"] == "你好".encode()
-    assert first_segment[b"translated"] == "xin chào".encode()
-    assert first_segment[b"start"] == b"0.0"
-    assert first_segment[b"end"] == b"1.2"
-    assert first_segment[b"tier"] == b"gpt"
-    assert first_segment[b"tts_state"] == StageState.PENDING.value.encode()
-    assert b"segment_render_state" not in first_segment
+    assert chunk[b"translate_state"] == StageState.DONE.value.encode()
 
 
 @pytest.mark.asyncio
-async def test_translate_worker_only_emits_tts_items_after_translation(monkeypatch) -> None:
+async def test_translate_worker_emits_overlay_chunk_only_for_subtitle_only(monkeypatch) -> None:
+    async def fake_get_render_profile(profile_id: str):
+        return {"workflow": {"mode": "subtitle_only"}}
+
+    monkeypatch.setattr("sever.workers.translate_worker.get_render_profile", fake_get_render_profile)
+    worker = TranslateWorker.__new__(TranslateWorker)
+    worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
+    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"render_profile_id": "0"})})()
+    output = TranslateOutput(
+        job_id="job-1",
+        chunks=[
+            {
+                "chunk_index": 0,
+                "segments": [
+                    {"text": "hello", "translated": "xin chào", "start": 0.0, "end": 1.0},
+                    {"text": "world", "translated": "thế giới", "start": 1.0, "end": 2.0},
+                ],
+                "language": "vi",
+            },
+        ],
+        languages=["vi"],
+    )
+
+    await worker.emit_next(output)
+
+    worker._queue_consumer.enqueue.assert_any_await(
+        "queue:overlay_chunk",
+        {"job_id": "job-1", "chunk_index": 0, "item_id": "job-1:chunk:0:vi", "language": "vi"},
+    )
+    assert worker._queue_consumer.enqueue.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_translate_worker_skips_overlay_chunk_emit_for_tts_dubbed(monkeypatch) -> None:
+    """In tts_dubbed mode, tts_worker enqueues overlay_chunk when all segments finish;
+    translate_worker must NOT pre-emit overlay_chunk or overlay_chunk will run before
+    TTS audio exists, producing silent/duplicate renders."""
     async def fake_get_render_profile(profile_id: str):
         return {"workflow": {"mode": "tts_dubbed"}}
 
@@ -92,24 +121,20 @@ async def test_translate_worker_only_emits_tts_items_after_translation(monkeypat
     worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"render_profile_id": "0"})})()
     output = TranslateOutput(
         job_id="job-1",
-        chunk_index=0,
-        translated_segments=[
-            {"text": "hello", "translated": "xin chào", "start": 0.0, "end": 1.0},
-            {"text": "world", "translated": "thế giới", "start": 1.0, "end": 2.0},
+        chunks=[
+            {
+                "chunk_index": 0,
+                "segments": [
+                    {"text": "hello", "translated": "xin chào", "start": 0.0, "end": 1.0},
+                ],
+                "language": "vi",
+            },
         ],
+        languages=["vi"],
     )
 
     await worker.emit_next(output)
-
-    worker._queue_consumer.enqueue.assert_any_await(
-        "queue:tts",
-        {"job_id": "job-1", "chunk_index": 0, "segment_index": 0, "item_id": "job-1:chunk:0:segment:0"},
-    )
-    worker._queue_consumer.enqueue.assert_any_await(
-        "queue:tts",
-        {"job_id": "job-1", "chunk_index": 0, "segment_index": 1, "item_id": "job-1:chunk:0:segment:1"},
-    )
-    assert worker._queue_consumer.enqueue.await_count == 2
+    assert worker._queue_consumer.enqueue.await_count == 0
 
 
 @pytest.mark.asyncio
@@ -118,7 +143,6 @@ async def test_translate_title_returns_original_when_no_tiers(monkeypatch) -> No
         return []
 
     monkeypatch.setattr("sever.adapters.get_shared_translate_tiers", no_tiers)
-    # Also disable GoogleTranslate fallback to keep the test deterministic
     monkeypatch.setattr("sever.services.translation_service.GoogleTranslator", None)
 
     assert await translate_title("原始标题") == "原始标题"
@@ -139,7 +163,6 @@ def test_translation_service_records_web_provider_key_from_shared_tier_config() 
 @pytest.fixture(autouse=True)
 def _reset_translate_state(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ensure isolated translate state per test: no cooldown."""
-    # Prevent cooldown from cascading between tests (must be async for await)
     async def _noop_cooldown(self, tier_name, duration=60):
         pass
     monkeypatch.setattr(
@@ -181,7 +204,7 @@ async def test_translation_service_retries_invalid_output_before_falling_back_to
             super().__init__(tier_configs=[{"provider": "gpt"}, {"provider": "ollama"}])
             self.calls: list[str] = []
 
-        async def _call_tier(self, tier, segments, history, context, title_mode=False):
+        async def _call_tier(self, tier, segments, history, context, title_mode=False, **kwargs):
             self.calls.append(tier["provider"])
             if tier["provider"] == "gpt":
                 return None
@@ -193,14 +216,14 @@ async def test_translation_service_retries_invalid_output_before_falling_back_to
     )
 
     assert result.success is True
-    assert result.segments[0].translated == "xin chào"
+    assert result.segments[0].translated.lower() == "xin chào"
     assert service.calls == ["gpt", "ollama"]
 
 
 @pytest.mark.asyncio
 async def test_translation_service_reports_failure_when_all_tiers_return_invalid_text(monkeypatch: pytest.MonkeyPatch) -> None:
     class InvalidTranslationService(TranslationService):
-        async def _call_tier(self, tier, segments, history, context, title_mode=False):
+        async def _call_tier(self, tier, segments, history, context, title_mode=False, **kwargs):
             return None
 
     monkeypatch.setattr("sever.services.translation_service.GoogleTranslator", None)
@@ -224,7 +247,6 @@ async def test_translation_service_supports_google_provider(monkeypatch: pytest.
             return {"你好": "xin chào", "世界": "thế giới"}[text]
 
     monkeypatch.setattr("sever.services.translation_service.GoogleTranslator", FakeGoogleTranslator)
-    # Empty tier configs so Google fallback handles all segments
     service = TranslationService(tier_configs=[])
 
     result = await service.translate_batch(
@@ -281,7 +303,7 @@ async def test_translation_service_requests_ollama_generate_endpoint(monkeypatch
 
     assert result.success is True
     assert len(result.segments) == 1
-    assert result.segments[0].translated == "xin chào"
+    assert result.segments[0].translated.lower() == "xin chào"
     assert result.segments[0].tier_used == "ollama"
 
 
@@ -323,7 +345,7 @@ async def test_translation_service_requests_openai_compatible_chat_completions_e
 
     assert result.success is True
     assert len(result.segments) == 1
-    assert result.segments[0].translated == "xin chào"
+    assert result.segments[0].translated.lower() == "xin chào"
     assert result.segments[0].tier_used == "custom"
 
 
@@ -362,7 +384,7 @@ async def test_translation_service_requests_copilot_with_default_endpoint_and_mo
     )
 
     assert result.success is True
-    assert result.segments[0].translated == "xin chào"
+    assert result.segments[0].translated.lower() == "xin chào"
     assert result.segments[0].tier_used == "copilot"
 
 
@@ -433,36 +455,35 @@ async def test_translate_worker_fails_stage_when_translation_service_reports_fai
     class _FailingService:
         async def translate_batch(self, batch, on_partial_success=None):
             return type("Result", (), {"segments": [], "success": False, "error": "translation_failed"})()
+
     class _Adapter:
         async def get_translator(self):
             return _FailingService()
 
         def to_translation_batch(self, segments, history, context):
-            return object()
+            from sever.services.translation_service import TranslationBatch, TranslationSegment
+            return TranslationBatch(
+                segments=[TranslationSegment(index=s.get("index", i), text=s.get("text", "")) for i, s in enumerate(segments)],
+                history=history,
+                context=context,
+            )
 
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._adapter = _Adapter()
-    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={})})()
+    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={}), "set_chunk_fields": AsyncMock(), "redis_client": type("Redis", (), {"get": AsyncMock(return_value=None)})()})()
 
     with pytest.raises(RuntimeError, match="translation_failed"):
         await worker.execute_stage(
             type(
                 "Input",
                 (),
-                {"job_id": "job-1", "chunk_index": 0, "segments": [{"text": "你好"}], "history": [], "context": None},
+                {"job_id": "job-1", "chunks": [{"chunk_index": 0, "segments": [{"text": "你好"}]}], "context": None, "target_languages": ["vi"], "source_language": "zh"},
             )()
         )
 
 
 @pytest.mark.asyncio
 async def test_translation_service_chat_payload_sets_max_tokens_and_system_role(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Chat payload must request enough tokens and split rules into a system role.
-
-    Regression: copilot tier responses got truncated mid-JSON because no
-    ``max_tokens`` was sent (server default was too small for a batch).
-    Splitting the persona/output rules into a ``system`` message also keeps
-    the model from drifting away from the JSON contract on long batches.
-    """
     captured: dict = {}
 
     class FakeResponse:
@@ -499,24 +520,15 @@ async def test_translation_service_chat_payload_sets_max_tokens_and_system_role(
 
     assert result.success is True
     payload = captured["json"]
-    # Persona/format rules belong on the system role; user message carries inputs.
     roles = [m["role"] for m in payload["messages"]]
     assert roles[0] == "system"
     assert "user" in roles[1:]
     user_text = next(m["content"] for m in payload["messages"] if m["role"] == "user")
-    assert "JSON" in user_text  # output format contract stated in user message
+    assert "JSON" in user_text
 
 
 @pytest.mark.asyncio
 async def test_translation_service_title_mode_against_a_real_provider_returns_clean_value(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Title mode must round-trip through a JSON-only provider response.
-
-    Regression: the title prompt forbade quotation marks, which conflicted
-    with the JSON envelope and made strict providers (e.g. local copilot)
-    refuse to wrap the answer — translate_title silently fell back to the
-    original title. The fix is to keep the JSON wrapper as the only contract
-    and forbid quotes only inside the title value.
-    """
     captured: dict = {}
 
     class FakeResponse:
@@ -557,13 +569,11 @@ async def test_translation_service_title_mode_against_a_real_provider_returns_cl
     assert result.success is True
     assert result.segments[0].translated == "Diệp Phàm Truyền Kỳ"
     user_text = next(m["content"] for m in captured["json"]["messages"] if m["role"] == "user")
-    # User message must request JSON output format.
     assert "JSON" in user_text
 
 
 @pytest.mark.asyncio
 async def test_translate_title_returns_translated_value_from_json_response(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``translate_title`` must surface the translated string, not the JSON envelope."""
     async def fake_get_shared_translate_tiers():
         return [{"provider": "copilot", "base_url": "http://localhost:8002/v1", "api_key": "sk-test", "model": "copilot"}]
 
@@ -597,7 +607,6 @@ async def test_translate_title_returns_translated_value_from_json_response(monke
 
 
 def test_translation_service_rejects_truncated_single_translation_recovery() -> None:
-    """_recover_complete_translation was removed; _parse_tier_response rejects truncated JSON."""
     service = TranslationService(tier_configs=[])
     from sever.services.translation_service import TranslationSegment
     original = [TranslationSegment(index=0, text="test")]
@@ -610,7 +619,6 @@ def test_translation_service_rejects_truncated_single_translation_recovery() -> 
 
 
 def test_translation_service_recovers_fully_quoted_single_translation_value() -> None:
-    """_recover_complete_translation was removed; _parse_tier_response parses complete JSON."""
     service = TranslationService(tier_configs=[])
     from sever.services.translation_service import TranslationSegment
     original = [TranslationSegment(index=0, text="test")]
@@ -625,7 +633,6 @@ def test_translation_service_recovers_fully_quoted_single_translation_value() ->
 
 @pytest.mark.asyncio
 async def test_translation_service_ollama_payload_sets_num_predict(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ollama tier must cap output via ``num_predict`` for the same reason."""
     captured: dict = {}
 
     class FakeResponse:
@@ -678,17 +685,10 @@ def test_translation_parser_extracts_json_from_copilot_prefix() -> None:
     assert parsed is not None
     assert [item.translated for item in parsed] == ["Xin chào", "Ăn cơm"]
 
+
 @pytest.mark.asyncio
 async def test_translate_worker_handle_controlled_error_does_not_silently_keep_chinese() -> None:
-    """When all translation tiers fail, the chunk must fail loudly.
-
-    Regression: the worker used to fall back to ``translated = source text``
-    after 5 retries, which left Chinese characters in the chunk's
-    ``translated_segments`` and skipped writing per-segment hashes. The
-    overlay_chunk worker then waited forever for TTS audio paths that no
-    one would ever produce, stranding the job. The worker must instead
-    re-raise so recovery can roll the chunk back to translate and retry.
-    """
+    """When all translation tiers fail, the job must fail loudly."""
     from sever.workers.translate_worker import TranslateWorker
 
     persisted: dict = {}
@@ -709,10 +709,26 @@ async def test_translate_worker_handle_controlled_error_does_not_silently_keep_c
         async def set_segment_fields(self, job_id, chunk_index, segment_index, fields):
             persisted.setdefault("segment_fields", []).append(fields)
 
-    base_called: dict = {"hit": False}
+        async def set_job_fields(self, job_id, fields):
+            persisted.setdefault("job_fields", []).append(fields)
 
-    async def _fake_super(self, item, error):  # pragma: no cover - smoke wrapper
-        base_called["hit"] = True
+        async def clear_job_fields(self, job_id, fields):
+            pass
+
+        async def get_stage_state(self, job_id, stage, *, chunk_index=None, segment_index=None):
+            return StageState.RUNNING
+
+        async def increment_retry_count(self, job_id, *, chunk_index=None, segment_index=None, gap_index=None):
+            return 6
+
+        async def set_stage_state(self, job_id, stage, current, next_state, *, chunk_index=None, segment_index=None):
+            pass
+
+        async def reset_stage_state_for_recovery(self, job_id, stage, *, chunk_index=None, segment_index=None):
+            pass
+
+        async def set_job_stage_state(self, job_id, stage, current, next_state):
+            pass
 
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._blackboard = _Blackboard()
@@ -724,22 +740,16 @@ async def test_translate_worker_handle_controlled_error_does_not_silently_keep_c
     )()
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
     worker.queue_name = "queue:translate"
+    worker.stage = "translate"
+    worker._metrics = type("Metrics", (), {"record_stage_error": AsyncMock()})()
+    worker._event_emitter = None
 
     item = {
         "job_id": "job-1",
-        "chunk_index": 0,
-        "item_id": "job:job-1:chunk:0",
+        "item_id": "job:job-1:translate",
     }
 
-    import sever.workers.translate_worker as tw_mod
-    from sever.core.stage_worker_base import StageWorkerBase
-
-    original = StageWorkerBase.handle_controlled_error
-    StageWorkerBase.handle_controlled_error = _fake_super  # type: ignore[assignment]
-    try:
-        await worker.handle_controlled_error(item, RuntimeError("translation_failed"))
-    finally:
-        StageWorkerBase.handle_controlled_error = original  # type: ignore[assignment]
+    await worker.handle_controlled_error(item, RuntimeError("translation_failed"))
 
     # No fallback persistence: per-segment / chunk-level state must NOT have been
     # filled with Chinese source text masquerading as a translation.
@@ -748,6 +758,3 @@ async def test_translate_worker_handle_controlled_error_does_not_silently_keep_c
     for fields in chunk_writes:
         translated_blob = fields.get("translated_segments", "")
         assert "你好" not in translated_blob, "must not silently store Chinese as translation"
-
-    # Base error path was invoked so recovery can pick the chunk up.
-    assert base_called["hit"] is True

@@ -37,7 +37,7 @@ async def test_final_concat_loads_overlay_chunks_in_order(tmp_path: Path) -> Non
     await redis.hset(chunk_key("job-1", 0), mapping={"overlay_chunk_path": str(chunk0)})
     await redis.hset(chunk_key("job-1", 1), mapping={"overlay_chunk_path": str(chunk1)})
 
-    stage_input = await _worker(redis).load_input({"job_id": "job-1", "item_id": "job-1"})
+    stage_input = await _worker(redis).load_input({"job_id": "job-1", "item_id": "job-1", "language": "vi"})
 
     assert stage_input.chunk_paths == [str(chunk0), str(chunk1)]
     assert stage_input.output_path == str(tmp_path / "A B.mp4")
@@ -54,5 +54,5 @@ async def test_final_concat_persists_final_and_emits_publish() -> None:
     assert job[b"final_video_path"] == b"/tmp/final.mp4"
     worker._queue_consumer.enqueue.assert_awaited_once_with(
         "queue:publish",
-        {"job_id": "job-1", "item_id": "job-1"},
+        {"job_id": "job-1", "item_id": "job-1:vi", "language": "vi"},
     )

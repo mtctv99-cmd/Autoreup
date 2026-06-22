@@ -148,7 +148,7 @@ class JobInitWorker(StageWorkerBase):
             # KHÔNG set job_init_state ở đây vì base class _mark_stage_running() đã xử lý
             current_status = _parse_job_status(stage_input.job_data.get("status", "")) or JobStatus.PENDING
             if current_status != JobStatus.RUNNING:
-                await self._blackboard.set_job_status(job_id, current_status, JobStatus.RUNNING)
+                await self._blackboard.set_job_status_cas(job_id, current_status, JobStatus.RUNNING)
             fields = {
                 "updated_at": datetime.now(tz=timezone.utc).isoformat(),
                 "source_kind": "direct",

@@ -4,9 +4,11 @@ import asyncio
 import inspect
 import json
 import logging
+import os
 import shutil
 import socket
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -244,10 +246,6 @@ class UploadQueueWorker(WorkerRuntimeBase):
     def _recover_stale_uploading_entry(self, entry_dir: Path, manifest: dict[str, Any]) -> bool:
         started_at = _parse_datetime(manifest.get("uploading_started_at"))
         if started_at is None:
-            # Legacy manifests written before we tracked uploading_started_at
-            # (or entries that crashed between move and timestamp write) leave
-            # the field empty. Fall back to the manifest mtime so the recovery
-            # path can still age them out instead of pinning the slot forever.
             try:
                 mtime = (entry_dir / "manifest.json").stat().st_mtime
             except OSError:
@@ -257,11 +255,20 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return False
         manifest["last_error"] = "stale uploading recovered, requeued to pending"
         manifest.pop("uploading_started_at", None)
-        (entry_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            (entry_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        except (OSError, ValueError):
+            logger.warning("upload_queue: failed to write manifest for stale recovery %s", entry_dir.name)
+            return False
         pending_dir = self._move_entry(entry_dir, "pending")
         if pending_dir is None:
             return False
-        manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
+        try:
+            manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
+        except (json.JSONDecodeError, OSError):
+            logger.warning("upload_queue: pending manifest corrupted after move for %s", pending_dir.name)
+            self._move_entry(pending_dir, "failed")
+            return False
         manifest["status"] = "pending"
         (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return True
@@ -385,7 +392,17 @@ class UploadQueueWorker(WorkerRuntimeBase):
                             )
                             continue
 
-                        # Blocking here causes a deadlock if the job is stuck.
+                        # If the job never even reached publish stage (upload_state
+                        # empty and status not ready_for_upload), it's a ghost that
+                        # will never produce a manifest. Prune it to prevent deadlock.
+                        if not upload_state and status not in ("ready_for_upload", "queued_for_upload", "uploading"):
+                            await self._redis.zrem(zkey, raw_job_id)
+                            logger.info(
+                                "upload_queue: auto-pruned pre-publish ghost from ZSET — chan=%s series=%s ep=%s job=%s status=%s",
+                                channel_id, series_key, job_data.get("episode_number", "?"), job_id, status
+                            )
+                            continue
+
                         logger.warning(
                             "upload_queue: ghost episode detected — chan=%s series=%s ep=%s job=%s. "
                             "Job is in ordering ZSET but has no manifest on disk. BLOCKING.",
@@ -642,28 +659,21 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return False
 
     async def _reserve_browser_profile(self, profile_id: str, manifest: dict[str, Any]) -> bool:
-        key = browser_profile_key(profile_id)
-        state = await self._redis.hgetall(key)
-        reserved_by = _decode_redis_value(state.get(b"browser_reserved_by", "")) if state else ""
-        if reserved_by:
-            # Reclaim stale reservations (>5 minutes)
-            reserved_at_str = _decode_redis_value(state.get(b"browser_reserved_at", "")) if state else ""
-            if reserved_at_str:
-                try:
-                    reserved_at = datetime.fromisoformat(str(reserved_at_str).replace("Z", "+00:00"))
-                    if reserved_at.tzinfo is None:
-                        reserved_at = reserved_at.replace(tzinfo=timezone.utc)
-                    age = (datetime.now(tz=timezone.utc) - reserved_at).total_seconds()
-                    if age < 300:
-                        return False
-                    logger.info("upload_queue: reclaiming stale reservation for %s (age=%ds)", profile_id, age)
-                except (ValueError, TypeError):
-                    pass
-            else:
-                return False
+        """Atomically reserve a browser profile using SETNX (prevents TOCTOU race).
+
+        Uses a dedicated Redis key ``sv2:profiles:browser:{id}:reserved_by`` with
+        TTL=300s so stale reservations auto-expire without needing reclamation logic.
+        """
+        reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
+        instance_id = f"{manifest.get('job_id', 'upload_queue')}:{uuid.uuid4().hex[:8]}"
+        acquired = await self._redis.set(reservation_key, instance_id, nx=True, ex=300)
+        if not acquired:
+            logger.debug("upload_queue: profile %s already reserved by another worker", profile_id)
+            return False
+
         now = datetime.now(tz=timezone.utc).isoformat()
         await self._redis.hset(
-            key,
+            browser_profile_key(profile_id),
             mapping={
                 "browser_state": "reserved",
                 "browser_reserved_by": str(manifest.get("job_id") or "upload_queue"),
@@ -674,7 +684,35 @@ class UploadQueueWorker(WorkerRuntimeBase):
         )
         return True
 
-    async def _close_browser_profile_for_local_upload(self, profile_id: str) -> None:
+    async def _release_browser_profile(self, profile_id: str) -> None:
+        """Release the profile reservation — only delete if we still own it."""
+        key = browser_profile_key(profile_id)
+        reservation_key = f"{key}:reserved_by"
+        lua = """
+        if redis.call('get', KEYS[1]) == ARGV[1] then
+            redis.call('del', KEYS[1])
+            return 1
+        end
+        return 0
+        """
+        instance_id = f"upload_queue:{uuid.uuid4().hex[:8]}"
+        try:
+            real_val = await self._redis.get(reservation_key)
+            if real_val:
+                real_id = real_val.decode() if isinstance(real_val, bytes) else str(real_val)
+                await self._redis.eval(lua, 1, reservation_key, real_id)
+        except Exception:
+            logger.debug("upload_queue: failed to release profile %s reservation", profile_id, exc_info=True)
+
+        await self._redis.hset(
+            key,
+            mapping={
+                "browser_state": "running",
+                "browser_reserved_by": "",
+                "browser_reserved_at": "",
+                "browser_last_seen_at": datetime.now(tz=timezone.utc).isoformat(),
+            },
+        )
         await self._redis.rpush(
             browser_controller_commands_key(),
             json.dumps({
@@ -687,6 +725,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
     async def _close_browser_profile(self, profile_id: str) -> None:
         # Keep browser alive — only release reservation, don't close.
         # Browser stays running so Facebook session persists across uploads.
+        # Also delete the SETNX reservation key so the next upload can claim it.
+        reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
+        try:
+            await self._redis.delete(reservation_key)
+        except Exception:
+            pass
         await self._redis.hset(
             browser_profile_key(profile_id),
             mapping={

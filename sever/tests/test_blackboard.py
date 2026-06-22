@@ -373,15 +373,31 @@ class _FakeScript:
     ) -> int:
         keys = list(keys or [])
         args = [str(a) for a in (args or [])]
-        from sever.core.blackboard import _LUA_CAS_HASH_FIELD, _LUA_ENQUEUE_DEDUP
+        from sever.core.blackboard import _LUA_CAS_HASH_FIELD, _LUA_CREATE_JOB, _LUA_ENQUEUE_DEDUP
 
         if self._script == _LUA_CAS_HASH_FIELD:
             return await self._cas_hash_field(keys, args)
         if self._script == _LUA_ENQUEUE_DEDUP:
             return await self._enqueue_dedup(keys, args)
+        if self._script == _LUA_CREATE_JOB:
+            return await self._create_job_fake(keys, args)
+        # Handle recovery lock release script: check-and-delete
+        if "redis.call('get'" in self._script and "redis.call('del'" in self._script:
+            return await self._check_and_delete(keys, args)
         raise NotImplementedError(
             f"Unrecognised Lua script in test fake (first 60 chars): {self._script[:60]!r}"
         )
+
+    async def _check_and_delete(self, keys: list[str], args: list[str]) -> int:
+        """Simulate: if GET key == arg[0] then DEL key; return 1/0."""
+        key = keys[0]
+        expected = args[0] if args else ""
+        self._redis._purge_if_expired(key)
+        current = self._redis._strings.get(key)
+        if current == expected:
+            self._redis._strings.pop(key, None)
+            return 1
+        return 0
 
     async def _cas_hash_field(self, keys: list[str], args: list[str]) -> int:
         if len(keys) != 1:
@@ -418,6 +434,25 @@ class _FakeScript:
         val = args[0]
         self._redis._lrem_sync(key, 0, val)
         return await self._redis.rpush(key, val)
+
+    async def _create_job_fake(self, keys: list[str], args: list[str]) -> int:
+        """Fake the create_job Lua script: HSET fields, SADD to sets, ZADD series."""
+        import json
+        job_key_name = keys[0]
+        all_key = keys[1]
+        active_key = keys[2]
+        series_key = keys[3] if len(keys) > 3 else ""
+        fields_json = args[0]
+        job_id = args[1]
+        ep = int(args[2]) if len(args) > 2 else 0
+        fields = json.loads(fields_json)
+        target = self._redis._hashes.setdefault(job_key_name, {})
+        target.update(fields)
+        self._redis._sets.setdefault(all_key, set()).add(job_id)
+        self._redis._sets.setdefault(active_key, set()).add(job_id)
+        if series_key:
+            self._redis._zsets.setdefault(series_key, {})[job_id] = float(ep)
+        return 1
 
 
 class _RaceRedis(_FakeRedis):
@@ -463,14 +498,20 @@ class TestJobStatusOperations:
     ) -> None:
         """set_job_status should write and get_job_status should read correctly."""
         job_id = "test-job-1"
-        
-        # Set initial status
+
+        # Create job with initial PENDING status (production flow)
+        from datetime import datetime, timezone
+        from sever.core.contracts import build_job_creation_fields
+        fields = build_job_creation_fields("http://example.com/test.mp4", "Test Video", datetime.now(tz=timezone.utc).isoformat())
+        await blackboard.create_job_record(job_id, fields)
+
+        # Transition PENDING → RUNNING
         await blackboard.set_job_status(job_id, JobStatus.PENDING, JobStatus.RUNNING)
-        
+
         # Read back
         status = await blackboard.get_job_status(job_id)
         assert status == JobStatus.RUNNING
-        
+
         # Verify in Redis directly
         raw = await redis_client.hget(job_key(job_id), "status")
         assert raw.decode() == "running"
@@ -501,9 +542,11 @@ class TestStageStateOperations:
 
     @pytest.mark.asyncio
     async def test_get_stage_state_requires_scope_indexes(self, blackboard: BlackboardClient) -> None:
+        # stt is chunk-scoped — missing chunk_index should raise
         with pytest.raises(ValueError):
-            await blackboard.get_stage_state("nonexistent-job", "translate")
+            await blackboard.get_stage_state("nonexistent-job", "stt")
 
+        # tts is segment-scoped — missing segment_index should raise
         with pytest.raises(ValueError):
             await blackboard.get_stage_state("nonexistent-job", "tts", chunk_index=0)
 
@@ -513,7 +556,10 @@ class TestStageStateOperations:
     ) -> None:
         """set_stage_state should write and get_stage_state should read correctly."""
         job_id = "test-job-3"
-        stage = "translate"
+        stage = "stt"  # chunk-scoped stage
+
+        # Set initial PENDING state (production flow: create_job_record sets this)
+        await redis_client.hset(chunk_key(job_id, 0), f"{stage}_state", StageState.PENDING.value)
 
         await blackboard.set_stage_state(
             job_id, stage, StageState.PENDING, StageState.RUNNING, chunk_index=0
@@ -532,6 +578,9 @@ class TestStageStateOperations:
         job_id = "test-job-job-scope"
         stage = "metadata"
 
+        # Set initial PENDING state
+        await redis_client.hset(job_key(job_id), f"{stage}_state", StageState.PENDING.value)
+
         await blackboard.set_stage_state(job_id, stage, StageState.PENDING, StageState.RUNNING)
 
         state = await blackboard.get_stage_state(job_id, stage)
@@ -546,6 +595,9 @@ class TestStageStateOperations:
     ) -> None:
         job_id = "test-job-segment-scope"
         stage = "tts"
+
+        # Set initial PENDING state
+        await redis_client.hset(segment_key(job_id, 0, 3), f"{stage}_state", StageState.PENDING.value)
 
         await blackboard.set_stage_state(
             job_id,
@@ -572,7 +624,7 @@ class TestStageStateOperations:
         self, blackboard: BlackboardClient
     ) -> None:
         with pytest.raises(ValueError):
-            await blackboard.get_stage_state("job-1", "translate")
+            await blackboard.get_stage_state("job-1", "stt")
 
         with pytest.raises(ValueError):
             await blackboard.get_stage_state("job-1", "tts", chunk_index=0)
@@ -581,9 +633,11 @@ class TestStageStateOperations:
     async def test_set_stage_state_requires_owner_scope_indexes(
         self, blackboard: BlackboardClient
     ) -> None:
+        # stt is chunk-scoped — missing chunk_index should raise
         with pytest.raises(ValueError):
-            await blackboard.set_stage_state("job-1", "translate", StageState.PENDING, StageState.RUNNING)
+            await blackboard.set_stage_state("job-1", "stt", StageState.PENDING, StageState.RUNNING)
 
+        # tts is segment-scoped — missing segment_index should raise
         with pytest.raises(ValueError):
             await blackboard.set_stage_state(
                 "job-1",
@@ -956,12 +1010,14 @@ class TestOperationalWriteHelpers:
             "item_id": "job:job-1:chunk:0:segment:1",
             "chunk_index": 0,
             "segment_index": 1,
+            "language": "vi",
         }
         second_payload = {
             "job_id": "job-1",
             "chunk_index": 0,
             "segment_index": 1,
             "item_id": "job:job-1:chunk:0:segment:1",
+            "language": "vi",
         }
 
         await blackboard.enqueue_stage_item("tts", first_payload)
@@ -976,7 +1032,7 @@ class TestOperationalWriteHelpers:
         self, blackboard: BlackboardClient
     ) -> None:
         with pytest.raises(ValueError):
-            await blackboard.enqueue_stage_item("tts", {"job_id": "job-1", "item_id": "segment-1"})
+            await blackboard.enqueue_stage_item("tts", {"job_id": "job-1", "item_id": "segment-1", "language": "vi"})
 
     @pytest.mark.asyncio
     async def test_enqueue_stage_item_deduplicates_concurrent_same_payload(self) -> None:
@@ -987,6 +1043,7 @@ class TestOperationalWriteHelpers:
             "item_id": "job:job-1:chunk:0:segment:1",
             "chunk_index": 0,
             "segment_index": 1,
+            "language": "vi",
         }
 
         await asyncio.gather(

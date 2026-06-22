@@ -31,6 +31,7 @@ export function openRealtimeChannel(path: string): WebSocket {
   let reconnectAttempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let intentionallyClosed = false;
+  let userOnMessage: ((ev: MessageEvent) => void) | null = null;
 
   function getDelay(): number {
     const delay = Math.min(1000 * 2 ** reconnectAttempt, 30_000);
@@ -46,20 +47,29 @@ export function openRealtimeChannel(path: string): WebSocket {
       reconnectAttempt = 0;
     };
 
+    ws.onmessage = (ev) => {
+      userOnMessage?.(ev);
+    };
+
     ws.onclose = () => {
       if (intentionallyClosed) return;
       const delay = getDelay();
       reconnectTimer = setTimeout(() => connect(), delay);
     };
 
-    ws.onerror = () => {
-      // onerror always precedes onclose, so reconnect is handled there.
-    };
+    ws.onerror = () => {};
 
     return ws;
   }
 
   const instance = connect();
+
+  // Proxy onmessage so caller's handler survives reconnects
+  Object.defineProperty(instance, 'onmessage', {
+    get: () => userOnMessage,
+    set: (handler) => { userOnMessage = handler; },
+    configurable: true,
+  });
 
   // Patch close() to prevent reconnect.
   const origClose = instance.close.bind(instance);

@@ -16,6 +16,7 @@ import {
   toVietnamTime,
 } from "../lib/api";
 import type { QueueEntry, UploadProfile } from "../lib/types";
+import { safeHref } from "../lib/url-safety";
 
 /* ── Types ── */
 interface QueueStats {
@@ -82,10 +83,13 @@ function UploadQueuePage() {
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState("");
   const [platformFilter, setPlatformFilter] = useState("");
+  const [channelFilter, setChannelFilter] = useState<string | null>(null);
   const [seriesFilter, setSeriesFilter] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [groupBySeries, setGroupBySeries] = useState(true);
   const [seriesOpen, setSeriesOpen] = useState<Record<string, boolean>>({});
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
 
   /* Bulk select */
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -143,11 +147,14 @@ function UploadQueuePage() {
         || (e.tags && e.tags.some((t) => t.toLowerCase().includes(q)))
       );
     }
+    if (channelFilter) {
+      f = f.filter((e) => (e.channel_name || e.channel_id) === channelFilter);
+    }
     if (seriesFilter && !groupBySeries) {
       f = f.filter((e) => e.series_key === seriesFilter);
     }
     return f;
-  }, [entries, search, seriesFilter, groupBySeries]);
+  }, [entries, search, channelFilter, seriesFilter, groupBySeries]);
 
   /* Preserve selected across filter changes */
   useEffect(() => {
@@ -192,6 +199,16 @@ function UploadQueuePage() {
     };
   }, [filteredEntries]);
 
+  /* Pagination */
+  const totalPages = useMemo(() => Math.ceil(filteredEntries.length / pageSize), [filteredEntries.length, pageSize]);
+  const paginatedEntries = useMemo(() => {
+    if (groupBySeries) return filteredEntries; // series grouping handles its own display
+    return filteredEntries.slice(page * pageSize, (page + 1) * pageSize);
+  }, [filteredEntries, page, pageSize, groupBySeries]);
+
+  /* Reset page when filters change */
+  useEffect(() => { setPage(0); }, [search, activeTab, platformFilter, channelFilter, seriesFilter, groupBySeries]);
+
   /* ── Bulk ops ── */
   const toggleSelect = useCallback((id: string) => {
     setSelected((prev) => {
@@ -208,15 +225,19 @@ function UploadQueuePage() {
   const clearSelection = useCallback(() => setSelected(new Set()), []);
 
   const bulkRetry = useCallback(async () => {
-    for (const e of entries) {
-      if (selected.has(e.job_id ?? "") && e.normalizedStatus === "failed") {
-        try { await retryUpload(e.channel_id!, e.job_id!); } catch { /* skip */ }
-      }
-    }
-    setMessage(`Retried ${selected.size} failed uploads`); fetchAll();
+    const targets = entries.filter((e) => selected.has(e.job_id ?? "") && e.normalizedStatus === "failed");
+    if (targets.length === 0) { setMessage("No failed uploads selected"); return; }
+    const results = await Promise.allSettled(
+      targets.map((e) => retryUpload(e.channel_id!, e.job_id!)),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    const errs = results.filter((r) => r.status === "rejected").length;
+    if (errs > 0) setError(`${errs} of ${results.length} retries failed`);
+    setMessage(`Retried ${ok} upload(s)`); fetchAll();
   }, [entries, selected, fetchAll]);
 
   const bulkDelete = useCallback(async () => {
+    if (!window.confirm(`Delete ${selected.size} upload(s)? This cannot be undone.`)) return;
     for (const e of entries) {
       if (selected.has(e.job_id ?? "")) {
         try { await deleteUpload(e.channel_id!, e.job_id!); } catch { /* skip */ }
@@ -242,6 +263,7 @@ function UploadQueuePage() {
   }, [fetchAll]);
 
   const handleDelete = useCallback(async (channelId: string, jobId: string) => {
+    if (!window.confirm(`Delete upload ${jobId.slice(0, 12)}…?`)) return;
     try { setError(null); await deleteUpload(channelId, jobId); setMessage("Upload deleted"); fetchAll(); }
     catch (e) { setError(e instanceof Error ? e.message : "Delete failed"); }
   }, [fetchAll]);
@@ -364,7 +386,7 @@ function UploadQueuePage() {
             {entry.source_url && (
               <div className="col-span-2">
                 <span className="text-content-muted">Source</span>
-                <a href={entry.source_url} target="_blank" rel="noreferrer"
+                <a href={safeHref(entry.source_url)} target="_blank" rel="noreferrer"
                   className="ml-2 text-primary/70 hover:text-primary truncate">{entry.source_url}</a>
               </div>
             )}
@@ -682,7 +704,7 @@ function UploadQueuePage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-muted">Channel</label>
-                  <select value={seriesFilter ?? ""} onChange={(e) => setSeriesFilter(e.target.value || null)}
+                  <select value={channelFilter ?? ""} onChange={(e) => setChannelFilter(e.target.value || null)}
                     className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20">
                     <option value="">All</option>
                     {channelOptions.map((o) => (<option key={o.value} value={o.value}>{truncate(o.label, 28)}</option>))}
@@ -734,7 +756,40 @@ function UploadQueuePage() {
           ))}
         </div>
       ) : (
-        renderTable(filteredEntries, true)
+        renderTable(paginatedEntries, true)
+      )}
+
+      {/* ── Pagination ── */}
+      {!groupBySeries && totalPages > 1 && (
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] text-content-muted">Rows per page:</span>
+            <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(0); }}
+              className="rounded-lg border border-border bg-surface px-2 py-1 text-[10px] text-content focus:border-primary focus:outline-none">
+              {[10, 25, 50, 100].map((n) => (<option key={n} value={n}>{n}</option>))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] text-content-muted">
+              {page * pageSize + 1}–{Math.min((page + 1) * pageSize, filteredEntries.length)} of {filteredEntries.length}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button variant="ghost" size="sm" disabled={page <= 0} onClick={() => setPage(page - 1)}>Prev</Button>
+              {Array.from({ length: Math.min(totalPages, 10) }, (_, i) => {
+                const startPage = Math.max(0, Math.min(page - 4, totalPages - 10));
+                const p = startPage + i;
+                if (p >= totalPages) return null;
+                return (
+                  <Button key={p} variant={p === page ? "primary" : "ghost"} size="sm"
+                    className="min-w-[28px] !px-1" onClick={() => setPage(p)}>
+                    {p + 1}
+                  </Button>
+                );
+              })}
+              <Button variant="ghost" size="sm" disabled={page >= totalPages - 1} onClick={() => setPage(page + 1)}>Next</Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ── Requeue Modal ── */}

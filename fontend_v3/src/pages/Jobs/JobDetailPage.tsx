@@ -14,6 +14,7 @@ import {
   Info,
   AlertCircle,
 } from "../../lib/icons";
+import { safeHref } from "../../lib/url-safety";
 import { getJobDetail, getJobAudit, cancelJob, deleteJob, toVietnamTime } from "../../lib/api";
 import type { JobDetailResponse, AuditRecord } from "../../lib/types";
 
@@ -113,7 +114,7 @@ function AuditEntry({
     cancelled: "bg-slate-400",
     pending: "bg-amber-400",
   };
-  const dotColor = statusTone[record.status] ?? "bg-slate-300";
+  const dotColor = statusTone[record.decision] ?? "bg-slate-300";
 
   return (
     <div className="relative flex gap-4 pb-6 last:pb-0">
@@ -131,21 +132,21 @@ function AuditEntry({
           <span className="text-xs font-semibold text-content">
             {record.stage || "system"}
           </span>
-          <Badge status={record.status} />
+          <Badge status={record.decision} />
           {record.actor && (
             <span className="text-[10px] text-content-subtle">by {record.actor}</span>
           )}
         </div>
-        {record.message && (
-          <p className="mt-1 text-xs text-content-muted">{record.message}</p>
+        {record.reason && (
+          <p className="mt-1 text-xs text-content-muted">{record.reason}</p>
         )}
-        {record.error && (
+        {record.error_message && (
           <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400 break-words">
-            {record.error}
+            {record.error_message}
           </p>
         )}
         <p className="mt-1 text-[10px] text-content-subtle">
-          {toVietnamTime(record.timestamp)}
+          {toVietnamTime(record.ts)}
         </p>
       </div>
     </div>
@@ -334,7 +335,7 @@ function JobDetailPage() {
                 >
                   {r.label === "Source URL" && r.value ? (
                     <a
-                      href={r.value}
+                      href={safeHref(r.value)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sky-600 dark:text-sky-400 hover:underline"
@@ -377,7 +378,7 @@ function JobDetailPage() {
           <div className="pl-1">
             {audit.map((record, idx) => (
               <AuditEntry
-                key={`${record.timestamp}-${idx}`}
+                key={`${record.ts}-${idx}`}
                 record={record}
                 isLast={idx === audit.length - 1}
               />

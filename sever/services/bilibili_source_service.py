@@ -137,9 +137,7 @@ class BilibiliSourceService:
             if account:
                 data = account.get("data")
                 if isinstance(data, dict):
-                    cookie_str = data.get("cookie", "")
-                    if cookie_str:
-                        cookies = {c.split("=")[0].strip(): c.split("=")[1].strip() for c in cookie_str.split(";") if "=" in c}
+                    cookies = {str(k): str(v) for k, v in data.items() if k and v}
 
             seen_bvids: set = set()
             all_videos: List[Dict] = []

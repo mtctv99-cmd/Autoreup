@@ -39,6 +39,7 @@ function AppRoutes() {
       <Route path="settings" element={<Suspense fallback={FB}><SettingsPage/></Suspense>}/>
       <Route path="settings/history" element={<Suspense fallback={FB}><SettingsHistoryPage/></Suspense>}/>
       <Route path="browser-identities" element={<Suspense fallback={FB}><BrowserIdentitiesPage/></Suspense>}/>
+      <Route path="browser-identities/:profileId" element={<Suspense fallback={FB}><BrowserIdentitiesPage/></Suspense>}/>
       <Route path="*" element={<NotFound/>}/>
     </Route>
   </Routes></Suspense>);

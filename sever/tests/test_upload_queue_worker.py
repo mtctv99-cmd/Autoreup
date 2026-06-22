@@ -1132,6 +1132,8 @@ async def test_upload_queue_worker_keeps_browser_profile_alive_after_upload_fail
 async def test_upload_queue_worker_skips_upload_when_browser_profile_is_busy(tmp_path: Path) -> None:
     redis = _FakeRedis()
     await redis.hset(browser_profile_key("fb-main"), mapping={"browser_state": "reserved", "browser_reserved_by": "other-job"})
+    # Also set the SETNX reservation key (as the new _reserve_browser_profile does)
+    await redis.set(f"{browser_profile_key('fb-main')}:reserved_by", "other-job:abc123", nx=False)
     base = tmp_path / "upload_queue"
     entry_dir = _write_manifest(base)
     manifest_path = entry_dir / "manifest.json"
@@ -1328,7 +1330,7 @@ async def test_upload_queue_worker_requeues_failed_manifest_to_pending(tmp_path:
 
     processed = await worker.process_once()
 
-    assert processed == 0
+    assert processed == 1  # recovery counts as processed
     assert uploads == []
     pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
     assert pending_manifest.exists()
@@ -1361,7 +1363,7 @@ async def test_upload_queue_worker_requeues_stale_uploading_manifest_to_pending(
 
     processed = await worker.process_once()
 
-    assert processed == 0
+    assert processed == 1  # stale recovery counts as processed
     assert uploads == []
     pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
     assert pending_manifest.exists()
@@ -1491,15 +1493,17 @@ def test_move_conflict_is_marked_once_and_skipped_thereafter(tmp_path: Path) -> 
 
     Regression for the post-restart spam:
     "upload queue move skipped because target exists" repeated every 10s.
+
+    Tests ``_process_entry`` directly (not via ``process_once``) to isolate
+    the move-conflict logic from the Phase 1 busy-channel guard.
     """
     from sever.upload_queue.worker import UploadQueueWorker
 
     redis = _FakeRedis()
     worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
 
-    pending_dir = tmp_path / "uq" / "channel-x" / "pending" / "job-1_final"
+    # Pre-create the target dir so _process_entry's _move_entry finds it occupied.
     uploading_dir = tmp_path / "uq" / "channel-x" / "uploading" / "job-1_final"
-    pending_dir.mkdir(parents=True)
     uploading_dir.mkdir(parents=True)
     manifest = {
         "job_id": "job-1",
@@ -1507,22 +1511,30 @@ def test_move_conflict_is_marked_once_and_skipped_thereafter(tmp_path: Path) -> 
         "channel_id": "channel-x",
         "upload_immediately": True,
     }
-    (pending_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (uploading_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
-    asyncio.run(worker.process_once())
-    written = json.loads((pending_dir / "manifest.json").read_text(encoding="utf-8"))
-    assert written.get("move_conflict") == "true"
-    assert written.get("move_conflict_target", "").endswith("uploading/job-1_final")
+    async def runner():
+        pending_dir = tmp_path / "uq" / "channel-x" / "pending" / "job-1_final"
+        pending_dir.mkdir(parents=True)
+        (pending_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        result = await worker._process_entry(pending_dir)
+        # _process_entry should return False when move fails
+        assert result is False
+        # pending dir should still exist
+        assert pending_dir.exists()
+        written = json.loads((pending_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert written.get("move_conflict") == "true"
+        assert written.get("move_conflict_target", "").endswith("uploading/job-1_final")
 
-    # Subsequent passes must not rewrite the manifest or move the entry.
-    mtime_before = (pending_dir / "manifest.json").stat().st_mtime_ns
-    asyncio.run(worker.process_once())
-    asyncio.run(worker.process_once())
-    mtime_after = (pending_dir / "manifest.json").stat().st_mtime_ns
-    assert mtime_before == mtime_after
-    # Pending dir must still exist (we did not move it).
-    assert pending_dir.exists()
+        # Subsequent attempts must not rewrite the manifest.
+        mtime_before = (pending_dir / "manifest.json").stat().st_mtime_ns
+        result2 = await worker._process_entry(pending_dir)
+        assert result2 is False
+        mtime_after = (pending_dir / "manifest.json").stat().st_mtime_ns
+        assert mtime_before == mtime_after
+        assert pending_dir.exists()
+
+    asyncio.run(runner())
 
 def test_recover_stale_uploading_handles_missing_started_at(tmp_path: Path) -> None:
     """Legacy uploading entries with no uploading_started_at must still age out.

@@ -58,7 +58,6 @@ def _worker(redis: _FakeRedis) -> TTSWorker:
     worker._heartbeat = AsyncMock()
     worker.queue_name = "queue:tts"
     worker.stage = "tts"
-    worker._gpu_lease_task = None
     return worker
 
 
@@ -72,12 +71,12 @@ async def test_tts_worker_loads_only_segment_hash_translated_text(tmp_path: Path
     )
     worker = _worker(redis)
 
-    stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
+    stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1, "language": "vi"})
 
     assert stage_input.text == "xin chào"
     assert stage_input.voice_id == "vi"
     assert stage_input.engine == "gtts"
-    assert stage_input.output_path == str(tmp_path / "tts" / "chunk_0" / "seg_1.mp3")
+    assert stage_input.output_path == str(tmp_path / "tts" / "chunk_0" / "seg_1_vi.mp3")
 
 
 @pytest.mark.asyncio
@@ -116,7 +115,7 @@ async def test_tts_worker_uses_render_profile_engine_when_voice_is_auto(
 ) -> None:
     async def fake_render_profile(profile_id: str):
         assert profile_id == "shorts"
-        return {"tts": {"voice_id": "auto", "engine": "f5"}}
+        return {"tts": {"voice_id": "auto", "engine": "tiktok"}}
 
     monkeypatch.setattr("sever.workers.tts_worker.get_render_profile", fake_render_profile)
     redis = _FakeRedis()
@@ -134,8 +133,8 @@ async def test_tts_worker_uses_render_profile_engine_when_voice_is_auto(
 
     stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
 
-    assert stage_input.voice_id == "ngoc_huyen"
-    assert stage_input.engine == "f5"
+    assert stage_input.voice_id == "BV074_streaming"
+    assert stage_input.engine == "tiktok"
 
 
 @pytest.mark.asyncio
@@ -159,7 +158,7 @@ async def test_tts_worker_derives_engine_from_voice_registry_overriding_profile(
     request with "voice unavailable".
     """
     async def fake_engine_for_voice(voice_id: str):
-        return {"ngoc_huyen": "f5"}.get(voice_id)
+        return {"ngoc_huyen": "tiktok"}.get(voice_id)
 
     monkeypatch.setattr("sever.workers.tts_worker.get_engine_for_voice", fake_engine_for_voice)
     redis = _FakeRedis()
@@ -177,7 +176,7 @@ async def test_tts_worker_derives_engine_from_voice_registry_overriding_profile(
     stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
 
     assert stage_input.voice_id == "ngoc_huyen"
-    assert stage_input.engine == "f5"
+    assert stage_input.engine == "tiktok"
 
 @pytest.mark.asyncio
 async def test_tts_worker_keeps_profile_engine_when_job_voice_unknown(
@@ -266,18 +265,18 @@ async def test_tts_worker_persists_audio_path_and_emits_overlay_when_job_ready(t
     worker._measure_audio_duration_ms = AsyncMock(return_value=1000.0)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
 
-    stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 0})
+    stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 0, "language": "vi"})
     output = await worker.execute_stage(stage_input)
     await worker.persist_done(output)
     await worker.emit_next(output)
 
     segment = await redis.hgetall(segment_key("job-1", 0, 0))
-    assert segment[b"audio_path"] == str(tmp_path / "tts" / "chunk_0" / "seg_0.mp3").encode()
+    assert segment[b"audio_path"] == str(tmp_path / "tts" / "chunk_0" / "seg_0_vi.mp3").encode()
     assert segment[b"tts_audio_check_mode"] == b"validated"
     assert segment[b"tts_trimmed"] == b"false"
     worker._queue_consumer.enqueue.assert_awaited_once_with(
         "queue:overlay_chunk",
-        {"job_id": "job-1", "chunk_index": 0, "item_id": "job-1:chunk:0"},
+        {"job_id": "job-1", "chunk_index": 0, "item_id": "job-1:chunk:0:vi", "language": "vi"},
     )
 
 
@@ -333,18 +332,18 @@ async def test_tts_worker_fails_when_generated_audio_is_invalid(tmp_path: Path) 
 def test_tts_service_keeps_explicit_engine_slots() -> None:
     service = TTSService()
 
-    assert set(service._engine_resolvers()) == {"tiktok", "edge", "gtts", "remote_tts", "f5"}
+    assert set(service._engine_resolvers()) == {"tiktok", "gtts", "remote_tts"}
 
 
 @pytest.mark.asyncio
 async def test_tts_service_rejects_unknown_engine_without_fallback() -> None:
     service = TTSService()
-    service._edge.generate = AsyncMock(return_value=True)
+    service._tiktok.generate = AsyncMock(return_value=True)
 
     result = await service.generate("hello", "vi", "unknown", "/tmp/out.mp3")
 
     assert result is False
-    service._edge.generate.assert_not_awaited()
+    service._tiktok.generate.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -458,133 +457,5 @@ async def test_f5_tts_missing_dependency_fails_clearly(monkeypatch: pytest.Monke
     assert result is False
 
 
-@pytest.mark.asyncio
-async def test_tts_worker_gpu_owner_lease_acquired_then_renewed() -> None:
-    redis = _FakeRedis()
-    worker = _worker(redis)
-    worker._redis = redis
-    worker.worker_id = "tts-A"
-
-    # First call acquires the free lease; second call (same worker) renews it.
-    assert await worker._holds_gpu_ownership() is True
-    assert await worker._holds_gpu_ownership() is True
 
 
-@pytest.mark.asyncio
-async def test_tts_worker_gpu_lease_blocks_second_worker() -> None:
-    redis = _FakeRedis()
-    owner = _worker(redis)
-    owner._redis = redis
-    owner.worker_id = "tts-A"
-    other = _worker(redis)
-    other._redis = redis
-    other.worker_id = "tts-B"
-
-    assert await owner._holds_gpu_ownership() is True
-    # A different worker cannot take the lease while the owner holds it.
-    assert await other._holds_gpu_ownership() is False
-
-
-@pytest.mark.asyncio
-async def test_tts_worker_defers_gpu_engine_when_not_owner(tmp_path: Path) -> None:
-    from sever.workers.tts_worker import TTSGpuBusy
-
-    redis = _FakeRedis()
-    # Pre-claim the GPU lease for a different worker so this worker is a non-owner.
-    await redis.set("tts:gpu_owner", "tts-OTHER", nx=True, ex=60)
-
-    worker = _worker(redis)
-    worker._redis = redis
-    worker.worker_id = "tts-SELF"
-
-    stage_input = TTSInput(
-        job_id="job-1",
-        chunk_index=0,
-        segment_index=1,
-        text="xin chào",
-        voice_id="ngoc_huyen",
-        engine="f5",
-        output_path=str(tmp_path / "seg.mp3"),
-    )
-
-    with pytest.raises(TTSGpuBusy):
-        await worker.execute_stage(stage_input)
-
-
-@pytest.mark.asyncio
-async def test_tts_worker_runs_gpu_engine_when_owner(tmp_path: Path) -> None:
-    redis = _FakeRedis()
-    worker = _worker(redis)
-    worker._redis = redis
-    worker.worker_id = "tts-A"
-
-    stage_input = TTSInput(
-        job_id="job-1",
-        chunk_index=0,
-        segment_index=1,
-        text="xin chào",
-        voice_id="ngoc_huyen",
-        engine="f5",
-        output_path=str(tmp_path / "seg.mp3"),
-    )
-
-    # Owner acquires the lease and runs through the adapter (writes fake audio).
-    output = await worker.execute_stage(stage_input)
-    assert output.audio_path == str(tmp_path / "seg.mp3")
-    assert Path(stage_input.output_path).exists()
-
-
-@pytest.mark.asyncio
-async def test_tts_worker_cpu_engine_not_gated_by_gpu_lease(tmp_path: Path) -> None:
-    redis = _FakeRedis()
-    # GPU lease held by someone else — must NOT affect a CPU/cloud engine.
-    await redis.set("tts:gpu_owner", "tts-OTHER", nx=True, ex=60)
-
-    worker = _worker(redis)
-    worker._redis = redis
-    worker.worker_id = "tts-SELF"
-
-    stage_input = TTSInput(
-        job_id="job-1",
-        chunk_index=0,
-        segment_index=1,
-        text="xin chào",
-        voice_id="BV074_streaming",
-        engine="tiktok",
-        output_path=str(tmp_path / "seg.mp3"),
-    )
-
-    output = await worker.execute_stage(stage_input)
-    assert Path(stage_input.output_path).exists()
-    assert output.audio_path == str(tmp_path / "seg.mp3")
-
-
-@pytest.mark.asyncio
-async def test_tts_worker_gpu_defer_requeues_without_retry_increment(tmp_path: Path) -> None:
-    from sever.workers.tts_worker import TTSGpuBusy
-
-    redis = _FakeRedis()
-    await redis.hset(segment_key("job-1", 0, 1), mapping={"tts_state": "running", "retry_count": "0"})
-
-    worker = _worker(redis)
-    worker._redis = redis
-    worker.worker_id = "tts-SELF"
-    worker._inflight = AsyncMock()
-    enqueued: list = []
-
-    class _QC:
-        async def enqueue(self, queue_name: str, item: dict) -> None:
-            enqueued.append((queue_name, item))
-
-    worker._queue_consumer = _QC()
-    worker._gpu_defer_sleep_seconds = 0
-
-    item = {"job_id": "job-1", "chunk_index": 0, "segment_index": 1, "item_id": "seg-1"}
-    await worker.handle_controlled_error(item, TTSGpuBusy("busy"))
-
-    # Requeued for the GPU owner, inflight released, retry_count untouched.
-    assert enqueued == [("queue:tts", item)]
-    worker._inflight.release.assert_awaited_once()
-    seg = await redis.hgetall(segment_key("job-1", 0, 1))
-    assert seg[b"retry_count"] == b"0"
-    assert seg[b"tts_state"] == b"retry_scheduled"

@@ -348,27 +348,6 @@ class TikTokTTSEngine:
         normalized = str(error_msg or "").lower()
         return status == 429 or "rate limit" in normalized or "too many" in normalized or "blocked" in normalized
 
-# --- Edge TTS Engine ----------------------------------------------------------
-
-class EdgeTTSEngine:
-    """Edge TTS engine using edge-tts library."""
-    
-    async def generate(self, text: str, voice_id: str, output_path: str) -> bool:
-        import edge_tts
-        
-        if not voice_id.startswith(("vi-", "en-")):
-            voice_id = "vi-VN-NamMinhNeural"
-            
-        try:
-            await asyncio.sleep(random.uniform(0.5, 1.5))
-            
-            communicate = edge_tts.Communicate(text, voice_id)
-            await communicate.save(output_path)
-            return Path(output_path).exists()
-        except Exception as e:
-            logger.error("edge_tts: error: %s", e)
-            return False
-
 # --- gTTS Engine --------------------------------------------------------------
 
 class GTTSEngine:
@@ -392,7 +371,6 @@ class GTTSEngine:
         return "vi"
 
 
-
 # --- TTSService Orchestrator --------------------------------------------------
 
 class TTSService:
@@ -402,7 +380,6 @@ class TTSService:
         from sever.adapters_tts import RemoteTTSEngine  # lazy import to avoid circular
 
         self._tiktok = TikTokTTSEngine(redis=redis)
-        self._edge = EdgeTTSEngine()
         self._gtts = GTTSEngine()
         self._remote_tts = RemoteTTSEngine(redis=redis)
 
@@ -436,7 +413,6 @@ class TTSService:
     def _engine_resolvers(self) -> dict[str, Callable[[str, str, str], Any]]:
         return {
             "tiktok": self._tiktok.generate,
-            "edge": self._edge.generate,
             "gtts": self._gtts.generate,
             "remote_tts": self._remote_tts.generate,
         }

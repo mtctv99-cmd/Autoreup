@@ -85,14 +85,14 @@ class RemoteTTSEngine:
                         task_data = status_resp.json()
                         status = task_data.get("status")
                         
-                        if status == "SUCCESS":
+                        if status in ("SUCCESS", "COMPLETED"):
                             # 3. Tải Audio
                             audio_resp = await client.get(f"{base_url.rstrip('/')}/api/tasks/{task_id}/audio", headers=headers)
                             if audio_resp.status_code == 200:
                                 with open(output_path, "wb") as f:
                                     f.write(audio_resp.content)
                                 return True
-                        elif status == "FAILED":
+                        elif status in ("FAILED", "ERROR"):
                             logger.error(f"remote_tts: task failed: {task_data.get('error_message')}")
                             return False
                     
@@ -128,7 +128,8 @@ class RemoteTTSEngine:
                 return await self.generate(text, voice_id, output_path)
 
         tasks = [_one(text, v_id, path) for text, v_id, path in segments]
-        return await asyncio.gather(*tasks, return_exceptions=True)
+        raw = await asyncio.gather(*tasks, return_exceptions=True)
+        return [r if isinstance(r, bool) else False for r in raw]
 
     def _parse_voice_id(self, voice_id: str) -> tuple[int, str]:
         """Extract provider_id and remote voice name from ``remote:{provider_id}:{voice_name}``."""

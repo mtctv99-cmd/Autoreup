@@ -24,13 +24,13 @@ JOB_STAGE_FIELDS = (
     "download_state",
     "watermark_state",
     "audio_chunk_state",
+    "translate_state",
     "final_concat_state",
     "publish_state",
 )
 
 CHUNK_STAGE_FIELDS = (
     "stt_state",
-    "translate_state",
     "overlay_chunk_state",
 )
 
@@ -58,6 +58,8 @@ def build_job_creation_fields(source_url: str, title: str | None, now: str) -> d
         "title": title or "",
         "created_at": now,
         "updated_at": now,
+        "source_language": "zh",
+        "target_languages": '["vi"]',
     }
     for stage in JOB_CREATION_STAGES:
         fields[f"{stage}_state"] = StageState.PENDING.value
@@ -65,20 +67,22 @@ def build_job_creation_fields(source_url: str, title: str | None, now: str) -> d
 
 
 QUEUE_ITEM_SCHEMAS = {
+    "watcher": QueueItemSchema(QueueItemScope.JOB, ("source_id", "item_id")),
     "job_init": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "metadata": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "download": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "watermark": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "audio_chunk": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "stt": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id")),
-    "translate": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id")),
+    "stt_lang": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id", "language")),
+    "translate": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "tts": QueueItemSchema(
         QueueItemScope.SEGMENT,
-        ("job_id", "chunk_index", "segment_index", "item_id"),
+        ("job_id", "chunk_index", "segment_index", "item_id", "language"),
     ),
-    "overlay_chunk": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id")),
-    "final_concat": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
-    "publish": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
+    "overlay_chunk": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id", "language")),
+    "final_concat": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id", "language")),
+    "publish": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id", "language")),
 }
 
 
@@ -89,4 +93,12 @@ def validate_queue_item(stage: str, item: dict) -> dict:
         raise ValueError(
             f"Queue item for {stage} missing required fields: {', '.join(missing)}"
         )
+    for int_field in ("chunk_index", "segment_index"):
+        if int_field in item:
+            try:
+                int(item[int_field])
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"Queue item for {stage}: {int_field}={item[int_field]!r} must be coercible to int"
+                )
     return item

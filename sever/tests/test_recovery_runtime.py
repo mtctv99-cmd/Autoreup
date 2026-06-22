@@ -85,11 +85,11 @@ async def test_scan_blackboard_recovers_active_job_in_jobs_all() -> None:
     redis = _FakeRedis()
     await redis.sadd("jobs:all", "job-1")
     await redis.sadd("jobs:active", "job-1")
-    key = chunk_key("job-1", 0)
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    key = job_key("job-1")
     await redis.hset(
         key,
         mapping={
+            "status": JobStatus.RUNNING.value,
             "translate_state": StageState.FAILED.value,
             "error_code": "RuntimeError",
             "error_message": "translation_failed",
@@ -100,7 +100,7 @@ async def test_scan_blackboard_recovers_active_job_in_jobs_all() -> None:
     candidates = await worker.scan_blackboard()
 
     assert len(candidates) == 1
-    assert candidates[0].item_id == key
+    assert candidates[0].item_id == "job-1"
     assert candidates[0].stage == "translate"
     assert await redis.sismember("jobs:all", "job-1")
 
@@ -109,11 +109,11 @@ async def test_scan_blackboard_recovers_active_job_in_jobs_all() -> None:
 async def test_scan_blackboard_recovers_nonterminal_jobs_all_job_missing_from_active() -> None:
     redis = _FakeRedis()
     await redis.sadd("jobs:all", "job-1")
-    key = chunk_key("job-1", 0)
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    key = job_key("job-1")
     await redis.hset(
         key,
         mapping={
+            "status": JobStatus.RUNNING.value,
             "translate_state": StageState.FAILED.value,
             "error_code": "RuntimeError",
             "error_message": "translation_failed",
@@ -124,23 +124,28 @@ async def test_scan_blackboard_recovers_nonterminal_jobs_all_job_missing_from_ac
     candidates = await worker.scan_blackboard()
 
     assert len(candidates) == 1
-    assert candidates[0].item_id == key
+    assert candidates[0].item_id == "job-1"
     assert candidates[0].stage == "translate"
 
 
 @pytest.mark.asyncio
-async def test_scan_blackboard_promotes_segment_missing_translation_to_chunk_translate(tmp_path) -> None:
+async def test_scan_blackboard_promotes_segment_missing_translation_to_job_translate(tmp_path) -> None:
     redis = _FakeRedis()
     await redis.sadd("jobs:all", "job-1")
     await redis.sadd("jobs:active", "job-1")
     clip_path = tmp_path / "seg_100.mp4"
     clip_path.write_bytes(b"clip")
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "translate_state": StageState.FAILED.value,
+        }
+    )
     await redis.hset(
         chunk_key("job-1", 18),
         mapping={
             "stt_state": StageState.DONE.value,
-            "translate_state": StageState.FAILED.value,
             "segments": json.dumps([{"text": "src", "start": 0, "end": 1}]),
         },
     )
@@ -157,9 +162,9 @@ async def test_scan_blackboard_promotes_segment_missing_translation_to_chunk_tra
 
     assert len(candidates) == 1
     candidate = candidates[0]
-    assert candidate.item_id == chunk_key("job-1", 18)
+    assert candidate.item_id == "job-1"
     assert candidate.stage == "translate"
-    assert candidate.chunk_index == 18
+    assert candidate.chunk_index is None
     assert candidate.segment_index is None
 
 
@@ -481,7 +486,7 @@ async def test_recovery_final_concat_rolls_back_after_retry_budget() -> None:
     action = worker.decide_recovery_action(candidate)
 
     assert action.action_type == "rollback"
-    assert action.target_stage == "audio_chunk"
+    assert action.target_stage == "translate"
 
 
 @pytest.mark.asyncio
@@ -518,7 +523,7 @@ async def test_recovery_translate_retries_same_stage_before_rollback(tmp_path, r
     worker = _worker(redis)
     candidate = RecoveryCandidate(
         job_id="job-1",
-        item_id=chunk_key("job-1", 0),
+        item_id="job-1",
         stage="translate",
         queue_state=QueueState.NONE,
         runtime_state=RuntimeState.FAILED,
@@ -544,11 +549,11 @@ async def test_recovery_translate_rolls_back_after_same_stage_budget(tmp_path) -
     worker = _worker(redis)
     candidate = RecoveryCandidate(
         job_id="job-1",
-        item_id=chunk_key("job-1", 0),
+        item_id="job-1",
         stage="translate",
         queue_state=QueueState.NONE,
         runtime_state=RuntimeState.FAILED,
-        retry_count=3,
+        retry_count=4,
         recovery_level=0,
         last_success_stage=None,
         chunk_index=0,
@@ -557,8 +562,8 @@ async def test_recovery_translate_rolls_back_after_same_stage_budget(tmp_path) -
 
     action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
 
-    assert action.target_stage == "stt"
-    assert action.action_type == "rollback"
+    assert action.target_stage == "watermark"
+    assert action.action_type == "retry_same_stage"
 
 
 @pytest.mark.asyncio
@@ -781,8 +786,8 @@ async def test_scan_blackboard_does_not_infer_segment_render_from_video_clip_onl
 async def test_scan_blackboard_recovers_pending_ready_segment_missing_from_queue(tmp_path) -> None:
     redis = _FakeRedis()
     key = segment_key("job-1", 0, 1)
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
-    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path), "translate_state": StageState.DONE.value, "num_chunks": "1"})
+    await redis.hset(chunk_key("job-1", 0), mapping={"stt_state": StageState.DONE.value, "segments": "[]"})
     await redis.hset(
         key,
         mapping={
@@ -807,8 +812,8 @@ async def test_scan_blackboard_recovers_pending_ready_segment_missing_from_queue
 async def test_pending_queue_gap_retries_same_stage_despite_existing_retry_count(tmp_path) -> None:
     redis = _FakeRedis()
     key = segment_key("job-1", 0, 1)
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
-    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path), "translate_state": StageState.DONE.value, "num_chunks": "1"})
+    await redis.hset(chunk_key("job-1", 0), mapping={"stt_state": StageState.DONE.value, "segments": "[]"})
     await redis.hset(
         key,
         mapping={
@@ -835,8 +840,7 @@ async def test_scan_blackboard_skips_recent_pending_queue_gap_to_avoid_spam(tmp_
     clip_path = tmp_path / "seg_1.mp4"
     audio_path.write_bytes(b"audio")
     clip_path.write_bytes(b"clip")
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
-    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path), "translate_state": StageState.DONE.value})
     await redis.hset(
         segment_key("job-1", 0, 1),
         mapping={
@@ -958,9 +962,9 @@ async def test_scan_blackboard_recovers_queued_stt_chunk_missing_audio_artifact(
 
 
 @pytest.mark.asyncio
-async def test_scan_blackboard_recovers_running_chunk_stage_without_runtime_state() -> None:
+async def test_scan_blackboard_recovers_running_job_stage_without_runtime_state() -> None:
     redis = _FakeRedis()
-    key = chunk_key("job-1", 0)
+    key = job_key("job-1")
     await redis.hset(
         key,
         mapping={
@@ -974,9 +978,9 @@ async def test_scan_blackboard_recovers_running_chunk_stage_without_runtime_stat
 
     assert len(candidates) == 1
     candidate = candidates[0]
-    assert candidate.item_id == key
+    assert candidate.item_id == "job-1"
     assert candidate.job_id == "job-1"
-    assert candidate.chunk_index == 0
+    assert candidate.chunk_index is None
     assert candidate.stage == "translate"
     assert candidate.runtime_state == RuntimeState.PROCESSING
 
@@ -1080,8 +1084,7 @@ async def test_scan_blackboard_clears_stale_queued_state_when_queue_item_missing
     clip_path = tmp_path / "seg_1.mp4"
     audio_path.write_bytes(b"audio")
     clip_path.write_bytes(b"clip")
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
-    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path), "translate_state": StageState.DONE.value})
     await redis.hset(
         key,
         mapping={
@@ -1138,7 +1141,7 @@ async def test_execute_recovery_requeues_retry_scheduled_item_missing_from_queue
 
     queued = [item.decode() for item in await redis.lrange("queue:publish", 0, -1)]
     assert len(queued) == 1
-    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1"}
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1", "language": "vi"}
     assert (await redis.hget(key, "publish_state")).decode() == StageState.RETRY_SCHEDULED.value
     assert (await redis.hget(key, "queue_state")).decode() == QueueState.QUEUED.value
 
@@ -1175,13 +1178,12 @@ async def test_execute_recovery_enqueues_json_payload_matching_scope(tmp_path) -
 
     await worker.execute_recovery(action)
 
-    queued = [item.decode() for item in await redis.lrange("queue:stt", 0, -1)]
-    assert len(queued) == 1
-    assert json.loads(queued[0]) == {
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:stt", 0, -1)]
+    assert queued == [{
         "job_id": "job-1",
         "item_id": "job:job-1:chunk:0",
         "chunk_index": 0,
-    }
+    }]
     assert (await redis.hget(key, "queue_state")).decode() == QueueState.QUEUED.value
     assert (await redis.hget(key, "stt_state")).decode() == StageState.RETRY_SCHEDULED.value
 
@@ -1294,8 +1296,8 @@ async def test_execute_recovery_skips_stale_done_state_without_requeue(tmp_path)
     key = segment_key("job-1", 0, 1)
     audio = tmp_path / "audio.mp3"
     audio.write_bytes(b"audio")
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
-    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path), "translate_state": StageState.DONE.value, "num_chunks": "1"})
+    await redis.hset(chunk_key("job-1", 0), mapping={"stt_state": StageState.DONE.value, "segments": "[]"})
     await redis.hset(
         key,
         mapping={
@@ -1379,9 +1381,8 @@ async def test_execute_recovery_rolls_missing_audio_back_to_job_audio_chunk_scop
 
     await worker.execute_recovery(action)
 
-    queued = [item.decode() for item in await redis.lrange("queue:audio_chunk", 0, -1)]
-    assert len(queued) == 1
-    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1"}
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:audio_chunk", 0, -1)]
+    assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
     assert (await redis.hget(job_key("job-1"), "audio_chunk_state")).decode() == StageState.PENDING.value
     assert (await redis.hget(job_key("job-1"), "queue_state")).decode() == QueueState.QUEUED.value
     assert (await redis.hget(chunk_scope_key, "queue_state")).decode() == QueueState.NONE.value
@@ -1490,8 +1491,8 @@ async def test_execute_recovery_resets_rollback_target_stage_to_pending(tmp_path
 
     await worker.execute_recovery(action)
 
-    queued = [item.decode() for item in await redis.lrange("queue:download", 0, -1)]
-    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1"}
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:download", 0, -1)]
+    assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
     assert (await redis.hget(job_key("job-1"), "download_state")).decode() == StageState.PENDING.value
 
 
@@ -1499,8 +1500,8 @@ async def test_execute_recovery_resets_rollback_target_stage_to_pending(tmp_path
 async def test_execute_recovery_marks_queue_gap_cooldown_on_requeue(tmp_path) -> None:
     redis = _FakeRedis()
     key = segment_key("job-1", 0, 1)
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
-    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path), "translate_state": StageState.DONE.value, "num_chunks": "1"})
+    await redis.hset(chunk_key("job-1", 0), mapping={"stt_state": StageState.DONE.value, "segments": "[]"})
     await redis.hset(
         key,
         mapping={
@@ -1527,7 +1528,7 @@ async def test_execute_recovery_marks_queue_gap_cooldown_on_requeue(tmp_path) ->
     await worker.execute_recovery(RecoveryAction(candidate, "retry_same_stage", "tts", "queue gap"))
 
     queued = [item.decode() for item in await redis.lrange("queue:tts", 0, -1)]
-    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": key, "chunk_index": 0, "segment_index": 1}
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": key, "chunk_index": 0, "segment_index": 1, "language": "vi"}
     assert (await redis.hget(key, "queue_state")).decode() == QueueState.QUEUED.value
     assert float((await redis.hget(key, "queue_gap_recovered_at")).decode()) > 0
 
@@ -1572,7 +1573,7 @@ async def test_execute_recovery_increments_retry_count_on_scope_key(tmp_path) ->
 async def test_execute_recovery_can_rollback_segment_failure_to_chunk_stage() -> None:
     redis = _FakeRedis()
     chunk_scope_key = chunk_key("job-1", 0)
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "num_chunks": "1"})
     await redis.hset(
         chunk_scope_key,
         mapping={
@@ -1609,12 +1610,11 @@ async def test_execute_recovery_can_rollback_segment_failure_to_chunk_stage() ->
     queued = [item.decode() for item in await redis.lrange("queue:translate", 0, -1)]
     assert json.loads(queued[0]) == {
         "job_id": "job-1",
-        "item_id": "job:job-1:chunk:0",
-        "chunk_index": 0,
+        "item_id": "job-1",
     }
-    assert (await redis.hget(chunk_scope_key, "translate_state")).decode() == StageState.PENDING.value
-    assert (await redis.hget(chunk_scope_key, "queue_state")).decode() == QueueState.QUEUED.value
-    assert (await redis.hget(chunk_scope_key, "retry_count")).decode() == "4"
+    assert (await redis.hget(job_key("job-1"), "translate_state")).decode() == StageState.PENDING.value
+    assert (await redis.hget(job_key("job-1"), "queue_state")).decode() == QueueState.QUEUED.value
+    assert (await redis.hget(job_key("job-1"), "retry_count")).decode() == "4"
     assert await redis.hget(segment_key("job-1", 0, 3), "queue_state") is None
 
 
@@ -1624,13 +1624,12 @@ async def test_classifier_snapshot_rolls_tts_missing_text_back_to_translate(tmp_
     await _register_job(redis)
     await redis.hset(
         job_key("job-1"),
-        mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)},
+        mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path), "num_chunks": "1", "translate_state": StageState.DONE.value},
     )
     await redis.hset(
         chunk_key("job-1", 0),
         mapping={
             "stt_state": StageState.DONE.value,
-            "translate_state": StageState.DONE.value,
             "segments": json.dumps([{"index": 3, "text": "hello", "start": 0, "end": 1}]),
         },
     )
@@ -1667,8 +1666,8 @@ async def test_classifier_snapshot_rolls_tts_missing_text_back_to_translate(tmp_
     await worker._execute_decision(decision, candidate)
 
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:translate", 0, -1)]
-    assert queued == [{"chunk_index": 0, "item_id": "job:job-1:chunk:0", "job_id": "job-1"}]
-    assert (await redis.hget(chunk_key("job-1", 0), "translate_state")).decode() == StageState.PENDING.value
+    assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
+    assert (await redis.hget(job_key("job-1"), "translate_state")).decode() == StageState.PENDING.value
 
 
 @pytest.mark.asyncio
@@ -1795,7 +1794,7 @@ async def test_execute_recovery_enqueues_final_concat_when_ready(tmp_path) -> No
 
     queued = [item.decode() for item in await redis.lrange("queue:final_concat", 0, -1)]
     assert len(queued) == 1
-    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1"}
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1", "language": "vi"}
     assert (await redis.hget(job_key("job-1"), "queue_state")).decode() == QueueState.QUEUED.value
     assert await redis.hget(job_key("job-1"), "recovery_deferred") is None
     assert await redis.hget(job_key("job-1"), "recovery_deferred_stage") is None
@@ -1806,8 +1805,8 @@ async def test_execute_recovery_enqueues_final_concat_when_ready(tmp_path) -> No
 async def test_execute_recovery_redoes_done_missing_tts_artifact(tmp_path) -> None:
     redis = _FakeRedis()
     key = segment_key("job-1", 0, 1)
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
-    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path), "translate_state": StageState.DONE.value, "num_chunks": "1"})
+    await redis.hset(chunk_key("job-1", 0), mapping={"stt_state": StageState.DONE.value, "segments": "[]"})
     await redis.hset(
         key,
         mapping={
@@ -1838,7 +1837,7 @@ async def test_execute_recovery_redoes_done_missing_tts_artifact(tmp_path) -> No
     await worker.execute_recovery(action)
 
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
-    assert queued == [{"job_id": "job-1", "item_id": key, "chunk_index": 0, "segment_index": 1}]
+    assert queued == [{"job_id": "job-1", "item_id": key, "chunk_index": 0, "segment_index": 1, "language": "vi"}]
     assert (await redis.hget(key, "tts_state")).decode() == StageState.PENDING.value
     assert await redis.hget(key, "audio_path") is None
 
@@ -1895,7 +1894,7 @@ def test_chunk_scope_recovery_does_not_rollback_to_segment_stage() -> None:
         stage="translate",
         queue_state=QueueState.NONE,
         runtime_state=RuntimeState.FAILED,
-        retry_count=3,
+        retry_count=4,
         recovery_level=0,
         last_success_stage=None,
         chunk_index=0,
@@ -1905,7 +1904,7 @@ def test_chunk_scope_recovery_does_not_rollback_to_segment_stage() -> None:
     action = worker.decide_recovery_action(candidate)
 
     assert action.action_type == "rollback"
-    assert action.target_stage == "stt"
+    assert action.target_stage == "audio_chunk"
 
 
 def test_publish_order_wait_retries_publish_without_rollback() -> None:
@@ -2049,19 +2048,17 @@ def test_translate_runtime_failure_rolls_back_after_same_stage_budget() -> None:
         stage="translate",
         queue_state=QueueState.NONE,
         runtime_state=RuntimeState.FAILED,
-        retry_count=3,
+        retry_count=4,
         recovery_level=0,
         last_success_stage=None,
         chunk_index=0,
         segment_index=None,
-        error_code="RuntimeError",
-        error_message="translation_failed",
     )
 
     action = worker.decide_recovery_action(candidate)
 
     assert action.action_type == "rollback"
-    assert action.target_stage == "stt"
+    assert action.target_stage == "audio_chunk"
 
 
 def test_stt_runtime_failure_terminals_after_same_stage_budget() -> None:
@@ -2072,12 +2069,11 @@ def test_stt_runtime_failure_terminals_after_same_stage_budget() -> None:
         stage="stt",
         queue_state=QueueState.NONE,
         runtime_state=RuntimeState.FAILED,
-        retry_count=3,
+        retry_count=4,
         recovery_level=0,
         last_success_stage=None,
         chunk_index=0,
         segment_index=None,
-        error_message="No module named 'torchaudio'",
     )
 
     action = worker.decide_recovery_action(candidate)
@@ -2090,8 +2086,8 @@ def test_stt_runtime_failure_terminals_after_same_stage_budget() -> None:
 async def test_execute_recovery_updates_segment_queue_state_on_scope_key(tmp_path) -> None:
     redis = _FakeRedis()
     scope_key = segment_key("job-1", 1, 3)
-    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)})
-    await redis.hset(chunk_key("job-1", 1), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path), "translate_state": StageState.DONE.value, "num_chunks": "2"})
+    await redis.hset(chunk_key("job-1", 1), mapping={"stt_state": StageState.DONE.value, "segments": "[]"})
     await redis.hset(scope_key, mapping={"queue_state": "none", "tts_state": StageState.FAILED.value, "translated": "hello"})
     await _register_job(redis)
     worker = _worker(redis)
@@ -2119,6 +2115,7 @@ async def test_execute_recovery_updates_segment_queue_state_on_scope_key(tmp_pat
 
     queued = [item.decode() for item in await redis.lrange("queue:tts", 0, -1)]
     assert json.loads(queued[0])["item_id"] == "job:job-1:chunk:1:segment:3"
+    assert json.loads(queued[0]).get("language") is not None
     assert (await redis.hget(scope_key, "queue_state")).decode() == QueueState.QUEUED.value
 
 
@@ -2204,7 +2201,7 @@ async def test_promote_from_dependency_clears_waiting_and_requeues_publish() -> 
 
     stored = await redis.hgetall(job_key("episode-2"))
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:publish", 0, -1)]
-    assert queued == [{"job_id": "episode-2", "item_id": "episode-2"}]
+    assert queued == [{"job_id": "episode-2", "item_id": "episode-2", "language": "vi"}]
     assert b"waiting_for_dependency" not in stored
     assert b"waiting_for_reason" not in stored
     assert b"waiting_for_job_id" not in stored

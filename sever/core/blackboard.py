@@ -88,6 +88,28 @@ redis.call('LREM', key, 0, val)
 return redis.call('RPUSH', key, val)
 """
 
+# Atomic job-record creation.
+#   KEYS[1]   = job hash key
+#   KEYS[2]   = jobs:all set key
+#   KEYS[3]   = jobs:active set key
+#   KEYS[4]   = series episodes ZSET key (empty string when not applicable)
+#   ARGV[1]   = JSON-encoded fields dict
+#   ARGV[2]   = job_id
+#   ARGV[3]   = episode number (integer)
+# Returns 1.
+_LUA_CREATE_JOB = """
+local fields = cjson.decode(ARGV[1])
+for k, v in pairs(fields) do
+    redis.call('HSET', KEYS[1], k, v)
+end
+redis.call('SADD', KEYS[2], ARGV[2])
+redis.call('SADD', KEYS[3], ARGV[2])
+if KEYS[4] and KEYS[4] ~= '' then
+    redis.call('ZADD', KEYS[4], ARGV[3], ARGV[2])
+end
+return 1
+"""
+
 
 class BlackboardClient:
     """Async client for reading and writing workflow state on the Redis Blackboard.
@@ -108,6 +130,7 @@ class BlackboardClient:
         self._cas_hash_field = redis.register_script(_LUA_CAS_HASH_FIELD)
         self.redis_client = redis
         self._enqueue_dedup = redis.register_script(_LUA_ENQUEUE_DEDUP)
+        self._create_job = redis.register_script(_LUA_CREATE_JOB)
 
     # ------------------------------------------------------------------
     # Read helpers
@@ -121,7 +144,7 @@ class BlackboardClient:
 
         Returns:
             A :class:`~sever.core.enums.JobStatus` member, or ``None`` when
-            the key or field does not exist.
+            the key or field does not exist, or the stored value is corrupt.
         """
         raw: Optional[bytes] = await self._redis.hget(job_key(job_id), "status")
         if raw is None:
@@ -130,7 +153,11 @@ class BlackboardClient:
         try:
             return JobStatus(value)
         except ValueError:
-            logger.warning("Unknown job status value %r for job %s", value, job_id)
+            logger.warning(
+                "get_job_status: corrupt status value %r for job %s — returning None "
+                "(caller should handle via heal_corrupt_job_status)",
+                value, job_id,
+            )
             return None
 
     async def job_is_authoritative(self, job_id: str) -> bool:
@@ -320,16 +347,12 @@ class BlackboardClient:
 
     async def set_job_status(
         self, job_id: str, current: JobStatus, next_status: JobStatus
-    ) -> None:
+    ) -> bool:
         """Transition *job_id* from *current* to *next_status*.
 
         Uses an atomic Lua CAS to prevent race conditions where two workers
         both pass validation and overwrite each other's state.  When
         *next_status* is terminal, also removes *job_id* from ``jobs:active``.
-
-        When *current* is ``PENDING``, the status field may not exist yet
-        (e.g. right after ``create_job_record``).  The CAS accepts an absent
-        field as equivalent to PENDING by passing an empty expected value.
 
         Raises:
             InvalidTransitionError: When the transition is not permitted.
@@ -337,9 +360,7 @@ class BlackboardClient:
         from sever.core.enums import TERMINAL_JOB_STATUSES
 
         validate_job_transition(current, next_status)
-        # For PENDING → X, the field may be absent (nil).  Pass empty string
-        # as the expected value so the Lua script treats nil as a match.
-        expected = current.value if current != JobStatus.PENDING else ""
+        expected = current.value
         applied = await self._cas_hash_field_value(
             job_key(job_id), "status", expected, next_status.value
         )
@@ -348,7 +369,7 @@ class BlackboardClient:
                 "set_job_status CAS failed for job %s: expected %s, state diverged",
                 job_id, current.value,
             )
-            return
+            return False
 
         if next_status in TERMINAL_JOB_STATUSES:
             await self._redis.srem(active_jobs_key(), job_id)
@@ -356,6 +377,7 @@ class BlackboardClient:
         logger.debug(
             "job %s status %s → %s", job_id, current.value, next_status.value
         )
+        return True
 
     async def set_stage_state(
         self,
@@ -372,10 +394,6 @@ class BlackboardClient:
         Uses an atomic Lua CAS to prevent race conditions where two workers
         both observe the same current state and both overwrite each other's write.
 
-        When *current* is ``PENDING``, the field may not exist yet.  The CAS
-        accepts an absent field as equivalent to PENDING by passing an empty
-        expected value.
-
         Returns:
             ``True`` if the transition was applied, ``False`` if the current
             state in Redis did not match *current*.
@@ -384,7 +402,7 @@ class BlackboardClient:
         key, field = self._stage_state_key_field(
             job_id, stage, chunk_index=chunk_index, segment_index=segment_index
         )
-        expected = current.value if current != StageState.PENDING else ""
+        expected = current.value
         return await self._cas_hash_field_value(
             key, field, expected, next_state.value
         )
@@ -470,7 +488,7 @@ class BlackboardClient:
         key, field = self._stage_state_key_field(
             job_id, stage, chunk_index=chunk_index
         )
-        expected = current.value if current != StageState.PENDING else ""
+        expected = current.value
         return await self._cas_hash_field_value(
             key, field, expected, next_state.value
         )
@@ -489,7 +507,7 @@ class BlackboardClient:
         key, field = self._stage_state_key_field(
             job_id, stage, chunk_index=chunk_index, segment_index=segment_index
         )
-        expected = current.value if current != StageState.PENDING else ""
+        expected = current.value
         return await self._cas_hash_field_value(
             key, field, expected, next_state.value
         )
@@ -545,6 +563,30 @@ class BlackboardClient:
             return
         await self._redis.hdel(segment_key(job_id, chunk_index, segment_index), *field_names)
 
+    async def clear_no_transcript_fields(
+        self,
+        job_id: str,
+        chunk_index: int,
+        no_transcript_index: int,
+        fields: Iterable[str],
+    ) -> None:
+        field_names = tuple(fields)
+        if not field_names:
+            return
+        await self._redis.hdel(no_transcript_key(job_id, chunk_index, no_transcript_index), *field_names)
+
+    async def clear_gap_fields(
+        self,
+        job_id: str,
+        chunk_index: int,
+        gap_index: int,
+        fields: Iterable[str],
+    ) -> None:
+        field_names = tuple(fields)
+        if not field_names:
+            return
+        await self._redis.hdel(gap_key(job_id, chunk_index, gap_index), *field_names)
+
     async def reset_stage_state_for_recovery(
         self,
         job_id: str,
@@ -554,7 +596,27 @@ class BlackboardClient:
         chunk_index: int | None = None,
         segment_index: int | None = None,
     ) -> None:
+        """Reset a stage to *next_state* during recovery.
+
+        Skips reset if a live inflight key exists for this stage+item — the
+        worker is actively processing the item and recovery should not
+        interfere.
+        """
         field = _stage_field(stage)
+        # Build item_id for inflight check based on scope.
+        if chunk_index is not None and segment_index is not None:
+            inflight_item_id = f"{job_id}:{chunk_index}:{segment_index}"
+        elif chunk_index is not None:
+            inflight_item_id = f"{job_id}:{chunk_index}"
+        else:
+            inflight_item_id = job_id
+        if await self._redis.exists(inflight_key(stage, inflight_item_id)):
+            logger.debug(
+                "reset_stage_state_for_recovery: skipping %s stage %s item %s — inflight live",
+                job_id, stage, inflight_item_id,
+            )
+            return
+
         if field in JOB_STAGE_FIELDS:
             await self.set_job_fields(job_id, {field: next_state.value})
             return
@@ -588,25 +650,39 @@ class BlackboardClient:
     async def create_job_record(self, job_id: str, fields: dict[str, str]) -> None:
         """Create or replace the durable job hash for *job_id*.
 
-        Writes ``jobs:all`` (history), ``jobs:active`` (pipeline lifecycle),
+        Atomically writes the job hash, adds to ``jobs:all`` and ``jobs:active``,
         and populates the series ZSET index when series_key + episode_number present.
+
+        All operations are wrapped in a registered Lua script to prevent partial
+        creation during crashes — a worker that reads a partial record between
+        the HSET and the SADD would see a job that looks complete but is not
+        tracked.
         """
         if not fields:
             raise ValueError("Job record fields must not be empty")
-        await self.set_job_fields(job_id, fields)
-        await self._redis.sadd(all_jobs_key(), job_id)
-        await self._redis.sadd(active_jobs_key(), job_id)
-        # Populate series episode index for publish readiness checks
-        series_key = (fields.get("series_key") or "").strip()
+        series_key_val = (fields.get("series_key") or "").strip()
         ep_raw = fields.get("episode_number")
-        if series_key and ep_raw is not None:
+        has_series = bool(series_key_val) and ep_raw is not None
+        ep = 0
+        if has_series:
             try:
                 ep = int(ep_raw)
             except (ValueError, TypeError):
                 ep = 0
-            from sever.core.keys import series_episodes_key
-            await self._redis.zadd(series_episodes_key(series_key), {job_id: ep})
-        logger.debug("job record created: job=%s fields=%s", job_id, list(fields.keys()))
+        from sever.core.keys import series_episodes_key
+
+        keys = [job_key(job_id), all_jobs_key(), active_jobs_key()]
+        if has_series:
+            keys.append(series_episodes_key(series_key_val))
+        else:
+            keys.append("")  # unused placeholder for KEYS[4]
+        args = [json.dumps(fields, sort_keys=True), job_id, str(ep)]
+        try:
+            await self._create_job(keys=keys, args=args)
+        except Exception:
+            logger.exception("create_job_record Lua failed for job %s", job_id)
+            raise
+        logger.debug("job record created (atomic): job=%s fields=%s", job_id, list(fields.keys()))
 
     async def increment_retry_count(
         self,
@@ -887,6 +963,13 @@ class BlackboardClient:
 
     # ------------------------------------------------------------------
     # Atomic stage-state transition (CAS — Compare And Swap)
+    #
+    # TODO(Q5): 6 redundant CAS methods — set_stage_state, set_job_stage_state,
+    # set_chunk_stage_state, set_segment_stage_state, set_job_stage_state_cas,
+    # and cas_stage_state_for_item all do the same Lua-backed CAS with slightly
+    # different argument shapes. Collapse into one core method (set_stage_state
+    # already exists) and remove wrappers. Keep cas_stage_state_for_item because
+    # stage_worker_base uses item-dict routing.
     # ------------------------------------------------------------------
 
     async def set_job_stage_state_cas(
@@ -1061,11 +1144,76 @@ class BlackboardClient:
     # Redis primitives for workers (hiding _redis)
     # ------------------------------------------------------------------
 
+    async def hgetall(self, name: str) -> dict:
+        """Get all fields of a Redis hash. Returns decoded dict (str→str)."""
+        raw = await self._redis.hgetall(name)
+        return {
+            (k.decode() if isinstance(k, bytes) else k): (
+                v.decode() if isinstance(v, bytes) else v
+            )
+            for k, v in raw.items()
+        }
+
     async def hset(self, name: str, key: str | None = None, value: str | None = None, mapping: dict | None = None) -> int:
         if mapping:
             return await self._redis.hset(name, mapping=mapping)
         return await self._redis.hset(name, key, value)
 
+
+
+    async def scan(self, cursor: int = 0, match: str | None = None, count: int = 10) -> tuple[int, list]:
+        """Scan Redis keys matching pattern (passthrough to keep scan centralized)."""
+        return await self._redis.scan(cursor=cursor, match=match, count=count)
+
+    async def delete(self, key: str) -> int:
+        """Delete a Redis key."""
+        return await self._redis.delete(key)
+
+    async def exists(self, key: str) -> int:
+        """Check if a Redis key exists."""
+        return await self._redis.exists(key)
+
+    async def expire(self, key: str, ttl: int) -> None:
+        """Set TTL on a Redis key."""
+        await self._redis.expire(key, ttl)
+
+    async def llen(self, key: str) -> int:
+        """Get length of a Redis list."""
+        return await self._redis.llen(key)
+
+    async def lpush(self, key: str, value: str) -> int:
+        """Push to front of a Redis list."""
+        return await self._redis.lpush(key, value)
+
+    async def lrem(self, key: str, count: int, value: str) -> int:
+        """Remove items from a Redis list."""
+        return await self._redis.lrem(key, count, value)
+
+    async def ltrim(self, key: str, start: int, stop: int) -> None:
+        """Trim a Redis list to the specified range."""
+        await self._redis.ltrim(key, start, stop)
+
+    async def sadd(self, key: str, *values: str) -> int:
+        """Add members to a Redis set."""
+        return await self._redis.sadd(key, *values)
+
+    async def smembers(self, key: str) -> set:
+        """Get all members of a Redis set."""
+        raw = await self._redis.smembers(key)
+        return {m.decode() if isinstance(m, bytes) else str(m) for m in raw}
+
+    async def srem(self, key: str, *values: str) -> int:
+        """Remove members from a Redis set."""
+        return await self._redis.srem(key, *values)
+
+    async def sismember(self, key: str, value: str) -> bool:
+        """Check if value is a member of a Redis set."""
+        return bool(await self._redis.sismember(key, value))
+
+    async def redis_type(self, key: str) -> str:
+        """Get Redis key type."""
+        raw = await self._redis.type(key)
+        return raw.decode() if isinstance(raw, bytes) else str(raw)
     async def lrange(self, name: str, start: int, end: int) -> list:
         return await self._redis.lrange(name, start, end)
 

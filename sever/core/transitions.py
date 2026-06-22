@@ -30,7 +30,7 @@ class InvalidTransitionError(Exception):
 # ---------------------------------------------------------------------------
 
 VALID_STAGE_TRANSITIONS: Dict[StageState, Set[StageState]] = {
-    StageState.PENDING: {StageState.RUNNING, StageState.SKIPPED, StageState.RETRY_SCHEDULED},
+    StageState.PENDING: {StageState.RUNNING, StageState.FAILED, StageState.SKIPPED, StageState.RETRY_SCHEDULED},
     StageState.RUNNING: {StageState.DONE, StageState.FAILED, StageState.RETRY_SCHEDULED},
     StageState.FAILED: {StageState.RETRY_SCHEDULED, StageState.SKIPPED},
     StageState.RETRY_SCHEDULED: {StageState.RUNNING, StageState.FAILED, StageState.SKIPPED},

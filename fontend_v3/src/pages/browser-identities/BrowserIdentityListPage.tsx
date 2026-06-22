@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Card, Button, Badge, SkeletonPanel, EmptyState } from "../../components/ui";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
@@ -61,6 +62,7 @@ function ConfirmDialog({
 
 /* ── BrowserIdentityListPage ── */
 function BrowserIdentityListPage() {
+  const navigate = useNavigate();
   const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -383,6 +385,14 @@ function BrowserIdentityListPage() {
 
               {/* Actions */}
               <div className="flex items-center gap-1.5 pt-1">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate(`/browser-identities/${profile.id}`)}
+                >
+                  <Globe weight="bold" className="h-3 w-3" />
+                  Edit
+                </Button>
                 <Button
                   variant="secondary"
                   size="sm"

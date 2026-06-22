@@ -32,6 +32,7 @@ class _MetadataAdapter:
             duration=120,
             thumbnail_path="/tmp/thumb.jpg",
             raw_metadata={},
+            source_language="zh",
         )
 
 
