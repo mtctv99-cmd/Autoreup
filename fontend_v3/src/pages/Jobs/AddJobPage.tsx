@@ -134,7 +134,7 @@ function AddJobPage() {
   const isRemoteOnly = targetChannels.length > 0 && selectedLangs.some((l) => l !== 'vi');
 
   const filteredVoices = isRemoteOnly
-    ? voices.filter((v) => (v.provider || '').toLowerCase() === 'remote_tts')
+    ? voices.filter((v) => (v.provider || '').toLowerCase().startsWith('remote'))
     : voices;
 
   const filteredRenderProfiles = isRemoteOnly
@@ -143,7 +143,7 @@ function AddJobPage() {
         if (!tts?.voice_id || !tts?.engine) return false;
         const voice = voices.find((v) => v.voice_id === tts.voice_id);
         if (!voice) return false;
-        return (voice.provider || '').toLowerCase() === 'remote_tts';
+        return (voice.provider || '').toLowerCase().startsWith('remote');
       })
     : renderProfiles;
 
@@ -394,7 +394,7 @@ function AddJobPage() {
           <div className="flex flex-wrap gap-6 border-t border-border pt-4">
             <Toggle label="Upload immediately" checked={uploadImmediately} onChange={setUploadImmediately} />
             <div>
-              <Toggle label="Remove original vocals" checked={removeVocals} onChange={setRemoveVocals} />
+              {!isRemoteOnly && <Toggle label="Remove original vocals" checked={removeVocals} onChange={setRemoveVocals} />}
               <p className="text-xs text-content-subtle mt-1">Removes original speech audio before TTS dubbing.</p>
             </div>
           </div>

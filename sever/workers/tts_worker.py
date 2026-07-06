@@ -145,7 +145,9 @@ class TTSWorker(StageWorkerBase):
         return {"voice_id": "", "engine": ""}
 
     async def _find_remote_tts_voice(self, language: str) -> dict | None:
-        voices = await asyncio.to_thread(TTSVoicesDB.list, provider="remote_tts")
+        # Remote voices are stored with provider "remote:{id}", not "remote_tts"
+        all_voices = await asyncio.to_thread(TTSVoicesDB.list)
+        voices = [v for v in all_voices if v.get("provider", "").startswith("remote:")]
         if not voices:
             return None
         lang_lower = language.lower()

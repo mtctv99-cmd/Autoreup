@@ -552,7 +552,7 @@ async def test_tier(request: dict) -> dict:
     provider = tier.get("provider", "")
     model = tier.get("model", "")
     base_url = tier.get("base_url") or tier.get("baseUrl") or ""
-    base_url = _validate_base_url(base_url)
+    base_url = _validate_base_url(base_url, allow_private=True)
     api_key = tier.get("api_key") or tier.get("apiKey") or ""
     provider_key = str(provider).strip().lower()
 
