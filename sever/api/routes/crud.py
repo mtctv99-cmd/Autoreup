@@ -641,14 +641,15 @@ async def create_provider(request: dict) -> dict:
 
 
 def _fetch_voices_openai(base_url: str, headers: dict) -> list[dict]:
-    """Fetch available TTS voices from OpenAI-compatible audio/voices endpoint.
+    """Fetch available TTS voices from remote endpoint.
 
-    Tries three known patterns: ``/v1/audio/voices``, ``/v1/voices``, then
-    falls back to returning a default voice so the user can at least test.
+    Tries common patterns: ``/api/voices`` (priority — NextJS TTS server),
+    ``/v1/audio/voices``, ``/v1/voices``, then falls back to default.
     """
     import httpx
 
     endpoints = [
+        f"{base_url.rstrip('/')}/api/voices",
         f"{base_url.rstrip('/')}/v1/audio/voices",
         f"{base_url.rstrip('/')}/v1/voices",
     ]
@@ -722,7 +723,7 @@ async def connect_provider(provider_id: int) -> dict:
         base_url = "http://localhost:8002/v1"
 
     try:
-        allow_private = provider_type in ("ollama", "copilot")
+        allow_private = provider_type in ("ollama", "copilot", "remote_tts")
         base_url = _validate_base_url(base_url, allow_private=allow_private)
     except HTTPException:
         return _envelope(success=False, message="Invalid or blocked base_url for this provider")
