@@ -563,6 +563,17 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 except OSError as exc:
                     logger.debug("upload cleanup skipped %s: %s", path, exc)
 
+        # Remove source video file after successful upload to free space
+        video_path = manifest.get("video_path")
+        if video_path and not manifest.get("keep_job_output_artifacts", False):
+            vp = Path(str(video_path))
+            if vp.exists() and vp.is_file():
+                try:
+                    vp.unlink()
+                    logger.info("upload cleanup: removed video %s after upload", vp)
+                except OSError as exc:
+                    logger.debug("upload cleanup: failed to remove video %s: %s", vp, exc)
+
     async def _ensure_browser_open(
         self, profile_id: str, profile_path: str, devtools_port: int, open_url: str, *, platform: str = ""
     ) -> None:

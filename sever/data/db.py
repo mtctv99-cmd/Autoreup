@@ -307,7 +307,13 @@ class ProvidersDB:
         provider_type: str,
         base_url: str | None = None,
         api_key: str | None = None,
+        *,
+        upsert: bool = False,
     ) -> int:
+        if upsert:
+            existing = ProvidersDB.get_by_name_base_url(name, base_url or "")
+            if existing is not None:
+                return existing["id"]
         with get_db() as conn:
             cur = conn.execute(
                 """INSERT INTO providers (name, provider_type, base_url, api_key)
@@ -316,6 +322,18 @@ class ProvidersDB:
             )
             conn.commit()
             return cur.lastrowid
+
+    @staticmethod
+    def get_by_name_base_url(name: str, base_url: str) -> dict | None:
+        with get_db() as conn:
+            cur = conn.execute(
+                "SELECT * FROM providers WHERE name = ? AND base_url = ?",
+                (name, base_url),
+            )
+            row = cur.fetchone()
+            if row is None:
+                return None
+            return dict(row)
 
     @staticmethod
     def update(

@@ -635,7 +635,7 @@ async def create_provider(request: dict) -> dict:
     if not name:
         return _envelope(success=False, message="Name is required")
 
-    provider_id = ProvidersDB.create(name, provider_type, base_url, api_key)
+    provider_id = ProvidersDB.create(name, provider_type, base_url, api_key, upsert=True)
     await invalidate_provider_cache()
     return _envelope(data={"id": provider_id}, message="Provider created")
 
