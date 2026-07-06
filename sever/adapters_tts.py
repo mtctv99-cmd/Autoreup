@@ -55,11 +55,20 @@ class RemoteTTSEngine:
         max_retries = 3
         while retry_count < max_retries:
             try:
-                async with httpx.AsyncClient(timeout=60.0) as client:
-                    # 1. Tạo Task
+                async with httpx.AsyncClient(timeout=120.0) as client:
+                    # Try direct TTS endpoint (single-shot, returns audio directly)
+                    direct_resp = await client.post(
+                        f"{base_url.rstrip('/')}/api/tts/text", json=payload, headers=headers
+                    )
+                    if direct_resp.status_code == 200:
+                        with open(output_path, "wb") as f:
+                            f.write(direct_resp.content)
+                        return True
+
+                    # Fallback: task-based polling
                     response = await client.post(f"{base_url.rstrip('/')}/api/tasks/", json=payload, headers=headers)
-                    
-                    if response.status_code == 503 or response.status_code == 500:
+
+                    if response.status_code in (503, 500):
                         retry_count += 1
                         wait = 2 ** retry_count
                         logger.warning(f"remote_tts: server busy ({response.status_code}), retrying in {wait}s...")
@@ -81,12 +90,11 @@ class RemoteTTSEngine:
                         status_resp = await client.get(f"{base_url.rstrip('/')}/api/tasks/{task_id}", headers=headers)
                         if status_resp.status_code != 200:
                             continue
-                        
+
                         task_data = status_resp.json()
                         status = task_data.get("status")
-                        
+
                         if status in ("SUCCESS", "COMPLETED"):
-                            # 3. Tải Audio
                             audio_resp = await client.get(f"{base_url.rstrip('/')}/api/tasks/{task_id}/audio", headers=headers)
                             if audio_resp.status_code == 200:
                                 with open(output_path, "wb") as f:
@@ -95,7 +103,7 @@ class RemoteTTSEngine:
                         elif status in ("FAILED", "ERROR"):
                             logger.error(f"remote_tts: task failed: {task_data.get('error_message')}")
                             return False
-                    
+
                     logger.error(f"remote_tts: polling timeout for task {task_id}")
                     return False
             except httpx.HTTPError:
@@ -258,11 +266,7 @@ class TTSAdapter:
         return self._tts_service()._tiktok, voice_id
 
     def _resolve_edge(self, voice_id: str) -> tuple[Any, str]:
-        try:
-            from workers.tts.edge_tts_worker import EdgeTTSWorker  # type: ignore
-        except ImportError:
-            return self._tts_service()._edge, voice_id
-        return EdgeTTSWorker(), voice_id
+        raise ValueError("Edge TTS engine is no longer supported. Use TikTok, gTTS, or Remote TTS instead.")
 
     def _resolve_gtts(self, voice_id: str) -> tuple[Any, str]:
         language = self._gtts_language_from_voice(voice_id)
