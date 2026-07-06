@@ -80,7 +80,7 @@ QUEUE_ITEM_SCHEMAS = {
         QueueItemScope.SEGMENT,
         ("job_id", "chunk_index", "segment_index", "item_id", "language"),
     ),
-    "overlay_chunk": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id", "language")),
+    "overlay_chunk": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id")),
     "final_concat": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id", "language")),
     "publish": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id", "language")),
 }

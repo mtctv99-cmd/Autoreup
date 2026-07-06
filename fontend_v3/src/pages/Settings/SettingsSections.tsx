@@ -223,24 +223,6 @@ function TTSSection() {
     }
   };
 
-  const handlePreview = async () => {
-    if (!transcript.trim()) return;
-    setPreviewing("loading");
-    try {
-      // Wait for Blob directly from response
-      const response = await fetch(`${window.location.origin}/api/v2/tts/preview`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: transcript.trim(),
-          voice_config: { engine }
-        }),
-      });
-
-      if (!response.ok) throw new Error("TTS failed");
-      const blob = await response.blob();
-
-  };
 
   if (loading) return <SkeletonPanel lines={6} />;
 
