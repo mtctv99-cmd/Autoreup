@@ -723,7 +723,7 @@ async def connect_provider(provider_id: int) -> dict:
         base_url = "http://localhost:8002/v1"
 
     try:
-        allow_private = provider_type in ("ollama", "copilot", "remote_tts")
+        allow_private = provider_type in ("ollama", "copilot", "remote_tts", "openai_compatible")
         base_url = _validate_base_url(base_url, allow_private=allow_private)
     except HTTPException:
         return _envelope(success=False, message="Invalid or blocked base_url for this provider")

@@ -1857,7 +1857,12 @@ function AIProvidersSection() {
     setError(null);
     apiRequest("/api/providers/")
       .then((r) => {
-        const arr = Array.isArray(r) ? r : (r as any).providers ?? (r as any).items ?? [];
+        const obj = r as any;
+        const arr = Array.isArray(obj) ? obj
+          : Array.isArray(obj?.data) ? obj.data
+          : Array.isArray(obj?.providers) ? obj.providers
+          : Array.isArray(obj?.items) ? obj.items
+          : [];
         setProviders(arr as AIProvider[]);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load providers"))

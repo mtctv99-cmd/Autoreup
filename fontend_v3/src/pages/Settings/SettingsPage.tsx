@@ -178,8 +178,9 @@ function SettingsPage() {
 
       const sRaw = s as any;
       const sData = sRaw?.data?.settings ?? sRaw?.settings ?? sRaw;
-      if (sData?.ai_providers) setProviders(sData.ai_providers as AIProviderConfig[]);
-      else if (sData?.providers) setProviders(sData.providers as AIProviderConfig[]);
+      const rawProviders = (sData?.ai_providers ?? sData?.providers ?? []) as AIProviderConfig[];
+      // Only show LLM-capable providers for translation tiers (filter out remote_tts)
+      setProviders(rawProviders.filter(p => p.provider_type !== 'remote_tts'));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load settings");
     } finally {
