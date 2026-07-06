@@ -344,30 +344,9 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
   };
 
   useEffect(() => {
-    const checkAndAddDefault = async () => {
-      try {
-        await apiRequest("/api/providers/", {
-          method: "POST",
-          body: JSON.stringify({
-            name: "Default Remote TTS",
-            provider_type: "remote_tts",
-            base_url: "http://0.0.0.0:8090",
-            api_key: import.meta.env.VITE_DEFAULT_TTS_API_KEY ?? "",
-          }),
-        });
-        setName("Default Remote TTS");
-        setBaseUrl("http://0.0.0.0:8090");
-        setApiKey(import.meta.env.VITE_DEFAULT_TTS_API_KEY ?? "");
-        fetchProviders();
-        onVoicesChangedRef.current();
-      } catch (e) {
-        console.warn("Remote TTS default provider setup: already exists or error:", e);
-      }
-      // Always fetch existing providers, even if default create failed (already exists)
-      fetchProviders();
-    };
-    checkAndAddDefault();
-  }, []); // mount-only: onVoicesChanged accessed via ref
+    // Fetch existing providers on mount (don't auto-create defaults)
+    fetchProviders();
+  }, []); // mount-only
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
