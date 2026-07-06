@@ -147,37 +147,19 @@ interface BrowserProfile {
    TTSSection
    ─────────────────────────────────────────── */
 
-const ENGINE_OPTIONS = [
-  { value: "f5", label: "F5 TTS" },
-  { value: "tiktok", label: "TikTok" },
-  { value: "gtts", label: "Google TTS" },
-  { value: "remote_tts", label: "Remote TTS" },
-] as const;
 
 function TTSSection() {
   const mountedRef = useRef(true);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [name, setName] = useState("");
-  const [engine, setEngine] = useState<string>("f5");
-  const [language, setLanguage] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [transcript, setTranscript] = useState("");
-  const [previewing, setPreviewing] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const blobUrlRef = useRef<string | null>(null);
   const audioTestRef = useRef<HTMLAudioElement | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   // Cleanup audio on unmount
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
       if (audioTestRef.current) { audioTestRef.current.pause(); audioTestRef.current = null; }
-      if (blobUrlRef.current) { URL.revokeObjectURL(blobUrlRef.current); }
     };
   }, []);
 
@@ -202,37 +184,7 @@ function TTSSection() {
     fetchVoices();
   }, []);
 
-  const handleCreate = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) { showToast("error", "Voice name is required"); return; }
-    setSaving(true);
-    const fd = new FormData();
-    fd.append("name", name.trim());
-    fd.append("engine", engine);
-    if (language) fd.append("language", language);
-    if (file) fd.append("audio", file);
-    if (transcript.trim()) fd.append("text", transcript.trim());
-
-    try {
-      await apiRequest("/api/v2/voices/create", {
-        method: "POST",
-        body: fd,
-        headers: {},
-      });
-      setName("");
-      setEngine("f5");
-      setLanguage("");
-      setFile(null);
-      setTranscript("");
-      if (fileRef.current) fileRef.current.value = "";
-      await fetchVoices();
-    } catch (e) {
-      console.error("Voice creation failed:", e);
-      showToast("error", "Failed to create voice clone");
-    } finally {
-      setSaving(false);
-    }
-  };
+  const [testingVoiceId, setTestingVoiceId] = useState<string | null>(null);
 
   const handleDelete = async (voiceId: string) => {
     try {
@@ -243,8 +195,6 @@ function TTSSection() {
       showToast("error", "Failed to delete voice");
     }
   };
-
-  const [testingVoiceId, setTestingVoiceId] = useState<string | null>(null);
 
   const handleTest = async (voiceId: string) => {
     if (testingVoiceId) return; // already testing something
@@ -290,26 +240,6 @@ function TTSSection() {
       if (!response.ok) throw new Error("TTS failed");
       const blob = await response.blob();
 
-      // Revoke previous blob URL to avoid leak
-      if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
-      const url = URL.createObjectURL(blob);
-      blobUrlRef.current = url;
-
-      // Clean up old event listeners by replacing the audio element
-      const oldAudio = audioRef.current;
-      if (oldAudio) { oldAudio.pause(); oldAudio.src = ""; }
-
-      const audio = new Audio(url);
-      audioRef.current = audio;
-      const unsetPreview = () => { if (mountedRef.current) setPreviewing(null); };
-      audio.addEventListener("ended", unsetPreview, { once: true });
-      audio.addEventListener("error", unsetPreview, { once: true });
-      await audio.play();
-      setPreviewing("playing");
-    } catch (e) {
-      console.error(e);
-      setPreviewing(null);
-    }
   };
 
   if (loading) return <SkeletonPanel lines={6} />;
@@ -386,99 +316,6 @@ function TTSSection() {
         </div>
       )}
 
-      {/* ── Create voice clone form ── */}
-      <form onSubmit={handleCreate} className="mt-6 space-y-4 border-t border-border pt-6">
-        <p className="text-sm font-semibold text-content">Create voice clone</p>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Name" required>
-            <input
-              className={inputClass}
-              placeholder="My custom voice"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </Field>
-
-          <Field label="Engine" required>
-            <select
-              className={inputClass}
-              value={engine}
-              onChange={(e) => setEngine(e.target.value)}
-            >
-              {ENGINE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Language (optional)">
-            <input
-              className={inputClass}
-              placeholder="e.g. vi, en, zh"
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-            />
-          </Field>
-
-          <Field label="Audio file (optional)">
-            <input
-              ref={fileRef}
-              type="file"
-              accept="audio/*"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="text-sm text-content file:mr-3 file:rounded-xl file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary-contrast"
-            />
-          </Field>
-        </div>
-
-        <Field label="Transcript (optional)">
-          <div className="flex flex-col gap-2">
-            <textarea
-              className={`${inputClass} min-h-[72px] resize-y`}
-              placeholder="Transcription of the audio file or text to preview..."
-              value={transcript}
-              onChange={(e) => setTranscript(e.target.value)}
-            />
-            <div className="flex justify-start">
-              <Button 
-                type="button" 
-                variant="secondary" 
-                size="sm" 
-                onClick={handlePreview}
-                disabled={!transcript.trim() || previewing === "loading"}
-              >
-                {previewing === "loading" ? (
-                  <RefreshCw size={14} className="animate-spin" />
-                ) : (
-                  <Play size={14} />
-                )}
-                {previewing === "loading" ? "Generating..." : "Preview"}
-              </Button>
-            </div>
-          </div>
-        </Field>
-
-        <div className="flex justify-end">
-          <Button type="submit" disabled={saving || !name.trim()}>
-            {saving ? (
-              <>
-                <RefreshCw size={14} className="animate-spin" />
-                Saving...
-              </>
-            ) : (
-              <>
-                <Plus size={14} />
-                Create voice
-              </>
-            )}
-          </Button>
-        </div>
-      </form>
 
       {/* ── Remote TTS / Cloud Provider ── */}
       <div className="mt-6 border-t border-border pt-6">
