@@ -544,6 +544,8 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
       } catch (e) {
         console.warn("Remote TTS default provider setup: already exists or error:", e);
       }
+      // Always fetch existing providers, even if default create failed (already exists)
+      fetchProviders();
     };
     checkAndAddDefault();
   }, []); // mount-only: onVoicesChanged accessed via ref
@@ -553,6 +555,7 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
     if (!name.trim() || !baseUrl.trim()) return;
     setSaving(true);
     setError(null);
+    setMessage(null);
     try {
       await apiRequest("/api/providers/", {
         method: "POST",
