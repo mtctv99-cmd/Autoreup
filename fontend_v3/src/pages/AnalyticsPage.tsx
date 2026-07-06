@@ -77,12 +77,9 @@ function AnalyticsPage() {
     }
   }, []);
 
+  /* Fetch + auto-refresh: single effect to avoid double fetch on mount */
   useEffect(() => {
     fetchMetrics();
-  }, [fetchMetrics]);
-
-  /* Auto-refresh every 10s */
-  useEffect(() => {
     intervalRef.current = setInterval(fetchMetrics, 10_000);
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);

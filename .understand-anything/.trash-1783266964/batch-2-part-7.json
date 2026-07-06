@@ -1,0 +1,1103 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/api/services/workers.py",
+      "type": "file",
+      "name": "workers.py",
+      "filePath": "sever/api/services/workers.py",
+      "summary": "Service quản lý worker runtime: đọc trạng thái worker, collect health data, build worker detail payloads.",
+      "tags": [
+        "python",
+        "backend",
+        "service"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:decode_hash",
+      "type": "function",
+      "name": "decode_hash",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        16,
+        20
+      ],
+      "summary": "Hàm decode_hash xử lý decode hash trong workers.py.",
+      "tags": [
+        "function",
+        "exported",
+        "serialization"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:worker_type_from_instance_name",
+      "type": "function",
+      "name": "worker_type_from_instance_name",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        23,
+        27
+      ],
+      "summary": "Hàm worker_type_from_instance_name xử lý worker type from instance name trong workers.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:build_worker_runtime_payload",
+      "type": "function",
+      "name": "build_worker_runtime_payload",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        30,
+        46
+      ],
+      "summary": "Hàm build_worker_runtime_payload xử lý build worker runtime payload trong workers.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:read_worker_runtime_payloads",
+      "type": "function",
+      "name": "read_worker_runtime_payloads",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        49,
+        62
+      ],
+      "summary": "Hàm read_worker_runtime_payloads xử lý read worker runtime payloads trong workers.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:legacy_worker_runtime_list_from_payloads",
+      "type": "function",
+      "name": "legacy_worker_runtime_list_from_payloads",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        65,
+        68
+      ],
+      "summary": "Hàm legacy_worker_runtime_list_from_payloads xử lý legacy worker runtime list from payloads trong workers.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:collect_worker_runtime",
+      "type": "function",
+      "name": "collect_worker_runtime",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        71,
+        78
+      ],
+      "summary": "Hàm collect_worker_runtime xử lý collect worker runtime trong workers.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:collect_worker_health",
+      "type": "function",
+      "name": "collect_worker_health",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        81,
+        112
+      ],
+      "summary": "Hàm collect_worker_health xử lý collect worker health trong workers.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:read_worker_control",
+      "type": "function",
+      "name": "read_worker_control",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        115,
+        129
+      ],
+      "summary": "Hàm read_worker_control xử lý read worker control trong workers.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:build_worker_summary_payload",
+      "type": "function",
+      "name": "build_worker_summary_payload",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        132,
+        150
+      ],
+      "summary": "Hàm build_worker_summary_payload xử lý build worker summary payload trong workers.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:list_worker_summaries",
+      "type": "function",
+      "name": "list_worker_summaries",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        153,
+        162
+      ],
+      "summary": "Hàm list_worker_summaries xử lý list worker summaries trong workers.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:build_workers_list_payload",
+      "type": "function",
+      "name": "build_workers_list_payload",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        165,
+        166
+      ],
+      "summary": "Hàm build_workers_list_payload xử lý build workers list payload trong workers.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:workers_list_response_from_payloads",
+      "type": "function",
+      "name": "workers_list_response_from_payloads",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        169,
+        170
+      ],
+      "summary": "Hàm workers_list_response_from_payloads xử lý workers list response from payloads trong workers.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:worker_instances_from_payload",
+      "type": "function",
+      "name": "worker_instances_from_payload",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        173,
+        174
+      ],
+      "summary": "Hàm worker_instances_from_payload xử lý worker instances from payload trong workers.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:worker_detail_from_payload",
+      "type": "function",
+      "name": "worker_detail_from_payload",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        177,
+        185
+      ],
+      "summary": "Hàm worker_detail_from_payload xử lý worker detail from payload trong workers.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:worker_detail_response_from_payload",
+      "type": "function",
+      "name": "worker_detail_response_from_payload",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        188,
+        189
+      ],
+      "summary": "Hàm worker_detail_response_from_payload xử lý worker detail response from payload trong workers.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/workers.py:build_worker_detail_payload",
+      "type": "function",
+      "name": "build_worker_detail_payload",
+      "filePath": "sever/api/services/workers.py",
+      "lineRange": [
+        192,
+        208
+      ],
+      "summary": "Hàm build_worker_detail_payload xử lý build worker detail payload trong workers.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/config/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "sever/config/__init__.py",
+      "summary": "File khởi tạo package config, re-export dynamic, runtime_settings và static.",
+      "tags": [
+        "python",
+        "backend",
+        "configuration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/config/activation.py",
+      "type": "file",
+      "name": "activation.py",
+      "filePath": "sever/config/activation.py",
+      "summary": "Quản lý config activation lifecycle: lưu, kích hoạt, rollback config snapshots với audit trail.",
+      "tags": [
+        "python",
+        "backend",
+        "configuration",
+        "config-activation"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/config/activation.py:_ensure_config_dir",
+      "type": "function",
+      "name": "_ensure_config_dir",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        46,
+        54
+      ],
+      "summary": "Hàm _ensure_config_dir xử lý  ensure config dir trong activation.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/activation.py:get_config_history_path",
+      "type": "function",
+      "name": "get_config_history_path",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        84,
+        86
+      ],
+      "summary": "Hàm get_config_history_path xử lý get config history path trong activation.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/activation.py:get_config_active_path",
+      "type": "function",
+      "name": "get_config_active_path",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        89,
+        91
+      ],
+      "summary": "Hàm get_config_active_path xử lý get config active path trong activation.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/activation.py:_snapshot_checksum",
+      "type": "function",
+      "name": "_snapshot_checksum",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        94,
+        96
+      ],
+      "summary": "Hàm _snapshot_checksum xử lý  snapshot checksum trong activation.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/activation.py:_load_history",
+      "type": "function",
+      "name": "_load_history",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        99,
+        125
+      ],
+      "summary": "Hàm _load_history xử lý  load history trong activation.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/config/activation.py:_save_history",
+      "type": "function",
+      "name": "_save_history",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        128,
+        151
+      ],
+      "summary": "Hàm _save_history xử lý  save history trong activation.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/config/activation.py:_load_active",
+      "type": "function",
+      "name": "_load_active",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        154,
+        163
+      ],
+      "summary": "Hàm _load_active xử lý  load active trong activation.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/activation.py:_save_active",
+      "type": "function",
+      "name": "_save_active",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        166,
+        172
+      ],
+      "summary": "Hàm _save_active xử lý  save active trong activation.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/activation.py:activate_config",
+      "type": "function",
+      "name": "activate_config",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        175,
+        234
+      ],
+      "summary": "Hàm activate_config xử lý activate config trong activation.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/config/activation.py:rollback_config",
+      "type": "function",
+      "name": "rollback_config",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        237,
+        281
+      ],
+      "summary": "Hàm rollback_config xử lý rollback config trong activation.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/config/activation.py:get_active_config",
+      "type": "function",
+      "name": "get_active_config",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        284,
+        295
+      ],
+      "summary": "Hàm get_active_config xử lý get active config trong activation.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/activation.py:get_config_history",
+      "type": "function",
+      "name": "get_config_history",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        298,
+        316
+      ],
+      "summary": "Hàm get_config_history xử lý get config history trong activation.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/config/activation.py:emit_config_audit",
+      "type": "function",
+      "name": "emit_config_audit",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        319,
+        342
+      ],
+      "summary": "Hàm emit_config_audit xử lý emit config audit trong activation.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/config/activation.py:ConfigChangeType",
+      "type": "class",
+      "name": "ConfigChangeType",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        58,
+        62
+      ],
+      "summary": "Lớp ConfigChangeType trong activation.py.",
+      "tags": [
+        "class",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/config/activation.py:ConfigActivationRecord",
+      "type": "class",
+      "name": "ConfigActivationRecord",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        66,
+        75
+      ],
+      "summary": "Lớp ConfigActivationRecord trong activation.py.",
+      "tags": [
+        "class",
+        "exported",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/config/activation.py:ConfigVersionHistory",
+      "type": "class",
+      "name": "ConfigVersionHistory",
+      "filePath": "sever/config/activation.py",
+      "lineRange": [
+        79,
+        81
+      ],
+      "summary": "Lớp ConfigVersionHistory trong activation.py.",
+      "tags": [
+        "class",
+        "exported",
+        "data-model"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:decode_hash",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:decode_hash",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:worker_type_from_instance_name",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:worker_type_from_instance_name",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:build_worker_runtime_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:build_worker_runtime_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:read_worker_runtime_payloads",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:read_worker_runtime_payloads",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:legacy_worker_runtime_list_from_payloads",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:legacy_worker_runtime_list_from_payloads",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:collect_worker_runtime",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:collect_worker_runtime",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:collect_worker_health",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:collect_worker_health",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:read_worker_control",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:read_worker_control",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:build_worker_summary_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:build_worker_summary_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:list_worker_summaries",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:list_worker_summaries",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:build_workers_list_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:build_workers_list_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:workers_list_response_from_payloads",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:workers_list_response_from_payloads",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:worker_instances_from_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:worker_instances_from_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:worker_detail_from_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:worker_detail_from_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:worker_detail_response_from_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:worker_detail_response_from_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:build_worker_detail_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "function:sever/api/services/workers.py:build_worker_detail_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_ensure_config_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_ensure_config_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:get_config_history_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:get_config_history_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:get_config_active_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:get_config_active_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_snapshot_checksum",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_snapshot_checksum",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_load_history",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_load_history",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_save_history",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_save_history",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_load_active",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_load_active",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_save_active",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:_save_active",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:activate_config",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:activate_config",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:rollback_config",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:rollback_config",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:get_active_config",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:get_active_config",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:get_config_history",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:get_config_history",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:emit_config_audit",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "function:sever/config/activation.py:emit_config_audit",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "class:sever/config/activation.py:ConfigChangeType",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "class:sever/config/activation.py:ConfigChangeType",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "class:sever/config/activation.py:ConfigActivationRecord",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "class:sever/config/activation.py:ConfigActivationRecord",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "class:sever/config/activation.py:ConfigVersionHistory",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "class:sever/config/activation.py:ConfigVersionHistory",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "file:sever/control/reconciler.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "file:sever/control/registry.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/workers.py",
+      "target": "file:sever/control/runtime.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/config/__init__.py",
+      "target": "file:sever/config/dynamic.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/config/__init__.py",
+      "target": "file:sever/config/runtime_settings.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/config/__init__.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "file:sever/config/runtime_settings.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/config/__init__.py",
+      "target": "file:sever/config/dynamic.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/config/__init__.py",
+      "target": "file:sever/config/runtime_settings.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/config/__init__.py",
+      "target": "file:sever/config/static.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/config/activation.py",
+      "target": "file:sever/config/runtime_settings.py",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    }
+  ]
+}

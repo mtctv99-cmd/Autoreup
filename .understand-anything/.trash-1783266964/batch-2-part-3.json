@@ -1,0 +1,640 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/api/routes/workers.py",
+      "type": "file",
+      "name": "workers.py",
+      "filePath": "sever/api/routes/workers.py",
+      "summary": "Router API cho worker operations: liệt kê workers và manual retry jobs.",
+      "tags": [
+        "python",
+        "backend",
+        "api-handler",
+        "router"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/routes/workers.py:_get_redis",
+      "type": "function",
+      "name": "_get_redis",
+      "filePath": "sever/api/routes/workers.py",
+      "lineRange": [
+        49,
+        51
+      ],
+      "summary": "Hàm _get_redis xử lý  get redis trong workers.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/routes/workers.py:list_workers",
+      "type": "function",
+      "name": "list_workers",
+      "filePath": "sever/api/routes/workers.py",
+      "lineRange": [
+        60,
+        64
+      ],
+      "summary": "Hàm list_workers xử lý list workers trong workers.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/routes/workers.py:manual_retry",
+      "type": "function",
+      "name": "manual_retry",
+      "filePath": "sever/api/routes/workers.py",
+      "lineRange": [
+        68,
+        87
+      ],
+      "summary": "Hàm manual_retry xử lý manual retry trong workers.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/api/routes/workers.py:RetryRequest",
+      "type": "class",
+      "name": "RetryRequest",
+      "filePath": "sever/api/routes/workers.py",
+      "lineRange": [
+        30,
+        35
+      ],
+      "summary": "Lớp RetryRequest trong workers.py.",
+      "tags": [
+        "class",
+        "exported",
+        "api-schema",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/api/routes/workers.py:RetryResponse",
+      "type": "class",
+      "name": "RetryResponse",
+      "filePath": "sever/api/routes/workers.py",
+      "lineRange": [
+        38,
+        41
+      ],
+      "summary": "Lớp RetryResponse trong workers.py.",
+      "tags": [
+        "class",
+        "exported",
+        "api-schema",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/api/schemas.py",
+      "type": "file",
+      "name": "schemas.py",
+      "filePath": "sever/api/schemas.py",
+      "summary": "Định nghĩa Pydantic models chung cho API response format (ApiResponse, ErrorBody).",
+      "tags": [
+        "python",
+        "backend",
+        "data-model"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/api/schemas.py:ok",
+      "type": "function",
+      "name": "ok",
+      "filePath": "sever/api/schemas.py",
+      "lineRange": [
+        33,
+        34
+      ],
+      "summary": "Hàm ok xử lý ok trong schemas.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/api/schemas.py:ResponseMeta",
+      "type": "class",
+      "name": "ResponseMeta",
+      "filePath": "sever/api/schemas.py",
+      "lineRange": [
+        11,
+        13
+      ],
+      "summary": "Lớp ResponseMeta trong schemas.py.",
+      "tags": [
+        "class",
+        "exported",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/api/schemas.py:ErrorBody",
+      "type": "class",
+      "name": "ErrorBody",
+      "filePath": "sever/api/schemas.py",
+      "lineRange": [
+        16,
+        18
+      ],
+      "summary": "Lớp ErrorBody trong schemas.py.",
+      "tags": [
+        "class",
+        "exported",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/api/schemas.py:ApiResponse",
+      "type": "class",
+      "name": "ApiResponse",
+      "filePath": "sever/api/schemas.py",
+      "lineRange": [
+        21,
+        24
+      ],
+      "summary": "Lớp ApiResponse trong schemas.py.",
+      "tags": [
+        "class",
+        "exported",
+        "api-schema",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/api/schemas.py:ApiErrorResponse",
+      "type": "class",
+      "name": "ApiErrorResponse",
+      "filePath": "sever/api/schemas.py",
+      "lineRange": [
+        27,
+        30
+      ],
+      "summary": "Lớp ApiErrorResponse trong schemas.py.",
+      "tags": [
+        "class",
+        "exported",
+        "api-schema",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/api/services/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "sever/api/services/__init__.py",
+      "summary": "File khởi tạo package services, không chứa logic.",
+      "tags": [
+        "python",
+        "backend",
+        "service"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/api/services/actions.py",
+      "type": "file",
+      "name": "actions.py",
+      "filePath": "sever/api/services/actions.py",
+      "summary": "Service layer cho manual retry, cancel job và worker/system reconciliation actions.",
+      "tags": [
+        "python",
+        "backend",
+        "service"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/actions.py:enqueue_manual_retry",
+      "type": "function",
+      "name": "enqueue_manual_retry",
+      "filePath": "sever/api/services/actions.py",
+      "lineRange": [
+        21,
+        97
+      ],
+      "summary": "Hàm enqueue_manual_retry xử lý enqueue manual retry trong actions.py.",
+      "tags": [
+        "function",
+        "exported",
+        "queue"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/api/services/actions.py:_clear_recovery_terminal_fields",
+      "type": "function",
+      "name": "_clear_recovery_terminal_fields",
+      "filePath": "sever/api/services/actions.py",
+      "lineRange": [
+        100,
+        118
+      ],
+      "summary": "Hàm _clear_recovery_terminal_fields xử lý  clear recovery terminal fields trong actions.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/actions.py:manual_retry_response_from_payload",
+      "type": "function",
+      "name": "manual_retry_response_from_payload",
+      "filePath": "sever/api/services/actions.py",
+      "lineRange": [
+        121,
+        122
+      ],
+      "summary": "Hàm manual_retry_response_from_payload xử lý manual retry response from payload trong actions.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/actions.py:cancel_job",
+      "type": "function",
+      "name": "cancel_job",
+      "filePath": "sever/api/services/actions.py",
+      "lineRange": [
+        125,
+        157
+      ],
+      "summary": "Hàm cancel_job xử lý cancel job trong actions.py.",
+      "tags": [
+        "function",
+        "exported",
+        "mutator"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/actions.py:reconcile_worker_action",
+      "type": "function",
+      "name": "reconcile_worker_action",
+      "filePath": "sever/api/services/actions.py",
+      "lineRange": [
+        160,
+        174
+      ],
+      "summary": "Hàm reconcile_worker_action xử lý reconcile worker action trong actions.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reconciliation"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/actions.py:reconcile_system_action",
+      "type": "function",
+      "name": "reconcile_system_action",
+      "filePath": "sever/api/services/actions.py",
+      "lineRange": [
+        177,
+        192
+      ],
+      "summary": "Hàm reconcile_system_action xử lý reconcile system action trong actions.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reconciliation"
+      ],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "function:sever/api/routes/workers.py:_get_redis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "function:sever/api/routes/workers.py:_get_redis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "function:sever/api/routes/workers.py:list_workers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "function:sever/api/routes/workers.py:list_workers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "function:sever/api/routes/workers.py:manual_retry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "function:sever/api/routes/workers.py:manual_retry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "class:sever/api/routes/workers.py:RetryRequest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "class:sever/api/routes/workers.py:RetryRequest",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "class:sever/api/routes/workers.py:RetryResponse",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "class:sever/api/routes/workers.py:RetryResponse",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/schemas.py",
+      "target": "function:sever/api/schemas.py:ok",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/schemas.py",
+      "target": "function:sever/api/schemas.py:ok",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/schemas.py",
+      "target": "class:sever/api/schemas.py:ResponseMeta",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/schemas.py",
+      "target": "class:sever/api/schemas.py:ResponseMeta",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/schemas.py",
+      "target": "class:sever/api/schemas.py:ErrorBody",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/schemas.py",
+      "target": "class:sever/api/schemas.py:ErrorBody",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/schemas.py",
+      "target": "class:sever/api/schemas.py:ApiResponse",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/schemas.py",
+      "target": "class:sever/api/schemas.py:ApiResponse",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/schemas.py",
+      "target": "class:sever/api/schemas.py:ApiErrorResponse",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/schemas.py",
+      "target": "class:sever/api/schemas.py:ApiErrorResponse",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:enqueue_manual_retry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:enqueue_manual_retry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:_clear_recovery_terminal_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:_clear_recovery_terminal_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:manual_retry_response_from_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:manual_retry_response_from_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:cancel_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:cancel_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:reconcile_worker_action",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:reconcile_worker_action",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:reconcile_system_action",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "function:sever/api/services/actions.py:reconcile_system_action",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "file:sever/api/services/actions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/routes/workers.py",
+      "target": "file:sever/api/services/workers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "file:sever/api/services/system.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "file:sever/control/reconciler.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "file:sever/control/registry.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "file:sever/control/runtime.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "file:sever/core/contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "file:sever/core/events.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/actions.py",
+      "target": "file:sever/core/stage_readiness.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    }
+  ]
+}

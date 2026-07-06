@@ -1,0 +1,123 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/orchestrator/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/orchestrator/BRIEFING.md",
+      "summary": "Briefing dieu phoi cho Orchestrator agent, mo ta su menh, identity, workflow rang buoc, team roster va trang thai ke tiep cho code review du an Sever.",
+      "tags": ["briefing", "orchestrator", "code-review", "agent-coordination"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:.agents/orchestrator/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/orchestrator/ORIGINAL_REQUEST.md",
+      "summary": "Yeu cau goc tu nguoi dung: code review toan dien thu muc sever/ (Python backend), phat hien bugs, technical debt, security flaws, logic errors.",
+      "tags": ["original-request", "code-review", "requirements"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/orchestrator/PROJECT.md",
+      "type": "document",
+      "name": "PROJECT.md",
+      "filePath": ".agents/orchestrator/PROJECT.md",
+      "summary": "Mo ta du an Sever Code Review and Audit: kien truc, milestones, code layout cua backend sever gom api, core, workers, control, recovery.",
+      "tags": ["project-overview", "architecture", "milestones", "code-review"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/orchestrator/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/orchestrator/README.md",
+      "summary": "Gioi thieu thu muc Orchestrator: chua ke hoach, tien do va metadata cho Code Review Orchestrator.",
+      "tags": ["documentation", "overview", "orchestrator"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/orchestrator/plan.md",
+      "type": "document",
+      "name": "plan.md",
+      "filePath": ".agents/orchestrator/plan.md",
+      "summary": "Ke hoach chi tiet va milestones cho du an code review: khao sat, review doc lap cac module, tong hop bao cao, kiem tra cheo va ban giao.",
+      "tags": ["plan", "code-review", "milestones", "workflow"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/orchestrator/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/orchestrator/progress.md",
+      "summary": "Theo doi tien do code review: da hoan thanh khao sat va review core/api/workers, dang tien hanh review control & recovery.",
+      "tags": ["progress", "tracking", "code-review"],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/orchestrator/BRIEFING.md",
+      "target": "document:.agents/orchestrator/ORIGINAL_REQUEST.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/orchestrator/BRIEFING.md",
+      "target": "document:.agents/orchestrator/PROJECT.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/orchestrator/BRIEFING.md",
+      "target": "document:.agents/orchestrator/plan.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/orchestrator/PROJECT.md",
+      "target": "document:.agents/orchestrator/plan.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/orchestrator/plan.md",
+      "target": "document:.agents/orchestrator/progress.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/orchestrator/PROJECT.md",
+      "target": "file:sever/core",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/orchestrator/PROJECT.md",
+      "target": "file:sever/api",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/orchestrator/PROJECT.md",
+      "target": "file:sever/control",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/orchestrator/PROJECT.md",
+      "target": "file:sever/recovery",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

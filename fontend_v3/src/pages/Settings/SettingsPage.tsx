@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Card, Button, Badge, SkeletonPanel, StatusIndicator } from "../../components/ui";
+import { motion, AnimatePresence } from "framer-motion";
+import { Button, Badge, SkeletonPanel, StatusIndicator } from "../../components/ui";
 import {
   Save,
   Plus,
@@ -14,7 +15,6 @@ import {
 import {
   getSettings,
   getWorkers,
-  getUploadProfiles,
   startWorker,
   stopWorker,
   restartWorker,
@@ -38,14 +38,20 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]["key"];
 
-type SettingsEnvelope = Record<string, any> | null | undefined;
+type SettingsEnvelope = Record<string, unknown> | null | undefined;
 
 const MASKED_VALUE = "********";
 
 type TierTestState = { loading?: boolean; success?: boolean; message?: string; output?: string; test_kind?: string };
 
-function unwrapSettings(settings: SettingsEnvelope): Record<string, any> {
-  return settings?.data?.settings ?? settings?.settings ?? settings ?? {};
+function unwrapSettings(settings: SettingsEnvelope): Record<string, unknown> {
+  const s: Record<string, unknown> = settings ?? {};
+  const data = s['data'];
+  const inner = data && typeof data === 'object' ? (data as Record<string, unknown>)['settings'] : undefined;
+  if (inner && typeof inner === 'object') return inner as Record<string, unknown>;
+  const direct = s['settings'];
+  if (direct && typeof direct === 'object') return direct as Record<string, unknown>;
+  return s;
 }
 
 function normalizeTier(tier: any): TranslationTierConfig {
@@ -63,14 +69,16 @@ function normalizeTier(tier: any): TranslationTierConfig {
 
 function resolveSharedTierConfigs(settings: SettingsEnvelope): TranslationTierConfig[] {
   const sData = unwrapSettings(settings);
-  const candidates = [
-    sData.shared_tier_configs,
-    sData.translation_tiers,
-    sData.translate_tier_configs,
-    sData.metadata_tier_configs,
-    sData.workers?.SHARED_TIER_CONFIGS,
-    sData.workers?.TRANSLATE_TIER_CONFIGS,
-    sData.workers?.METADATA_TIER_CONFIGS,
+  const workers = sData['workers'];
+  const workersObj = workers && typeof workers === 'object' ? workers as Record<string, unknown> : undefined;
+  const candidates: unknown[] = [
+    sData['shared_tier_configs'],
+    sData['translation_tiers'],
+    sData['translate_tier_configs'],
+    sData['metadata_tier_configs'],
+    workersObj?.['SHARED_TIER_CONFIGS'],
+    workersObj?.['TRANSLATE_TIER_CONFIGS'],
+    workersObj?.['METADATA_TIER_CONFIGS'],
   ];
   const tiers = candidates.find(Array.isArray) ?? [];
   return tiers.map(normalizeTier);
@@ -118,15 +126,6 @@ function buildTierSettingsPayload(settings: SettingsEnvelope, tiers: Translation
   return {
     ...sData,
     shared_tier_configs: sanitizedTiers,
-    translation_tiers: sanitizedTiers,
-    translate_tier_configs: sanitizedTiers,
-    metadata_tier_configs: sanitizedTiers,
-    workers: {
-      ...sData.workers,
-      SHARED_TIER_CONFIGS: sanitizedTiers,
-      TRANSLATE_TIER_CONFIGS: sanitizedTiers,
-      METADATA_TIER_CONFIGS: sanitizedTiers,
-    },
   };
 }
 
@@ -134,12 +133,15 @@ function buildTierSettingsPayload(settings: SettingsEnvelope, tiers: Translation
 function SettingsPage() {
   const [activeTab, setActiveTab] = useState<TabKey>("workers");
   const [workers, setWorkers] = useState<WorkerInfo[]>([]);
-  const [uploadProfiles, setUploadProfiles] = useState<any[]>([]);
+  // upload profile state managed in SettingsSections
   const [settings, setSettings] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  /* ── WebSocket connection status ── */
+  const [wsStatus, setWsStatus] = useState<"connected" | "disconnected" | "reconnecting">("connected");
 
   /* ── Tiers form state ── */
   const [tiers, setTiers] = useState<TranslationTierConfig[]>([]);
@@ -156,13 +158,11 @@ function SettingsPage() {
   const fetchData = useCallback(async () => {
     try {
       setError(null);
-      const [w, up, s] = await Promise.all([
+      const [w, s] = await Promise.all([
         getWorkers(),
-        getUploadProfiles(),
         getSettings(),
       ]);
       setWorkers(w as WorkerInfo[]);
-      setUploadProfiles(up as any[]);
       setSettings(s as any);
 
       // Extract tiers & providers from nested envelope
@@ -198,22 +198,26 @@ function SettingsPage() {
     const interval = setInterval(() => {
       getWorkers()
         .then((w) => setWorkers(w as WorkerInfo[]))
-        .catch(() => {});
+        .catch((e) => console.warn("Worker poll failed:", e));
     }, 8000);
     const ws = openRealtimeChannel("/ws/status");
+    setWsStatus("connected");
+    ws.onopen = () => setWsStatus("connected");
+    ws.onclose = () => setWsStatus((prev) => prev === "connected" ? "reconnecting" : "disconnected");
     ws.onmessage = (evt) => {
       try {
         const data = JSON.parse(evt.data);
         if (Array.isArray(data.workers)) {
           setWorkers(data.workers as WorkerInfo[]);
         }
-      } catch {
-        // ignore malformed messages
+      } catch (e) {
+        console.warn("Failed to parse WebSocket message:", e);
       }
     };
     return () => {
       clearInterval(interval);
       ws.close();
+      setWsStatus("disconnected");
     };
   }, [fetchData]);
 
@@ -384,7 +388,7 @@ function SettingsPage() {
     .map((tier, index) => {
       const provider = providers.find((p) => p.id === tier.provider_id);
       const model = isCopilotProvider(provider) ? "copilot" : tier.model || "no model";
-      return `${index + 1}. ${providerLabel(provider, tier)} · ${model}${tier.enabled ? "" : " (tắt)"}`;
+      return `${index + 1}. ${providerLabel(provider, tier)} · ${model}${tier.enabled ? "" : " (off)"}`;
     })
     .join(" → ");
 
@@ -403,10 +407,45 @@ function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-2">
-        <Settings2 weight="bold" className="h-5 w-5 text-content-subtle" />
-        <h1 className="text-lg font-semibold text-content">Settings</h1>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Settings2 weight="bold" className="h-5 w-5 text-content-subtle" />
+          <h1 className="text-lg font-semibold text-content">Settings</h1>
+        </div>
+        {/* Connection status indicator */}
+        <div className="flex items-center gap-2">
+          {wsStatus === "reconnecting" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              <RefreshCcw weight="bold" className="h-3 w-3 animate-spin" />
+              Reconnecting...
+            </span>
+          )}
+          {wsStatus === "disconnected" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10px] font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+              <XCircle weight="bold" className="h-3 w-3" />
+              Disconnected
+            </span>
+          )}
+          {wsStatus === "connected" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <Activity weight="fill" className="h-3 w-3" />
+              Live
+            </span>
+          )}
+        </div>
       </div>
+
+      {/* Reconnection banner */}
+      <AnimatePresence>
+        {wsStatus === "reconnecting" && (
+          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+            <RefreshCcw weight="bold" className="h-4 w-4 animate-spin shrink-0" />
+            WebSocket disconnected. Auto-reconnecting with exponential backoff...
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Confirm dialog */}
       {confirmMsg && (
@@ -552,36 +591,6 @@ function SettingsPage() {
               })}
             </div>
           )}
-
-          {/* Bilibili profile overrides */}
-          {settings && (
-            <Card inset className="space-y-3">
-              <h3 className="text-sm font-semibold text-content">Bilibili Profile Overrides</h3>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-content-muted">Cookie</label>
-                  <select className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content focus:border-primary focus:outline-none">
-                    <option value="">Default</option>
-                    {uploadProfiles.map((p: any) => (
-                      <option key={p.id} value={p.id}>{p.name || p.id}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-content-muted">Render Profile</label>
-                  <select className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content focus:border-primary focus:outline-none">
-                    <option value="">Default</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-content-muted">Voice</label>
-                  <select className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content focus:border-primary focus:outline-none">
-                    <option value="">Default</option>
-                  </select>
-                </div>
-              </div>
-            </Card>
-          )}
         </div>
       )}
 
@@ -619,7 +628,7 @@ function SettingsPage() {
               <div className="font-medium text-content">{enabledTierCount}/{tiers.length} tiers enabled</div>
               <div className="mt-1 break-words">{tierSummary}</div>
               {tierDirty && (
-                <div className="mt-1 text-amber-600 dark:text-amber-300">Bản nháp chưa lưu — không bị đồng bộ tự động ghi đè.</div>
+                <div className="mt-1 text-amber-600 dark:text-amber-300">Unsaved draft — will not be overwritten by auto-sync.</div>
               )}
             </div>
           )}
@@ -658,7 +667,7 @@ function SettingsPage() {
                         <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Model</label>
                         {isCopilotProvider(selectedProvider) ? (
                           <div className="rounded-lg border border-border bg-surface-muted px-3 py-1.5 text-xs text-content-muted">
-                            Model tự động: copilot
+                            Auto model: copilot
                           </div>
                         ) : models.length > 0 ? (
                           <select
@@ -711,13 +720,13 @@ function SettingsPage() {
                         <Button size="sm" variant="secondary" onClick={() => testTier(i)} disabled={testState?.loading}>
                           {testState?.loading ? "Testing..." : "Test"}
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => moveTier(i, -1)} disabled={i === 0} title="Move up">
+                        <Button size="sm" variant="ghost" onClick={() => moveTier(i, -1)} disabled={i === 0} aria-label="Move tier up">
                           <RefreshCcw weight="bold" className="h-3 w-3" />
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => moveTier(i, 1)} disabled={i === tiers.length - 1} title="Move down">
+                        <Button size="sm" variant="ghost" onClick={() => moveTier(i, 1)} disabled={i === tiers.length - 1} aria-label="Move tier down">
                           <RefreshCcw weight="bold" className="h-3 w-3 scale-y-[-1]" />
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => removeTier(i)} className="text-rose-500">
+                        <Button size="sm" variant="ghost" onClick={() => removeTier(i)} className="text-rose-500" aria-label="Remove tier">
                           <Trash2 weight="bold" className="h-3.5 w-3.5" />
                         </Button>
                       </div>

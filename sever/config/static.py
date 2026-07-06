@@ -248,29 +248,6 @@ def get_thumbnail_font_path() -> str:
     return _get_str_env("SEVER_THUMBNAIL_FONT", "")
 
 
-# --- F5-TTS config ---
-
-def get_f5_tts_root() -> str:
-    return _get_str_env("SEVER_F5_TTS_ROOT", "data/tools/f5-vivoice")
-
-
-def get_f5_tts_model() -> str:
-    return _get_str_env("SEVER_F5_TTS_MODEL", "F5TTS_v1_Base")
-
-
-def get_f5_tts_device() -> str | None:
-    raw = os.getenv("SEVER_F5_TTS_DEVICE")
-    return raw.strip() if raw else None
-
-
-def get_f5_tts_nfe_step() -> int:
-    return _get_positive_int_env("SEVER_F5_TTS_NFE_STEP", 32)
-
-
-def get_f5_tts_voice() -> str:
-    return _get_str_env("SEVER_F5_TTS_VOICE", "ngoc_huyen")
-
-
 def get_sever_ffmpeg_path() -> str:
     return _get_str_env("SEVER_FFMPEG_PATH", "ffmpeg")
 

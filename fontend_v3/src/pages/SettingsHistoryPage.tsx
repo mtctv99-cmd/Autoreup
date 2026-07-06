@@ -17,12 +17,17 @@ export function SettingsHistoryPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
 
-  const fetchHistory = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    getSettingsHistory()
-      .then(data => { setEntries(data as HistoryEntry[]); setLoading(false); })
-      .catch(err => { setError(err.message); setLoading(false); });
+  const fetchHistory = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await getSettingsHistory();
+      setEntries(data as HistoryEntry[]);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => { fetchHistory(); }, [fetchHistory]);

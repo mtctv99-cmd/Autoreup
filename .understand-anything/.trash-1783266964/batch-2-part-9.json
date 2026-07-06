@@ -1,0 +1,1499 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/config/static.py",
+      "type": "file",
+      "name": "static.py",
+      "filePath": "sever/config/static.py",
+      "summary": "Config tĩnh đọc từ environment variables: Redis, FFmpeg, paths, browser modes, API key và runtime parameters.",
+      "tags": [
+        "python",
+        "backend",
+        "configuration",
+        "static-config",
+        "env-config"
+      ],
+      "complexity": "complex",
+      "languageNotes": "34 exported env-reader functions, tất cả đều có fallback và validation."
+    },
+    {
+      "id": "function:sever/config/static.py:get_compat_fallback_env",
+      "type": "function",
+      "name": "get_compat_fallback_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        26,
+        27
+      ],
+      "summary": "Hàm get_compat_fallback_env xử lý get compat fallback env trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_fail_fast_env",
+      "type": "function",
+      "name": "get_fail_fast_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        30,
+        37
+      ],
+      "summary": "Hàm get_fail_fast_env xử lý get fail fast env trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:_get_str_env",
+      "type": "function",
+      "name": "_get_str_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        40,
+        48
+      ],
+      "summary": "Hàm _get_str_env xử lý  get str env trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:_get_non_negative_int_env",
+      "type": "function",
+      "name": "_get_non_negative_int_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        51,
+        63
+      ],
+      "summary": "Hàm _get_non_negative_int_env xử lý  get non negative int env trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:_get_positive_int_env",
+      "type": "function",
+      "name": "_get_positive_int_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        66,
+        78
+      ],
+      "summary": "Hàm _get_positive_int_env xử lý  get positive int env trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:_get_positive_float_env",
+      "type": "function",
+      "name": "_get_positive_float_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        81,
+        93
+      ],
+      "summary": "Hàm _get_positive_float_env xử lý  get positive float env trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_settings",
+      "type": "function",
+      "name": "get_settings",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        113,
+        114
+      ],
+      "summary": "Hàm get_settings xử lý get settings trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_bool_env",
+      "type": "function",
+      "name": "get_bool_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        117,
+        127
+      ],
+      "summary": "Hàm get_bool_env xử lý get bool env trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_required_bool_env",
+      "type": "function",
+      "name": "get_required_bool_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        130,
+        139
+      ],
+      "summary": "Hàm get_required_bool_env xử lý get required bool env trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_redis_url",
+      "type": "function",
+      "name": "get_redis_url",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        142,
+        160
+      ],
+      "summary": "Hàm get_redis_url xử lý get redis url trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/config/static.py:get_ffmpeg_path",
+      "type": "function",
+      "name": "get_ffmpeg_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        163,
+        164
+      ],
+      "summary": "Hàm get_ffmpeg_path xử lý get ffmpeg path trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_ffprobe_path",
+      "type": "function",
+      "name": "get_ffprobe_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        167,
+        168
+      ],
+      "summary": "Hàm get_ffprobe_path xử lý get ffprobe path trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_project_root",
+      "type": "function",
+      "name": "get_project_root",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        171,
+        172
+      ],
+      "summary": "Hàm get_project_root xử lý get project root trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_data_dir",
+      "type": "function",
+      "name": "get_data_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        175,
+        176
+      ],
+      "summary": "Hàm get_data_dir xử lý get data dir trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_cookies_dir",
+      "type": "function",
+      "name": "get_cookies_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        179,
+        180
+      ],
+      "summary": "Hàm get_cookies_dir xử lý get cookies dir trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_output_dir",
+      "type": "function",
+      "name": "get_output_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        183,
+        184
+      ],
+      "summary": "Hàm get_output_dir xử lý get output dir trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_models_dir",
+      "type": "function",
+      "name": "get_models_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        187,
+        188
+      ],
+      "summary": "Hàm get_models_dir xử lý get models dir trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_tools_dir",
+      "type": "function",
+      "name": "get_tools_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        191,
+        192
+      ],
+      "summary": "Hàm get_tools_dir xử lý get tools dir trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:use_docker_browsers",
+      "type": "function",
+      "name": "use_docker_browsers",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        195,
+        196
+      ],
+      "summary": "Hàm use_docker_browsers xử lý use docker browsers trong static.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_bilibili_profile_name",
+      "type": "function",
+      "name": "get_bilibili_profile_name",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        199,
+        200
+      ],
+      "summary": "Hàm get_bilibili_profile_name xử lý get bilibili profile name trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_browser_headless_mode",
+      "type": "function",
+      "name": "get_browser_headless_mode",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        203,
+        204
+      ],
+      "summary": "Hàm get_browser_headless_mode xử lý get browser headless mode trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_stt_device",
+      "type": "function",
+      "name": "get_stt_device",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        207,
+        211
+      ],
+      "summary": "Hàm get_stt_device xử lý get stt device trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_render_timeout",
+      "type": "function",
+      "name": "get_render_timeout",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        214,
+        215
+      ],
+      "summary": "Hàm get_render_timeout xử lý get render timeout trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_runtime_log_level",
+      "type": "function",
+      "name": "get_runtime_log_level",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        218,
+        222
+      ],
+      "summary": "Hàm get_runtime_log_level xử lý get runtime log level trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_merge_timeout",
+      "type": "function",
+      "name": "get_merge_timeout",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        225,
+        226
+      ],
+      "summary": "Hàm get_merge_timeout xử lý get merge timeout trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_worker_signal_handlers_raw",
+      "type": "function",
+      "name": "get_worker_signal_handlers_raw",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        231,
+        233
+      ],
+      "summary": "Hàm get_worker_signal_handlers_raw xử lý get worker signal handlers raw trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:worker_should_install_signal_handlers",
+      "type": "function",
+      "name": "worker_should_install_signal_handlers",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        236,
+        238
+      ],
+      "summary": "Hàm worker_should_install_signal_handlers xử lý worker should install signal handlers trong static.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_youtube_headless_mode",
+      "type": "function",
+      "name": "get_youtube_headless_mode",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        243,
+        244
+      ],
+      "summary": "Hàm get_youtube_headless_mode xử lý get youtube headless mode trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_thumbnail_font_path",
+      "type": "function",
+      "name": "get_thumbnail_font_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        247,
+        248
+      ],
+      "summary": "Hàm get_thumbnail_font_path xử lý get thumbnail font path trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_sever_ffmpeg_path",
+      "type": "function",
+      "name": "get_sever_ffmpeg_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        251,
+        252
+      ],
+      "summary": "Hàm get_sever_ffmpeg_path xử lý get sever ffmpeg path trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:resolve_ffmpeg_path",
+      "type": "function",
+      "name": "resolve_ffmpeg_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        255,
+        262
+      ],
+      "summary": "Hàm resolve_ffmpeg_path xử lý resolve ffmpeg path trong static.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:resolve_ffprobe_path",
+      "type": "function",
+      "name": "resolve_ffprobe_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        265,
+        272
+      ],
+      "summary": "Hàm resolve_ffprobe_path xử lý resolve ffprobe path trong static.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:ensure_tools_on_path",
+      "type": "function",
+      "name": "ensure_tools_on_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        275,
+        280
+      ],
+      "summary": "Hàm ensure_tools_on_path xử lý ensure tools on path trong static.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_sever_api_key",
+      "type": "function",
+      "name": "get_sever_api_key",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        283,
+        295
+      ],
+      "summary": "Hàm get_sever_api_key xử lý get sever api key trong static.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/control/process_manager.py",
+      "type": "file",
+      "name": "process_manager.py",
+      "filePath": "sever/control/process_manager.py",
+      "summary": "Quản lý worker processes: start/stop/reconcile workers trong terminal windows.",
+      "tags": [
+        "python",
+        "backend",
+        "worker-management",
+        "process-management"
+      ],
+      "complexity": "complex",
+      "languageNotes": "Quản lý process tree với subprocess.Popen, terminal detection và process group kill."
+    },
+    {
+      "id": "function:sever/control/process_manager.py:_is_terminal_mode",
+      "type": "function",
+      "name": "_is_terminal_mode",
+      "filePath": "sever/control/process_manager.py",
+      "lineRange": [
+        28,
+        29
+      ],
+      "summary": "Hàm _is_terminal_mode xử lý  is terminal mode trong process_manager.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/control/process_manager.py:adopt_orphan_workers",
+      "type": "function",
+      "name": "adopt_orphan_workers",
+      "filePath": "sever/control/process_manager.py",
+      "lineRange": [
+        43,
+        86
+      ],
+      "summary": "Hàm adopt_orphan_workers xử lý adopt orphan workers trong process_manager.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/control/process_manager.py:ManagedProcess",
+      "type": "class",
+      "name": "ManagedProcess",
+      "filePath": "sever/control/process_manager.py",
+      "lineRange": [
+        33,
+        40
+      ],
+      "summary": "Lớp ManagedProcess trong process_manager.py.",
+      "tags": [
+        "class",
+        "exported",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/control/process_manager.py:ProcessWorkerManager",
+      "type": "class",
+      "name": "ProcessWorkerManager",
+      "filePath": "sever/control/process_manager.py",
+      "lineRange": [
+        89,
+        488
+      ],
+      "summary": "Lớp ProcessWorkerManager trong process_manager.py với 22 methods.",
+      "tags": [
+        "class",
+        "exported",
+        "manager"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/control/reconciler.py",
+      "type": "file",
+      "name": "reconciler.py",
+      "filePath": "sever/control/reconciler.py",
+      "summary": "Reconciler cho worker control state: đọc/ghi desired state và scale từ Redis.",
+      "tags": [
+        "python",
+        "backend",
+        "worker-management",
+        "reconciliation"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/control/reconciler.py:build_worker_control_fields",
+      "type": "function",
+      "name": "build_worker_control_fields",
+      "filePath": "sever/control/reconciler.py",
+      "lineRange": [
+        30,
+        45
+      ],
+      "summary": "Hàm build_worker_control_fields xử lý build worker control fields trong reconciler.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/control/reconciler.py:write_worker_control_fields",
+      "type": "function",
+      "name": "write_worker_control_fields",
+      "filePath": "sever/control/reconciler.py",
+      "lineRange": [
+        48,
+        65
+      ],
+      "summary": "Hàm write_worker_control_fields xử lý write worker control fields trong reconciler.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/control/reconciler.py:_decode_hash",
+      "type": "function",
+      "name": "_decode_hash",
+      "filePath": "sever/control/reconciler.py",
+      "lineRange": [
+        68,
+        74
+      ],
+      "summary": "Hàm _decode_hash xử lý  decode hash trong reconciler.py.",
+      "tags": [
+        "function",
+        "exported",
+        "serialization",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/control/reconciler.py:parse_desired_scale",
+      "type": "function",
+      "name": "parse_desired_scale",
+      "filePath": "sever/control/reconciler.py",
+      "lineRange": [
+        77,
+        92
+      ],
+      "summary": "Hàm parse_desired_scale xử lý parse desired scale trong reconciler.py.",
+      "tags": [
+        "function",
+        "exported",
+        "serialization"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/control/reconciler.py:_desired_scale_error",
+      "type": "function",
+      "name": "_desired_scale_error",
+      "filePath": "sever/control/reconciler.py",
+      "lineRange": [
+        95,
+        98
+      ],
+      "summary": "Hàm _desired_scale_error xử lý  desired scale error trong reconciler.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/control/reconciler.py:parse_desired_state",
+      "type": "function",
+      "name": "parse_desired_state",
+      "filePath": "sever/control/reconciler.py",
+      "lineRange": [
+        101,
+        113
+      ],
+      "summary": "Hàm parse_desired_state xử lý parse desired state trong reconciler.py.",
+      "tags": [
+        "function",
+        "exported",
+        "serialization"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/control/reconciler.py:WorkerControlState",
+      "type": "class",
+      "name": "WorkerControlState",
+      "filePath": "sever/control/reconciler.py",
+      "lineRange": [
+        23,
+        27
+      ],
+      "summary": "Lớp WorkerControlState trong reconciler.py.",
+      "tags": [
+        "class",
+        "exported",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/control/reconciler.py:WorkerControlReconciler",
+      "type": "class",
+      "name": "WorkerControlReconciler",
+      "filePath": "sever/control/reconciler.py",
+      "lineRange": [
+        116,
+        207
+      ],
+      "summary": "Lớp WorkerControlReconciler trong reconciler.py với 6 methods.",
+      "tags": [
+        "class",
+        "exported",
+        "manager"
+      ],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_compat_fallback_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_compat_fallback_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_fail_fast_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_fail_fast_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_non_negative_int_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_non_negative_int_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_positive_int_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_positive_int_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_positive_float_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_positive_float_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_settings",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_settings",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_bool_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_bool_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_required_bool_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_required_bool_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_redis_url",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_redis_url",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_ffmpeg_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_ffmpeg_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_ffprobe_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_ffprobe_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_project_root",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_project_root",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_data_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_data_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_cookies_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_cookies_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_output_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_output_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_models_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_models_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_tools_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_tools_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:use_docker_browsers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:use_docker_browsers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_bilibili_profile_name",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_bilibili_profile_name",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_browser_headless_mode",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_browser_headless_mode",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_stt_device",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_stt_device",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_render_timeout",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_render_timeout",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_runtime_log_level",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_runtime_log_level",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_merge_timeout",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_merge_timeout",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_worker_signal_handlers_raw",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_worker_signal_handlers_raw",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:worker_should_install_signal_handlers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:worker_should_install_signal_handlers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_youtube_headless_mode",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_youtube_headless_mode",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_thumbnail_font_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_thumbnail_font_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_sever_ffmpeg_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_sever_ffmpeg_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:resolve_ffmpeg_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:resolve_ffmpeg_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:resolve_ffprobe_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:resolve_ffprobe_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:ensure_tools_on_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:ensure_tools_on_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_sever_api_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_sever_api_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/process_manager.py",
+      "target": "function:sever/control/process_manager.py:_is_terminal_mode",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/process_manager.py",
+      "target": "function:sever/control/process_manager.py:_is_terminal_mode",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/process_manager.py",
+      "target": "function:sever/control/process_manager.py:adopt_orphan_workers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/process_manager.py",
+      "target": "function:sever/control/process_manager.py:adopt_orphan_workers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/process_manager.py",
+      "target": "class:sever/control/process_manager.py:ManagedProcess",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/process_manager.py",
+      "target": "class:sever/control/process_manager.py:ManagedProcess",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/process_manager.py",
+      "target": "class:sever/control/process_manager.py:ProcessWorkerManager",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/process_manager.py",
+      "target": "class:sever/control/process_manager.py:ProcessWorkerManager",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:build_worker_control_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:build_worker_control_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:write_worker_control_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:write_worker_control_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:_decode_hash",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:_decode_hash",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:parse_desired_scale",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:parse_desired_scale",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:_desired_scale_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:_desired_scale_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:parse_desired_state",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "function:sever/control/reconciler.py:parse_desired_state",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "class:sever/control/reconciler.py:WorkerControlState",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "class:sever/control/reconciler.py:WorkerControlState",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "class:sever/control/reconciler.py:WorkerControlReconciler",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "class:sever/control/reconciler.py:WorkerControlReconciler",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "file:sever/core/exceptions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/process_manager.py",
+      "target": "file:sever/control/registry.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "file:sever/control/registry.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/reconciler.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    }
+  ]
+}

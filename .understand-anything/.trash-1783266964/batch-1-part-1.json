@@ -1,0 +1,1716 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/tests/test_audio_chunk_worker.py",
+      "type": "file",
+      "name": "test_audio_chunk_worker.py",
+      "filePath": "sever/tests/test_audio_chunk_worker.py",
+      "summary": "Kiểm thử AudioChunkWorker: resolve audio source, persist chunks, process item lifecycle.",
+      "tags": [
+        "test",
+        "pipeline",
+        "audio-chunk"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_audio_chunk_worker.py:_Chunker",
+      "type": "class",
+      "name": "_Chunker",
+      "filePath": "sever/tests/test_audio_chunk_worker.py",
+      "lineRange": [
+        17,
+        28
+      ],
+      "summary": "Test double _Chunker mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_chunk_worker.py:_worker",
+      "type": "function",
+      "name": "_worker",
+      "filePath": "sever/tests/test_audio_chunk_worker.py",
+      "lineRange": [
+        31,
+        53
+      ],
+      "summary": "Helper function _worker dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_chunk_worker.py:test_audio_chunk_service_resolves_local_ffmpeg",
+      "type": "function",
+      "name": "test_audio_chunk_service_resolves_local_ffmpeg",
+      "filePath": "sever/tests/test_audio_chunk_worker.py",
+      "lineRange": [
+        56,
+        63
+      ],
+      "summary": "Kiểm thử audio chunk service resolves local ffmpeg.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_chunk_worker.py:test_resolve_audio_source_prefers_downloaded_audio_artifact",
+      "type": "function",
+      "name": "test_resolve_audio_source_prefers_downloaded_audio_artifact",
+      "filePath": "sever/tests/test_audio_chunk_worker.py",
+      "lineRange": [
+        67,
+        96
+      ],
+      "summary": "Kiểm thử resolve audio source prefers downloaded audio artifact.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_audio_chunk_worker.py:test_persist_chunks_leaves_audio_chunk_lifecycle_to_stage_worker_base",
+      "type": "function",
+      "name": "test_persist_chunks_leaves_audio_chunk_lifecycle_to_stage_worker_base",
+      "filePath": "sever/tests/test_audio_chunk_worker.py",
+      "lineRange": [
+        100,
+        114
+      ],
+      "summary": "Kiểm thử persist chunks leaves audio chunk lifecycle to stage worker base.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_chunk_worker.py:test_persist_chunks_initializes_all_chunk_stage_states",
+      "type": "function",
+      "name": "test_persist_chunks_initializes_all_chunk_stage_states",
+      "filePath": "sever/tests/test_audio_chunk_worker.py",
+      "lineRange": [
+        118,
+        138
+      ],
+      "summary": "Kiểm thử persist chunks initializes all chunk stage states.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_chunk_worker.py:test_audio_chunk_process_item_marks_stage_done_after_persisting_chunks",
+      "type": "function",
+      "name": "test_audio_chunk_process_item_marks_stage_done_after_persisting_chunks",
+      "filePath": "sever/tests/test_audio_chunk_worker.py",
+      "lineRange": [
+        142,
+        164
+      ],
+      "summary": "Kiểm thử audio chunk process item marks stage done after persisting chunks.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_blackboard.py",
+      "type": "file",
+      "name": "test_blackboard.py",
+      "filePath": "sever/tests/test_blackboard.py",
+      "summary": "Fake Redis doubles (FakeRedis, FakePipeline) dùng trong tất cả test backend + kiểm thử BlackboardClient operations.",
+      "tags": [
+        "test",
+        "test-double",
+        "redis",
+        "blackboard"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_blackboard.py:_FakeRedis",
+      "type": "class",
+      "name": "_FakeRedis",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        30,
+        299
+      ],
+      "summary": "Test double _FakeRedis mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_blackboard.py:_FakePipeline",
+      "type": "class",
+      "name": "_FakePipeline",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        302,
+        351
+      ],
+      "summary": "Test double _FakePipeline mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_blackboard.py:_FakeScript",
+      "type": "class",
+      "name": "_FakeScript",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        354,
+        455
+      ],
+      "summary": "Test double _FakeScript mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_blackboard.py:_RaceRedis",
+      "type": "class",
+      "name": "_RaceRedis",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        458,
+        470
+      ],
+      "summary": "Test double _RaceRedis mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_blackboard.py:TestJobStatusOperations",
+      "type": "class",
+      "name": "TestJobStatusOperations",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        486,
+        531
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng jobstatusoperations.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_blackboard.py:TestStageStateOperations",
+      "type": "class",
+      "name": "TestStageStateOperations",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        534,
+        767
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng stagestateoperations.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_blackboard.py:TestInflightKeyLifecycle",
+      "type": "class",
+      "name": "TestInflightKeyLifecycle",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        770,
+        966
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng inflightkeylifecycle.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_blackboard.py:TestOperationalWriteHelpers",
+      "type": "class",
+      "name": "TestOperationalWriteHelpers",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        969,
+        1074
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng operationalwritehelpers.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_blackboard.py:TestSegmentOperations",
+      "type": "class",
+      "name": "TestSegmentOperations",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        1077,
+        1125
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng segmentoperations.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard.py:redis_client",
+      "type": "function",
+      "name": "redis_client",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        474,
+        478
+      ],
+      "summary": "Helper function redis_client dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard.py:blackboard",
+      "type": "function",
+      "name": "blackboard",
+      "filePath": "sever/tests/test_blackboard.py",
+      "lineRange": [
+        482,
+        483
+      ],
+      "summary": "Helper function blackboard dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_blackboard_cas.py",
+      "type": "file",
+      "name": "test_blackboard_cas.py",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "summary": "Kiểm thử compare-and-set (CAS) operations trên Blackboard: stage state, job status, race conditions.",
+      "tags": [
+        "test",
+        "blackboard",
+        "cas",
+        "concurrency"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_cas_succeeds_when_current_matches_expected",
+      "type": "function",
+      "name": "test_cas_succeeds_when_current_matches_expected",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        31,
+        42
+      ],
+      "summary": "Kiểm thử cas succeeds when current matches expected.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_cas_fails_when_current_differs",
+      "type": "function",
+      "name": "test_cas_fails_when_current_differs",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        46,
+        58
+      ],
+      "summary": "Kiểm thử cas fails when current differs.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_cas_rejects_invalid_transition",
+      "type": "function",
+      "name": "test_cas_rejects_invalid_transition",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        62,
+        69
+      ],
+      "summary": "Kiểm thử cas rejects invalid transition.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_cas_works_for_chunk_scoped_stage",
+      "type": "function",
+      "name": "test_cas_works_for_chunk_scoped_stage",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        73,
+        85
+      ],
+      "summary": "Kiểm thử cas works for chunk scoped stage.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_cas_works_for_segment_scoped_stage",
+      "type": "function",
+      "name": "test_cas_works_for_segment_scoped_stage",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        89,
+        101
+      ],
+      "summary": "Kiểm thử cas works for segment scoped stage.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_cas_requires_chunk_index_for_chunk_scope",
+      "type": "function",
+      "name": "test_cas_requires_chunk_index_for_chunk_scope",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        105,
+        112
+      ],
+      "summary": "Kiểm thử cas requires chunk index for chunk scope.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_cas_race_only_one_winner",
+      "type": "function",
+      "name": "test_cas_race_only_one_winner",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        121,
+        134
+      ],
+      "summary": "Kiểm thử cas race only one winner.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_cas_for_item_routes_to_segment_scope",
+      "type": "function",
+      "name": "test_cas_for_item_routes_to_segment_scope",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        138,
+        148
+      ],
+      "summary": "Kiểm thử cas for item routes to segment scope.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_cas_for_item_routes_to_no_transcript_scope",
+      "type": "function",
+      "name": "test_cas_for_item_routes_to_no_transcript_scope",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        152,
+        167
+      ],
+      "summary": "Kiểm thử cas for item routes to no transcript scope.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_cas_for_item_misses_when_state_advanced",
+      "type": "function",
+      "name": "test_cas_for_item_misses_when_state_advanced",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        171,
+        180
+      ],
+      "summary": "Kiểm thử cas for item misses when state advanced.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_succeeds_and_clears_active_set_for_terminal",
+      "type": "function",
+      "name": "test_job_status_cas_succeeds_and_clears_active_set_for_terminal",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        189,
+        202
+      ],
+      "summary": "Kiểm thử job status cas succeeds and clears active set for terminal.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_keeps_active_set_for_non_terminal",
+      "type": "function",
+      "name": "test_job_status_cas_keeps_active_set_for_non_terminal",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        206,
+        217
+      ],
+      "summary": "Kiểm thử job status cas keeps active set for non terminal.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_fails_when_status_diverged",
+      "type": "function",
+      "name": "test_job_status_cas_fails_when_status_diverged",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        221,
+        232
+      ],
+      "summary": "Kiểm thử job status cas fails when status diverged.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_rejects_invalid_transition",
+      "type": "function",
+      "name": "test_job_status_cas_rejects_invalid_transition",
+      "filePath": "sever/tests/test_blackboard_cas.py",
+      "lineRange": [
+        236,
+        242
+      ],
+      "summary": "Kiểm thử job status cas rejects invalid transition.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_browser_controller.py",
+      "type": "file",
+      "name": "test_browser_controller.py",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "summary": "Kiểm thử BrowserController worker: launch/kill profile, reserve/release, tiktok session sync.",
+      "tags": [
+        "test",
+        "browser-control",
+        "profile-management"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_browser_controller.py:FakeProcess",
+      "type": "class",
+      "name": "FakeProcess",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        15,
+        34
+      ],
+      "summary": "Class FakeProcess hỗ trợ kiểm thử.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_browser_controller_command_key",
+      "type": "function",
+      "name": "test_browser_controller_command_key",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        37,
+        38
+      ],
+      "summary": "Kiểm thử browser controller command key.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_browser_controller_registered_as_control_worker",
+      "type": "function",
+      "name": "test_browser_controller_registered_as_control_worker",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        41,
+        50
+      ],
+      "summary": "Kiểm thử browser controller registered as control worker.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_process_manager_launches_browser_with_profile_and_devtools",
+      "type": "function",
+      "name": "test_process_manager_launches_browser_with_profile_and_devtools",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        53,
+        91
+      ],
+      "summary": "Kiểm thử process manager launches browser with profile and devtools.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_process_manager_refuses_missing_profile_path",
+      "type": "function",
+      "name": "test_process_manager_refuses_missing_profile_path",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        94,
+        108
+      ],
+      "summary": "Kiểm thử process manager refuses missing profile path.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_process_manager_does_not_force_password_store",
+      "type": "function",
+      "name": "test_process_manager_does_not_force_password_store",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        111,
+        128
+      ],
+      "summary": "Kiểm thử process manager does not force password store.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_process_manager_reuses_alive_profile_process",
+      "type": "function",
+      "name": "test_process_manager_reuses_alive_profile_process",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        131,
+        152
+      ],
+      "summary": "Kiểm thử process manager reuses alive profile process.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_process_manager_closes_one_profile",
+      "type": "function",
+      "name": "test_process_manager_closes_one_profile",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        155,
+        177
+      ],
+      "summary": "Kiểm thử process manager closes one profile.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_process_manager_kills_profile_process_group_when_terminate_times_out",
+      "type": "function",
+      "name": "test_process_manager_kills_profile_process_group_when_terminate_times_out",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        180,
+        208
+      ],
+      "summary": "Kiểm thử process manager kills profile process group when terminate times out.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_browser_controller_reserve_release_and_close_actions",
+      "type": "function",
+      "name": "test_browser_controller_reserve_release_and_close_actions",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        212,
+        248
+      ],
+      "summary": "Kiểm thử browser controller reserve release and close actions.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_browser_controller_rejects_duplicate_reserve",
+      "type": "function",
+      "name": "test_browser_controller_rejects_duplicate_reserve",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        252,
+        272
+      ],
+      "summary": "Kiểm thử browser controller rejects duplicate reserve.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_browser_controller_open_command_writes_running_state",
+      "type": "function",
+      "name": "test_browser_controller_open_command_writes_running_state",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        276,
+        312
+      ],
+      "summary": "Kiểm thử browser controller open command writes running state.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_browser_controller_open_command_syncs_tiktok_session_to_linked_tts_account",
+      "type": "function",
+      "name": "test_browser_controller_open_command_syncs_tiktok_session_to_linked_tts_account",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        316,
+        370
+      ],
+      "summary": "Kiểm thử browser controller open command syncs tiktok session to linked tts account.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_browser_controller_polls_pending_tiktok_session_after_open",
+      "type": "function",
+      "name": "test_browser_controller_polls_pending_tiktok_session_after_open",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        374,
+        435
+      ],
+      "summary": "Kiểm thử browser controller polls pending tiktok session after open.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_browser_controller_open_command_records_failed_launch",
+      "type": "function",
+      "name": "test_browser_controller_open_command_records_failed_launch",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        439,
+        470
+      ],
+      "summary": "Kiểm thử browser controller open command records failed launch.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_browser_controller.py:test_browser_open_route_enqueues_controller_command",
+      "type": "function",
+      "name": "test_browser_open_route_enqueues_controller_command",
+      "filePath": "sever/tests/test_browser_controller.py",
+      "lineRange": [
+        474,
+        504
+      ],
+      "summary": "Kiểm thử browser open route enqueues controller command.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "class:sever/tests/test_audio_chunk_worker.py:_Chunker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "class:sever/tests/test_audio_chunk_worker.py:_Chunker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:_worker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:_worker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:test_audio_chunk_service_resolves_local_ffmpeg",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:test_audio_chunk_service_resolves_local_ffmpeg",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:test_resolve_audio_source_prefers_downloaded_audio_artifact",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:test_resolve_audio_source_prefers_downloaded_audio_artifact",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:test_persist_chunks_leaves_audio_chunk_lifecycle_to_stage_worker_base",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:test_persist_chunks_leaves_audio_chunk_lifecycle_to_stage_worker_base",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:test_persist_chunks_initializes_all_chunk_stage_states",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:test_persist_chunks_initializes_all_chunk_stage_states",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:test_audio_chunk_process_item_marks_stage_done_after_persisting_chunks",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "function:sever/tests/test_audio_chunk_worker.py:test_audio_chunk_process_item_marks_stage_done_after_persisting_chunks",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:_FakeRedis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:_FakeRedis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:_FakePipeline",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:_FakePipeline",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:_FakeScript",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:_FakeScript",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:_RaceRedis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:_RaceRedis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:TestJobStatusOperations",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:TestJobStatusOperations",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:TestStageStateOperations",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:TestStageStateOperations",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:TestInflightKeyLifecycle",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:TestInflightKeyLifecycle",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:TestOperationalWriteHelpers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:TestOperationalWriteHelpers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:TestSegmentOperations",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "class:sever/tests/test_blackboard.py:TestSegmentOperations",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "function:sever/tests/test_blackboard.py:redis_client",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "function:sever/tests/test_blackboard.py:redis_client",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "function:sever/tests/test_blackboard.py:blackboard",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "function:sever/tests/test_blackboard.py:blackboard",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_succeeds_when_current_matches_expected",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_succeeds_when_current_matches_expected",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_fails_when_current_differs",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_fails_when_current_differs",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_rejects_invalid_transition",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_rejects_invalid_transition",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_works_for_chunk_scoped_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_works_for_chunk_scoped_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_works_for_segment_scoped_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_works_for_segment_scoped_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_requires_chunk_index_for_chunk_scope",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_requires_chunk_index_for_chunk_scope",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_race_only_one_winner",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_race_only_one_winner",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_for_item_routes_to_segment_scope",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_for_item_routes_to_segment_scope",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_for_item_routes_to_no_transcript_scope",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_for_item_routes_to_no_transcript_scope",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_for_item_misses_when_state_advanced",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_cas_for_item_misses_when_state_advanced",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_succeeds_and_clears_active_set_for_terminal",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_succeeds_and_clears_active_set_for_terminal",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_keeps_active_set_for_non_terminal",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_keeps_active_set_for_non_terminal",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_fails_when_status_diverged",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_fails_when_status_diverged",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_rejects_invalid_transition",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "function:sever/tests/test_blackboard_cas.py:test_job_status_cas_rejects_invalid_transition",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "class:sever/tests/test_browser_controller.py:FakeProcess",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "class:sever/tests/test_browser_controller.py:FakeProcess",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_command_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_command_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_registered_as_control_worker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_registered_as_control_worker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_launches_browser_with_profile_and_devtools",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_launches_browser_with_profile_and_devtools",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_refuses_missing_profile_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_refuses_missing_profile_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_does_not_force_password_store",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_does_not_force_password_store",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_reuses_alive_profile_process",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_reuses_alive_profile_process",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_closes_one_profile",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_closes_one_profile",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_kills_profile_process_group_when_terminate_times_out",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_process_manager_kills_profile_process_group_when_terminate_times_out",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_reserve_release_and_close_actions",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_reserve_release_and_close_actions",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_rejects_duplicate_reserve",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_rejects_duplicate_reserve",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_open_command_writes_running_state",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_open_command_writes_running_state",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_open_command_syncs_tiktok_session_to_linked_tts_account",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_open_command_syncs_tiktok_session_to_linked_tts_account",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_polls_pending_tiktok_session_after_open",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_polls_pending_tiktok_session_after_open",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_open_command_records_failed_launch",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_controller_open_command_records_failed_launch",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_open_route_enqueues_controller_command",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "function:sever/tests/test_browser_controller.py:test_browser_open_route_enqueues_controller_command",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "file:sever/services/audio_chunk_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "file:sever/workers/audio_chunk_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "file:sever/api/services/actions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "file:sever/core/events.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard.py",
+      "target": "file:sever/core/transitions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "file:sever/core/transitions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "file:sever/services/browser_profile_sessions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_audio_chunk_worker.py",
+      "target": "file:sever/workers/audio_chunk_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_blackboard_cas.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_browser_controller.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    }
+  ]
+}

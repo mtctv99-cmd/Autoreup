@@ -37,6 +37,15 @@ const TAB_OPTIONS = [
   { label: "Cancelled", value: "cancelled" },
 ];
 
+/* Map display tab values → backend queue_status values */
+const TAB_TO_BACKEND: Record<string, string> = {
+  pending: "queued",
+  uploading: "uploading",
+  done: "uploaded",
+  failed: "error",
+  cancelled: "cancelled",
+};
+
 const PLATFORM_OPTIONS = [
   { label: "All", value: "" },
   { label: "TikTok", value: "tiktok" },
@@ -49,14 +58,13 @@ const STATUS_META: Record<string, { icon: typeof CheckCircle2; color: string; la
   pending:    { icon: Clock,      color: "text-amber-500",    label: "Pending" },
   uploading:  { icon: LoaderCircle, color: "text-sky-500",    label: "Uploading" },
   done:       { icon: CheckCircle2, color: "text-emerald-500", label: "Done" },
-  completed:  { icon: CheckCircle2, color: "text-emerald-500", label: "Completed" },
   failed:     { icon: AlertCircle, color: "text-rose-500",    label: "Failed" },
   cancelled:  { icon: X,             color: "text-content-muted", label: "Cancelled" },
 };
 
 function normalizeForDisplay(raw: string): string {
   const map: Record<string, string> = {
-    queued: "pending", uploading: "uploading", uploaded: "completed",
+    queued: "pending", uploading: "uploading", uploaded: "done",
     done: "done", error: "failed", cancelled: "cancelled",
   };
   return map[raw] ?? raw;
@@ -107,13 +115,17 @@ function UploadQueuePage() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; entry: EnrichedEntry } | null>(null);
   const contextRef = useRef<HTMLDivElement>(null);
 
+  /* Confirm delete */
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [confirmRowDelete, setConfirmRowDelete] = useState<string | null>(null);
+
   /* ── Fetch ── */
   const fetchAll = useCallback(async () => {
     try {
       setError(null);
       setLoading(true);
       const [queueData, statsData, profilesData] = await Promise.all([
-        getUploadQueue({ status: activeTab || undefined, platform: platformFilter || undefined }),
+        getUploadQueue({ status: activeTab ? TAB_TO_BACKEND[activeTab] || activeTab : undefined, platform: platformFilter || undefined }),
         getQueueStats(),
         getUploadProfiles(),
       ]);
@@ -237,12 +249,12 @@ function UploadQueuePage() {
   }, [entries, selected, fetchAll]);
 
   const bulkDelete = useCallback(async () => {
-    if (!window.confirm(`Delete ${selected.size} upload(s)? This cannot be undone.`)) return;
     for (const e of entries) {
       if (selected.has(e.job_id ?? "")) {
-        try { await deleteUpload(e.channel_id!, e.job_id!); } catch { /* skip */ }
+        try { await deleteUpload(e.channel_id!, e.job_id!); } catch (ex) { console.warn("Bulk delete upload failed:", ex); }
       }
     }
+    setConfirmBulkDelete(false);
     setMessage(`Deleted ${selected.size} uploads`); fetchAll();
   }, [entries, selected, fetchAll]);
 
@@ -263,7 +275,6 @@ function UploadQueuePage() {
   }, [fetchAll]);
 
   const handleDelete = useCallback(async (channelId: string, jobId: string) => {
-    if (!window.confirm(`Delete upload ${jobId.slice(0, 12)}…?`)) return;
     try { setError(null); await deleteUpload(channelId, jobId); setMessage("Upload deleted"); fetchAll(); }
     catch (e) { setError(e instanceof Error ? e.message : "Delete failed"); }
   }, [fetchAll]);
@@ -320,35 +331,48 @@ function UploadQueuePage() {
     const ns = entry.normalizedStatus;
     return (
       <div className="flex items-center gap-1.5">
-        <Button variant="ghost" size="sm" onClick={() => handleOpen(chId, jId)} title="Open">
+        <Button variant="ghost" size="sm" onClick={() => handleOpen(chId, jId)} title="Open" aria-label="Open video">
           <ExternalLink weight="bold" className="h-3.5 w-3.5" />
         </Button>
         {ns === "failed" && (
-          <Button variant="ghost" size="sm" onClick={() => handleRetry(chId, jId)} title="Retry">
+          <Button variant="ghost" size="sm" onClick={() => handleRetry(chId, jId)} title="Retry" aria-label="Retry upload">
             <RefreshCw weight="bold" className="h-3.5 w-3.5" />
           </Button>
         )}
         {ns === "pending" && (
           <Button variant="ghost" size="sm" onClick={() => handleUploadNow(chId, jId)}
-            className="text-emerald-600 hover:text-emerald-700" title="Upload now">
+            className="text-emerald-600 hover:text-emerald-700" title="Upload now" aria-label="Upload now">
             <UploadCloud weight="bold" className="h-3.5 w-3.5" />
           </Button>
         )}
         {["pending", "uploading"].includes(ns) && (
           <Button variant="ghost" size="sm" onClick={() => handleCancel(chId, jId)}
-            className="text-amber-500 hover:text-amber-600" title="Cancel">
+            className="text-amber-500 hover:text-amber-600" title="Cancel" aria-label="Cancel upload">
             <X className="h-3.5 w-3.5" />
           </Button>
         )}
-        {["done", "completed"].includes(ns) && (
-          <Button variant="ghost" size="sm" onClick={() => openRequeue(entry)} title="Requeue">
+        {ns === "done" && (
+          <Button variant="ghost" size="sm" onClick={() => openRequeue(entry)} title="Requeue" aria-label="Requeue upload">
             <RefreshCw weight="bold" className="h-3.5 w-3.5" />
           </Button>
         )}
-        <Button variant="ghost" size="sm" onClick={() => handleDelete(chId, jId)}
-          className="text-rose-500 hover:text-rose-600" title="Delete">
-          <Trash2 weight="bold" className="h-3.5 w-3.5" />
-        </Button>
+        {confirmRowDelete === jId ? (
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setConfirmRowDelete(null)}
+              className="text-content-muted" title="Cancel" aria-label="Cancel delete">
+              <X className="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => { setConfirmRowDelete(null); handleDelete(chId, jId); }}
+              className="text-rose-500 hover:text-rose-600" title="Confirm delete" aria-label="Confirm delete">
+              <Trash2 weight="bold" className="h-3.5 w-3.5" />
+            </Button>
+          </>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={() => setConfirmRowDelete(jId)}
+            className="text-rose-500 hover:text-rose-600" title="Delete" aria-label="Delete upload">
+            <Trash2 weight="bold" className="h-3.5 w-3.5" />
+          </Button>
+        )}
       </div>
     );
   }
@@ -609,7 +633,16 @@ function UploadQueuePage() {
               <Button size="sm" variant="ghost" onClick={selectAll}>All</Button>
               <Button size="sm" variant="ghost" onClick={clearSelection}>Clear</Button>
               <Button size="sm" variant="ghost" onClick={bulkRetry} className="text-amber-600">Retry</Button>
-              <Button size="sm" variant="ghost" onClick={bulkDelete} className="text-rose-600">Delete</Button>
+              {confirmBulkDelete ? (
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => setConfirmBulkDelete(false)}>Cancel</Button>
+                  <Button size="sm" variant="ghost" onClick={bulkDelete} className="text-rose-600">
+                    Confirm Delete {selected.size} items
+                  </Button>
+                </>
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => setConfirmBulkDelete(true)} className="text-rose-600">Delete</Button>
+              )}
             </>
           )}
           <Button size="sm" variant="ghost" onClick={() => setShowFilters(!showFilters)}>
@@ -624,17 +657,21 @@ function UploadQueuePage() {
       </div>
 
       {/* ── Summary bar ── */}
-      <Card inset className="p-3">
+      <Card inset className="p-3" role="status" aria-live="polite">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           {statBarItem("Pending", summary.pending, "bg-amber-400")}
           {statBarItem("Uploading", summary.uploading, "bg-sky-400")}
           {statBarItem("Done", summary.done, "bg-emerald-400")}
           {statBarItem("Failed", summary.failed, "bg-rose-400")}
           {/* Progress bar */}
-          <div className="ml-auto flex items-center gap-2 w-full sm:w-auto max-w-[240px]">
+          <div className="ml-auto flex items-center gap-2 w-full sm:w-auto max-w-[260px]">
             {summary.totalAll > 0 && (
               <>
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-muted">
+                <div className="text-[10px] text-content-muted whitespace-nowrap">
+                  <span className="font-medium text-emerald-600 dark:text-emerald-400">{summary.done}</span>
+                  /{summary.totalAll} uploaded
+                </div>
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-muted" role="progressbar" aria-valuenow={summary.done} aria-valuemin={0} aria-valuemax={summary.totalAll}>
                   <div className="flex h-full">
                     <div className="h-full bg-amber-400 transition-all" style={{ width: `${(summary.pending / summary.totalAll) * 100}%` }} />
                     <div className="h-full bg-sky-400 transition-all" style={{ width: `${(summary.uploading / summary.totalAll) * 100}%` }} />
@@ -656,18 +693,20 @@ function UploadQueuePage() {
         {message && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+            className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+            role="status" aria-live="polite">
             <CheckCircle2 weight="fill" className="h-4 w-4 shrink-0" />
             {message}
-            <button className="ml-auto" onClick={() => setMessage(null)}><X className="h-4 w-4" /></button>
+            <button className="ml-auto" onClick={() => setMessage(null)} aria-label="Dismiss message"><X className="h-4 w-4" /></button>
           </motion.div>
         )}
         {error && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
+            className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300"
+            role="alert">
             {error}
-            <button className="ml-2 float-right" onClick={() => setError(null)}><X className="h-4 w-4" /></button>
+            <button className="ml-2 float-right" onClick={() => setError(null)} aria-label="Dismiss error"><X className="h-4 w-4" /></button>
           </motion.div>
         )}
       </AnimatePresence>

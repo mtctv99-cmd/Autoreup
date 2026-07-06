@@ -1,0 +1,237 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 5,
+  "filesSkipped": [],
+  "results": [
+    {
+      "path": ".agents/teamwork_preview_explorer_core_3/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 32,
+      "nonEmptyLines": 25,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:08:45Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 19
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 23
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 28
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 31
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_3/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 225,
+      "nonEmptyLines": 188,
+      "sections": [
+        {
+          "heading": "Báo cáo đánh giá toàn diện mã nguồn và logic thư mục `sever/core/`",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Phát hiện chi tiết (Observation)",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "[Critical] Lỗi kiểm tra Stage Readiness của `overlay_chunk` cho các ngôn ngữ phi-Việt (multi-language channel) dẫn đến kẹt pipeline",
+          "level": 3,
+          "line": 9
+        },
+        {
+          "heading": "[High] Không đồng nhất về quy tắc đặt tên trường (Naming Mismatch) cho tiếng Việt (`vi`) gây block pipeline",
+          "level": 3,
+          "line": 32
+        },
+        {
+          "heading": "[High] Bug logic gán nhầm index trong `StageWorkerBase.handle_controlled_error` làm sai lệch retry_count",
+          "level": 3,
+          "line": 57
+        },
+        {
+          "heading": "[Medium] Trim Sorted Set trong `MetricsAdapter` làm méo mó dữ liệu Percentile",
+          "level": 3,
+          "line": 87
+        },
+        {
+          "heading": "[Medium] Lỗi AttributeError tiềm ẩn khi xóa Job Cascade",
+          "level": 3,
+          "line": 108
+        },
+        {
+          "heading": "[Medium] Sự không nhất quán và kém hiệu năng trong cơ chế Enqueue",
+          "level": 3,
+          "line": 118
+        },
+        {
+          "heading": "[Low] Rò rỉ key index khi xóa Playlist Source",
+          "level": 3,
+          "line": 134
+        },
+        {
+          "heading": "[Optimization] Đếm chunk/segment của Job bằng lệnh SCAN tốn kém hiệu năng",
+          "level": 3,
+          "line": 146
+        },
+        {
+          "heading": "[Optimization / Liveness] Nguy cơ block event loop làm chết Heartbeat của worker",
+          "level": 3,
+          "line": 161
+        },
+        {
+          "heading": "2. Chuỗi lập luận (Logic Chain)",
+          "level": 2,
+          "line": 167
+        },
+        {
+          "heading": "3. Điểm lưu ý & Giả định (Caveats)",
+          "level": 2,
+          "line": 193
+        },
+        {
+          "heading": "4. Kết luận",
+          "level": 2,
+          "line": 200
+        },
+        {
+          "heading": "5. Phương pháp xác minh (Verification Method)",
+          "level": 2,
+          "line": 206
+        },
+        {
+          "heading": "Xác minh lỗi Stage Readiness của `overlay_chunk:en`",
+          "level": 3,
+          "line": 208
+        },
+        {
+          "heading": "Xác minh lỗi Naming Mismatch tiếng Việt (`vi`)",
+          "level": 3,
+          "line": 215
+        },
+        {
+          "heading": "Xác minh lỗi gán nhầm gap_index khi TTS worker fail",
+          "level": 3,
+          "line": 219
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 18
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:06:55Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_3/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 9,
+      "sections": [
+        {
+          "heading": "Progress",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Planned Steps",
+          "level": 2,
+          "line": 6
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 2
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_3/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer Core 3 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    }
+  ]
+}

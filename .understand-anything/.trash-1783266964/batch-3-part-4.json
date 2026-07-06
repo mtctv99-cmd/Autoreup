@@ -1,0 +1,2133 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/tests/test_frontend_alignment.py",
+      "type": "file",
+      "name": "test_frontend_alignment.py",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "summary": "Test alignment giua backend payload va frontend expectations. Job detail, browser profile flatten, upload queue.",
+      "tags": [
+        "test",
+        "frontend",
+        "alignment",
+        "payload"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_includes_pipeline_meta",
+      "type": "function",
+      "name": "test_job_detail_payload_includes_pipeline_meta",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "lineRange": [
+        16,
+        54
+      ],
+      "summary": "H\u00e0m test_job_detail_payload_includes_pipeline_meta trong test_frontend_alignment.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_keeps_missing_chunk_pending",
+      "type": "function",
+      "name": "test_job_detail_payload_keeps_missing_chunk_pending",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "lineRange": [
+        58,
+        91
+      ],
+      "summary": "H\u00e0m test_job_detail_payload_keeps_missing_chunk_pending trong test_frontend_alignment.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_rolls_up_chunk_and_segment_state",
+      "type": "function",
+      "name": "test_job_detail_payload_rolls_up_chunk_and_segment_state",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "lineRange": [
+        95,
+        149
+      ],
+      "summary": "H\u00e0m test_job_detail_payload_rolls_up_chunk_and_segment_state trong test_frontend_alignment.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_upload_target_fields",
+      "type": "function",
+      "name": "test_flatten_browser_profile_exposes_upload_target_fields",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "lineRange": [
+        153,
+        173
+      ],
+      "summary": "H\u00e0m test_flatten_browser_profile_exposes_upload_target_fields trong test_frontend_alignment.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_tiktok_tts_profile_link",
+      "type": "function",
+      "name": "test_flatten_browser_profile_exposes_tiktok_tts_profile_link",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "lineRange": [
+        176,
+        188
+      ],
+      "summary": "H\u00e0m test_flatten_browser_profile_exposes_tiktok_tts_profile_link trong test_frontend_alignment.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_readiness_separates_upload_from_tts_session",
+      "type": "function",
+      "name": "test_tiktok_browser_profile_readiness_separates_upload_from_tts_session",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "lineRange": [
+        191,
+        214
+      ],
+      "summary": "H\u00e0m test_tiktok_browser_profile_readiness_separates_upload_from_tts_session trong test_frontend_alignment.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_upload_ready_uses_browser_cookie_state",
+      "type": "function",
+      "name": "test_tiktok_browser_profile_upload_ready_uses_browser_cookie_state",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "lineRange": [
+        217,
+        239
+      ],
+      "summary": "H\u00e0m test_tiktok_browser_profile_upload_ready_uses_browser_cookie_state trong test_frontend_alignment.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_frontend_alignment.py:test_upload_target_from_browser_profile_matches_publish_worker_contract",
+      "type": "function",
+      "name": "test_upload_target_from_browser_profile_matches_publish_worker_contract",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "lineRange": [
+        242,
+        266
+      ],
+      "summary": "H\u00e0m test_upload_target_from_browser_profile_matches_publish_worker_contract trong test_frontend_alignment.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_delete_removes_manifest_folder",
+      "type": "function",
+      "name": "test_upload_queue_delete_removes_manifest_folder",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "lineRange": [
+        269,
+        288
+      ],
+      "summary": "H\u00e0m test_upload_queue_delete_removes_manifest_folder trong test_frontend_alignment.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_reads_manifest_folders",
+      "type": "function",
+      "name": "test_upload_queue_reads_manifest_folders",
+      "filePath": "sever/tests/test_frontend_alignment.py",
+      "lineRange": [
+        291,
+        325
+      ],
+      "summary": "H\u00e0m test_upload_queue_reads_manifest_folders trong test_frontend_alignment.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/tests/test_runtime_entrypoint.py",
+      "type": "file",
+      "name": "test_runtime_entrypoint.py",
+      "filePath": "sever/tests/test_runtime_entrypoint.py",
+      "summary": "Test cho runtime entrypoint. Supervisor loop, reconcile, worker control state, log level.",
+      "tags": [
+        "test",
+        "runtime",
+        "entrypoint",
+        "supervisor"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_seeds_missing_default_control_state",
+      "type": "function",
+      "name": "test_reconcile_from_control_state_seeds_missing_default_control_state",
+      "filePath": "sever/tests/test_runtime_entrypoint.py",
+      "lineRange": [
+        44,
+        59
+      ],
+      "summary": "H\u00e0m test_reconcile_from_control_state_seeds_missing_default_control_state trong test_runtime_entrypoint.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_honors_stopped_state_as_zero_scale",
+      "type": "function",
+      "name": "test_reconcile_from_control_state_honors_stopped_state_as_zero_scale",
+      "filePath": "sever/tests/test_runtime_entrypoint.py",
+      "lineRange": [
+        103,
+        112
+      ],
+      "summary": "H\u00e0m test_reconcile_from_control_state_honors_stopped_state_as_zero_scale trong test_runtime_entrypoint.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_uses_shared_redis_url_authority",
+      "type": "function",
+      "name": "test_run_supervisor_uses_shared_redis_url_authority",
+      "filePath": "sever/tests/test_runtime_entrypoint.py",
+      "lineRange": [
+        204,
+        231
+      ],
+      "summary": "H\u00e0m test_run_supervisor_uses_shared_redis_url_authority trong test_runtime_entrypoint.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_entrypoint.py:test_run_api_disables_noisy_uvicorn_access_log",
+      "type": "function",
+      "name": "test_run_api_disables_noisy_uvicorn_access_log",
+      "filePath": "sever/tests/test_runtime_entrypoint.py",
+      "lineRange": [
+        266,
+        290
+      ],
+      "summary": "H\u00e0m test_run_api_disables_noisy_uvicorn_access_log trong test_runtime_entrypoint.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_entrypoint.py:test_main_uses_shared_log_level_authority",
+      "type": "function",
+      "name": "test_main_uses_shared_log_level_authority",
+      "filePath": "sever/tests/test_runtime_entrypoint.py",
+      "lineRange": [
+        293,
+        327
+      ],
+      "summary": "H\u00e0m test_main_uses_shared_log_level_authority trong test_runtime_entrypoint.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_runtime_entrypoint.py:_RecordingRuntimeManager",
+      "type": "class",
+      "name": "_RecordingRuntimeManager",
+      "filePath": "sever/tests/test_runtime_entrypoint.py",
+      "lineRange": [
+        31,
+        40
+      ],
+      "summary": "Lop _RecordingRuntimeManager trong test_runtime_entrypoint.py (3 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_runtime_settings.py",
+      "type": "file",
+      "name": "test_runtime_settings.py",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "summary": "Test cho runtime settings va config authority. Redis URL, bool env parsing, settings schema validation, activation/rollback.",
+      "tags": [
+        "test",
+        "configuration",
+        "settings",
+        "validation"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_required_classes",
+      "type": "function",
+      "name": "test_config_policy_contract_declares_required_classes",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        116,
+        126
+      ],
+      "summary": "H\u00e0m test_config_policy_contract_declares_required_classes trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_activation_fallback_and_rollback",
+      "type": "function",
+      "name": "test_config_policy_contract_declares_activation_fallback_and_rollback",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        129,
+        144
+      ],
+      "summary": "H\u00e0m test_config_policy_contract_declares_activation_fallback_and_rollback trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_config_policy_constructor_keeps_legacy_minimal_arguments",
+      "type": "function",
+      "name": "test_config_policy_constructor_keeps_legacy_minimal_arguments",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        155,
+        166
+      ],
+      "summary": "H\u00e0m test_config_policy_constructor_keeps_legacy_minimal_arguments trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_static_tool_helpers_read_current_env_after_import",
+      "type": "function",
+      "name": "test_static_tool_helpers_read_current_env_after_import",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        214,
+        227
+      ],
+      "summary": "H\u00e0m test_static_tool_helpers_read_current_env_after_import trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_use_docker_browsers_reads_current_env_with_shared_bool_parser",
+      "type": "function",
+      "name": "test_use_docker_browsers_reads_current_env_with_shared_bool_parser",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        262,
+        275
+      ],
+      "summary": "H\u00e0m test_use_docker_browsers_reads_current_env_with_shared_bool_parser trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_static_timeout_helpers_validate_and_fallback",
+      "type": "function",
+      "name": "test_static_timeout_helpers_validate_and_fallback",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        295,
+        304
+      ],
+      "summary": "H\u00e0m test_static_timeout_helpers_validate_and_fallback trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_loads_from_env_json",
+      "type": "function",
+      "name": "test_runtime_settings_loads_from_env_json",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        308,
+        324
+      ],
+      "summary": "H\u00e0m test_runtime_settings_loads_from_env_json trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_returns_isolated_defaults",
+      "type": "function",
+      "name": "test_runtime_settings_returns_isolated_defaults",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        328,
+        338
+      ],
+      "summary": "H\u00e0m test_runtime_settings_returns_isolated_defaults trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_render_profile_returns_isolated_nested_defaults",
+      "type": "function",
+      "name": "test_render_profile_returns_isolated_nested_defaults",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        352,
+        368
+      ],
+      "summary": "H\u00e0m test_render_profile_returns_isolated_nested_defaults trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_does_not_activate_config",
+      "type": "function",
+      "name": "test_get_runtime_settings_does_not_activate_config",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        372,
+        394
+      ],
+      "summary": "H\u00e0m test_get_runtime_settings_does_not_activate_config trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_business_profile_rollback_reactivates_previous_snapshot",
+      "type": "function",
+      "name": "test_business_profile_rollback_reactivates_previous_snapshot",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        398,
+        419
+      ],
+      "summary": "H\u00e0m test_business_profile_rollback_reactivates_previous_snapshot trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_activation_history_is_generic_and_bounded",
+      "type": "function",
+      "name": "test_runtime_settings_activation_history_is_generic_and_bounded",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        423,
+        443
+      ],
+      "summary": "H\u00e0m test_runtime_settings_activation_history_is_generic_and_bounded trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_no_longer_emits_audit_log",
+      "type": "function",
+      "name": "test_get_runtime_settings_no_longer_emits_audit_log",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        447,
+        468
+      ],
+      "summary": "H\u00e0m test_get_runtime_settings_no_longer_emits_audit_log trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_missing_sections_keep_declared_defaults",
+      "type": "function",
+      "name": "test_runtime_settings_missing_sections_keep_declared_defaults",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        472,
+        486
+      ],
+      "summary": "H\u00e0m test_runtime_settings_missing_sections_keep_declared_defaults trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_module_declares_required_contract_types",
+      "type": "function",
+      "name": "test_business_settings_schema_module_declares_required_contract_types",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        489,
+        504
+      ],
+      "summary": "H\u00e0m test_business_settings_schema_module_declares_required_contract_types trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_leaf_dataclasses_copy_nested_input",
+      "type": "function",
+      "name": "test_business_settings_schema_leaf_dataclasses_copy_nested_input",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        507,
+        524
+      ],
+      "summary": "H\u00e0m test_business_settings_schema_leaf_dataclasses_copy_nested_input trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_to_dict_returns_isolated_export",
+      "type": "function",
+      "name": "test_business_settings_schema_to_dict_returns_isolated_export",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        527,
+        562
+      ],
+      "summary": "H\u00e0m test_business_settings_schema_to_dict_returns_isolated_export trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_validate_business_settings_returns_typed_settings_copy",
+      "type": "function",
+      "name": "test_validate_business_settings_returns_typed_settings_copy",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        565,
+        579
+      ],
+      "summary": "H\u00e0m test_validate_business_settings_returns_typed_settings_copy trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_options_metadata_shape",
+      "type": "function",
+      "name": "test_runtime_settings_rejects_invalid_profile_tts_options_metadata_shape",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        741,
+        750
+      ],
+      "summary": "H\u00e0m test_runtime_settings_rejects_invalid_profile_tts_options_metadata_shape trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_channels_youtube_shape",
+      "type": "function",
+      "name": "test_runtime_settings_rejects_invalid_profile_publish_channels_youtube_shape",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        754,
+        763
+      ],
+      "summary": "H\u00e0m test_runtime_settings_rejects_invalid_profile_publish_channels_youtube_shape trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_overrides_watermark_shape",
+      "type": "function",
+      "name": "test_runtime_settings_rejects_invalid_profile_render_overrides_watermark_shape",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        767,
+        776
+      ],
+      "summary": "H\u00e0m test_runtime_settings_rejects_invalid_profile_render_overrides_watermark_shape trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_masks_secret_bearing_fields",
+      "type": "function",
+      "name": "test_frontend_editable_settings_masks_secret_bearing_fields",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        811,
+        874
+      ],
+      "summary": "H\u00e0m test_frontend_editable_settings_masks_secret_bearing_fields trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_returns_isolated_copy",
+      "type": "function",
+      "name": "test_frontend_editable_settings_returns_isolated_copy",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        878,
+        899
+      ],
+      "summary": "H\u00e0m test_frontend_editable_settings_returns_isolated_copy trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_helpers_share_single_authority",
+      "type": "function",
+      "name": "test_runtime_settings_helpers_share_single_authority",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        903,
+        922
+      ],
+      "summary": "H\u00e0m test_runtime_settings_helpers_share_single_authority trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_get_render_profile_flattens_video_section_for_render_service",
+      "type": "function",
+      "name": "test_get_render_profile_flattens_video_section_for_render_service",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        926,
+        975
+      ],
+      "summary": "H\u00e0m test_get_render_profile_flattens_video_section_for_render_service trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_bilibili_tier_config_defaults_and_overrides",
+      "type": "function",
+      "name": "test_bilibili_tier_config_defaults_and_overrides",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        979,
+        1001
+      ],
+      "summary": "H\u00e0m test_bilibili_tier_config_defaults_and_overrides trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_resolves_provider_from_registry",
+      "type": "function",
+      "name": "test_get_engine_for_voice_resolves_provider_from_registry",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        1004,
+        1024
+      ],
+      "summary": "H\u00e0m test_get_engine_for_voice_resolves_provider_from_registry trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_returns_none_for_unknown_or_auto",
+      "type": "function",
+      "name": "test_get_engine_for_voice_returns_none_for_unknown_or_auto",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        1027,
+        1041
+      ],
+      "summary": "H\u00e0m test_get_engine_for_voice_returns_none_for_unknown_or_auto trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_reloads_registry_on_cache_miss",
+      "type": "function",
+      "name": "test_get_engine_for_voice_reloads_registry_on_cache_miss",
+      "filePath": "sever/tests/test_runtime_settings.py",
+      "lineRange": [
+        1044,
+        1056
+      ],
+      "summary": "H\u00e0m test_get_engine_for_voice_reloads_registry_on_cache_miss trong test_runtime_settings.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_singleton_workers.py",
+      "type": "file",
+      "name": "test_singleton_workers.py",
+      "filePath": "sever/tests/test_singleton_workers.py",
+      "summary": "Test cho singleton worker enforcement. Kiem tra scale clamping, control state validation cho publish worker.",
+      "tags": [
+        "test",
+        "singleton",
+        "worker",
+        "scale",
+        "publish"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_singleton_workers.py:test_write_control_state_rejects_publish_scale_above_one",
+      "type": "function",
+      "name": "test_write_control_state_rejects_publish_scale_above_one",
+      "filePath": "sever/tests/test_singleton_workers.py",
+      "lineRange": [
+        80,
+        91
+      ],
+      "summary": "H\u00e0m test_write_control_state_rejects_publish_scale_above_one trong test_singleton_workers.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_singleton_workers.py:test_write_control_state_accepts_publish_scale_one",
+      "type": "function",
+      "name": "test_write_control_state_accepts_publish_scale_one",
+      "filePath": "sever/tests/test_singleton_workers.py",
+      "lineRange": [
+        95,
+        104
+      ],
+      "summary": "H\u00e0m test_write_control_state_accepts_publish_scale_one trong test_singleton_workers.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_clamps_stale_singleton_above_one",
+      "type": "function",
+      "name": "test_build_desired_scale_map_clamps_stale_singleton_above_one",
+      "filePath": "sever/tests/test_singleton_workers.py",
+      "lineRange": [
+        113,
+        129
+      ],
+      "summary": "H\u00e0m test_build_desired_scale_map_clamps_stale_singleton_above_one trong test_singleton_workers.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_keeps_non_singleton_scales_as_is",
+      "type": "function",
+      "name": "test_build_desired_scale_map_keeps_non_singleton_scales_as_is",
+      "filePath": "sever/tests/test_singleton_workers.py",
+      "lineRange": [
+        133,
+        148
+      ],
+      "summary": "H\u00e0m test_build_desired_scale_map_keeps_non_singleton_scales_as_is trong test_singleton_workers.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_honours_stopped_state_for_singleton",
+      "type": "function",
+      "name": "test_build_desired_scale_map_honours_stopped_state_for_singleton",
+      "filePath": "sever/tests/test_singleton_workers.py",
+      "lineRange": [
+        152,
+        167
+      ],
+      "summary": "H\u00e0m test_build_desired_scale_map_honours_stopped_state_for_singleton trong test_singleton_workers.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_clamps_singleton_to_one",
+      "type": "function",
+      "name": "test_process_manager_reconcile_clamps_singleton_to_one",
+      "filePath": "sever/tests/test_singleton_workers.py",
+      "lineRange": [
+        175,
+        196
+      ],
+      "summary": "H\u00e0m test_process_manager_reconcile_clamps_singleton_to_one trong test_singleton_workers.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_does_not_clamp_non_singleton",
+      "type": "function",
+      "name": "test_process_manager_reconcile_does_not_clamp_non_singleton",
+      "filePath": "sever/tests/test_singleton_workers.py",
+      "lineRange": [
+        199,
+        218
+      ],
+      "summary": "H\u00e0m test_process_manager_reconcile_does_not_clamp_non_singleton trong test_singleton_workers.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_singleton_workers.py:test_build_worker_scale_detail_payload_or_error_returns_400_for_singleton_above_one",
+      "type": "function",
+      "name": "test_build_worker_scale_detail_payload_or_error_returns_400_for_singleton_above_one",
+      "filePath": "sever/tests/test_singleton_workers.py",
+      "lineRange": [
+        227,
+        237
+      ],
+      "summary": "H\u00e0m test_build_worker_scale_detail_payload_or_error_returns_400_for_singleton_above_one trong test_singleton_workers.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_tts_service.py",
+      "type": "file",
+      "name": "test_tts_service.py",
+      "filePath": "sever/tests/test_tts_service.py",
+      "summary": "Test cho TTS service. Session pool, TikTok engine retry/cooldown, voice resolution, gTTS fallback.",
+      "tags": [
+        "test",
+        "tts",
+        "tiktok",
+        "session",
+        "audio"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_tts_service.py:test_acquire_rotates_sessions_per_request_and_skips_leased_accounts",
+      "type": "function",
+      "name": "test_acquire_rotates_sessions_per_request_and_skips_leased_accounts",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        53,
+        73
+      ],
+      "summary": "H\u00e0m test_acquire_rotates_sessions_per_request_and_skips_leased_accounts trong test_tts_service.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_tts_service.py:test_acquire_skips_sessions_in_cooldown_until_cooldown_is_cleared",
+      "type": "function",
+      "name": "test_acquire_skips_sessions_in_cooldown_until_cooldown_is_cleared",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        77,
+        96
+      ],
+      "summary": "H\u00e0m test_acquire_skips_sessions_in_cooldown_until_cooldown_is_cleared trong test_tts_service.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_tts_service.py:test_tiktok_engine_waits_for_available_session_without_consuming_api_attempts",
+      "type": "function",
+      "name": "test_tiktok_engine_waits_for_available_session_without_consuming_api_attempts",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        100,
+        128
+      ],
+      "summary": "H\u00e0m test_tiktok_engine_waits_for_available_session_without_consuming_api_attempts trong test_tts_service.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_tts_service.py:test_tiktok_engine_releases_session_after_success",
+      "type": "function",
+      "name": "test_tiktok_engine_releases_session_after_success",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        132,
+        154
+      ],
+      "summary": "H\u00e0m test_tiktok_engine_releases_session_after_success trong test_tts_service.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_tts_service.py:test_tiktok_engine_cools_down_session_on_rate_limit",
+      "type": "function",
+      "name": "test_tiktok_engine_cools_down_session_on_rate_limit",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        158,
+        186
+      ],
+      "summary": "H\u00e0m test_tiktok_engine_cools_down_session_on_rate_limit trong test_tts_service.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_tts_service.py:test_tiktok_engine_keeps_requested_voice_across_retries",
+      "type": "function",
+      "name": "test_tiktok_engine_keeps_requested_voice_across_retries",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        190,
+        217
+      ],
+      "summary": "H\u00e0m test_tiktok_engine_keeps_requested_voice_across_retries trong test_tts_service.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_tts_service.py:test_tiktok_engine_uses_db_session_without_browser_cookie",
+      "type": "function",
+      "name": "test_tiktok_engine_uses_db_session_without_browser_cookie",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        220,
+        242
+      ],
+      "summary": "H\u00e0m test_tiktok_engine_uses_db_session_without_browser_cookie trong test_tts_service.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_tts_service.py:test_tiktok_engine_resolves_session_from_linked_browser_profile",
+      "type": "function",
+      "name": "test_tiktok_engine_resolves_session_from_linked_browser_profile",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        246,
+        280
+      ],
+      "summary": "H\u00e0m test_tiktok_engine_resolves_session_from_linked_browser_profile trong test_tts_service.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_tts_service.py:test_tts_adapter_passes_redis_to_tiktok_service",
+      "type": "function",
+      "name": "test_tts_adapter_passes_redis_to_tiktok_service",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        283,
+        303
+      ],
+      "summary": "H\u00e0m test_tts_adapter_passes_redis_to_tiktok_service trong test_tts_service.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_tts_service.py:test_tts_worker_constructs_default_adapter_with_redis",
+      "type": "function",
+      "name": "test_tts_worker_constructs_default_adapter_with_redis",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        317,
+        336
+      ],
+      "summary": "H\u00e0m test_tts_worker_constructs_default_adapter_with_redis trong test_tts_service.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_tts_service.py:FakeRedis",
+      "type": "class",
+      "name": "FakeRedis",
+      "filePath": "sever/tests/test_tts_service.py",
+      "lineRange": [
+        18,
+        38
+      ],
+      "summary": "Lop FakeRedis trong test_tts_service.py (5 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/tests/test_tts_voice_seed.py",
+      "type": "file",
+      "name": "test_tts_voice_seed.py",
+      "filePath": "sever/tests/test_tts_voice_seed.py",
+      "summary": "Test cho TTS voice seed. Kiem tra voices duoc seed khi database rong va default voices ton tai.",
+      "tags": [
+        "test",
+        "tts",
+        "voice",
+        "seed",
+        "database"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_tts_voice_seed.py:test_tts_voices_are_seeded_when_database_is_empty",
+      "type": "function",
+      "name": "test_tts_voices_are_seeded_when_database_is_empty",
+      "filePath": "sever/tests/test_tts_voice_seed.py",
+      "lineRange": [
+        9,
+        25
+      ],
+      "summary": "H\u00e0m test_tts_voices_are_seeded_when_database_is_empty trong test_tts_voice_seed.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_tts_voice_seed.py:test_default_voices_include_f5_ngoc_huyen",
+      "type": "function",
+      "name": "test_default_voices_include_f5_ngoc_huyen",
+      "filePath": "sever/tests/test_tts_voice_seed.py",
+      "lineRange": [
+        29,
+        41
+      ],
+      "summary": "H\u00e0m test_default_voices_include_f5_ngoc_huyen trong test_tts_voice_seed.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_includes_pipeline_meta",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_includes_pipeline_meta",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_keeps_missing_chunk_pending",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_keeps_missing_chunk_pending",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_rolls_up_chunk_and_segment_state",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_rolls_up_chunk_and_segment_state",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_upload_target_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_upload_target_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_tiktok_tts_profile_link",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_tiktok_tts_profile_link",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_readiness_separates_upload_from_tts_session",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_readiness_separates_upload_from_tts_session",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_upload_ready_uses_browser_cookie_state",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_upload_ready_uses_browser_cookie_state",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_upload_target_from_browser_profile_matches_publish_worker_contract",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_upload_target_from_browser_profile_matches_publish_worker_contract",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_delete_removes_manifest_folder",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_delete_removes_manifest_folder",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_reads_manifest_folders",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_reads_manifest_folders",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "file:sever/api/services/jobs.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "file:sever/api/services/profiles.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "file:sever/api/services/upload_queue.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_frontend_alignment.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_seeds_missing_default_control_state",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_seeds_missing_default_control_state",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_honors_stopped_state_as_zero_scale",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_honors_stopped_state_as_zero_scale",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_uses_shared_redis_url_authority",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_uses_shared_redis_url_authority",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_api_disables_noisy_uvicorn_access_log",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_api_disables_noisy_uvicorn_access_log",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "function:sever/tests/test_runtime_entrypoint.py:test_main_uses_shared_log_level_authority",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "function:sever/tests/test_runtime_entrypoint.py:test_main_uses_shared_log_level_authority",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "class:sever/tests/test_runtime_entrypoint.py:_RecordingRuntimeManager",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "class:sever/tests/test_runtime_entrypoint.py:_RecordingRuntimeManager",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "file:sever/control/reconciler.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "file:sever/runtime.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_runtime_entrypoint.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_required_classes",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_required_classes",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_activation_fallback_and_rollback",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_activation_fallback_and_rollback",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_constructor_keeps_legacy_minimal_arguments",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_constructor_keeps_legacy_minimal_arguments",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_static_tool_helpers_read_current_env_after_import",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_static_tool_helpers_read_current_env_after_import",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_use_docker_browsers_reads_current_env_with_shared_bool_parser",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_use_docker_browsers_reads_current_env_with_shared_bool_parser",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_static_timeout_helpers_validate_and_fallback",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_static_timeout_helpers_validate_and_fallback",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_loads_from_env_json",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_loads_from_env_json",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_returns_isolated_defaults",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_returns_isolated_defaults",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_render_profile_returns_isolated_nested_defaults",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_render_profile_returns_isolated_nested_defaults",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_does_not_activate_config",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_does_not_activate_config",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_business_profile_rollback_reactivates_previous_snapshot",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_business_profile_rollback_reactivates_previous_snapshot",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_activation_history_is_generic_and_bounded",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_activation_history_is_generic_and_bounded",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_no_longer_emits_audit_log",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_no_longer_emits_audit_log",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_missing_sections_keep_declared_defaults",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_missing_sections_keep_declared_defaults",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_module_declares_required_contract_types",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_module_declares_required_contract_types",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_leaf_dataclasses_copy_nested_input",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_leaf_dataclasses_copy_nested_input",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_to_dict_returns_isolated_export",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_to_dict_returns_isolated_export",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_validate_business_settings_returns_typed_settings_copy",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_validate_business_settings_returns_typed_settings_copy",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_options_metadata_shape",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_options_metadata_shape",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_channels_youtube_shape",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_channels_youtube_shape",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_overrides_watermark_shape",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_overrides_watermark_shape",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_masks_secret_bearing_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_masks_secret_bearing_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_returns_isolated_copy",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_returns_isolated_copy",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_helpers_share_single_authority",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_helpers_share_single_authority",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_render_profile_flattens_video_section_for_render_service",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_render_profile_flattens_video_section_for_render_service",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_bilibili_tier_config_defaults_and_overrides",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_bilibili_tier_config_defaults_and_overrides",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_resolves_provider_from_registry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_resolves_provider_from_registry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_returns_none_for_unknown_or_auto",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_returns_none_for_unknown_or_auto",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_reloads_registry_on_cache_miss",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_reloads_registry_on_cache_miss",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "file:sever/config/runtime_settings.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_runtime_settings.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_write_control_state_rejects_publish_scale_above_one",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_write_control_state_rejects_publish_scale_above_one",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_write_control_state_accepts_publish_scale_one",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_write_control_state_accepts_publish_scale_one",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_clamps_stale_singleton_above_one",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_clamps_stale_singleton_above_one",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_keeps_non_singleton_scales_as_is",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_keeps_non_singleton_scales_as_is",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_honours_stopped_state_for_singleton",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_honours_stopped_state_for_singleton",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_clamps_singleton_to_one",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_clamps_singleton_to_one",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_does_not_clamp_non_singleton",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_does_not_clamp_non_singleton",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_build_worker_scale_detail_payload_or_error_returns_400_for_singleton_above_one",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "function:sever/tests/test_singleton_workers.py:test_build_worker_scale_detail_payload_or_error_returns_400_for_singleton_above_one",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "file:sever/control/reconciler.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "file:sever/control/registry.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_singleton_workers.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_acquire_rotates_sessions_per_request_and_skips_leased_accounts",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_acquire_rotates_sessions_per_request_and_skips_leased_accounts",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_acquire_skips_sessions_in_cooldown_until_cooldown_is_cleared",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_acquire_skips_sessions_in_cooldown_until_cooldown_is_cleared",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_waits_for_available_session_without_consuming_api_attempts",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_waits_for_available_session_without_consuming_api_attempts",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_releases_session_after_success",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_releases_session_after_success",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_cools_down_session_on_rate_limit",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_cools_down_session_on_rate_limit",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_keeps_requested_voice_across_retries",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_keeps_requested_voice_across_retries",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_uses_db_session_without_browser_cookie",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_uses_db_session_without_browser_cookie",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_resolves_session_from_linked_browser_profile",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tiktok_engine_resolves_session_from_linked_browser_profile",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tts_adapter_passes_redis_to_tiktok_service",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tts_adapter_passes_redis_to_tiktok_service",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tts_worker_constructs_default_adapter_with_redis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "function:sever/tests/test_tts_service.py:test_tts_worker_constructs_default_adapter_with_redis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "class:sever/tests/test_tts_service.py:FakeRedis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "class:sever/tests/test_tts_service.py:FakeRedis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "file:sever/services/browser_profile_sessions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_tts_service.py",
+      "target": "file:sever/services/tts_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_tts_voice_seed.py",
+      "target": "function:sever/tests/test_tts_voice_seed.py:test_tts_voices_are_seeded_when_database_is_empty",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_voice_seed.py",
+      "target": "function:sever/tests/test_tts_voice_seed.py:test_tts_voices_are_seeded_when_database_is_empty",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_voice_seed.py",
+      "target": "function:sever/tests/test_tts_voice_seed.py:test_default_voices_include_f5_ngoc_huyen",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_tts_voice_seed.py",
+      "target": "function:sever/tests/test_tts_voice_seed.py:test_default_voices_include_f5_ngoc_huyen",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_tts_voice_seed.py",
+      "target": "file:sever/data/db.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    }
+  ]
+}

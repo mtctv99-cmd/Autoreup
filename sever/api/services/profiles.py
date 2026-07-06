@@ -5,8 +5,6 @@ import json
 import logging
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-
 import redis.asyncio as aioredis
 
 from sever.core.keys import browser_profiles_all_key, browser_profile_key, tts_voices_all_key
@@ -62,7 +60,7 @@ BROWSER_PROFILE_CONFIG_FIELDS = (
 )
 
 
-def flatten_browser_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
+def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
     config = profile.get("config") if isinstance(profile.get("config"), dict) else {}
     channel_name = profile.get("channel_name") or config.get("channel_name") or profile.get("name") or profile.get("id", "")
     profile_path = profile.get("profile_path") or profile.get("path") or config.get("profile_path") or config.get("path") or ""
@@ -95,7 +93,7 @@ def flatten_browser_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
     return flattened
 
 
-def upload_target_from_browser_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
+def upload_target_from_browser_profile(profile: dict[str, object]) -> dict[str, object]:
     flattened = flatten_browser_profile(profile)
     platform = str(flattened.get("platform") or "")
     enabled = flattened.get("enabled", True) is not False
@@ -144,7 +142,7 @@ class ProfileService:
         logger.info("Seeded %d browser profiles from SQLite into Redis", len(legacy_profiles))
         return len(legacy_profiles)
 
-    async def list_browser_profiles(self, type_filter: Optional[str] = None) -> List[Dict[str, Any]]:
+    async def list_browser_profiles(self, type_filter: Optional[str] = None) -> list[dict[str, object]]:
         """List browser profiles from Redis. Returns empty list if none seeded yet."""
         all_ids = await self.redis.smembers(browser_profiles_all_key())
 
@@ -177,7 +175,7 @@ class ProfileService:
 
         return sorted(profiles, key=lambda x: x.get("name", ""))
 
-    async def save_browser_profile(self, profile: Dict[str, Any]):
+    async def save_browser_profile(self, profile: dict[str, object]) -> None:
         """Save a browser profile to Redis."""
         pid = profile["id"]
         key = browser_profile_key(pid)
@@ -198,13 +196,13 @@ class ProfileService:
         await self.redis.hset(key, mapping=data)
         await self.redis.sadd(browser_profiles_all_key(), pid)
 
-    async def list_voices(self) -> List[Dict[str, Any]]:
+    async def list_voices(self) -> list[dict[str, object]]:
         """List available TTS voices."""
         return TTSVoicesDB.list()
 
     async def create_voice(
         self, name: str, audio_data: bytes, text: Optional[str] = None, engine: str = "f5", language: Optional[str] = None
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         """Create a new voice clone from uploaded audio + optional transcript."""
         engine = (engine or "f5").strip().lower()
         voice_id = _slugify(name)

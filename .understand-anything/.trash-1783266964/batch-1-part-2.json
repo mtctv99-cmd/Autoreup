@@ -1,0 +1,706 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/tests/test_contracts.py",
+      "type": "file",
+      "name": "test_contracts.py",
+      "filePath": "sever/tests/test_contracts.py",
+      "summary": "Kiểm thử pipeline contracts: stage scope ownership, queue item validation, enqueue/nack validation.",
+      "tags": [
+        "test",
+        "contracts",
+        "validation",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_stage_fields_are_owned_by_exactly_one_scope",
+      "type": "function",
+      "name": "test_stage_fields_are_owned_by_exactly_one_scope",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        16,
+        26
+      ],
+      "summary": "Kiểm thử stage fields are owned by exactly one scope.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_queue_item_schemas_are_declared_for_priority_stages",
+      "type": "function",
+      "name": "test_queue_item_schemas_are_declared_for_priority_stages",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        29,
+        35
+      ],
+      "summary": "Kiểm thử queue item schemas are declared for priority stages.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_validate_queue_item_rejects_missing_required_fields",
+      "type": "function",
+      "name": "test_validate_queue_item_rejects_missing_required_fields",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        38,
+        46
+      ],
+      "summary": "Kiểm thử validate queue item rejects missing required fields.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_queue_consumer_enqueue_validates_stage_queue_payload",
+      "type": "function",
+      "name": "test_queue_consumer_enqueue_validates_stage_queue_payload",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        50,
+        55
+      ],
+      "summary": "Kiểm thử queue consumer enqueue validates stage queue payload.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_queue_consumer_nack_validates_stage_queue_payload",
+      "type": "function",
+      "name": "test_queue_consumer_nack_validates_stage_queue_payload",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        59,
+        64
+      ],
+      "summary": "Kiểm thử queue consumer nack validates stage queue payload.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_queue_consumer_preserves_non_stage_queue_behavior",
+      "type": "function",
+      "name": "test_queue_consumer_preserves_non_stage_queue_behavior",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        68,
+        75
+      ],
+      "summary": "Kiểm thử queue consumer preserves non stage queue behavior.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity",
+      "type": "function",
+      "name": "test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        79,
+        96
+      ],
+      "summary": "Kiểm thử queue consumer deduplicates chunk stage items by canonical identity.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_control_worker_runtime.py",
+      "type": "file",
+      "name": "test_control_worker_runtime.py",
+      "filePath": "sever/tests/test_control_worker_runtime.py",
+      "summary": "Kiểm thử control worker runtime heartbeat: heartbeat key writes, idle/busy context recording.",
+      "tags": [
+        "test",
+        "heartbeat",
+        "worker-runtime"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_control_worker_runtime.py:_OneShotRuntime",
+      "type": "class",
+      "name": "_OneShotRuntime",
+      "filePath": "sever/tests/test_control_worker_runtime.py",
+      "lineRange": [
+        11,
+        13
+      ],
+      "summary": "Test double _OneShotRuntime mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_control_worker_runtime.py:test_control_worker_runtime_writes_heartbeat_key",
+      "type": "function",
+      "name": "test_control_worker_runtime_writes_heartbeat_key",
+      "filePath": "sever/tests/test_control_worker_runtime.py",
+      "lineRange": [
+        17,
+        33
+      ],
+      "summary": "Kiểm thử control worker runtime writes heartbeat key.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_control_worker_runtime.py:test_heartbeat_service_writes_idle_busy_context_and_processed_count",
+      "type": "function",
+      "name": "test_heartbeat_service_writes_idle_busy_context_and_processed_count",
+      "filePath": "sever/tests/test_control_worker_runtime.py",
+      "lineRange": [
+        37,
+        70
+      ],
+      "summary": "Kiểm thử heartbeat service writes idle busy context and processed count.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/tests/test_events.py",
+      "type": "file",
+      "name": "test_events.py",
+      "filePath": "sever/tests/test_events.py",
+      "summary": "Kiểm thử pipeline event system: event consume, consumer group recreation, audit trail records.",
+      "tags": [
+        "test",
+        "events",
+        "stream",
+        "audit-trail"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_events.py:TestPipelineEvent",
+      "type": "class",
+      "name": "TestPipelineEvent",
+      "filePath": "sever/tests/test_events.py",
+      "lineRange": [
+        15,
+        85
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng pipelineevent.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_events.py:FakeStreamRedis",
+      "type": "class",
+      "name": "FakeStreamRedis",
+      "filePath": "sever/tests/test_events.py",
+      "lineRange": [
+        88,
+        102
+      ],
+      "summary": "Class FakeStreamRedis hỗ trợ kiểm thử.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_events.py:TestAuditTrailRecord",
+      "type": "class",
+      "name": "TestAuditTrailRecord",
+      "filePath": "sever/tests/test_events.py",
+      "lineRange": [
+        117,
+        160
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng audittrailrecord.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_events.py:test_event_consume_recreates_missing_consumer_group",
+      "type": "function",
+      "name": "test_event_consume_recreates_missing_consumer_group",
+      "filePath": "sever/tests/test_events.py",
+      "lineRange": [
+        106,
+        114
+      ],
+      "summary": "Kiểm thử event consume recreates missing consumer group.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_final_concat_worker.py",
+      "type": "file",
+      "name": "test_final_concat_worker.py",
+      "filePath": "sever/tests/test_final_concat_worker.py",
+      "summary": "Kiểm thử FinalConcatWorker: load overlay chunks in order, persist final video, emit publish.",
+      "tags": [
+        "test",
+        "pipeline",
+        "final-concat"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_final_concat_worker.py:_worker",
+      "type": "function",
+      "name": "_worker",
+      "filePath": "sever/tests/test_final_concat_worker.py",
+      "lineRange": [
+        14,
+        26
+      ],
+      "summary": "Helper function _worker dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_final_concat_worker.py:test_final_concat_loads_overlay_chunks_in_order",
+      "type": "function",
+      "name": "test_final_concat_loads_overlay_chunks_in_order",
+      "filePath": "sever/tests/test_final_concat_worker.py",
+      "lineRange": [
+        30,
+        43
+      ],
+      "summary": "Kiểm thử final concat loads overlay chunks in order.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_final_concat_worker.py:test_final_concat_persists_final_and_emits_publish",
+      "type": "function",
+      "name": "test_final_concat_persists_final_and_emits_publish",
+      "filePath": "sever/tests/test_final_concat_worker.py",
+      "lineRange": [
+        47,
+        58
+      ],
+      "summary": "Kiểm thử final concat persists final and emits publish.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_stage_fields_are_owned_by_exactly_one_scope",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_stage_fields_are_owned_by_exactly_one_scope",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_item_schemas_are_declared_for_priority_stages",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_item_schemas_are_declared_for_priority_stages",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_validate_queue_item_rejects_missing_required_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_validate_queue_item_rejects_missing_required_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_enqueue_validates_stage_queue_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_enqueue_validates_stage_queue_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_nack_validates_stage_queue_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_nack_validates_stage_queue_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_preserves_non_stage_queue_behavior",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_preserves_non_stage_queue_behavior",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "class:sever/tests/test_control_worker_runtime.py:_OneShotRuntime",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "class:sever/tests/test_control_worker_runtime.py:_OneShotRuntime",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "function:sever/tests/test_control_worker_runtime.py:test_control_worker_runtime_writes_heartbeat_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "function:sever/tests/test_control_worker_runtime.py:test_control_worker_runtime_writes_heartbeat_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "function:sever/tests/test_control_worker_runtime.py:test_heartbeat_service_writes_idle_busy_context_and_processed_count",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "function:sever/tests/test_control_worker_runtime.py:test_heartbeat_service_writes_idle_busy_context_and_processed_count",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_events.py",
+      "target": "class:sever/tests/test_events.py:TestPipelineEvent",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_events.py",
+      "target": "class:sever/tests/test_events.py:TestPipelineEvent",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_events.py",
+      "target": "class:sever/tests/test_events.py:FakeStreamRedis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_events.py",
+      "target": "class:sever/tests/test_events.py:FakeStreamRedis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_events.py",
+      "target": "class:sever/tests/test_events.py:TestAuditTrailRecord",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_events.py",
+      "target": "class:sever/tests/test_events.py:TestAuditTrailRecord",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_events.py",
+      "target": "function:sever/tests/test_events.py:test_event_consume_recreates_missing_consumer_group",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_events.py",
+      "target": "function:sever/tests/test_events.py:test_event_consume_recreates_missing_consumer_group",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "function:sever/tests/test_final_concat_worker.py:_worker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "function:sever/tests/test_final_concat_worker.py:_worker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "function:sever/tests/test_final_concat_worker.py:test_final_concat_loads_overlay_chunks_in_order",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "function:sever/tests/test_final_concat_worker.py:test_final_concat_loads_overlay_chunks_in_order",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "function:sever/tests/test_final_concat_worker.py:test_final_concat_persists_final_and_emits_publish",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "function:sever/tests/test_final_concat_worker.py:test_final_concat_persists_final_and_emits_publish",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "file:sever/core/contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "file:sever/core/queue_consumer.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "file:sever/control/factory.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "file:sever/core/heartbeat.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "file:sever/core/worker_runtime.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_events.py",
+      "target": "file:sever/core/event_emitter.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_events.py",
+      "target": "file:sever/core/events.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "file:sever/workers/final_concat_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_final_concat_worker.py",
+      "target": "file:sever/workers/final_concat_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    }
+  ]
+}

@@ -252,22 +252,24 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         )
         segment_index: int | None = _parse_segment_index(item)
 
-        # Step 1: Release inflight key.
-        try:
-            await self._inflight.release(self.stage, item_id)
-        except Exception:
-            logger.exception(
-                "handle_controlled_error: failed to release inflight for %s/%s",
-                self.stage, item_id,
-            )
-
-        # Step 2: Set stage state to RETRY_SCHEDULED.
+        # Step 1: Set stage state to RETRY_SCHEDULED first (inflight still held prevents
+        # concurrent workers). Releasing inflight before CAS creates a TOCTOU window
+        # where another worker can claim inflight and race the state transition.
         try:
             await self._mark_stage_retry_scheduled(item)
         except Exception:
             logger.exception(
                 "handle_controlled_error: failed to set RETRY_SCHEDULED for job %s stage %s",
                 job_id, self.stage,
+            )
+
+        # Step 2: Release inflight key after state is safely transitioned.
+        try:
+            await self._inflight.release(self.stage, item_id)
+        except Exception:
+            logger.exception(
+                "handle_controlled_error: failed to release inflight for %s/%s",
+                self.stage, item_id,
             )
 
         # Step 3: Write error_code and error_message.

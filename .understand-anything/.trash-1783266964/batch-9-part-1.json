@@ -1,0 +1,913 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/core/exceptions.py",
+      "type": "file",
+      "name": "exceptions.py",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Định nghĩa hệ thống exception hierarchy cho toàn bộ pipeline. Các lớp lỗi chuyên biệt cho FFmpeg, profile, job, stage, config, queue và tài nguyên.",
+      "tags": [
+        "exception",
+        "error-handling",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:SeverError",
+      "type": "class",
+      "name": "SeverError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi base cho toàn bộ hệ thống sever.",
+      "tags": [
+        "exception",
+        "base-class"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        1,
+        3
+      ]
+    },
+    {
+      "id": "class:sever/core/exceptions.py:ProfileError",
+      "type": "class",
+      "name": "ProfileError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi liên quan đến profile.",
+      "tags": [
+        "exception",
+        "profile"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        5,
+        7
+      ]
+    },
+    {
+      "id": "class:sever/core/exceptions.py:BilibiliProfileExpiredError",
+      "type": "class",
+      "name": "BilibiliProfileExpiredError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi khi cookie Bilibili profile hết hạn.",
+      "tags": [
+        "exception",
+        "bilibili",
+        "profile"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        9,
+        13
+      ]
+    },
+    {
+      "id": "class:sever/core/exceptions.py:FFmpegError",
+      "type": "class",
+      "name": "FFmpegError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi khi lệnh FFmpeg thất bại.",
+      "tags": [
+        "exception",
+        "ffmpeg"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        15,
+        17
+      ]
+    },
+    {
+      "id": "class:sever/core/exceptions.py:FFmpegTimeoutError",
+      "type": "class",
+      "name": "FFmpegTimeoutError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi khi lệnh FFmpeg timeout.",
+      "tags": [
+        "exception",
+        "ffmpeg",
+        "timeout"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        19,
+        21
+      ]
+    },
+    {
+      "id": "class:sever/core/exceptions.py:JobNotFoundError",
+      "type": "class",
+      "name": "JobNotFoundError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi khi không tìm thấy job.",
+      "tags": [
+        "exception",
+        "job"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        24,
+        28
+      ]
+    },
+    {
+      "id": "class:sever/core/exceptions.py:StageNotFoundError",
+      "type": "class",
+      "name": "StageNotFoundError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi khi không tìm thấy stage trong job.",
+      "tags": [
+        "exception",
+        "stage"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        31,
+        36
+      ]
+    },
+    {
+      "id": "class:sever/core/exceptions.py:InvalidTransitionError",
+      "type": "class",
+      "name": "InvalidTransitionError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi khi chuyển trạng thái không hợp lệ.",
+      "tags": [
+        "exception",
+        "state-machine"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        39,
+        41
+      ]
+    },
+    {
+      "id": "class:sever/core/exceptions.py:ConfigError",
+      "type": "class",
+      "name": "ConfigError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi khi cấu hình không hợp lệ.",
+      "tags": [
+        "exception",
+        "configuration"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        44,
+        46
+      ]
+    },
+    {
+      "id": "class:sever/core/exceptions.py:QueueError",
+      "type": "class",
+      "name": "QueueError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi khi thao tác queue thất bại.",
+      "tags": [
+        "exception",
+        "queue"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        49,
+        51
+      ]
+    },
+    {
+      "id": "class:sever/core/exceptions.py:ResourceExhaustedError",
+      "type": "class",
+      "name": "ResourceExhaustedError",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Lỗi khi tài nguyên (GPU, lock, connection) bị cạn kiệt.",
+      "tags": [
+        "exception",
+        "resource"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        54,
+        56
+      ]
+    },
+    {
+      "id": "file:sever/core/ffmpeg.py",
+      "type": "file",
+      "name": "ffmpeg.py",
+      "filePath": "sever/core/ffmpeg.py",
+      "summary": "Wrapper FFmpeg bất đồng bộ dùng asyncio. Cung cấp các phương thức phát hiện GPU encoder, lấy duration/dimensions, concat video, phát hiện silent edge, apply speed, và chạy lệnh FFmpeg với timeout.",
+      "tags": [
+        "ffmpeg",
+        "media-processing",
+        "utility",
+        "async"
+      ],
+      "complexity": "complex",
+      "languageNotes": "Lớp FFmpegRunner dùng asyncio.create_subprocess_exec để chạy FFmpeg/FFprobe bất đồng bộ, có fallback duration khi ffprobe không có."
+    },
+    {
+      "id": "class:sever/core/ffmpeg.py:FFmpegRunner",
+      "type": "class",
+      "name": "FFmpegRunner",
+      "filePath": "sever/core/ffmpeg.py",
+      "summary": "Wrapper FFmpeg bất đồng bộ. Quản lý GPU encoder detection, chạy lệnh FFmpeg với timeout, lấy thông tin media (duration, dimensions), concat video, phát hiện silent edge.",
+      "tags": [
+        "ffmpeg",
+        "media",
+        "async",
+        "runner"
+      ],
+      "complexity": "complex",
+      "lineRange": [
+        19,
+        326
+      ]
+    },
+    {
+      "id": "file:sever/services/overlay_render_service.py",
+      "type": "file",
+      "name": "overlay_render_service.py",
+      "filePath": "sever/services/overlay_render_service.py",
+      "summary": "Dịch vụ render overlay chính. Xây dựng overlay plan từ segments, tạo TTS track, mix audio, tạo ASS subtitle, xử lý blur region, logo overlay, mute mask và chunked rendering cho video dài.",
+      "tags": [
+        "render",
+        "overlay",
+        "video-processing",
+        "subtitle",
+        "ffmpeg"
+      ],
+      "complexity": "complex",
+      "languageNotes": "Sử dụng filter complex graph của FFmpeg để ghép nhiều luồng xử lý (blur, crop, subtitle, logo) trong một pass duy nhất."
+    },
+    {
+      "id": "class:sever/services/overlay_render_service.py:OverlayPlanEntry",
+      "type": "class",
+      "name": "OverlayPlanEntry",
+      "filePath": "sever/services/overlay_render_service.py",
+      "summary": "Một entry trong overlay plan chứa segment index, TTS path, thời gian, translated text, và tham số atempo.",
+      "tags": [
+        "dataclass",
+        "overlay",
+        "plan"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        25,
+        38
+      ]
+    },
+    {
+      "id": "class:sever/services/overlay_render_service.py:OverlayPlan",
+      "type": "class",
+      "name": "OverlayPlan",
+      "filePath": "sever/services/overlay_render_service.py",
+      "summary": "Tập hợp các OverlayPlanEntry với tổng duration của toàn bộ overlay plan.",
+      "tags": [
+        "dataclass",
+        "overlay",
+        "plan"
+      ],
+      "complexity": "simple",
+      "lineRange": [
+        42,
+        46
+      ]
+    },
+    {
+      "id": "class:sever/services/overlay_render_service.py:OverlayRenderService",
+      "type": "class",
+      "name": "OverlayRenderService",
+      "filePath": "sever/services/overlay_render_service.py",
+      "summary": "Dịch vụ render overlay chính. Xây dựng overlay plan, tạo TTS audio track, mix audio, tạo ASS subtitle với auto-position, mute mask, logo overlay, chunked rendering, và crop filter.",
+      "tags": [
+        "render",
+        "overlay",
+        "subtitle",
+        "ffmpeg",
+        "video"
+      ],
+      "complexity": "complex",
+      "lineRange": [
+        49,
+        1319
+      ]
+    },
+    {
+      "id": "file:sever/services/render_service.py",
+      "type": "file",
+      "name": "render_service.py",
+      "filePath": "sever/services/render_service.py",
+      "summary": "Dịch vụ render video segment cho pipeline. Hỗ trợ smart sync qua speed ratio, blur region, crop, logo, background music, atempo chain và encoder options cho cả CPU và GPU.",
+      "tags": [
+        "render",
+        "video-processing",
+        "ffmpeg",
+        "subtitle"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/services/render_service.py:RenderService",
+      "type": "class",
+      "name": "RenderService",
+      "filePath": "sever/services/render_service.py",
+      "summary": "Dịch vụ render video segment. Hỗ trợ speed ratio (fast/smart mode), blur region, crop, logo, background music, atempo chain, encoder options, và ASS subtitle rendering.",
+      "tags": [
+        "render",
+        "video",
+        "ffmpeg",
+        "subtitle"
+      ],
+      "complexity": "complex",
+      "lineRange": [
+        16,
+        558
+      ]
+    },
+    {
+      "id": "file:sever/services/watermark_vision_service.py",
+      "type": "file",
+      "name": "watermark_vision_service.py",
+      "filePath": "sever/services/watermark_vision_service.py",
+      "summary": "Dịch vụ phát hiện vùng watermark/text trên video dùng OCR (RapidOCR) và CV. Trích xuất frame, detect text boxes bằng OCR và contour detection, vote regions qua nhiều frame, lọc kết quả thành blur regions.",
+      "tags": [
+        "ocr",
+        "computer-vision",
+        "watermark-detection",
+        "video-analysis"
+      ],
+      "complexity": "complex",
+      "languageNotes": "Dùng RapidOCR kết hợp với CV2 contour detection để phát hiện text overlay, vote chéo qua nhiều sample frame để loại nhiễu."
+    },
+    {
+      "id": "function:sever/services/watermark_vision_service.py:detect_video_blur_regions",
+      "type": "function",
+      "name": "detect_video_blur_regions",
+      "filePath": "sever/services/watermark_vision_service.py",
+      "lineRange": [
+        29,
+        31
+      ],
+      "summary": "Hàm tiện ích tạo WatermarkVisionService và detect regions.",
+      "tags": [
+        "utility",
+        "ocr",
+        "watermark"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/services/watermark_vision_service.py:WatermarkVisionService",
+      "type": "class",
+      "name": "WatermarkVisionService",
+      "filePath": "sever/services/watermark_vision_service.py",
+      "summary": "Dịch vụ phát hiện watermark/text regions dùng RapidOCR và CV2. Sample frame, extract, detect text boxes bằng OCR và contour, vote qua nhiều frame, filter kết quả.",
+      "tags": [
+        "ocr",
+        "computer-vision",
+        "watermark",
+        "detection"
+      ],
+      "complexity": "complex",
+      "lineRange": [
+        34,
+        350
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_ffmpeg_runner.py",
+      "type": "file",
+      "name": "test_ffmpeg_runner.py",
+      "filePath": "sever/tests/test_ffmpeg_runner.py",
+      "summary": "Unit test cho FFmpegRunner. Kiểm tra fallback binary path, concat an toàn dùng list file, escape path, và fallback duration khi thiếu ffprobe.",
+      "tags": [
+        "test",
+        "ffmpeg",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_ffmpeg_runner.py:test_ffmpeg_runner_defaults_to_repo_local_tools_when_present",
+      "type": "function",
+      "name": "test_ffmpeg_runner_defaults_to_repo_local_tools_when_present",
+      "filePath": "sever/tests/test_ffmpeg_runner.py",
+      "lineRange": [
+        11,
+        15
+      ],
+      "summary": "Kiểm tra FFmpegRunner dùng binary từ data/tools khi có sẵn.",
+      "tags": [
+        "test",
+        "ffmpeg"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_ffmpeg_runner.py:test_ffmpeg_runner_concat_uses_safe_list_file_and_escapes_paths",
+      "type": "function",
+      "name": "test_ffmpeg_runner_concat_uses_safe_list_file_and_escapes_paths",
+      "filePath": "sever/tests/test_ffmpeg_runner.py",
+      "lineRange": [
+        19,
+        42
+      ],
+      "summary": "Kiểm tra concat dùng safe list file và escape path đúng.",
+      "tags": [
+        "test",
+        "ffmpeg",
+        "concat"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_ffmpeg_runner.py:test_ffmpeg_runner_get_duration_falls_back_to_ffmpeg_when_ffprobe_is_missing",
+      "type": "function",
+      "name": "test_ffmpeg_runner_get_duration_falls_back_to_ffmpeg_when_ffprobe_is_missing",
+      "filePath": "sever/tests/test_ffmpeg_runner.py",
+      "lineRange": [
+        46,
+        65
+      ],
+      "summary": "Kiểm tra fallback duration khi ffprobe không có.",
+      "tags": [
+        "test",
+        "ffmpeg",
+        "fallback"
+      ],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/core/ffmpeg.py",
+      "target": "file:sever/core/exceptions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "file:sever/core/ffmpeg.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/render_service.py",
+      "target": "file:sever/core/ffmpeg.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "file:sever/core/ffmpeg.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_ffmpeg_runner.py",
+      "target": "file:sever/core/ffmpeg.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ProfileError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ProfileError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:BilibiliProfileExpiredError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:BilibiliProfileExpiredError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:FFmpegError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:FFmpegError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:FFmpegTimeoutError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:FFmpegTimeoutError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:JobNotFoundError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:JobNotFoundError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:StageNotFoundError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:StageNotFoundError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:InvalidTransitionError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:InvalidTransitionError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ConfigError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ConfigError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:QueueError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:QueueError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ResourceExhaustedError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ResourceExhaustedError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/ffmpeg.py",
+      "target": "class:sever/core/ffmpeg.py:FFmpegRunner",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/ffmpeg.py",
+      "target": "class:sever/core/ffmpeg.py:FFmpegRunner",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayPlanEntry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayPlanEntry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayPlan",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayPlan",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayRenderService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayRenderService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/render_service.py",
+      "target": "class:sever/services/render_service.py:RenderService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/render_service.py",
+      "target": "class:sever/services/render_service.py:RenderService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "function:sever/services/watermark_vision_service.py:detect_video_blur_regions",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "function:sever/services/watermark_vision_service.py:detect_video_blur_regions",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "class:sever/services/watermark_vision_service.py:WatermarkVisionService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "class:sever/services/watermark_vision_service.py:WatermarkVisionService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_ffmpeg_runner.py",
+      "target": "function:sever/tests/test_ffmpeg_runner.py:test_ffmpeg_runner_defaults_to_repo_local_tools_when_present",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ffmpeg_runner.py",
+      "target": "function:sever/tests/test_ffmpeg_runner.py:test_ffmpeg_runner_defaults_to_repo_local_tools_when_present",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_ffmpeg_runner.py",
+      "target": "function:sever/tests/test_ffmpeg_runner.py:test_ffmpeg_runner_concat_uses_safe_list_file_and_escapes_paths",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ffmpeg_runner.py",
+      "target": "function:sever/tests/test_ffmpeg_runner.py:test_ffmpeg_runner_concat_uses_safe_list_file_and_escapes_paths",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_ffmpeg_runner.py",
+      "target": "function:sever/tests/test_ffmpeg_runner.py:test_ffmpeg_runner_get_duration_falls_back_to_ffmpeg_when_ffprobe_is_missing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ffmpeg_runner.py",
+      "target": "function:sever/tests/test_ffmpeg_runner.py:test_ffmpeg_runner_get_duration_falls_back_to_ffmpeg_when_ffprobe_is_missing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/ffmpeg.py",
+      "target": "file:sever/tests/test_ffmpeg_runner.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "file:sever/tests/test_render_service.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/render_service.py",
+      "target": "file:sever/tests/test_render_service.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "file:sever/tests/test_watermark_vision_service.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "class:sever/services/overlay_render_service.py:OverlayRenderService",
+      "target": "class:sever/core/ffmpeg.py:FFmpegRunner",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "class:sever/services/render_service.py:RenderService",
+      "target": "class:sever/core/ffmpeg.py:FFmpegRunner",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "class:sever/services/watermark_vision_service.py:WatermarkVisionService",
+      "target": "class:sever/core/ffmpeg.py:FFmpegRunner",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "file:sever/core/ffmpeg.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/services/render_service.py",
+      "target": "file:sever/core/ffmpeg.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "file:sever/core/ffmpeg.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "class:sever/core/exceptions.py:ProfileError",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "inherits",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "class:sever/core/exceptions.py:BilibiliProfileExpiredError",
+      "target": "class:sever/core/exceptions.py:ProfileError",
+      "type": "inherits",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "class:sever/core/exceptions.py:FFmpegError",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "inherits",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "class:sever/core/exceptions.py:FFmpegTimeoutError",
+      "target": "class:sever/core/exceptions.py:FFmpegError",
+      "type": "inherits",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "class:sever/core/exceptions.py:JobNotFoundError",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "inherits",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "class:sever/core/exceptions.py:StageNotFoundError",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "inherits",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "class:sever/core/exceptions.py:InvalidTransitionError",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "inherits",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "class:sever/core/exceptions.py:ConfigError",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "inherits",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "class:sever/core/exceptions.py:QueueError",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "inherits",
+      "direction": "forward",
+      "weight": 0.9
+    },
+    {
+      "source": "class:sever/core/exceptions.py:ResourceExhaustedError",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "inherits",
+      "direction": "forward",
+      "weight": 0.9
+    }
+  ]
+}

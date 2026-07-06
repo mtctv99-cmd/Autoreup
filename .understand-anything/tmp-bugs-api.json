@@ -1,0 +1,102 @@
+{
+  "_generated_at": "2026-07-06",
+  "source": "api.ts audit vs tmp-api-contract.json",
+  "bugs": [
+    {
+      "severity": "CRITICAL",
+      "file": "fontend_v3/src/lib/api.ts",
+      "line": 104,
+      "description": "getJobDetail returns raw ApiResponse envelope, consumer gets {data: JobDetail, meta, error} but accesses fields like .job_id, .status directly — all undefined. JobDetailPage renders blank data.",
+      "code_snippet": "function getJobDetail(jobId: string): Promise<JobDetailResponse> {\n  return apiRequest(`/api/v2/jobs/${jobId}`) as Promise<JobDetailResponse>;\n}",
+      "fix": "Unwrap the v2 ApiResponse envelope: .then(r => (r as any)?.data) before returning, or add generic apiRequestV2 wrapper that strips the envelope."
+    },
+    {
+      "severity": "CRITICAL",
+      "file": "fontend_v3/src/lib/api.ts",
+      "line": 89,
+      "description": "createJob returns raw ApiResponse envelope. Consumer AddJobPage.tsx line 231 accesses result.job_id which is undefined (actual job_id nested under result.data.job_id). Causing success message to always show 'Job created: OK' instead of the real job_id.",
+      "code_snippet": "function createJob(payload: unknown): Promise<CreateJobResponse> {\n  return apiRequest('/api/v2/jobs', {\n    method: 'POST',\n    body: JSON.stringify(payload),\n  }) as Promise<CreateJobResponse>;\n}",
+      "fix": "Unwrap .data from the v2 envelope before returning, or change consumer to read result.data.job_id."
+    },
+    {
+      "severity": "CRITICAL",
+      "file": "fontend_v3/src/lib/api.ts",
+      "line": 316,
+      "description": "getJobAudit returns raw ApiResponse envelope {data: AuditRecord[], meta, error}. Cast as AuditRecord[] but actually an object. Consumer JobDetailPage line 180 calls audit.map(...) — TypeError crash: 'audit.map is not a function'.",
+      "code_snippet": "function getJobAudit(jobId: string): Promise<AuditRecord[]> {\n  return apiRequest(`/api/v2/jobs/${jobId}/audit`) as Promise<AuditRecord[]>;\n}",
+      "fix": "Unwrap .data from v2 envelope: .then(r => (r as any)?.data ?? [])"
+    },
+    {
+      "severity": "HIGH",
+      "file": "fontend_v3/src/lib/api.ts",
+      "line": 10,
+      "description": "All v2 endpoint calls return ApiResponse envelope {data: T, meta, error} but the functions that return single objects (getJobDetail, createJob, getSystemStatus, cancelJob, deleteJob, updateJob, startWorker, stopWorker, scaleWorker, mutateAllWorkers, saveSettings, getSettings, rollbackSettings) do NOT unwrap .data. Callers access top-level fields that are undefined.",
+      "code_snippet": "async function apiRequest(path: string, init?: RequestInit): Promise<unknown> {\n  ...\n  return res.json();  // returns the full envelope for v2 endpoints\n}",
+      "fix": "Either: (a) Add a generic unwrap layer that detects v2 envelope and strips .data, or (b) unwrap in each individual function. Pattern: .then(r => (r as any)?.data ?? r)"
+    },
+    {
+      "severity": "HIGH",
+      "file": "fontend_v3/src/lib/api.ts",
+      "line": 41,
+      "description": "res.json() on line 41 can throw if backend returns non-JSON 2xx (e.g., proxy error page, HTML response). No try-catch around JSON parse — unhandled promise rejection propagates to consumer.",
+      "code_snippet": "  if (!res.ok) {\n    ...\n    throw new Error(msg);\n  }\n\n  return res.json();  // throws if response body is not JSON\n} finally {",
+      "fix": "Wrap res.json() in try-catch: try { return await res.json(); } catch { throw new Error('Non-JSON response from ' + path); }"
+    },
+    {
+      "severity": "HIGH",
+      "file": "fontend_v3/src/pages/LogsPage.tsx",
+      "line": 34,
+      "description": "LogsPage uses setInterval(fetchLogsData, 10000) without cancelling in-flight requests. If a request takes >10s (network lag, backend congestion), multiple GET /api/v2/system/logs requests overlap — race condition with stale data interleaving.",
+      "code_snippet": "  useEffect(() => {\n    if (paused) return;\n    fetchLogsData();\n    intervalRef.current = setInterval(fetchLogsData, 10_000);",
+      "fix": "Use AbortSignal in each request. On new interval tick, abort previous in-flight request before starting new one. Or use a sequential loop pattern."
+    },
+    {
+      "severity": "HIGH",
+      "file": "fontend_v3/src/lib/api.ts",
+      "line": 140,
+      "description": "getLogs sends since, level, worker, job_id query params but backend GET /api/v2/system/logs only accepts limit and offset. All filtering params silently ignored — log filtering in UI is broken.",
+      "code_snippet": "  if (params?.since) sp.set('since', params.since);\n  if (params?.level) sp.set('level', params.level);\n  if (params?.worker) sp.set('worker', params.worker);\n  if (params?.job_id) sp.set('job_id', params.job_id);",
+      "fix": "Either align frontend params with backend (limit, offset only), or add the missing query params to backend system/logs endpoint."
+    },
+    {
+      "severity": "MEDIUM",
+      "file": "fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "line": 62,
+      "description": "STAGE_ORDER missing 'watermark' stage between 'download' and 'audio_chunk'. Backend contract includes watermark in pipeline_stages list. Users cannot see watermark progress on job detail page.",
+      "code_snippet": "const STAGE_ORDER = [\n  \"job_init\", \"metadata\", \"download\", \"audio_chunk\", \"stt\", \"translate\",\n  \"tts\", \"overlay_chunk\", \"final_concat\", \"publish\",\n] as const;",
+      "fix": "Add 'watermark' after 'download' in STAGE_ORDER."
+    },
+    {
+      "severity": "MEDIUM",
+      "file": "fontend_v3/src/lib/api.ts",
+      "line": 32,
+      "description": "Error message construction uses JSON.stringify(body) which could leak sensitive info (stack traces, internal variable values, API keys in error detail objects) to the UI console.",
+      "code_snippet": "      let msg = `HTTP ${res.status}`;\n      try {\n        const body = await res.json();\n        msg = body.detail ?? JSON.stringify(body);",
+      "fix": "Limit error body to first 500 chars and strip known sensitive keys (api_key, sessionid, cookies, token). Add a denylist filter before stringify."
+    },
+    {
+      "severity": "MEDIUM",
+      "file": "fontend_v3/src/lib/api.ts",
+      "line": 237,
+      "description": "restartWorker does stop then start sequentially without delay between. If stop is still processing (async), the start request races against it — worker may fail to start because the stop hasn't fully settled yet.",
+      "code_snippet": "async function restartWorker(name: string): Promise<void> {\n  await stopWorker(name);\n  await startWorker(name);\n}",
+      "fix": "Add a polling loop after stop that waits for actual stopped state before calling start, or use a dedicated backend restart endpoint if one exists."
+    },
+    {
+      "severity": "LOW",
+      "file": "fontend_v3/src/lib/api.ts",
+      "line": 202,
+      "description": "getRenderProfiles returns unknown[] but consumer AddJobPage casts as RenderProfile[]. Backend returns envelope {success, data: {render_profiles: array, profiles: array}}. unwrapArray finds r.data.profiles. Works but fragile — relies on legacy-only code path.",
+      "code_snippet": "function getRenderProfiles(): Promise<unknown[]> {\n  return apiRequest('/api/render-profiles/').then(r => unwrapArray(r, 'profiles') as unknown[]);\n}",
+      "fix": "Use a consistent envelope unwrap strategy across all API functions."
+    },
+    {
+      "severity": "LOW",
+      "file": "fontend_v3/src/lib/api.ts",
+      "line": 128,
+      "description": "getSystemStatus returns raw v2 envelope but typed as unknown. Consumer might attempt to access properties like .status which won't exist at top level.",
+      "code_snippet": "function getSystemStatus(): Promise<unknown> {\n  return apiRequest('/api/v2/system/status');\n}",
+      "fix": "Unwrap .data from v2 envelope, or document that consumers must access result.data.*."
+    }
+  ]
+}

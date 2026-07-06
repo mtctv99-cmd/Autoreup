@@ -178,7 +178,30 @@ async def choose_artifact_resume_target(
         return ResumeTarget("publish", "job", "final video exists; resuming publish", source_stage=stage)
 
     video_exists = _has_file(job.get("video_path")) or _has_file(job.get("vocals_path"))
-    if video_exists and stage in {"download", "watermark", "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:
+
+    # Granular resume: prefer resuming at or near the interrupted stage
+    # instead of always falling back to watermark/download.
+    if video_exists:
+        # Check if later-stage artifacts exist for closer resume
+        translate_done = job.get("translate_state") == StageState.DONE.value
+        stt_done = False
+        if chunk_index is not None:
+            chunk = _decode_hash(await redis.hgetall(chunk_key(job_id, chunk_index)))
+            stt_done = chunk.get("stt_state") == StageState.DONE.value if chunk else False
+
+        if stage in {"tts", "overlay_chunk", "final_concat", "publish"} and translate_done:
+            if segment_index is not None and chunk_index is not None:
+                seg = _decode_hash(await redis.hgetall(segment_key(job_id, chunk_index, segment_index)))
+                if seg:
+                    return ResumeTarget(stage, "segment", f"segment-level artifacts exist; resuming from {stage}", source_stage=stage)
+            return ResumeTarget(stage, _scope_for_stage(stage), f"translate done; resuming from {stage}", source_stage=stage)
+
+        if stage in {"translate", "tts", "overlay_chunk", "final_concat", "publish"} and stt_done:
+            return ResumeTarget("translate", "job" if chunk_index is None else "chunk", "stt done; resuming from translate", source_stage=stage)
+
+        if stage in {"stt", "translate", "tts", "overlay_chunk", "final_concat", "publish"}:
+            return ResumeTarget("stt", "chunk", "video exists, resuming from stt", source_stage=stage)
+
         return ResumeTarget("watermark", "job", "source video exists; resuming from watermark", source_stage=stage)
 
     if not video_exists and stage in {"watermark", "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:

@@ -13,7 +13,10 @@ from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
 import redis.asyncio as aioredis
-from fastapi import FastAPI, Request
+from collections import defaultdict
+from datetime import datetime, timedelta
+
+from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from sever.control.runtime import WorkerRuntimeManager
@@ -158,12 +161,100 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 app = FastAPI(title="sever API", lifespan=lifespan)
 
+# ---------------------------------------------------------------------------
+# Security middleware
+# ---------------------------------------------------------------------------
+
+# In-memory rate limiter (simple sliding window per IP)
+_rate_limit_store: dict[str, list[float]] = {}
+_RATE_LIMIT_REQUESTS = 1000
+_RATE_LIMIT_WINDOW = 60  # seconds
+_SKIP_RATE_LIMIT_PREFIXES = frozenset({"/assets", "/fonts", "/images", "/favicon"})
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    """Simple in-memory rate limiter: 1000 requests/min per IP.
+    
+    Only applies to API paths (/api/, /ws/). Static assets and health checks are
+    not counted so page loads (10+ asset requests) don't exhaust the budget.
+    """
+    path = request.url.path
+    for prefix in _SKIP_RATE_LIMIT_PREFIXES:
+        if path.startswith(prefix):
+            return await call_next(request)
+    if not path.startswith("/api/") and not path.startswith("/ws/"):
+        return await call_next(request)
+
+    client_ip = request.client.host if request.client else "unknown"
+    now = datetime.now().timestamp()
+    window_start = now - _RATE_LIMIT_WINDOW
+
+    hits = _rate_limit_store.setdefault(client_ip, [])
+    # prune old entries
+    _rate_limit_store[client_ip] = [t for t in hits if t > window_start]
+
+    if len(_rate_limit_store[client_ip]) >= _RATE_LIMIT_REQUESTS:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Rate limit exceeded. Try again later."},
+            headers={"Retry-After": str(_RATE_LIMIT_WINDOW)},
+        )
+
+    _rate_limit_store[client_ip].append(now)
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    """Add security headers to every response."""
+    response: Response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "0"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
 app.include_router(jobs.router)
 app.include_router(workers.router)
 app.include_router(metrics.router)
 app.include_router(api.router)
 app.include_router(crud.router)
 app.include_router(short_films.router)
+
+# ---------------------------------------------------------------------------
+# WebSocket endpoint — real-time worker status
+# ---------------------------------------------------------------------------
+
+@app.websocket("/ws/status")
+async def ws_status(websocket: WebSocket):
+    await websocket.accept()
+    from sever.api.services.workers import list_worker_summaries
+
+    try:
+        while True:
+            redis = await get_redis()
+            summaries = await list_worker_summaries(redis)
+            data: list[dict[str, object]] = []
+            for s in summaries:
+                instances = s.get("instances", [])
+                running = sum(
+                    1 for i in (instances if isinstance(instances, list) else [])
+                    if isinstance(i, dict) and i.get("runtime_status") == "running"
+                )
+                data.append({
+                    "name": s.get("name", ""),
+                    "status": s.get("desired_state", "stopped"),
+                    "running": running,
+                    "expected": s.get("desired_scale", 0),
+                    "active_instances": s.get("actual_scale", 0),
+                })
+            await websocket.send_json({"workers": data})
+            await asyncio.sleep(5)
+    except WebSocketDisconnect:
+        logger.debug("WebSocket /ws/status client disconnected")
+    except Exception:
+        logger.exception("WebSocket /ws/status error")
 
 # ---------------------------------------------------------------------------
 # API Key authentication middleware
@@ -184,6 +275,9 @@ async def api_key_auth_middleware(request: Request, call_next):
     configured_key = get_sever_api_key()
     path = request.url.path
     if configured_key and not any(path.startswith(skip) for skip in _SKIP_AUTH_PATHS):
+        # Warn if API key sent in query string (logged in URL, visible in browser history)
+        if request.query_params.get("api_key"):
+            logger.warning("API key passed in query string for %s — use X-API-Key header instead", path)
         request_key = request.headers.get("X-API-Key") or request.query_params.get("api_key")
         if request_key is None:
             return JSONResponse(

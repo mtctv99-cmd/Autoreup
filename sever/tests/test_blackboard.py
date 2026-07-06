@@ -373,13 +373,13 @@ class _FakeScript:
     ) -> int:
         keys = list(keys or [])
         args = [str(a) for a in (args or [])]
-        from sever.core.blackboard import _LUA_CAS_HASH_FIELD, _LUA_CREATE_JOB, _LUA_ENQUEUE_DEDUP
+        from sever.core.lua_scripts import LUA_CAS_HASH_FIELD, LUA_CREATE_JOB, LUA_ENQUEUE_DEDUP
 
-        if self._script == _LUA_CAS_HASH_FIELD:
+        if self._script == LUA_CAS_HASH_FIELD:
             return await self._cas_hash_field(keys, args)
-        if self._script == _LUA_ENQUEUE_DEDUP:
+        if self._script == LUA_ENQUEUE_DEDUP:
             return await self._enqueue_dedup(keys, args)
-        if self._script == _LUA_CREATE_JOB:
+        if self._script == LUA_CREATE_JOB:
             return await self._create_job_fake(keys, args)
         # Handle recovery lock release script: check-and-delete
         if "redis.call('get'" in self._script and "redis.call('del'" in self._script:

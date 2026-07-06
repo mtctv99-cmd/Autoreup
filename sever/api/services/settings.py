@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import HTTPException
 
 from sever.config.activation import (
@@ -16,7 +14,7 @@ from sever.config.schemas import _mask_secret_values, frontend_editable_settings
 from sever.data.db import ProvidersDB, RenderProfilesDB, SettingsDB
 
 
-def _record_payload(record: ConfigActivationRecord) -> dict[str, Any]:
+def _record_payload(record: ConfigActivationRecord) -> dict[str, object]:
     return {
         "version_id": record.version_id,
         "activated_at": record.activated_at,
@@ -29,7 +27,7 @@ def _record_payload(record: ConfigActivationRecord) -> dict[str, Any]:
     }
 
 
-def settings_payload_from_snapshot(snapshot: dict[str, Any], *, version: dict[str, Any] | None = None) -> dict[str, Any]:
+def settings_payload_from_snapshot(snapshot: dict[str, object], *, version: dict[str, object] | None = None) -> dict[str, object]:
     payload = frontend_editable_settings(snapshot).to_dict()
 
     # Include SQLite-managed fields that the frontend needs for display
@@ -49,11 +47,11 @@ def settings_payload_from_snapshot(snapshot: dict[str, Any], *, version: dict[st
     }
 
 
-def hydrated_shared_tier_configs() -> list[dict[str, Any]]:
+def hydrated_shared_tier_configs() -> list[dict[str, object]]:
     return SettingsDB.hydrated_shared_tier_configs()
 
 
-def _sqlite_settings_overlay() -> dict[str, Any]:
+def _sqlite_settings_overlay() -> dict[str, object]:
     shared_tier_configs = SettingsDB.hydrated_shared_tier_configs()
     worker_overrides = SettingsDB.get("worker_profile_overrides") or {}
     pipeline_output = SettingsDB.get("pipeline_output") or {}
@@ -87,7 +85,7 @@ def _sqlite_settings_overlay() -> dict[str, Any]:
     }
 
 
-def _compose_settings_snapshot(base: dict[str, Any]) -> dict[str, Any]:
+def _compose_settings_snapshot(base: dict[str, object]) -> dict[str, object]:
     composed = dict(base)
     overlay = _sqlite_settings_overlay()
     # Deep-merge workers sub-dict instead of shallow replace, so existing
@@ -105,7 +103,7 @@ def _compose_settings_snapshot(base: dict[str, Any]) -> dict[str, Any]:
     return composed
 
 
-async def build_current_settings_payload() -> dict[str, Any]:
+async def build_current_settings_payload() -> dict[str, object]:
     settings = _compose_settings_snapshot(await get_runtime_settings())
     history = get_config_history(ConfigClass.BUSINESS_PROFILE, limit=1)
     version = _record_payload(history[0]) if history else None
@@ -131,7 +129,7 @@ async def build_current_settings_payload() -> dict[str, Any]:
     }
 
 
-def build_settings_schema_payload() -> dict[str, Any]:
+def build_settings_schema_payload() -> dict[str, object]:
     return {
         "schema_version": 1,
         "sections": ["workers", "profiles", "render_profiles", "publish"],
@@ -140,7 +138,7 @@ def build_settings_schema_payload() -> dict[str, Any]:
     }
 
 
-def validate_settings_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
+def validate_settings_payload(snapshot: dict[str, object]) -> dict[str, object]:
     validate_business_settings(snapshot, source="api")
     return {"valid": True, "errors": []}
 
@@ -149,7 +147,7 @@ def build_validation_error(exc: ValueError) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
 
 
-def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: str) -> dict[str, Any]:
+def activate_settings_payload(snapshot: dict[str, object], *, actor: str, reason: str) -> dict[str, object]:
     # 0. Merge incoming delta with active config so partial saves don't drop
     #    fields absent from both the delta and SQLite overlay (e.g. defaults).
     #    Keep original_delta for SQLite persistence decisions below — only the
@@ -221,7 +219,7 @@ def activate_settings_payload(snapshot: dict[str, Any], *, actor: str, reason: s
     )
 
 
-def build_settings_history_payload(limit: int = 10) -> dict[str, Any]:
+def build_settings_history_payload(limit: int = 10) -> dict[str, object]:
     records = get_config_history(ConfigClass.BUSINESS_PROFILE, limit=limit)
     return {
         "items": [
@@ -235,7 +233,7 @@ def build_settings_history_payload(limit: int = 10) -> dict[str, Any]:
     }
 
 
-def rollback_settings_payload(target_version_id: str | None = None) -> dict[str, Any]:
+def rollback_settings_payload(target_version_id: str | None = None) -> dict[str, object]:
     target = rollback_config(ConfigClass.BUSINESS_PROFILE, target_version_id)
     if target is None:
         raise HTTPException(status_code=404, detail="No settings version available for rollback")
@@ -264,7 +262,7 @@ def rollback_settings_payload(target_version_id: str | None = None) -> dict[str,
     return settings_payload_from_snapshot(active, version=_record_payload(latest_record))
 
 
-def settings_payload_response_from_payload(model: type[Any], payload: dict[str, Any]) -> Any:
+def settings_payload_response_from_payload(model: type[object], payload: dict[str, object]) -> object:
     return model(**payload)
 
 

@@ -173,7 +173,7 @@ export function ShortFilmsPage() {
   {/* fragment preserved */}
                   <tr className="border-t hover:bg-muted/30">
                     <td className="px-4 py-2">
-                      <Button variant="ghost" size="sm" onClick={() => toggleExpand(film.id)}>
+                      <Button variant="ghost" size="sm" onClick={() => toggleExpand(film.id)} aria-label={expanded.has(film.id) ? "Collapse film details" : "Expand film details"}>
                         {expanded.has(film.id) ? <CaretUp className="h-4 w-4" /> : <CaretDown className="h-4 w-4" />}
                       </Button>
                     </td>
@@ -196,7 +196,7 @@ export function ShortFilmsPage() {
                       </a>
                     </td>
                     <td className="px-4 py-2">
-                      <Button variant="ghost" size="sm" onClick={() => handleDelete(film.id)}>
+                      <Button variant="ghost" size="sm" onClick={() => handleDelete(film.id)} aria-label="Delete film">
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </td>

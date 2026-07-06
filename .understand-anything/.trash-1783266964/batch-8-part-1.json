@@ -1,0 +1,2455 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/services/publish_service.py",
+      "type": "file",
+      "name": "publish_service.py",
+      "filePath": "sever/services/publish_service.py",
+      "summary": "Dịch vụ ghi manifest xuất bản video vào drop folder. Quản lý lịch trình đăng tải theo timezone, phân bố slot upload và sao chép thumbnail.",
+      "tags": [
+        "service",
+        "publish",
+        "manifest",
+        "scheduling"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/services/publish_service.py:PublishService",
+      "type": "class",
+      "name": "PublishService",
+      "filePath": "sever/services/publish_service.py",
+      "lineRange": [
+        13,
+        160
+      ],
+      "summary": "Quản lý việc tạo manifest file cho mỗi video cần xuất bản. Chứa logic tính thời gian đăng dựa trên upload_window, channel_id và slot có sẵn.",
+      "tags": [
+        "service",
+        "publish",
+        "manifest",
+        "scheduling"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/services/publish_service.py:_slot_times",
+      "type": "function",
+      "name": "_slot_times",
+      "filePath": "sever/services/publish_service.py",
+      "lineRange": [
+        163,
+        171
+      ],
+      "summary": "Phân tích cấu hình upload_window để trích xuất danh sách khung giờ đăng dạng HH:MM.",
+      "tags": [
+        "utility",
+        "parsing",
+        "scheduling"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/services/publish_service.py:_schedule_timezone",
+      "type": "function",
+      "name": "_schedule_timezone",
+      "filePath": "sever/services/publish_service.py",
+      "lineRange": [
+        174,
+        179
+      ],
+      "summary": "Xác định timezone từ upload_window, mặc định Asia/Ho_Chi_Minh, fallback về UTC nếu không tìm thấy.",
+      "tags": [
+        "utility",
+        "timezone",
+        "scheduling"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/services/thumbnail_service.py",
+      "type": "file",
+      "name": "thumbnail_service.py",
+      "filePath": "sever/services/thumbnail_service.py",
+      "summary": "Dịch vụ tạo thumbnail cho video upload. Phát hiện vùng text trên ảnh cover bằng OCR và computer vision, render tiêu đề với font và gradient.",
+      "tags": [
+        "service",
+        "thumbnail",
+        "image-processing",
+        "ocr"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/services/thumbnail_service.py:TextBox",
+      "type": "class",
+      "name": "TextBox",
+      "filePath": "sever/services/thumbnail_service.py",
+      "lineRange": [
+        16,
+        23
+      ],
+      "summary": "Data class bất biến biểu diễn một vùng hình chữ nhật trên ảnh với phương thức valid_for kiểm tra tọa độ hợp lệ.",
+      "tags": [
+        "data-model",
+        "geometry",
+        "value-object"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/services/thumbnail_service.py:ThumbnailRequest",
+      "type": "class",
+      "name": "ThumbnailRequest",
+      "filePath": "sever/services/thumbnail_service.py",
+      "lineRange": [
+        27,
+        34
+      ],
+      "summary": "Data class chứa thông tin đầu vào để tạo thumbnail: job_id, content_type, series_key, cover_path, title, output_dir.",
+      "tags": [
+        "data-model",
+        "request",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/services/thumbnail_service.py:ThumbnailLayout",
+      "type": "class",
+      "name": "ThumbnailLayout",
+      "filePath": "sever/services/thumbnail_service.py",
+      "lineRange": [
+        38,
+        41
+      ],
+      "summary": "Data class chứa layout thumbnail: vùng text (box), kích thước font, và các dòng chữ.",
+      "tags": [
+        "data-model",
+        "layout",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/services/thumbnail_service.py:ThumbnailService",
+      "type": "class",
+      "name": "ThumbnailService",
+      "filePath": "sever/services/thumbnail_service.py",
+      "lineRange": [
+        44,
+        492
+      ],
+      "summary": "Service chính xử lý thumbnail pipeline: detect vùng text bằng OCR/CV hoặc vision AI, inpaint/gradient nền, fit text, render chữ với stroke màu vàng lên ảnh cover.",
+      "tags": [
+        "service",
+        "thumbnail",
+        "image-processing",
+        "ocr",
+        "computer-vision"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/services/thumbnail_vision_service.py",
+      "type": "file",
+      "name": "thumbnail_vision_service.py",
+      "filePath": "sever/services/thumbnail_vision_service.py",
+      "summary": "Dịch vụ AI vision phát hiện layout thumbnail. Gọi API OpenAI-compatible hoặc Ollama để phân tích vị trí text trên ảnh cover.",
+      "tags": [
+        "service",
+        "thumbnail",
+        "vision",
+        "ai",
+        "llm"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/services/thumbnail_vision_service.py:detect_thumbnail_text_box",
+      "type": "function",
+      "name": "detect_thumbnail_text_box",
+      "filePath": "sever/services/thumbnail_vision_service.py",
+      "lineRange": [
+        30,
+        40
+      ],
+      "summary": "Hàm tiện ích tạo ThumbnailVisionService, phát hiện layout text box từ ảnh thumbnail qua API AI vision.",
+      "tags": [
+        "utility",
+        "vision",
+        "thumbnail",
+        "ai"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/services/thumbnail_vision_service.py:ThumbnailVisionService",
+      "type": "class",
+      "name": "ThumbnailVisionService",
+      "filePath": "sever/services/thumbnail_vision_service.py",
+      "lineRange": [
+        43,
+        183
+      ],
+      "summary": "Service dùng multi-tier AI providers (OpenAI, Copilot, Ollama) để detect vùng text trên thumbnail. Hỗ trợ streaming response và base64 data URL.",
+      "tags": [
+        "service",
+        "vision",
+        "llm",
+        "thumbnail",
+        "multi-provider"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/telemetry/client.py",
+      "type": "file",
+      "name": "client.py",
+      "filePath": "sever/telemetry/client.py",
+      "summary": "Client telemetry gửi event đến Amplitude API. Cung cấp hàm track cho single event và track_batch cho multiple events.",
+      "tags": [
+        "telemetry",
+        "analytics",
+        "amplitude",
+        "tracking"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/telemetry/client.py:get_user_id",
+      "type": "function",
+      "name": "get_user_id",
+      "filePath": "sever/telemetry/client.py",
+      "lineRange": [
+        26,
+        31
+      ],
+      "summary": "Tạo user ID ổn định cho single-user system dựa trên hostname.",
+      "tags": [
+        "utility",
+        "identity",
+        "telemetry"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/telemetry/client.py:track",
+      "type": "function",
+      "name": "track",
+      "filePath": "sever/telemetry/client.py",
+      "lineRange": [
+        34,
+        77
+      ],
+      "summary": "Gửi event đến Amplitude HTTP API với event_name, properties, user_id. Tự động disable khi thiếu API key hoặc bị tắt.",
+      "tags": [
+        "telemetry",
+        "tracking",
+        "amplitude",
+        "api"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/telemetry/client.py:track_batch",
+      "type": "function",
+      "name": "track_batch",
+      "filePath": "sever/telemetry/client.py",
+      "lineRange": [
+        80,
+        117
+      ],
+      "summary": "Gửi nhiều event cùng lúc đến Amplitude trong một request batch.",
+      "tags": [
+        "telemetry",
+        "tracking",
+        "amplitude",
+        "batch"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/tests/test_publish_worker.py",
+      "type": "file",
+      "name": "test_publish_worker.py",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "summary": "Test suite cho PublishWorker và PublishService. Bao gồm 26 test functions kiểm tra manifest writing, series ordering, thumbnail copy, upload scheduling và error handling.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_publish_worker.py:_PublishService",
+      "type": "class",
+      "name": "_PublishService",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        18,
+        24
+      ],
+      "summary": "Fake PublishService dùng trong test, ghi lại các tham số write_manifest.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_publish_worker.py:_ThumbnailService",
+      "type": "class",
+      "name": "_ThumbnailService",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        27,
+        33
+      ],
+      "summary": "Fake ThumbnailService dùng trong test, ghi lại prepare_upload_thumbnail calls.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_publish_worker.py:_Inflight",
+      "type": "class",
+      "name": "_Inflight",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        36,
+        38
+      ],
+      "summary": "Fake inflight claim release dùng trong test.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_publish_worker.py:_FFmpeg",
+      "type": "class",
+      "name": "_FFmpeg",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        41,
+        48
+      ],
+      "summary": "Fake FFmpegRunner dùng trong test, ghi lại concat_videos calls.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:_worker",
+      "type": "function",
+      "name": "_worker",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        51,
+        64
+      ],
+      "summary": "Helper test tạo PublishWorker instance với fake dependencies.",
+      "tags": [
+        "test",
+        "helper",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_loads_final_video_from_job",
+      "type": "function",
+      "name": "test_publish_worker_loads_final_video_from_job",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        68,
+        96
+      ],
+      "summary": "Test kiểm tra publish worker loads final video from job.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_requires_final_video_file",
+      "type": "function",
+      "name": "test_publish_worker_requires_final_video_file",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        100,
+        110
+      ],
+      "summary": "Test kiểm tra publish worker requires final video file.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_marks_immediate_upload_manifests",
+      "type": "function",
+      "name": "test_publish_worker_marks_immediate_upload_manifests",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        114,
+        141
+      ],
+      "summary": "Test kiểm tra publish worker marks immediate upload manifests.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_resolves_upload_targets_for_manifest_profiles",
+      "type": "function",
+      "name": "test_publish_worker_resolves_upload_targets_for_manifest_profiles",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        145,
+        241
+      ],
+      "summary": "Test kiểm tra publish worker resolves upload targets for manifest profiles.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_short_film_tiktok_thumbnail_gets_episode_title_and_per_episode_key",
+      "type": "function",
+      "name": "test_short_film_tiktok_thumbnail_gets_episode_title_and_per_episode_key",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        245,
+        277
+      ],
+      "summary": "Test kiểm tra short film tiktok thumbnail gets episode title and per episode key.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_short_film_tiktok_only_writes_episode_manifest",
+      "type": "function",
+      "name": "test_short_film_tiktok_only_writes_episode_manifest",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        281,
+        329
+      ],
+      "summary": "Test kiểm tra short film tiktok only writes episode manifest.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_short_film_non_tiktok_uploads_one_full_series_manifest",
+      "type": "function",
+      "name": "test_short_film_non_tiktok_uploads_one_full_series_manifest",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        333,
+        376
+      ],
+      "summary": "Test kiểm tra short film non tiktok uploads one full series manifest.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_short_film_mixed_targets_upload_tiktok_episode_and_non_tiktok_full_series",
+      "type": "function",
+      "name": "test_short_film_mixed_targets_upload_tiktok_episode_and_non_tiktok_full_series",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        380,
+        419
+      ],
+      "summary": "Test kiểm tra short film mixed targets upload tiktok episode and non tiktok full series.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_short_film_non_tiktok_skips_full_series_when_no_series_video",
+      "type": "function",
+      "name": "test_short_film_non_tiktok_skips_full_series_when_no_series_video",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        423,
+        452
+      ],
+      "summary": "Test kiểm tra short film non tiktok skips full series when no series video.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_short_film_non_tiktok_skips_when_no_full_series_video",
+      "type": "function",
+      "name": "test_short_film_non_tiktok_skips_when_no_full_series_video",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        456,
+        481
+      ],
+      "summary": "Test kiểm tra short film non tiktok skips when no full series video.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_short_film_non_tiktok_writes_full_series_manifest",
+      "type": "function",
+      "name": "test_short_film_non_tiktok_writes_full_series_manifest",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        485,
+        519
+      ],
+      "summary": "Test kiểm tra short film non tiktok writes full series manifest.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_playlist_youtube_still_writes_episode_manifest",
+      "type": "function",
+      "name": "test_playlist_youtube_still_writes_episode_manifest",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        523,
+        548
+      ],
+      "summary": "Test kiểm tra playlist youtube still writes episode manifest.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_uses_source_id_as_series_key_when_missing",
+      "type": "function",
+      "name": "test_publish_worker_uses_source_id_as_series_key_when_missing",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        552,
+        570
+      ],
+      "summary": "Test kiểm tra publish worker uses source id as series key when missing.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_does_not_wait_when_first_series_episode_has_no_earlier_jobs",
+      "type": "function",
+      "name": "test_publish_worker_does_not_wait_when_first_series_episode_has_no_earlier_jobs",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        574,
+        595
+      ],
+      "summary": "Test kiểm tra publish worker does not wait when first series episode has no earlier jobs.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_waits_for_earlier_series_episode_before_upload_queue",
+      "type": "function",
+      "name": "test_publish_worker_waits_for_earlier_series_episode_before_upload_queue",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        599,
+        626
+      ],
+      "summary": "Test kiểm tra publish worker waits for earlier series episode before upload queue.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_order_block_writes_waiting_fields_without_requeueing",
+      "type": "function",
+      "name": "test_publish_order_block_writes_waiting_fields_without_requeueing",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        630,
+        677
+      ],
+      "summary": "Test kiểm tra publish order block writes waiting fields without requeueing.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_waits_for_earlier_source_episode_without_series_key",
+      "type": "function",
+      "name": "test_publish_worker_waits_for_earlier_source_episode_without_series_key",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        681,
+        707
+      ],
+      "summary": "Test kiểm tra publish worker waits for earlier source episode without series key.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_fails_when_upload_target_is_missing",
+      "type": "function",
+      "name": "test_publish_worker_fails_when_upload_target_is_missing",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        711,
+        724
+      ],
+      "summary": "Test kiểm tra publish worker fails when upload target is missing.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_bridge_writes_manifest_without_legacy_workers_package",
+      "type": "function",
+      "name": "test_publish_bridge_writes_manifest_without_legacy_workers_package",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        727,
+        745
+      ],
+      "summary": "Test kiểm tra publish bridge writes manifest without legacy workers package.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_service_writes_manifest_with_profile_and_upload_window",
+      "type": "function",
+      "name": "test_publish_service_writes_manifest_with_profile_and_upload_window",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        749,
+        782
+      ],
+      "summary": "Test kiểm tra publish service writes manifest with profile and upload window.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_service_assigns_next_default_upload_slot",
+      "type": "function",
+      "name": "test_publish_service_assigns_next_default_upload_slot",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        785,
+        811
+      ],
+      "summary": "Test kiểm tra publish service assigns next default upload slot.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_service_rolls_default_upload_slot_after_daily_quota",
+      "type": "function",
+      "name": "test_publish_service_rolls_default_upload_slot_after_daily_quota",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        814,
+        854
+      ],
+      "summary": "Test kiểm tra publish service rolls default upload slot after daily quota.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_service_copies_thumbnail_per_manifest",
+      "type": "function",
+      "name": "test_publish_service_copies_thumbnail_per_manifest",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        857,
+        897
+      ],
+      "summary": "Test kiểm tra publish service copies thumbnail per manifest.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_persists_job_publish_metadata_without_duplicate_state",
+      "type": "function",
+      "name": "test_publish_worker_persists_job_publish_metadata_without_duplicate_state",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        901,
+        910
+      ],
+      "summary": "Test kiểm tra publish worker persists job publish metadata without duplicate state.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_publish_worker.py:test_publish_worker_clears_stale_job_failure_after_successful_retry",
+      "type": "function",
+      "name": "test_publish_worker_clears_stale_job_failure_after_successful_retry",
+      "filePath": "sever/tests/test_publish_worker.py",
+      "lineRange": [
+        914,
+        931
+      ],
+      "summary": "Test kiểm tra publish worker clears stale job failure after successful retry.",
+      "tags": [
+        "test",
+        "publish",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_telemetry.py",
+      "type": "file",
+      "name": "test_telemetry.py",
+      "filePath": "sever/tests/test_telemetry.py",
+      "summary": "Test suite cho telemetry client. Kiểm tra track, track_batch, get_user_id khi disabled/enabled và xử lý HTTP error.",
+      "tags": [
+        "test",
+        "telemetry",
+        "tracking"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_telemetry.py:test_track_disabled_when_no_api_key",
+      "type": "function",
+      "name": "test_track_disabled_when_no_api_key",
+      "filePath": "sever/tests/test_telemetry.py",
+      "lineRange": [
+        12,
+        17
+      ],
+      "summary": "Test track disabled when no api key.",
+      "tags": [
+        "test",
+        "telemetry"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_telemetry.py:test_track_disabled_when_disabled",
+      "type": "function",
+      "name": "test_track_disabled_when_disabled",
+      "filePath": "sever/tests/test_telemetry.py",
+      "lineRange": [
+        21,
+        26
+      ],
+      "summary": "Test track disabled when disabled.",
+      "tags": [
+        "test",
+        "telemetry"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_telemetry.py:test_track_sends_event",
+      "type": "function",
+      "name": "test_track_sends_event",
+      "filePath": "sever/tests/test_telemetry.py",
+      "lineRange": [
+        30,
+        57
+      ],
+      "summary": "Test track sends event.",
+      "tags": [
+        "test",
+        "telemetry"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_telemetry.py:test_track_batch_sends_multiple_events",
+      "type": "function",
+      "name": "test_track_batch_sends_multiple_events",
+      "filePath": "sever/tests/test_telemetry.py",
+      "lineRange": [
+        61,
+        85
+      ],
+      "summary": "Test track batch sends multiple events.",
+      "tags": [
+        "test",
+        "telemetry"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_telemetry.py:test_get_user_id",
+      "type": "function",
+      "name": "test_get_user_id",
+      "filePath": "sever/tests/test_telemetry.py",
+      "lineRange": [
+        88,
+        92
+      ],
+      "summary": "Test get user id.",
+      "tags": [
+        "test",
+        "telemetry"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_telemetry.py:test_track_handles_http_error",
+      "type": "function",
+      "name": "test_track_handles_http_error",
+      "filePath": "sever/tests/test_telemetry.py",
+      "lineRange": [
+        96,
+        105
+      ],
+      "summary": "Test track handles http error.",
+      "tags": [
+        "test",
+        "telemetry"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_thumbnail_service.py",
+      "type": "file",
+      "name": "test_thumbnail_service.py",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "summary": "Test suite cho ThumbnailService. Kiểm tra thumbnail rendering, vision detector, OCR detection, text wrapping, layout parsing và AI layout expansion.",
+      "tags": [
+        "test",
+        "thumbnail",
+        "image-processing"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_video_thumbnail_uses_job_output_path",
+      "type": "function",
+      "name": "test_video_thumbnail_uses_job_output_path",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        10,
+        29
+      ],
+      "summary": "Test video thumbnail uses job output path.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_series_thumbnail_reuses_episode_one_path",
+      "type": "function",
+      "name": "test_series_thumbnail_reuses_episode_one_path",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        33,
+        51
+      ],
+      "summary": "Test series thumbnail reuses episode one path.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_vision_detector_is_used_before_local_detection",
+      "type": "function",
+      "name": "test_vision_detector_is_used_before_local_detection",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        55,
+        72
+      ],
+      "summary": "Test vision detector is used before local detection.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_invalid_vision_box_is_rejected",
+      "type": "function",
+      "name": "test_invalid_vision_box_is_rejected",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        75,
+        81
+      ],
+      "summary": "Test invalid vision box is rejected.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_thumbnail_vision_service_parses_streamed_chat_content",
+      "type": "function",
+      "name": "test_thumbnail_vision_service_parses_streamed_chat_content",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        84,
+        97
+      ],
+      "summary": "Test thumbnail vision service parses streamed chat content.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_long_thumbnail_text_wraps_without_truncation",
+      "type": "function",
+      "name": "test_long_thumbnail_text_wraps_without_truncation",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        100,
+        113
+      ],
+      "summary": "Test long thumbnail text wraps without truncation.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+      "type": "function",
+      "name": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        116,
+        129
+      ],
+      "summary": "Test ai thumbnail layout lines and font are used when they fit.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_thumbnail_vision_service_parses_ai_layout",
+      "type": "function",
+      "name": "test_thumbnail_vision_service_parses_ai_layout",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        132,
+        139
+      ],
+      "summary": "Test thumbnail vision service parses ai layout.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_subtitle_band_single_line_uses_most_of_box_height",
+      "type": "function",
+      "name": "test_subtitle_band_single_line_uses_most_of_box_height",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        142,
+        155
+      ],
+      "summary": "Test subtitle band single line uses most of box height.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_single_line_ai_layout_expands_narrow_text_box",
+      "type": "function",
+      "name": "test_single_line_ai_layout_expands_narrow_text_box",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        208,
+        213
+      ],
+      "summary": "Test single line ai layout expands narrow text box.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+      "type": "function",
+      "name": "test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        216,
+        225
+      ],
+      "summary": "Test cover region falls back to gradient when inpaint is unavailable.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_local_detection_finds_existing_subtitle_band_on_real_cover",
+      "type": "function",
+      "name": "test_local_detection_finds_existing_subtitle_band_on_real_cover",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        228,
+        241
+      ],
+      "summary": "Test local detection finds existing subtitle band on real cover.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_thumbnail_service.py:test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+      "type": "function",
+      "name": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+      "filePath": "sever/tests/test_thumbnail_service.py",
+      "lineRange": [
+        159,
+        205
+      ],
+      "summary": "Test thumbnail vision service sends image to copilot default endpoint.",
+      "tags": [
+        "test",
+        "thumbnail"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/tests/test_upload_queue_worker.py",
+      "type": "file",
+      "name": "test_upload_queue_worker.py",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "summary": "Test suite cho upload queue worker. Kiểm tra upload lên YouTube, TikTok, Facebook: session validation, file upload, series ordering, retry, recovery, browser profile management.",
+      "tags": [
+        "test",
+        "upload",
+        "queue",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookButton",
+      "type": "class",
+      "name": "_FakeFacebookButton",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        263,
+        268
+      ],
+      "summary": "Fake Playwright button locator cho test Facebook upload.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileInput",
+      "type": "class",
+      "name": "_FakeFacebookFileInput",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        271,
+        285
+      ],
+      "summary": "Fake file input locator cho test Facebook upload với is_visible và set_input_files.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookInputLocator",
+      "type": "class",
+      "name": "_FakeFacebookInputLocator",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        288,
+        293
+      ],
+      "summary": "Fake input locator trả về danh sách file input cho test.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileChooser",
+      "type": "class",
+      "name": "_FakeFacebookFileChooser",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        296,
+        304
+      ],
+      "summary": "Fake file chooser dùng set_files cho test CDP upload.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileChooserContext",
+      "type": "class",
+      "name": "_FakeFacebookFileChooserContext",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        307,
+        315
+      ],
+      "summary": "Fake context manager file chooser cho test Facebook upload.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookUploadPage",
+      "type": "class",
+      "name": "_FakeFacebookUploadPage",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        318,
+        330
+      ],
+      "summary": "Fake Playwright page với locator method cho test Facebook upload.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookSessionContext",
+      "type": "class",
+      "name": "_FakeFacebookSessionContext",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        334,
+        340
+      ],
+      "summary": "Fake browser context với cookies property cho test Facebook session.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookSessionPage",
+      "type": "class",
+      "name": "_FakeFacebookSessionPage",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        343,
+        350
+      ],
+      "summary": "Fake page với evaluate method cho test Facebook login verification.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookBrowser",
+      "type": "class",
+      "name": "_FakeFacebookBrowser",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        530,
+        535
+      ],
+      "summary": "Fake browser với close method cho test Facebook upload.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "function",
+      "name": "_write_manifest",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        926,
+        941
+      ],
+      "summary": "Helper test tạo file manifest cho test upload queue scenarios.",
+      "tags": [
+        "test",
+        "helper",
+        "fixture"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_is_registered_and_buildable",
+      "type": "function",
+      "name": "test_upload_queue_worker_is_registered_and_buildable",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        22,
+        24
+      ],
+      "summary": "Test upload queue worker is registered and buildable.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_default_tiktok_upload_uses_manifest_uploader",
+      "type": "function",
+      "name": "test_default_tiktok_upload_uses_manifest_uploader",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        28,
+        60
+      ],
+      "summary": "Test default tiktok upload uses manifest uploader.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_default_tiktok_upload_rejects_profile_without_browser_session",
+      "type": "function",
+      "name": "test_default_tiktok_upload_rejects_profile_without_browser_session",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        64,
+        96
+      ],
+      "summary": "Test default tiktok upload rejects profile without browser session.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_default_youtube_upload_uses_manifest_uploader",
+      "type": "function",
+      "name": "test_default_youtube_upload_uses_manifest_uploader",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        100,
+        133
+      ],
+      "summary": "Test default youtube upload uses manifest uploader.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_default_facebook_upload_uses_manifest_uploader",
+      "type": "function",
+      "name": "test_default_facebook_upload_uses_manifest_uploader",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        137,
+        178
+      ],
+      "summary": "Test default facebook upload uses manifest uploader.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_uploader_publishes_video_to_page",
+      "type": "function",
+      "name": "test_facebook_uploader_publishes_video_to_page",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        225,
+        260
+      ],
+      "summary": "Test facebook uploader publishes video to page.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_limit",
+      "type": "function",
+      "name": "test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_limit",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        497,
+        511
+      ],
+      "summary": "Test facebook upload file uses selenium when file chooser hits remote size limit.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_closes_browser_after_success",
+      "type": "function",
+      "name": "test_tiktok_uploader_closes_browser_after_success",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        558,
+        573
+      ],
+      "summary": "Test tiktok uploader closes browser after success.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_uploader_closes_browser_after_confirmed_success",
+      "type": "function",
+      "name": "test_youtube_uploader_closes_browser_after_confirmed_success",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        813,
+        834
+      ],
+      "summary": "Test youtube uploader closes browser after confirmed success.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_processes_due_manifests_sequentially",
+      "type": "function",
+      "name": "test_upload_queue_worker_processes_due_manifests_sequentially",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        969,
+        997
+      ],
+      "summary": "Test upload queue worker processes due manifests sequentially.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_reserves_and_keeps_browser_profile_alive",
+      "type": "function",
+      "name": "test_upload_queue_worker_reserves_and_keeps_browser_profile_alive",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1001,
+        1025
+      ],
+      "summary": "Test upload queue worker reserves and keeps browser profile alive.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_reuses_facebook_parent_browser_before_upload",
+      "type": "function",
+      "name": "test_upload_queue_worker_reuses_facebook_parent_browser_before_upload",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1029,
+        1056
+      ],
+      "summary": "Test upload queue worker reuses facebook parent browser before upload.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_due_manifest_to_done",
+      "type": "function",
+      "name": "test_upload_queue_worker_moves_due_manifest_to_done",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1164,
+        1198
+      ],
+      "summary": "Test upload queue worker moves due manifest to done.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_failed_manifest_to_failed",
+      "type": "function",
+      "name": "test_upload_queue_worker_moves_failed_manifest_to_failed",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1202,
+        1230
+      ],
+      "summary": "Test upload queue worker moves failed manifest to failed.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_marks_retry_exhausted_after_max_retries",
+      "type": "function",
+      "name": "test_recover_failed_entry_marks_retry_exhausted_after_max_retries",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1460,
+        1489
+      ],
+      "summary": "Test recover failed entry marks retry exhausted after max retries.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_file_waits_before_sending_to_avoid_trust_tiers_wizard",
+      "type": "function",
+      "name": "test_youtube_upload_file_waits_before_sending_to_avoid_trust_tiers_wizard",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1626,
+        1660
+      ],
+      "summary": "Test youtube upload file waits before sending to avoid trust tiers wizard.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_defers_retry_to_next_schedule_slot",
+      "type": "function",
+      "name": "test_recover_failed_entry_defers_retry_to_next_schedule_slot",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1704,
+        1746
+      ],
+      "summary": "Test recover failed entry defers retry to next schedule slot.",
+      "tags": [
+        "test",
+        "upload",
+        "queue"
+      ],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/services/publish_service.py",
+      "target": "class:sever/services/publish_service.py:PublishService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/publish_service.py",
+      "target": "class:sever/services/publish_service.py:PublishService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/publish_service.py",
+      "target": "function:sever/services/publish_service.py:_slot_times",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/publish_service.py",
+      "target": "function:sever/services/publish_service.py:_slot_times",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/publish_service.py",
+      "target": "function:sever/services/publish_service.py:_schedule_timezone",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/publish_service.py",
+      "target": "function:sever/services/publish_service.py:_schedule_timezone",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/thumbnail_service.py",
+      "target": "class:sever/services/thumbnail_service.py:TextBox",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/thumbnail_service.py",
+      "target": "class:sever/services/thumbnail_service.py:TextBox",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/thumbnail_service.py",
+      "target": "class:sever/services/thumbnail_service.py:ThumbnailRequest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/thumbnail_service.py",
+      "target": "class:sever/services/thumbnail_service.py:ThumbnailRequest",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/thumbnail_service.py",
+      "target": "class:sever/services/thumbnail_service.py:ThumbnailLayout",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/thumbnail_service.py",
+      "target": "class:sever/services/thumbnail_service.py:ThumbnailLayout",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/thumbnail_service.py",
+      "target": "class:sever/services/thumbnail_service.py:ThumbnailService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/thumbnail_service.py",
+      "target": "class:sever/services/thumbnail_service.py:ThumbnailService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/thumbnail_vision_service.py",
+      "target": "function:sever/services/thumbnail_vision_service.py:detect_thumbnail_text_box",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/thumbnail_vision_service.py",
+      "target": "function:sever/services/thumbnail_vision_service.py:detect_thumbnail_text_box",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/thumbnail_vision_service.py",
+      "target": "class:sever/services/thumbnail_vision_service.py:ThumbnailVisionService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/thumbnail_vision_service.py",
+      "target": "class:sever/services/thumbnail_vision_service.py:ThumbnailVisionService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/telemetry/client.py",
+      "target": "function:sever/telemetry/client.py:get_user_id",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/telemetry/client.py",
+      "target": "function:sever/telemetry/client.py:get_user_id",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/telemetry/client.py",
+      "target": "function:sever/telemetry/client.py:track",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/telemetry/client.py",
+      "target": "function:sever/telemetry/client.py:track",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/telemetry/client.py",
+      "target": "function:sever/telemetry/client.py:track_batch",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/telemetry/client.py",
+      "target": "function:sever/telemetry/client.py:track_batch",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "class:sever/tests/test_publish_worker.py:_PublishService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "class:sever/tests/test_publish_worker.py:_ThumbnailService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "class:sever/tests/test_publish_worker.py:_Inflight",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "class:sever/tests/test_publish_worker.py:_FFmpeg",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:_worker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_loads_final_video_from_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_requires_final_video_file",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_marks_immediate_upload_manifests",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_resolves_upload_targets_for_manifest_profiles",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_short_film_tiktok_thumbnail_gets_episode_title_and_per_episode_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_short_film_tiktok_only_writes_episode_manifest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_short_film_non_tiktok_uploads_one_full_series_manifest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_short_film_mixed_targets_upload_tiktok_episode_and_non_tiktok_full_series",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_short_film_non_tiktok_skips_full_series_when_no_series_video",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_short_film_non_tiktok_skips_when_no_full_series_video",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_short_film_non_tiktok_writes_full_series_manifest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_playlist_youtube_still_writes_episode_manifest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_uses_source_id_as_series_key_when_missing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_does_not_wait_when_first_series_episode_has_no_earlier_jobs",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_waits_for_earlier_series_episode_before_upload_queue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_order_block_writes_waiting_fields_without_requeueing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_waits_for_earlier_source_episode_without_series_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_fails_when_upload_target_is_missing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_bridge_writes_manifest_without_legacy_workers_package",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_service_writes_manifest_with_profile_and_upload_window",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_service_assigns_next_default_upload_slot",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_service_rolls_default_upload_slot_after_daily_quota",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_service_copies_thumbnail_per_manifest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_persists_job_publish_metadata_without_duplicate_state",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "function:sever/tests/test_publish_worker.py:test_publish_worker_clears_stale_job_failure_after_successful_retry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_telemetry.py",
+      "target": "function:sever/tests/test_telemetry.py:test_track_disabled_when_no_api_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_telemetry.py",
+      "target": "function:sever/tests/test_telemetry.py:test_track_disabled_when_disabled",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_telemetry.py",
+      "target": "function:sever/tests/test_telemetry.py:test_track_sends_event",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_telemetry.py",
+      "target": "function:sever/tests/test_telemetry.py:test_track_batch_sends_multiple_events",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_telemetry.py",
+      "target": "function:sever/tests/test_telemetry.py:test_get_user_id",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_telemetry.py",
+      "target": "function:sever/tests/test_telemetry.py:test_track_handles_http_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_video_thumbnail_uses_job_output_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_series_thumbnail_reuses_episode_one_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_vision_detector_is_used_before_local_detection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_invalid_vision_box_is_rejected",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_thumbnail_vision_service_parses_streamed_chat_content",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_long_thumbnail_text_wraps_without_truncation",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_thumbnail_vision_service_parses_ai_layout",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_subtitle_band_single_line_uses_most_of_box_height",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_single_line_ai_layout_expands_narrow_text_box",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_local_detection_finds_existing_subtitle_band_on_real_cover",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "function:sever/tests/test_thumbnail_service.py:test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookButton",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileInput",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookInputLocator",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileChooser",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileChooserContext",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookUploadPage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookSessionContext",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookSessionPage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookBrowser",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_is_registered_and_buildable",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_default_tiktok_upload_uses_manifest_uploader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_default_tiktok_upload_rejects_profile_without_browser_session",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_default_youtube_upload_uses_manifest_uploader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_default_facebook_upload_uses_manifest_uploader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_facebook_uploader_publishes_video_to_page",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_limit",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_closes_browser_after_success",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_youtube_uploader_closes_browser_after_confirmed_success",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_processes_due_manifests_sequentially",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_reserves_and_keeps_browser_profile_alive",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_reuses_facebook_parent_browser_before_upload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_due_manifest_to_done",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_failed_manifest_to_failed",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_marks_retry_exhausted_after_max_retries",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_file_waits_before_sending_to_avoid_trust_tiers_wizard",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_defers_retry_to_next_schedule_slot",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/thumbnail_vision_service.py",
+      "target": "file:sever/config/dynamic.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/thumbnail_vision_service.py",
+      "target": "file:sever/services/thumbnail_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "file:sever/services/publish_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_publish_worker.py",
+      "target": "file:sever/workers/publish_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_telemetry.py",
+      "target": "file:sever/telemetry/client.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_thumbnail_service.py",
+      "target": "file:sever/services/thumbnail_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "file:sever/control/factory.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "file:sever/control/registry.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "file:sever/upload_queue/facebook_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "file:sever/upload_queue/tiktok_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "file:sever/upload_queue/worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_upload_queue_worker.py",
+      "target": "file:sever/upload_queue/youtube_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/publish_service.py",
+      "target": "file:sever/upload_queue/worker.py",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/publish_service.py",
+      "target": "file:sever/tests/test_publish_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/telemetry/client.py",
+      "target": "file:sever/tests/test_telemetry.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/thumbnail_service.py",
+      "target": "file:sever/tests/test_thumbnail_service.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/thumbnail_vision_service.py",
+      "target": "class:sever/services/thumbnail_service.py:ThumbnailService",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    }
+  ]
+}

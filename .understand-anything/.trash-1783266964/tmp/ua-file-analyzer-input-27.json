@@ -1,0 +1,11 @@
+{
+  "projectRoot": "/media/reup/Data_sv4/SVRV/sever_v2",
+  "batchFiles": [
+    {"path": "fontend_v3/index.html", "language": "html", "sizeLines": 13, "fileCategory": "markup"},
+    {"path": "fontend_v3/package.json", "language": "json", "sizeLines": 35, "fileCategory": "config"},
+    {"path": "fontend_v3/tsconfig.app.json", "language": "json", "sizeLines": 22, "fileCategory": "config"},
+    {"path": "fontend_v3/tsconfig.json", "language": "json", "sizeLines": 1, "fileCategory": "config"},
+    {"path": "fontend_v3/tsconfig.node.json", "language": "json", "sizeLines": 20, "fileCategory": "config"}
+  ],
+  "batchImportData": {}
+}

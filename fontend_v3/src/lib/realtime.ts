@@ -32,6 +32,8 @@ export function openRealtimeChannel(path: string): WebSocket {
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let intentionallyClosed = false;
   let userOnMessage: ((ev: MessageEvent) => void) | null = null;
+  let userOnOpen: ((ev: Event) => void) | null = null;
+  let userOnClose: ((ev: CloseEvent) => void) | null = null;
 
   function getDelay(): number {
     const delay = Math.min(1000 * 2 ** reconnectAttempt, 30_000);
@@ -43,33 +45,40 @@ export function openRealtimeChannel(path: string): WebSocket {
     const url = buildUrl(path);
     ws = new WebSocket(url);
 
-    ws.onopen = () => {
+    ws.onopen = (ev) => {
       reconnectAttempt = 0;
+      userOnOpen?.(ev);
     };
 
     ws.onmessage = (ev) => {
       userOnMessage?.(ev);
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
+      userOnClose?.(ev);
       if (intentionallyClosed) return;
       const delay = getDelay();
       reconnectTimer = setTimeout(() => connect(), delay);
     };
 
-    ws.onerror = () => {};
+    ws.onerror = (evt) => {
+      console.warn("WebSocket error on", url, "attempt", reconnectAttempt, evt);
+    };
 
     return ws;
   }
 
   const instance = connect();
 
-  // Proxy onmessage so caller's handler survives reconnects
-  Object.defineProperty(instance, 'onmessage', {
-    get: () => userOnMessage,
-    set: (handler) => { userOnMessage = handler; },
-    configurable: true,
-  });
+  // Proxy event handlers so caller's handlers survive reconnects
+  for (const evt of ['onmessage', 'onopen', 'onclose'] as const) {
+    const key = evt === 'onmessage' ? 'userOnMessage' : evt === 'onopen' ? 'userOnOpen' : 'userOnClose';
+    Object.defineProperty(instance, evt, {
+      get: () => ({ userOnMessage, userOnOpen, userOnClose } as any)[key],
+      set: (handler) => { ({ userOnMessage, userOnOpen, userOnClose } as any)[key] = handler; },
+      configurable: true,
+    });
+  }
 
   // Patch close() to prevent reconnect.
   const origClose = instance.close.bind(instance);

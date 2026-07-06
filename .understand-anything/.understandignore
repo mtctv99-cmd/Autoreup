@@ -1,0 +1,105 @@
+# .understandignore — patterns for files/dirs to exclude from analysis
+# Syntax: same as .gitignore (globs, # comments, ! negation, trailing / for dirs)
+# Lines below are suggestions — uncomment to activate.
+# Use ! prefix to force-include something excluded by defaults.
+#
+# Built-in defaults (always excluded unless negated):
+#   node_modules/, .git/, dist/, build/, obj/, *.lock, *.min.js, etc.
+#
+
+# --- From .gitignore (uncomment to exclude) ---
+
+# .worktrees
+# .worktrees/
+# .env
+# .env.*
+# !.env.example
+# .pytest_cache/
+# .claude/settings.local.json
+# .claude/
+# .commandcode/
+# .antigravitycli/
+# .kiro/
+# .playwright-mcp/
+# .superpowers/
+# scratch/
+# data/
+# data/browser_profiles/
+# data/config/runtime_settings_activation*.json
+# data/config/config_active.json
+# data/config/config_history.json
+# .remember/logs/
+# .remember/tmp/
+# *.pid
+# *.pyc
+# *.db
+# *.sqlite
+# *.sqlite3
+# /.cocoindex_code/
+# .venv-tools/
+# output/
+# output.backup-*/
+# output_smoke_gap_manifest*/
+# backups/
+# dump.rdb
+# logs/
+# tts/
+# -
+# AGENTS.md
+# GEMINI.md
+# REPORT.md
+# check_all_dbs.py
+# check_job_redis.py
+# check_profile.py
+# check_status.py
+# cleanup.sh
+# force_recovery.py
+# redis_cleanup.py
+# docs/audio_video_pipeline_debug.md
+# docs/recovery-runtime-audit-2026-05-13.md
+# docs/sever-v2-review-and-roadmap-2026-05-28.md
+# docs/worker_migration_risk_report.md
+# scripts/
+# *.rvf
+# *.rvf.lock
+# .telemetry/
+# manual_downloads/
+# docs/superpowers/plans/
+# docs/superpowers/specs/
+# upload-thumbnail-*.png
+# data/tools/OmniVoice-Studio/
+
+# --- Detected directories (uncomment to exclude) ---
+
+docs/
+scripts/
+
+# --- Test file patterns (uncomment to exclude) ---
+
+# JS / TS
+# *.test.*
+# *.spec.*
+# *.snap
+# C# / .NET
+# **/*Tests.cs
+# **/*Test.cs
+# **/*Fixture.cs
+# **/*.Tests.csproj
+# Java / Kotlin
+# **/src/test/**
+# **/*Test.java
+# **/*IT.java
+# **/*Spec.kt
+# Go
+# **/*_test.go
+# C++
+# **/*_test.cc
+# **/*_test.cpp
+# **/*_test.cxx
+# **/*Test.cc
+# **/*Test.cpp
+# **/*_unittest.cc
+# **/*_unittest.cpp
+# **/*_browsertest.cc
+# **/*_benchmark.cc
+# **/*Benchmark.cpp

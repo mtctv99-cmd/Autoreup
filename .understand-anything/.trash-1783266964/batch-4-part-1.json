@@ -1,0 +1,849 @@
+{
+  "nodes": [
+    {
+      "id": "file:Fontend/src/App.tsx",
+      "type": "file",
+      "name": "App.tsx",
+      "filePath": "Fontend/src/App.tsx",
+      "summary": "Điểm vào chính của frontend Antigravity Studio. Khai báo router chính với React Router, code-splitting lazy-load cho từng page, bọc trong ErrorBoundary và ThemeProvider.",
+      "tags": [
+        "entry-point",
+        "router",
+        "react-component",
+        "code-splitting"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/__tests__/api.test.ts",
+      "type": "file",
+      "name": "api.test.ts",
+      "filePath": "Fontend/src/__tests__/api.test.ts",
+      "summary": "Test suite cho API layer. Kiểm tra các fetch wrapper, response normalization, và error handling trong api.ts và renderStudio.ts.",
+      "tags": [
+        "test",
+        "unit-test",
+        "api-test"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:Fontend/src/__tests__/dashboard.test.ts",
+      "type": "file",
+      "name": "dashboard.test.ts",
+      "filePath": "Fontend/src/__tests__/dashboard.test.ts",
+      "summary": "Test suite cho dashboard payload. Kiểm tra cấu trúc dữ liệu dashboard backend trả về.",
+      "tags": [
+        "test",
+        "unit-test",
+        "data-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/__tests__/subtitle-stroke-preset.test.ts",
+      "type": "file",
+      "name": "subtitle-stroke-preset.test.ts",
+      "filePath": "Fontend/src/__tests__/subtitle-stroke-preset.test.ts",
+      "summary": "Test suite cho subtitle stroke presets. Kiểm tra logic xác định stroke màu dựa trên độ sáng nền.",
+      "tags": [
+        "test",
+        "unit-test",
+        "utility-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "file",
+      "name": "ux-copy.test.tsx",
+      "filePath": "Fontend/src/__tests__/ux-copy.test.tsx",
+      "summary": "Test integration toàn diện cho UX copy và navigation. Render từng page qua router, kiểm tra nội dung text hiển thị.",
+      "tags": [
+        "test",
+        "integration-test",
+        "react-testing-library"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:Fontend/src/components/BilibiliLoginCard.tsx",
+      "type": "file",
+      "name": "BilibiliLoginCard.tsx",
+      "filePath": "Fontend/src/components/BilibiliLoginCard.tsx",
+      "summary": "Component đăng nhập Bilibili qua QR code và cookie import. Quản lý danh sách profile, polling QR status, force refresh, và import thủ công sessdata.",
+      "tags": [
+        "component",
+        "authentication",
+        "bilibili",
+        "qr-login"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:Fontend/src/components/ConfirmDialog.tsx",
+      "type": "file",
+      "name": "ConfirmDialog.tsx",
+      "filePath": "Fontend/src/components/ConfirmDialog.tsx",
+      "summary": "Dialog xác nhận có animation framer-motion. Hỗ trợ tone danger, busy state, và spring transition.",
+      "tags": [
+        "component",
+        "dialog",
+        "confirmation",
+        "ui"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/ErrorBoundary.tsx",
+      "type": "file",
+      "name": "ErrorBoundary.tsx",
+      "filePath": "Fontend/src/components/ErrorBoundary.tsx",
+      "summary": "React error boundary class component. Bắt lỗi render con, hiển thị fallback UI và gọi onError callback.",
+      "tags": [
+        "component",
+        "error-boundary",
+        "error-handling"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/LogViewer.tsx",
+      "type": "file",
+      "name": "LogViewer.tsx",
+      "filePath": "Fontend/src/components/LogViewer.tsx",
+      "summary": "Trình xem log realtime với WebSocket. Hỗ trợ filter level, debounced search, auto-refresh, clear log, và expand từng entry.",
+      "tags": [
+        "component",
+        "log-viewer",
+        "websocket",
+        "realtime"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:Fontend/src/components/ProviderManager.tsx",
+      "type": "file",
+      "name": "ProviderManager.tsx",
+      "filePath": "Fontend/src/components/ProviderManager.tsx",
+      "summary": "Quản lý AI provider configuration. CRUD provider (OpenAI, Anthropic, Groq, Ollama...), test kết nối, xóa provider.",
+      "tags": [
+        "component",
+        "provider-config",
+        "ai-provider",
+        "settings"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:Fontend/src/components/WorkerProgress.tsx",
+      "type": "file",
+      "name": "WorkerProgress.tsx",
+      "filePath": "Fontend/src/components/WorkerProgress.tsx",
+      "summary": "Hiển thị trạng thái worker pipeline. Thanh progress, liveness indicator, và instance detail cho từng worker type.",
+      "tags": [
+        "component",
+        "worker-status",
+        "dashboard",
+        "progress"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:Fontend/src/components/dashboard/StatTiles.tsx",
+      "type": "file",
+      "name": "StatTiles.tsx",
+      "filePath": "Fontend/src/components/dashboard/StatTiles.tsx",
+      "summary": "Bento grid stat tiles cho dashboard. Animated stagger reveal, spring physics hover, memoized.",
+      "tags": [
+        "component",
+        "dashboard",
+        "statistics",
+        "bento-grid"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:Fontend/src/components/icons.tsx",
+      "type": "file",
+      "name": "icons.tsx",
+      "filePath": "Fontend/src/components/icons.tsx",
+      "summary": "Adapter icon tập trung. Ánh xạ @phosphor-icons/react sang tên semantic ổn định để đổi icon set không ảnh hưởng call sites.",
+      "tags": [
+        "icons",
+        "adapter",
+        "phosphor-icons",
+        "ui"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:Fontend/src/components/LogViewer.tsx:LogViewer",
+      "type": "function",
+      "name": "LogViewer",
+      "filePath": "Fontend/src/components/LogViewer.tsx",
+      "lineRange": [
+        26,
+        361
+      ],
+      "summary": "Trình xem log realtime với WebSocket push. Debounced search, level filter, auto-refresh interval, clear confirm dialog, expand detail.",
+      "tags": [
+        "component",
+        "log-viewer",
+        "websocket",
+        "realtime"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:Fontend/src/components/ErrorBoundary.tsx:ErrorBoundary",
+      "type": "class",
+      "name": "ErrorBoundary",
+      "filePath": "Fontend/src/components/ErrorBoundary.tsx",
+      "lineRange": [
+        15,
+        50
+      ],
+      "summary": "React error boundary class. Bắt lỗi render, hiển thị fallback UI custom hoặc mặc định, gọi onError prop.",
+      "tags": [
+        "component",
+        "error-boundary",
+        "error-handling",
+        "class-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/App.tsx:AppRoutes",
+      "type": "function",
+      "name": "AppRoutes",
+      "filePath": "Fontend/src/App.tsx",
+      "lineRange": [
+        46,
+        69
+      ],
+      "summary": "Định nghĩa toàn bộ routes ứng dụng với React Router. Sử dụng usePageTracking, Suspense fallback, code-splitting lazy-loaded pages.",
+      "tags": [
+        "router",
+        "routes",
+        "react-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/App.tsx:App",
+      "type": "function",
+      "name": "App",
+      "filePath": "Fontend/src/App.tsx",
+      "lineRange": [
+        71,
+        81
+      ],
+      "summary": "Root component bọc ErrorBoundary, ThemeProvider, BrowserRouter, và AppRoutes. Là default export của module.",
+      "tags": [
+        "entry-point",
+        "react-component",
+        "root"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ConfirmDialog.tsx:ConfirmDialog",
+      "type": "function",
+      "name": "ConfirmDialog",
+      "filePath": "Fontend/src/components/ConfirmDialog.tsx",
+      "lineRange": [
+        17,
+        75
+      ],
+      "summary": "Dialog xác nhận với AnimatePresence, spring transition, hỗ trợ tone danger và busy loading state.",
+      "tags": [
+        "component",
+        "dialog",
+        "confirmation",
+        "animation"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ProviderManager.tsx:ProviderManager",
+      "type": "function",
+      "name": "ProviderManager",
+      "filePath": "Fontend/src/components/ProviderManager.tsx",
+      "lineRange": [
+        32,
+        337
+      ],
+      "summary": "Quản lý danh sách AI provider. Preset cho OpenAI/Anthropic/Groq..., create/connect/delete provider, test connection qua API.",
+      "tags": [
+        "component",
+        "provider-config",
+        "ai-provider",
+        "settings",
+        "crud"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:Fontend/src/components/WorkerProgress.tsx:WorkerProgressImpl",
+      "type": "function",
+      "name": "WorkerProgressImpl",
+      "filePath": "Fontend/src/components/WorkerProgress.tsx",
+      "lineRange": [
+        48,
+        127
+      ],
+      "summary": "Hiển thị progress bar và trạng thái worker pipeline. Tính phần trăm running/busy, danh sách instance detail.",
+      "tags": [
+        "component",
+        "worker-status",
+        "progress-bar",
+        "dashboard"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:Fontend/src/components/dashboard/StatTiles.tsx:StatTilesImpl",
+      "type": "function",
+      "name": "StatTilesImpl",
+      "filePath": "Fontend/src/components/dashboard/StatTiles.tsx",
+      "lineRange": [
+        35,
+        82
+      ],
+      "summary": "Bento grid stat tiles với stagger animation, spring hover, mono numerals, breathing StatusDot cho pulse indicator.",
+      "tags": [
+        "component",
+        "dashboard",
+        "statistics",
+        "bento-grid",
+        "animation"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:Fontend/src/components/BilibiliLoginCard.tsx:BilibiliLoginCard",
+      "type": "function",
+      "name": "BilibiliLoginCard",
+      "filePath": "Fontend/src/components/BilibiliLoginCard.tsx",
+      "lineRange": [
+        57,
+        565
+      ],
+      "summary": "Component đăng nhập Bilibili đầy đủ. Quản lý profiles, generate QR code, poll QR status, force refresh, import sessdata bằng state machine phức tạp.",
+      "tags": [
+        "component",
+        "authentication",
+        "bilibili",
+        "qr-login"
+      ],
+      "complexity": "complex"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:Fontend/src/App.tsx",
+      "target": "function:Fontend/src/App.tsx:AppRoutes",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/App.tsx",
+      "target": "function:Fontend/src/App.tsx:App",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/BilibiliLoginCard.tsx",
+      "target": "function:Fontend/src/components/BilibiliLoginCard.tsx:BilibiliLoginCard",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ConfirmDialog.tsx",
+      "target": "function:Fontend/src/components/ConfirmDialog.tsx:ConfirmDialog",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ErrorBoundary.tsx",
+      "target": "class:Fontend/src/components/ErrorBoundary.tsx:ErrorBoundary",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/LogViewer.tsx",
+      "target": "function:Fontend/src/components/LogViewer.tsx:LogViewer",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ProviderManager.tsx",
+      "target": "function:Fontend/src/components/ProviderManager.tsx:ProviderManager",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/WorkerProgress.tsx",
+      "target": "function:Fontend/src/components/WorkerProgress.tsx:WorkerProgressImpl",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/dashboard/StatTiles.tsx",
+      "target": "function:Fontend/src/components/dashboard/StatTiles.tsx:StatTilesImpl",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/App.tsx",
+      "target": "file:Fontend/src/components/ErrorBoundary.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/App.tsx",
+      "target": "file:Fontend/src/components/layout/AppLayout.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/App.tsx",
+      "target": "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/App.tsx",
+      "target": "file:Fontend/src/components/ui/index.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/App.tsx",
+      "target": "file:Fontend/src/hooks/usePageTracking.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/api.test.ts",
+      "target": "file:Fontend/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/api.test.ts",
+      "target": "file:Fontend/src/lib/renderStudio.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/dashboard.test.ts",
+      "target": "file:Fontend/src/lib/dashboardPayload.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/subtitle-stroke-preset.test.ts",
+      "target": "file:Fontend/src/lib/subtitleStrokePresets.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/App.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/components/layout/AppLayout.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/components/layout/Sidebar.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/lib/query.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/lib/renderStudio.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/pages/BrowserIdentitiesPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/pages/DashboardPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/pages/LogsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/pages/PlaylistsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/pages/RenderStudioPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/pages/SettingsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "target": "file:Fontend/src/pages/UploadQueuePage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/BilibiliLoginCard.tsx",
+      "target": "file:Fontend/src/components/icons.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/BilibiliLoginCard.tsx",
+      "target": "file:Fontend/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/BilibiliLoginCard.tsx",
+      "target": "file:Fontend/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ConfirmDialog.tsx",
+      "target": "file:Fontend/src/components/ui/motion-tokens.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/LogViewer.tsx",
+      "target": "file:Fontend/src/components/ConfirmDialog.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/LogViewer.tsx",
+      "target": "file:Fontend/src/components/icons.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/LogViewer.tsx",
+      "target": "file:Fontend/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/LogViewer.tsx",
+      "target": "file:Fontend/src/lib/realtime.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ProviderManager.tsx",
+      "target": "file:Fontend/src/components/icons.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ProviderManager.tsx",
+      "target": "file:Fontend/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ProviderManager.tsx",
+      "target": "file:Fontend/src/lib/renderStudio.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/WorkerProgress.tsx",
+      "target": "file:Fontend/src/components/icons.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/WorkerProgress.tsx",
+      "target": "file:Fontend/src/components/ui/StatusDot.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/WorkerProgress.tsx",
+      "target": "file:Fontend/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/dashboard/StatTiles.tsx",
+      "target": "file:Fontend/src/components/icons.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/dashboard/StatTiles.tsx",
+      "target": "file:Fontend/src/components/ui/motion-tokens.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/dashboard/StatTiles.tsx",
+      "target": "file:Fontend/src/components/ui/StatusDot.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/dashboard/StatTiles.tsx",
+      "target": "file:Fontend/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/App.tsx",
+      "target": "function:Fontend/src/App.tsx:App",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/BilibiliLoginCard.tsx",
+      "target": "function:Fontend/src/components/BilibiliLoginCard.tsx:BilibiliLoginCard",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ConfirmDialog.tsx",
+      "target": "function:Fontend/src/components/ConfirmDialog.tsx:ConfirmDialog",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ErrorBoundary.tsx",
+      "target": "class:Fontend/src/components/ErrorBoundary.tsx:ErrorBoundary",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/LogViewer.tsx",
+      "target": "function:Fontend/src/components/LogViewer.tsx:LogViewer",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ProviderManager.tsx",
+      "target": "function:Fontend/src/components/ProviderManager.tsx:ProviderManager",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/App.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/lib/api.ts",
+      "target": "file:Fontend/src/__tests__/api.test.ts",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/lib/renderStudio.ts",
+      "target": "file:Fontend/src/__tests__/api.test.ts",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/lib/dashboardPayload.ts",
+      "target": "file:Fontend/src/__tests__/dashboard.test.ts",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/lib/subtitleStrokePresets.ts",
+      "target": "file:Fontend/src/__tests__/subtitle-stroke-preset.test.ts",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/components/layout/AppLayout.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/components/layout/Sidebar.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/lib/api.ts",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/lib/query.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/lib/renderStudio.ts",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/pages/BrowserIdentitiesPage.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/pages/DashboardPage.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/pages/LogsPage.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/pages/PlaylistsPage.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/pages/RenderStudioPage.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/pages/SettingsPage.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/pages/UploadQueuePage.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

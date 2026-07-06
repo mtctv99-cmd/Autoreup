@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AppLayout } from './components/layout/AppLayout';
 import { ThemeProvider } from './components/theme/ThemeProvider';
 import { SkeletonPanel } from './components/ui';
+import { ToastContainer } from './components/Toast';
 import { usePageTracking } from './hooks/usePageTracking';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
@@ -27,23 +28,23 @@ function AppRoutes() {
   usePageTracking();
   return (<Suspense fallback={FB}><Routes>
     <Route element={<AppLayout/>}>
-      <Route index element={<Suspense fallback={FB}><MonitorPage/></Suspense>}/>
-      <Route path="jobs" element={<Suspense fallback={FB}><JobListPage/></Suspense>}/>
-      <Route path="jobs/add" element={<Suspense fallback={FB}><AddJobPage/></Suspense>}/>
-      <Route path="jobs/:jobId" element={<Suspense fallback={FB}><JobDetailPage/></Suspense>}/>
-      <Route path="queue" element={<Suspense fallback={FB}><UploadQueuePage/></Suspense>}/>
-      <Route path="playlists" element={<Suspense fallback={FB}><PlaylistsPage/></Suspense>}/>
-      <Route path="short-films" element={<Suspense fallback={FB}><ShortFilmsPage/></Suspense>}/>
-      <Route path="analytics" element={<Suspense fallback={FB}><AnalyticsPage/></Suspense>}/>
-      <Route path="logs" element={<Suspense fallback={FB}><LogsPage/></Suspense>}/>
-      <Route path="settings" element={<Suspense fallback={FB}><SettingsPage/></Suspense>}/>
-      <Route path="settings/history" element={<Suspense fallback={FB}><SettingsHistoryPage/></Suspense>}/>
-      <Route path="browser-identities" element={<Suspense fallback={FB}><BrowserIdentitiesPage/></Suspense>}/>
-      <Route path="browser-identities/:profileId" element={<Suspense fallback={FB}><BrowserIdentitiesPage/></Suspense>}/>
+      <Route index element={<MonitorPage/>}/>
+      <Route path="jobs" element={<JobListPage/>}/>
+      <Route path="jobs/add" element={<AddJobPage/>}/>
+      <Route path="jobs/:jobId" element={<JobDetailPage/>}/>
+      <Route path="queue" element={<UploadQueuePage/>}/>
+      <Route path="playlists" element={<PlaylistsPage/>}/>
+      <Route path="short-films" element={<ShortFilmsPage/>}/>
+      <Route path="analytics" element={<AnalyticsPage/>}/>
+      <Route path="logs" element={<LogsPage/>}/>
+      <Route path="settings" element={<SettingsPage/>}/>
+      <Route path="settings/history" element={<SettingsHistoryPage/>}/>
+      <Route path="browser-identities" element={<BrowserIdentitiesPage/>}/>
+      <Route path="browser-identities/:profileId" element={<BrowserIdentitiesPage/>}/>
       <Route path="*" element={<NotFound/>}/>
     </Route>
   </Routes></Suspense>);
 }
 
-function App() { return (<ErrorBoundary><ThemeProvider><BrowserRouter><AppRoutes/></BrowserRouter></ThemeProvider></ErrorBoundary>); }
+function App() { return (<ErrorBoundary><ThemeProvider><BrowserRouter><AppRoutes/><ToastContainer/></BrowserRouter></ThemeProvider></ErrorBoundary>); }
 export default App;

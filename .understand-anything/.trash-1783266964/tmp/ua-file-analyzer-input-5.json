@@ -1,0 +1,888 @@
+{
+  "projectRoot": "/media/reup/Data_sv4/SVRV/sever_v2",
+  "batchFiles": [
+    {
+      "path": "fontend_v3/src/App.tsx",
+      "language": "typescript",
+      "sizeLines": 50,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/BilibiliLoginCard.tsx",
+      "language": "typescript",
+      "sizeLines": 567,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ConfirmDialog.tsx",
+      "language": "typescript",
+      "sizeLines": 113,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ErrorBoundary.tsx",
+      "language": "typescript",
+      "sizeLines": 76,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/LogViewer.tsx",
+      "language": "typescript",
+      "sizeLines": 126,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ProviderManager.tsx",
+      "language": "typescript",
+      "sizeLines": 263,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/Toast.tsx",
+      "language": "typescript",
+      "sizeLines": 149,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/WorkerProgress.tsx",
+      "language": "typescript",
+      "sizeLines": 96,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/dashboard/StatTiles.tsx",
+      "language": "typescript",
+      "sizeLines": 67,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/layout/AppLayout.tsx",
+      "language": "typescript",
+      "sizeLines": 40,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/layout/Sidebar.tsx",
+      "language": "typescript",
+      "sizeLines": 169,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/layout/ThemeToggle.tsx",
+      "language": "typescript",
+      "sizeLines": 49,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "language": "typescript",
+      "sizeLines": 113,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/Badge.tsx",
+      "language": "typescript",
+      "sizeLines": 28,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/Button.tsx",
+      "language": "typescript",
+      "sizeLines": 55,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/Card.tsx",
+      "language": "typescript",
+      "sizeLines": 65,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/ChannelAvatar.tsx",
+      "language": "typescript",
+      "sizeLines": 44,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/EmptyState.tsx",
+      "language": "typescript",
+      "sizeLines": 41,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/Field.tsx",
+      "language": "typescript",
+      "sizeLines": 59,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "language": "typescript",
+      "sizeLines": 92,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/Skeleton.tsx",
+      "language": "typescript",
+      "sizeLines": 105,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/StatusIndicator.tsx",
+      "language": "typescript",
+      "sizeLines": 55,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/index.ts",
+      "language": "typescript",
+      "sizeLines": 42,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/motion-tokens.ts",
+      "language": "typescript",
+      "sizeLines": 19,
+      "fileCategory": "code"
+    }
+  ],
+  "batchImportData": {
+    "fontend_v3/src/App.tsx": [
+      "fontend_v3/src/components/ErrorBoundary.tsx",
+      "fontend_v3/src/components/layout/AppLayout.tsx",
+      "fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "fontend_v3/src/components/Toast.tsx",
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/hooks/usePageTracking.ts"
+    ],
+    "fontend_v3/src/components/BilibiliLoginCard.tsx": [
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ConfirmDialog.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ErrorBoundary.tsx": [],
+    "fontend_v3/src/components/LogViewer.tsx": [
+      "fontend_v3/src/components/ui/EmptyState.tsx",
+      "fontend_v3/src/components/ui/Skeleton.tsx",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ProviderManager.tsx": [
+      "fontend_v3/src/components/ui/Button.tsx",
+      "fontend_v3/src/components/ui/Card.tsx",
+      "fontend_v3/src/components/ui/EmptyState.tsx",
+      "fontend_v3/src/components/ui/Field.tsx",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/Toast.tsx": [
+      "fontend_v3/src/lib/icons.ts"
+    ],
+    "fontend_v3/src/components/WorkerProgress.tsx": [
+      "fontend_v3/src/components/ui/StatusIndicator.tsx"
+    ],
+    "fontend_v3/src/components/dashboard/StatTiles.tsx": [
+      "fontend_v3/src/components/ui/motion-tokens.ts",
+      "fontend_v3/src/components/ui/StatusIndicator.tsx"
+    ],
+    "fontend_v3/src/components/layout/AppLayout.tsx": [
+      "fontend_v3/src/components/layout/Sidebar.tsx",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/layout/Sidebar.tsx": [
+      "fontend_v3/src/components/layout/ThemeToggle.tsx",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/layout/ThemeToggle.tsx": [
+      "fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "fontend_v3/src/components/ui/motion-tokens.ts",
+      "fontend_v3/src/lib/icons.ts"
+    ],
+    "fontend_v3/src/components/theme/ThemeProvider.tsx": [],
+    "fontend_v3/src/components/ui/Badge.tsx": [
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/Button.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/Card.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/ChannelAvatar.tsx": [
+      "fontend_v3/src/components/ui/PlatformIcon.tsx"
+    ],
+    "fontend_v3/src/components/ui/EmptyState.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/Field.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/PlatformIcon.tsx": [],
+    "fontend_v3/src/components/ui/Skeleton.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/StatusIndicator.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/index.ts": [],
+    "fontend_v3/src/components/ui/motion-tokens.ts": []
+  },
+  "neighborMap": {
+    "fontend_v3/src/App.tsx": [
+      {
+        "path": "Fontend/src/hooks/usePageTracking.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "usePageTracking"
+        ]
+      },
+      {
+        "path": "Fontend/src/main.tsx",
+        "batchIndex": 6,
+        "symbols": []
+      }
+    ],
+    "fontend_v3/src/__tests__/api.test.ts": [
+      {
+        "path": "Fontend/src/lib/api.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "API_BASE_URL",
+          "getApiKey",
+          "setApiKey",
+          "apiRequest",
+          "toVietnamTime",
+          "extractWorkerItems",
+          "normalizeWorkerItem",
+          "statusTone",
+          "statusClassName",
+          "getLogs",
+          "getJobLogs",
+          "getErrorLogs",
+          "searchLogs",
+          "clearLogs",
+          "logLevelColor",
+          "logLevelLabel",
+          "getJobDetail",
+          "getJobAudit",
+          "retryJobStage",
+          "cancelJob",
+          "deleteJob",
+          "updateJob",
+          "getJobLogsForJob",
+          "getSystemStatus",
+          "getSettingsHistory",
+          "rollbackSettings"
+        ]
+      },
+      {
+        "path": "Fontend/src/lib/renderStudio.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "renderTranslationProviders",
+          "cloneRenderValue",
+          "ensureTierConfigs",
+          "ensureRenderProfile",
+          "createEmptyRenderProfile"
+        ]
+      }
+    ],
+    "fontend_v3/src/__tests__/dashboard.test.ts": [
+      {
+        "path": "Fontend/src/lib/dashboardPayload.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "CREATE_PIPELINE_JOB_ENDPOINT",
+          "createJobPayload"
+        ]
+      }
+    ],
+    "fontend_v3/src/__tests__/subtitle-stroke-preset.test.ts": [
+      {
+        "path": "Fontend/src/lib/subtitleStrokePresets.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "STROKE_PRESETS",
+          "strokePresetPx",
+          "activeStrokePreset"
+        ]
+      }
+    ],
+    "fontend_v3/src/__tests__/ux-copy.test.tsx": [
+      {
+        "path": "Fontend/src/lib/api.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "API_BASE_URL",
+          "getApiKey",
+          "setApiKey",
+          "apiRequest",
+          "toVietnamTime",
+          "extractWorkerItems",
+          "normalizeWorkerItem",
+          "statusTone",
+          "statusClassName",
+          "getLogs",
+          "getJobLogs",
+          "getErrorLogs",
+          "searchLogs",
+          "clearLogs",
+          "logLevelColor",
+          "logLevelLabel",
+          "getJobDetail",
+          "getJobAudit",
+          "retryJobStage",
+          "cancelJob",
+          "deleteJob",
+          "updateJob",
+          "getJobLogsForJob",
+          "getSystemStatus",
+          "getSettingsHistory",
+          "rollbackSettings"
+        ]
+      },
+      {
+        "path": "Fontend/src/lib/query.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "QueryProvider",
+          "useQuery",
+          "useInvalidateQuery"
+        ]
+      },
+      {
+        "path": "Fontend/src/lib/renderStudio.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "renderTranslationProviders",
+          "cloneRenderValue",
+          "ensureTierConfigs",
+          "ensureRenderProfile",
+          "createEmptyRenderProfile"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/BrowserIdentitiesPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "BrowserIdentityEditorPage",
+          "BrowserIdentitiesPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/DashboardPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "DashboardPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/LogsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "LogsPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/PlaylistsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "PlaylistsPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/RenderStudioPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "RenderStudioListPage",
+          "RenderStudioEditorPage",
+          "RenderStudioPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/SettingsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "SettingsPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/UploadQueuePage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "UploadQueuePage"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/BilibiliLoginCard.tsx": [
+      {
+        "path": "Fontend/src/lib/api.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "API_BASE_URL",
+          "getApiKey",
+          "setApiKey",
+          "apiRequest",
+          "toVietnamTime",
+          "extractWorkerItems",
+          "normalizeWorkerItem",
+          "statusTone",
+          "statusClassName",
+          "getLogs",
+          "getJobLogs",
+          "getErrorLogs",
+          "searchLogs",
+          "clearLogs",
+          "logLevelColor",
+          "logLevelLabel",
+          "getJobDetail",
+          "getJobAudit",
+          "retryJobStage",
+          "cancelJob",
+          "deleteJob",
+          "updateJob",
+          "getJobLogsForJob",
+          "getSystemStatus",
+          "getSettingsHistory",
+          "rollbackSettings"
+        ]
+      },
+      {
+        "path": "Fontend/src/lib/utils.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "cn"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "BrowserIdentityListPage"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/ConfirmDialog.tsx": [
+      {
+        "path": "Fontend/src/pages/JobDetailPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "JobDetailPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/settings/SettingsSections.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "RenderStudioSection",
+          "BrowserIdentitiesSection",
+          "SettingsHistorySection",
+          "TTSSection"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/SettingsHistoryPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "SettingsHistoryPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/SettingsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "SettingsPage"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/LogViewer.tsx": [
+      {
+        "path": "Fontend/src/lib/api.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "API_BASE_URL",
+          "getApiKey",
+          "setApiKey",
+          "apiRequest",
+          "toVietnamTime",
+          "extractWorkerItems",
+          "normalizeWorkerItem",
+          "statusTone",
+          "statusClassName",
+          "getLogs",
+          "getJobLogs",
+          "getErrorLogs",
+          "searchLogs",
+          "clearLogs",
+          "logLevelColor",
+          "logLevelLabel",
+          "getJobDetail",
+          "getJobAudit",
+          "retryJobStage",
+          "cancelJob",
+          "deleteJob",
+          "updateJob",
+          "getJobLogsForJob",
+          "getSystemStatus",
+          "getSettingsHistory",
+          "rollbackSettings"
+        ]
+      },
+      {
+        "path": "Fontend/src/lib/realtime.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "openRealtimeChannel",
+          "ReconnectingWebSocket"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/ProviderManager.tsx": [
+      {
+        "path": "Fontend/src/lib/api.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "API_BASE_URL",
+          "getApiKey",
+          "setApiKey",
+          "apiRequest",
+          "toVietnamTime",
+          "extractWorkerItems",
+          "normalizeWorkerItem",
+          "statusTone",
+          "statusClassName",
+          "getLogs",
+          "getJobLogs",
+          "getErrorLogs",
+          "searchLogs",
+          "clearLogs",
+          "logLevelColor",
+          "logLevelLabel",
+          "getJobDetail",
+          "getJobAudit",
+          "retryJobStage",
+          "cancelJob",
+          "deleteJob",
+          "updateJob",
+          "getJobLogsForJob",
+          "getSystemStatus",
+          "getSettingsHistory",
+          "rollbackSettings"
+        ]
+      },
+      {
+        "path": "Fontend/src/lib/renderStudio.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "renderTranslationProviders",
+          "cloneRenderValue",
+          "ensureTierConfigs",
+          "ensureRenderProfile",
+          "createEmptyRenderProfile"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/SettingsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "SettingsPage"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/WorkerProgress.tsx": [
+      {
+        "path": "Fontend/src/lib/utils.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "cn"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/DashboardPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "DashboardPage"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/dashboard/StatTiles.tsx": [
+      {
+        "path": "Fontend/src/lib/utils.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "cn"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/DashboardPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "DashboardPage"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/icons.tsx": [
+      {
+        "path": "Fontend/src/main.tsx",
+        "batchIndex": 6,
+        "symbols": []
+      },
+      {
+        "path": "Fontend/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "BrowserIdentityListPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/BrowserIdentitiesPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "BrowserIdentityEditorPage",
+          "BrowserIdentitiesPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/DashboardPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "DashboardPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/JobDetailPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "JobDetailPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/LogsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "LogsPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/PlaylistsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "PlaylistsPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/RenderStudioPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "RenderStudioListPage",
+          "RenderStudioEditorPage",
+          "RenderStudioPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/settings/SettingsSections.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "RenderStudioSection",
+          "BrowserIdentitiesSection",
+          "SettingsHistorySection",
+          "TTSSection"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/SettingsHistoryPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "SettingsHistoryPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/SettingsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "SettingsPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/ShortFilmsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "ShortFilmsPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/UploadQueuePage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "UploadQueuePage"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/layout/Sidebar.tsx": [
+      {
+        "path": "Fontend/src/lib/utils.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "cn"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/ui/Button.tsx": [
+      {
+        "path": "Fontend/src/lib/utils.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "cn"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/ui/Card.tsx": [
+      {
+        "path": "Fontend/src/lib/utils.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "cn"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/ui/EmptyState.tsx": [
+      {
+        "path": "Fontend/src/lib/utils.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "cn"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/ui/Field.tsx": [
+      {
+        "path": "Fontend/src/lib/utils.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "cn"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/ui/Skeleton.tsx": [
+      {
+        "path": "Fontend/src/lib/utils.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "cn"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/ui/StatusDot.tsx": [
+      {
+        "path": "Fontend/src/lib/utils.ts",
+        "batchIndex": 6,
+        "symbols": [
+          "cn"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/ui/index.ts": [
+      {
+        "path": "Fontend/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "BrowserIdentityListPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/BrowserIdentitiesPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "BrowserIdentityEditorPage",
+          "BrowserIdentitiesPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/DashboardPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "DashboardPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/JobDetailPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "JobDetailPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/PlaylistsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "PlaylistsPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/RenderStudioPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "RenderStudioListPage",
+          "RenderStudioEditorPage",
+          "RenderStudioPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/settings/SettingsSections.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "RenderStudioSection",
+          "BrowserIdentitiesSection",
+          "SettingsHistorySection",
+          "TTSSection"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/SettingsHistoryPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "SettingsHistoryPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/SettingsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "SettingsPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/ShortFilmsPage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "ShortFilmsPage"
+        ]
+      },
+      {
+        "path": "Fontend/src/pages/UploadQueuePage.tsx",
+        "batchIndex": 6,
+        "symbols": [
+          "UploadQueuePage"
+        ]
+      }
+    ],
+    "fontend_v3/src/components/ErrorBoundary.tsx": [],
+    "fontend_v3/src/components/Toast.tsx": [],
+    "fontend_v3/src/components/layout/AppLayout.tsx": [],
+    "fontend_v3/src/components/layout/ThemeToggle.tsx": [],
+    "fontend_v3/src/components/theme/ThemeProvider.tsx": [],
+    "fontend_v3/src/components/ui/Badge.tsx": [],
+    "fontend_v3/src/components/ui/ChannelAvatar.tsx": [],
+    "fontend_v3/src/components/ui/PlatformIcon.tsx": [],
+    "fontend_v3/src/components/ui/StatusIndicator.tsx": [],
+    "fontend_v3/src/components/ui/motion-tokens.ts": []
+  }
+}

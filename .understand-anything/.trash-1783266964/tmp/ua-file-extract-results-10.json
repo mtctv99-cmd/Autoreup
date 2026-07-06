@@ -1,0 +1,1563 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 37,
+  "filesSkipped": [],
+  "results": [
+    {
+      "path": "fontend_v3/Dockerfile",
+      "language": "dockerfile",
+      "fileCategory": "infra",
+      "totalLines": 23,
+      "nonEmptyLines": 15,
+      "services": [
+        {
+          "name": "build",
+          "image": "node:20-alpine",
+          "ports": [],
+          "startLine": 2,
+          "endLine": 12
+        },
+        {
+          "name": "nginx",
+          "image": "nginx:alpine",
+          "ports": [
+            80
+          ],
+          "startLine": 13,
+          "endLine": 24
+        }
+      ],
+      "steps": [
+        {
+          "name": "FROM node:20-alpine AS build",
+          "startLine": 2,
+          "endLine": 2
+        },
+        {
+          "name": "WORKDIR /app",
+          "startLine": 4,
+          "endLine": 4
+        },
+        {
+          "name": "COPY package*.json ./",
+          "startLine": 6,
+          "endLine": 6
+        },
+        {
+          "name": "RUN npm ci",
+          "startLine": 7,
+          "endLine": 7
+        },
+        {
+          "name": "COPY . .",
+          "startLine": 9,
+          "endLine": 9
+        },
+        {
+          "name": "RUN npm run build",
+          "startLine": 10,
+          "endLine": 10
+        },
+        {
+          "name": "FROM nginx:alpine",
+          "startLine": 13,
+          "endLine": 13
+        },
+        {
+          "name": "COPY --from=build /app/dist /usr/share/nginx/html",
+          "startLine": 16,
+          "endLine": 16
+        },
+        {
+          "name": "COPY nginx.conf /etc/nginx/conf.d/default.conf",
+          "startLine": 19,
+          "endLine": 19
+        },
+        {
+          "name": "EXPOSE 80",
+          "startLine": 21,
+          "endLine": 21
+        },
+        {
+          "name": "CMD [\"nginx\", \"-g\", \"daemon off;\"]",
+          "startLine": 23,
+          "endLine": 23
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "serviceCount": 2,
+        "stepCount": 11
+      }
+    },
+    {
+      "path": ".agents/orchestrator/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 85,
+      "nonEmptyLines": 75,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:05:46Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 My Workflow",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 40
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 46
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 50
+        },
+        {
+          "heading": "Team Roster",
+          "level": 2,
+          "line": 53
+        },
+        {
+          "heading": "Succession Status",
+          "level": 2,
+          "line": 69
+        },
+        {
+          "heading": "Active Timers",
+          "level": 2,
+          "line": 76
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 82
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 11
+      }
+    },
+    {
+      "path": ".agents/orchestrator/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 9,
+      "nonEmptyLines": 7,
+      "sections": [
+        {
+          "heading": "Original User Request",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "2026-06-24T16:05:46Z",
+          "level": 2,
+          "line": 3
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 2
+      }
+    },
+    {
+      "path": ".agents/orchestrator/PROJECT.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 27,
+      "nonEmptyLines": 24,
+      "sections": [
+        {
+          "heading": "Project: Sever Code Review and Audit",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Architecture",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "Milestones",
+          "level": 2,
+          "line": 12
+        },
+        {
+          "heading": "Code Layout",
+          "level": 2,
+          "line": 22
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 4
+      }
+    },
+    {
+      "path": ".agents/orchestrator/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Orchestrator Directory",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/orchestrator/plan.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 28,
+      "nonEmptyLines": 24,
+      "sections": [
+        {
+          "heading": "Plan và Milestones",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Danh sách Milestones",
+          "level": 2,
+          "line": 5
+        },
+        {
+          "heading": "Kế hoạch chi tiết từng bước",
+          "level": 2,
+          "line": 16
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 3
+      }
+    },
+    {
+      "path": ".agents/orchestrator/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 17,
+      "nonEmptyLines": 15,
+      "sections": [
+        {
+          "heading": "Progress",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Current Status",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "Iteration Status",
+          "level": 2,
+          "line": 16
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 3
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 33,
+      "nonEmptyLines": 26,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T23:14:00+07:00",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 19
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 23
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 28
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 32
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:09:30Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer API 1 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 287,
+      "nonEmptyLines": 251,
+      "sections": [
+        {
+          "heading": "Handoff Report — Báo cáo đánh giá logic và an toàn API & Services",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Observation (Quan sát trực tiếp)",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "1.1. Lỗi bỏ quên dữ liệu giọng đọc và mặc định công nghệ đã bị loại bỏ (F5)",
+          "level": 3,
+          "line": 11
+        },
+        {
+          "heading": "1.2. Lỗi phân tách phản hồi LLM từ OpenAI-compatible APIs",
+          "level": 3,
+          "line": 38
+        },
+        {
+          "heading": "1.3. Lỗi quét và tải tất cả dữ liệu (Full SCAN) của Watcher Service",
+          "level": 3,
+          "line": 52
+        },
+        {
+          "heading": "1.4. Lỗi lặp và quét Redis quy mô lớn trong Jobs API",
+          "level": 3,
+          "line": 65
+        },
+        {
+          "heading": "1.5. Lỗi rò rỉ tiến trình (Zombie Processes) khi timeout hoặc exception",
+          "level": 3,
+          "line": 77
+        },
+        {
+          "heading": "1.6. Lỗi so khớp sai đối tượng hàm thay vì gọi hàm trong Rate Limiter Middleware",
+          "level": 3,
+          "line": 96
+        },
+        {
+          "heading": "1.7. Rò rỉ bộ nhớ ở Rate Limiter Store",
+          "level": 3,
+          "line": 108
+        },
+        {
+          "heading": "1.8. Lỗi giải mã cookie cũ và không khớp thuật toán mã hóa",
+          "level": 3,
+          "line": 120
+        },
+        {
+          "heading": "1.9. Thiếu cờ `allow_private` trong thiết lập kiểm tra tier dịch vụ",
+          "level": 3,
+          "line": 133
+        },
+        {
+          "heading": "1.10. Rò rỉ tên biến và lỗi NameError tiềm ẩn trong Artifacts Service",
+          "level": 3,
+          "line": 141
+        },
+        {
+          "heading": "1.11. Lộ lọt thông tin cấu trúc thư mục qua danh sách Artifacts (Directory Traversal)",
+          "level": 3,
+          "line": 152
+        },
+        {
+          "heading": "1.12. Rò rỉ key phụ trong Redis khi xóa Short Film",
+          "level": 3,
+          "line": 164
+        },
+        {
+          "heading": "1.13. Race Condition trong giải phóng session lease của TikTok TTS",
+          "level": 3,
+          "line": 179
+        },
+        {
+          "heading": "2. Logic Chain (Chuỗi suy luận logic)",
+          "level": 2,
+          "line": 195
+        },
+        {
+          "heading": "3. Caveats (Các điểm lưu ý / Giới hạn điều tra)",
+          "level": 2,
+          "line": 206
+        },
+        {
+          "heading": "4. Conclusion (Kết luận chi tiết & Phân loại lỗi)",
+          "level": 2,
+          "line": 213
+        },
+        {
+          "heading": "🔴 Critical (Nghiêm trọng - Gây hỏng tính năng cốt lõi / Crash hệ thống)",
+          "level": 3,
+          "line": 217
+        },
+        {
+          "heading": "🟠 High (Cao - Vấn đề hiệu năng nghiêm trọng / Sai sót logic nghiệp vụ lớn)",
+          "level": 3,
+          "line": 222
+        },
+        {
+          "heading": "🟡 Medium (Trung bình - Rò rỉ tài nguyên / Lỗi logic cục bộ / Race Condition)",
+          "level": 3,
+          "line": 233
+        },
+        {
+          "heading": "🔵 Low (Thấp - Lỗi xử lý ngoại lệ phụ / Lỗi hiển thị)",
+          "level": 3,
+          "line": 257
+        },
+        {
+          "heading": "5. Verification Method (Phương pháp xác minh)",
+          "level": 2,
+          "line": 270
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 23
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 12,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "Progress Status",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 34,
+      "nonEmptyLines": 27,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:11:30Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 20
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 24
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 29
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 33
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 9,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:09:30Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer API 2 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 205,
+      "nonEmptyLines": 166,
+      "sections": [
+        {
+          "heading": "Báo Cáo Đánh Giá Mã Nguồn & Logic Toàn Diện: API & Services",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Observation (Quan sát thực tế)",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "1.1. Mức độ Nghiêm trọng: CRITICAL",
+          "level": 3,
+          "line": 11
+        },
+        {
+          "heading": "[BUG-01] Lỗi Logic Giải Mã JSON Phản Hồi Từ LLM/Translation Provider",
+          "level": 4,
+          "line": 13
+        },
+        {
+          "heading": "[BUG-02] Bỏ Quên Lưu Dữ Liệu Audio Mẫu Khi Khởi Tạo Clone Voice",
+          "level": 4,
+          "line": 25
+        },
+        {
+          "heading": "1.2. Mức độ Nghiêm trọng: HIGH",
+          "level": 3,
+          "line": 38
+        },
+        {
+          "heading": "[BUG-03] Nghẽn Event Loop Do Gọi Chrome DevTools Qua HTTP & Websocket Đồng Bộ",
+          "level": 4,
+          "line": 40
+        },
+        {
+          "heading": "[BUG-04] Rò Rỉ Tiến Trình FFmpeg (Process Leak) Khi Gặp Timeout",
+          "level": 4,
+          "line": 52
+        },
+        {
+          "heading": "[BUG-05] Hiệu Năng Redis Cực Kỳ Kém Do Lạm Dụng SCAN Trên API",
+          "level": 4,
+          "line": 68
+        },
+        {
+          "heading": "[BUG-06] Lỗ Hổng Bảo Mật: Path Traversal Trong Upload Queue Service",
+          "level": 4,
+          "line": 83
+        },
+        {
+          "heading": "[BUG-07] Lỗ Hổng Bảo Mật: Authentication Bypass Trong Middleware",
+          "level": 4,
+          "line": 95
+        },
+        {
+          "heading": "1.3. Mức độ Nghiêm trọng: MEDIUM",
+          "level": 3,
+          "line": 107
+        },
+        {
+          "heading": "[BUG-08] Rò Rỉ Bộ Nhớ (Memory Leak) Trong Rate Limiter Middleware",
+          "level": 4,
+          "line": 109
+        },
+        {
+          "heading": "[BUG-09] Lỗi NameError Khi Gặp Exception Gây Crash Chương Trình",
+          "level": 4,
+          "line": 118
+        },
+        {
+          "heading": "[BUG-10] Block Event Loop Do Thao Tác SQLite Đồng Bộ Trực Tiếp Trong API Endpoints",
+          "level": 4,
+          "line": 129
+        },
+        {
+          "heading": "[BUG-11] Rò Rỉ Cookies Bilibili Nhạy Cảm Do Chuyển Hướng Tự Động (Open Redirect / SSRF)",
+          "level": 4,
+          "line": 135
+        },
+        {
+          "heading": "[BUG-12] Lỗi Logic Trong Middleware Rate Limiter Check",
+          "level": 4,
+          "line": 139
+        },
+        {
+          "heading": "1.4. Mức độ Nghiêm trọng: LOW & OPTIMIZATION",
+          "level": 3,
+          "line": 145
+        },
+        {
+          "heading": "[BUG-13] Rò Rỉ Kết Nối Redis Trong Hàm get_redis() Fallback",
+          "level": 4,
+          "line": 147
+        },
+        {
+          "heading": "[BUG-14] Lạm Dụng I/O File Đồng Bộ Trong Async Functions",
+          "level": 4,
+          "line": 151
+        },
+        {
+          "heading": "2. Logic Chain (Chuỗi lập luận)",
+          "level": 2,
+          "line": 160
+        },
+        {
+          "heading": "3. Caveats (Lưu ý & Giả định)",
+          "level": 2,
+          "line": 170
+        },
+        {
+          "heading": "4. Conclusion (Kết luận)",
+          "level": 2,
+          "line": 178
+        },
+        {
+          "heading": "5. Verification Method (Phương pháp xác minh)",
+          "level": 2,
+          "line": 188
+        },
+        {
+          "heading": "5.1. Xác minh lỗi dịch thuật [BUG-01]",
+          "level": 3,
+          "line": 190
+        },
+        {
+          "heading": "5.2. Xác minh lỗi tiến trình ngầm [BUG-04]",
+          "level": 3,
+          "line": 197
+        },
+        {
+          "heading": "5.3. Xác minh lỗi Event Loop Blocking [BUG-03]",
+          "level": 3,
+          "line": 204
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 27
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 9,
+      "nonEmptyLines": 7,
+      "sections": [
+        {
+          "heading": "Progress Tracker",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 33,
+      "nonEmptyLines": 26,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:11:40Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 20
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 24
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 29
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 32
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:09:30Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer API 3 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 234,
+      "nonEmptyLines": 196,
+      "sections": [
+        {
+          "heading": "Handoff Report — Báo cáo Đánh giá Toàn diện Mã nguồn sever/api/ và sever/services/",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Observation (Quan sát trực tiếp)",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "A. Lỗi Logic và Cú pháp (Logic & Syntax Bugs)",
+          "level": 3,
+          "line": 7
+        },
+        {
+          "heading": "B. Vấn đề Đa luồng và Concurrency (Race Conditions & Concurrency)",
+          "level": 3,
+          "line": 72
+        },
+        {
+          "heading": "C. Rò rỉ Tài nguyên (Subprocess & Connection Leaks)",
+          "level": 3,
+          "line": 100
+        },
+        {
+          "heading": "D. Các vấn đề Hiệu năng nghiêm trọng (Performance & Blocking Loops)",
+          "level": 3,
+          "line": 129
+        },
+        {
+          "heading": "E. Không đồng bộ cấu hình (Configuration Out-of-Sync)",
+          "level": 3,
+          "line": 155
+        },
+        {
+          "heading": "F. Rò rỉ thông tin nhạy cảm và lỗ hổng bảo mật (Security & Session Leakage)",
+          "level": 3,
+          "line": 161
+        },
+        {
+          "heading": "2. Logic Chain (Chuỗi lập luận)",
+          "level": 2,
+          "line": 169
+        },
+        {
+          "heading": "3. Caveats (Các giả định & Giới hạn khảo sát)",
+          "level": 2,
+          "line": 185
+        },
+        {
+          "heading": "4. Conclusion (Kết luận & Đánh giá mức độ nghiêm trọng)",
+          "level": 2,
+          "line": 192
+        },
+        {
+          "heading": "Bảng phân loại lỗi theo mức độ nghiêm trọng",
+          "level": 3,
+          "line": 194
+        },
+        {
+          "heading": "5. Verification Method (Phương pháp xác minh)",
+          "level": 2,
+          "line": 219
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 13
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 9,
+      "nonEmptyLines": 7,
+      "sections": [
+        {
+          "heading": "Progress Report",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_1/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 32,
+      "nonEmptyLines": 25,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T23:17:27+07:00",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 19
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 23
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 28
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 31
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:17:27Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_1/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer Control 1 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer Control 2 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/briefing.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 33,
+      "nonEmptyLines": 26,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:17:27Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 20
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 24
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 29
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 32
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/original_request.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 12,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:17:27Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 5,
+      "nonEmptyLines": 4,
+      "sections": [
+        {
+          "heading": "Progress Heartbeat",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_3/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 33,
+      "nonEmptyLines": 26,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:17:27Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 20
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 24
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 29
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 32
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_3/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 12,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:17:27Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_3/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer Control 3 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 32,
+      "nonEmptyLines": 25,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T23:06:55+07:00",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 18
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 22
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 27
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 31
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T23:06:55+07:00",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer Core 1 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 176,
+      "nonEmptyLines": 148,
+      "sections": [
+        {
+          "heading": "BÁO CÁO ĐÁNH GIÁ TOÀN DIỆN MÃ NGUỒN VÀ LOGIC - THƯ MỤC `sever/core/`",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. PHÁT HIỆN (OBSERVATIONS)",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "[CRITICAL] Phát hiện 1: Manual Retry Bị Vô Hiệu Hóa Hoàn Toàn Khi Job Đã Failed/Cancelled",
+          "level": 3,
+          "line": 11
+        },
+        {
+          "heading": "[HIGH] Phát hiện 2: Lỗi Định Tuyến Sai Key Cho Gap và No-Transcript Khi Cập Nhật Retry",
+          "level": 3,
+          "line": 27
+        },
+        {
+          "heading": "[HIGH] Phát hiện 3: Recovery Worker Bỏ Qua Hoàn Toàn Việc Phục Hồi Các Gap Và No-Transcript",
+          "level": 3,
+          "line": 42
+        },
+        {
+          "heading": "[HIGH] Phát hiện 4: Lưu Trữ Latency Sai Logic Trong Redis Sorted Set (ZSET)",
+          "level": 3,
+          "line": 52
+        },
+        {
+          "heading": "[MEDIUM] Phát hiện 5: Race Condition Giữa `emit_next` và `_mark_stage_done` trong Base Worker",
+          "level": 3,
+          "line": 70
+        },
+        {
+          "heading": "[MEDIUM] Phát hiện 6: Race Condition và Thiết Kế Không An Toàn Trong Distributed Lock",
+          "level": 3,
+          "line": 86
+        },
+        {
+          "heading": "[OPTIMIZATION] Phát hiện 7: Hiệu Năng Kém Khi Dùng `SCAN` Toàn Bộ Keyspace Để Xóa Cascade",
+          "level": 3,
+          "line": 94
+        },
+        {
+          "heading": "2. CHUỖI LẬP LUẬN (LOGIC CHAIN)",
+          "level": 2,
+          "line": 104
+        },
+        {
+          "heading": "3. GIỚI HẠN VÀ GIẢ ĐỊNH (CAVEATS)",
+          "level": 2,
+          "line": 131
+        },
+        {
+          "heading": "4. KẾT LUẬN (CONCLUSION)",
+          "level": 2,
+          "line": 138
+        },
+        {
+          "heading": "5. PHƯƠNG PHÁP XÁC MINH (VERIFICATION METHOD)",
+          "level": 2,
+          "line": 147
+        },
+        {
+          "heading": "1. Xác minh lỗi Manual Retry (Phát hiện 1)",
+          "level": 3,
+          "line": 151
+        },
+        {
+          "heading": "2. Xác minh lỗi Key Routing của Gap/No_transcript (Phát hiện 2 & 3)",
+          "level": 3,
+          "line": 160
+        },
+        {
+          "heading": "3. Xác minh lỗi ZSET Latency (Phát hiện 4)",
+          "level": 3,
+          "line": 169
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 16
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 10,
+      "nonEmptyLines": 8,
+      "sections": [
+        {
+          "heading": "Progress",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    }
+  ]
+}

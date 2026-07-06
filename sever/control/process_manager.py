@@ -302,7 +302,7 @@ class ProcessWorkerManager:
                     if managed.log_file is not None:
                         managed.log_file.close()
                 except Exception:
-                    pass
+                    logger.debug("process_manager: failed to close log file during cleanup")
 
         self._workers.clear()
 
@@ -471,7 +471,7 @@ class ProcessWorkerManager:
                     if managed.log_file is not None:
                         managed.log_file.close()
                 except Exception:
-                    pass
+                    logger.debug("process_manager: failed to close log file during cleanup")
         self._workers[worker_name] = still_alive
 
     def _kill_terminating(self, worker_name: str) -> None:

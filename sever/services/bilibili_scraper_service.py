@@ -38,7 +38,7 @@ class BilibiliScraperService:
             try:
                 self.page.quit()
             except Exception:
-                pass
+                logger.debug("bilibili_scraper: page.quit() failed")
             self.page = None
 
     def get_playlist_videos(self, url: str, max_count: int = 100) -> List[Dict[str, str]]:
@@ -70,8 +70,9 @@ class BilibiliScraperService:
                         logger.info("Found playlist container: %s", selector)
                         break
                 except Exception:
+                    logger.debug("bilibili_scraper: selector %s not found", selector)
                     continue
-            
+
             if not container:
                 logger.error("Could not find playlist container after timeout.")
                 return []
@@ -80,8 +81,8 @@ class BilibiliScraperService:
             try:
                 container.ele('.video-pod__item', timeout=5) or container.ele('.video-episode-card', timeout=5)
             except Exception:
-                pass
-            
+                logger.debug("bilibili_scraper: container item not found")
+
             # 2. Lấy danh sách ID (data-key) trực tiếp từ các thẻ TRONG container
             items = container.eles('.video-pod__item') or container.eles('.video-episode-card')
             display_ids = [item.attr('data-key') or item.attr('data-cid') for item in items if item.attr('data-key') or item.attr('data-cid')]

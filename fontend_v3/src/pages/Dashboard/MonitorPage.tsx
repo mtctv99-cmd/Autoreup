@@ -137,7 +137,7 @@ function MonitorPage() {
     const interval = setInterval(() => {
       getWorkers()
         .then((w) => setWorkers(w as WorkerInfo[]))
-        .catch(() => {});
+        .catch((e) => console.warn("Worker poll failed:", e));
     }, 10_000);
     return () => clearInterval(interval);
   }, [fetchData]);

@@ -1,0 +1,266 @@
+{
+  "projectRoot": "/media/reup/Data_sv4/SVRV/sever_v2",
+  "batchFiles": [
+    {
+      "path": "Fontend/src/App.tsx",
+      "language": "typescript",
+      "sizeLines": 83,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/__tests__/api.test.ts",
+      "language": "typescript",
+      "sizeLines": 338,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/__tests__/dashboard.test.ts",
+      "language": "typescript",
+      "sizeLines": 66,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/__tests__/subtitle-stroke-preset.test.ts",
+      "language": "typescript",
+      "sizeLines": 71,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/__tests__/ux-copy.test.tsx",
+      "language": "typescript",
+      "sizeLines": 1034,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/BilibiliLoginCard.tsx",
+      "language": "typescript",
+      "sizeLines": 565,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ConfirmDialog.tsx",
+      "language": "typescript",
+      "sizeLines": 77,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ErrorBoundary.tsx",
+      "language": "typescript",
+      "sizeLines": 49,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/LogViewer.tsx",
+      "language": "typescript",
+      "sizeLines": 369,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ProviderManager.tsx",
+      "language": "typescript",
+      "sizeLines": 337,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/WorkerProgress.tsx",
+      "language": "typescript",
+      "sizeLines": 129,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/dashboard/StatTiles.tsx",
+      "language": "typescript",
+      "sizeLines": 84,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/icons.tsx",
+      "language": "typescript",
+      "sizeLines": 117,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/layout/AppLayout.tsx",
+      "language": "typescript",
+      "sizeLines": 29,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/layout/Sidebar.tsx",
+      "language": "typescript",
+      "sizeLines": 140,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/layout/ThemeToggle.tsx",
+      "language": "typescript",
+      "sizeLines": 36,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/theme/ThemeProvider.tsx",
+      "language": "typescript",
+      "sizeLines": 83,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/Button.tsx",
+      "language": "typescript",
+      "sizeLines": 46,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/Card.tsx",
+      "language": "typescript",
+      "sizeLines": 33,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/EmptyState.tsx",
+      "language": "typescript",
+      "sizeLines": 34,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/Field.tsx",
+      "language": "typescript",
+      "sizeLines": 47,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/Skeleton.tsx",
+      "language": "typescript",
+      "sizeLines": 81,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/StatusDot.tsx",
+      "language": "typescript",
+      "sizeLines": 26,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/index.ts",
+      "language": "typescript",
+      "sizeLines": 8,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/motion-tokens.ts",
+      "language": "typescript",
+      "sizeLines": 18,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/motion.tsx",
+      "language": "typescript",
+      "sizeLines": 18,
+      "fileCategory": "code"
+    }
+  ],
+  "batchImportData": {
+    "Fontend/src/App.tsx": [
+      "Fontend/src/components/ErrorBoundary.tsx",
+      "Fontend/src/components/layout/AppLayout.tsx",
+      "Fontend/src/components/theme/ThemeProvider.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/hooks/usePageTracking.ts"
+    ],
+    "Fontend/src/__tests__/api.test.ts": [
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/renderStudio.ts"
+    ],
+    "Fontend/src/__tests__/dashboard.test.ts": [
+      "Fontend/src/lib/dashboardPayload.ts"
+    ],
+    "Fontend/src/__tests__/subtitle-stroke-preset.test.ts": [
+      "Fontend/src/lib/subtitleStrokePresets.ts"
+    ],
+    "Fontend/src/__tests__/ux-copy.test.tsx": [
+      "Fontend/src/App.tsx",
+      "Fontend/src/components/layout/AppLayout.tsx",
+      "Fontend/src/components/layout/Sidebar.tsx",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/query.tsx",
+      "Fontend/src/lib/renderStudio.ts",
+      "Fontend/src/pages/BrowserIdentitiesPage.tsx",
+      "Fontend/src/pages/DashboardPage.tsx",
+      "Fontend/src/pages/LogsPage.tsx",
+      "Fontend/src/pages/PlaylistsPage.tsx",
+      "Fontend/src/pages/RenderStudioPage.tsx",
+      "Fontend/src/pages/SettingsPage.tsx",
+      "Fontend/src/pages/UploadQueuePage.tsx"
+    ],
+    "Fontend/src/components/BilibiliLoginCard.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ConfirmDialog.tsx": [
+      "Fontend/src/components/ui/motion-tokens.ts"
+    ],
+    "Fontend/src/components/ErrorBoundary.tsx": [],
+    "Fontend/src/components/LogViewer.tsx": [
+      "Fontend/src/components/ConfirmDialog.tsx",
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/realtime.ts"
+    ],
+    "Fontend/src/components/ProviderManager.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/renderStudio.ts"
+    ],
+    "Fontend/src/components/WorkerProgress.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/StatusDot.tsx",
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/dashboard/StatTiles.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/motion-tokens.ts",
+      "Fontend/src/components/ui/StatusDot.tsx",
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/icons.tsx": [],
+    "Fontend/src/components/layout/AppLayout.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/layout/Sidebar.tsx"
+    ],
+    "Fontend/src/components/layout/Sidebar.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/layout/ThemeToggle.tsx",
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/layout/ThemeToggle.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/theme/ThemeProvider.tsx",
+      "Fontend/src/components/ui/motion-tokens.ts"
+    ],
+    "Fontend/src/components/theme/ThemeProvider.tsx": [],
+    "Fontend/src/components/ui/Button.tsx": [
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/Card.tsx": [
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/EmptyState.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/Field.tsx": [
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/Skeleton.tsx": [
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/StatusDot.tsx": [
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/index.ts": [],
+    "Fontend/src/components/ui/motion-tokens.ts": [],
+    "Fontend/src/components/ui/motion.tsx": [
+      "Fontend/src/components/ui/motion-tokens.ts"
+    ]
+  }
+}

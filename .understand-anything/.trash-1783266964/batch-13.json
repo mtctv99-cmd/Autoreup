@@ -1,0 +1,149 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "summary": "Briefing cho Explorer API 1: danh gia logic bao mat, race conditions, exception handling trong sever/api va sever/services cho Milestone 3.",
+      "tags": ["briefing", "explorer", "api-review", "code-review"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "summary": "Yeu cau goc cho Explorer API 1: review sever/api va sever/services, tim bugs, technical debt va security issues.",
+      "tags": ["original-request", "explorer", "api-review"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_1/README.md",
+      "summary": "Gioi thieu thu muc lam viec cua Explorer 1 cho Milestone 3: Review sever/api va sever/services.",
+      "tags": ["documentation", "workspace", "explorer"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_1/handoff.md",
+      "summary": "Bao cao danh gia chi tiet 13 phat hien: broken voice cloning, LLM parse loi, Redis SCAN hieu nang kem, zombie processes, rate limiter bugs, cookie decrypt sai thuat toan.",
+      "tags": ["handoff", "code-review", "security", "api-review", "findings"],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_1/progress.md",
+      "summary": "Theo doi tien do Explorer API 1: da hoan thanh review api/services, tong hop bao cao va ban giao cho Orchestrator.",
+      "tags": ["progress", "tracking", "explorer"],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/api/app.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/api/services/profiles.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/services/translation_service.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/services/watcher.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/api/services/jobs.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/services/render_service.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/services/browser_profile_sessions.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/api/routes/crud.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/api/services/artifacts.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/services/tts_service.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "target": "file:sever/api/routes/short_films.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/progress.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

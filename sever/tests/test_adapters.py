@@ -179,7 +179,7 @@ def test_translate_adapter_lives_in_focused_module() -> None:
 
 
 def test_tts_adapter_public_surface_stays_single_purpose() -> None:
-    assert _public_methods(TTSAdapter) == {"generate_audio", "generate_batch", "warmup_gpu"}
+    assert _public_methods(TTSAdapter) == {"generate_audio", "generate_batch"}
 
 
 def test_tts_adapter_lives_in_focused_module() -> None:

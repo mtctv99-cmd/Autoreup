@@ -1,0 +1,212 @@
+{
+  "nodes": [
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+      "type": "service",
+      "name": "page-2026-04-25T00-18-35-084Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+      "summary": "Playwright MCP page snapshot lưu trạng thái DOM của ứng dụng tại thời điểm 2026-04-25T00:18:35Z, dùng cho debugging và testing.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-25T00-19-06-652Z.yml",
+      "type": "service",
+      "name": "page-2026-04-25T00-19-06-652Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-25T00-19-06-652Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-25T00:19:06Z, ghi lại DOM state cho mục đích debugging.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T12-59-18-557Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T12-59-18-557Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T12-59-18-557Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T12:59:18Z với khoảng 102 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T12-59-58-284Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T12-59-58-284Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T12-59-58-284Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T12:59:58Z với khoảng 101 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T13-00-20-939Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T13-00-20-939Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T13-00-20-939Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T13:00:20Z với khoảng 101 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T13-16-57-496Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T13-16-57-496Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T13-16-57-496Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T13:16:57Z với khoảng 95 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T13-17-07-935Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T13-17-07-935Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T13-17-07-935Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T13:17:07Z với khoảng 102 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T13-17-24-054Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T13-17-24-054Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T13-17-24-054Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T13:17:24Z với khoảng 67 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-35-02-523Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-35-02-523Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-35-02-523Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:35:02Z với khoảng 119 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-35-34-513Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-35-34-513Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-35-34-513Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:35:34Z với khoảng 119 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-45-27-343Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-45-27-343Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-45-27-343Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:45:27Z với khoảng 119 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-46-08-653Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-46-08-653Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-46-08-653Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:08Z với khoảng 115 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-46-11-536Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-46-11-536Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-46-11-536Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:11Z với khoảng 69 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-46-22-946Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-46-22-946Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-46-22-946Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:22Z với khoảng 134 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-46-26-137Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-46-26-137Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-46-26-137Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:26Z với khoảng 61 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-46-37-195Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-46-37-195Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-46-37-195Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:37Z với khoảng 65 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-50-26-376Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-50-26-376Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-50-26-376Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:50:26Z với khoảng 134 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-51-27-121Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-51-27-121Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-51-27-121Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:51:27Z với khoảng 69 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-52-03-382Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-52-03-382Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-52-03-382Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:52:03Z với khoảng 69 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-55-22-924Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:55:22Z với khoảng 69 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T16-01-28-250Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T16-01-28-250Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T16-01-28-250Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T16:01:28Z với khoảng 69 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T16-09-45-204Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T16-09-45-204Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T16-09-45-204Z.yml",
+      "summary": "Playwright MCP page snapshot rỗng tại 2026-04-27T16:09:45Z, không có nội dung DOM.",
+      "tags": ["playwright", "screenshot", "snapshot", "empty"],
+      "complexity": "simple"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T16-10-19-777Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T16:10:19Z với khoảng 119 dòng YAML DOM data.",
+      "tags": ["playwright", "screenshot", "snapshot", "testing"],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": []
+}

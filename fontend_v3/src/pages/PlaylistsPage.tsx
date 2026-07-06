@@ -650,6 +650,7 @@ function PlaylistsPage() {
                       size="sm"
                       className="text-rose-500 hover:text-rose-600"
                       onClick={() => setDeletePlaylistId(selectedId)}
+                      aria-label="Delete playlist"
                     >
                       <Trash2 weight="bold" className="h-3.5 w-3.5" />
                     </Button>
@@ -838,7 +839,7 @@ function PlaylistsPage() {
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => setReupVideoId(v.id)}
-                                  title="Reup"
+                                  aria-label="Reup video"
                                 >
                                   <UploadCloud weight="bold" className="h-3.5 w-3.5" />
                                 </Button>
@@ -847,7 +848,7 @@ function PlaylistsPage() {
                                   size="sm"
                                   onClick={() => handleRemoveVideo(v.id)}
                                   className="text-rose-500 hover:text-rose-600"
-                                  title="Remove"
+                                  aria-label="Remove video"
                                 >
                                   <Trash2 weight="bold" className="h-3.5 w-3.5" />
                                 </Button>

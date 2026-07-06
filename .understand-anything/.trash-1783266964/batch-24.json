@@ -1,0 +1,65 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "summary": "Nhiệm vụ đánh giá bổ sung workers, adapters và runtime với focus các vấn đề critical còn tồn đọng.",
+      "tags": ["briefing", "exploration", "workers", "agent"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "summary": "Báo cáo đánh giá workers và runtime với 5 mức độ nghiêm trọng, bao gồm các phát hiện critical, high, medium, low và optimization cho pipeline xử lý video.",
+      "tags": ["handoff", "audit", "workers", "bugs", "analysis"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu gốc cho tác vụ đánh giá bổ sung workers, adapters và runtime đợt 3.",
+      "tags": ["request", "original", "exploration"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_3/progress.md",
+      "summary": "Theo dõi tiến độ khám phá workers module đợt 3.",
+      "tags": ["progress", "tracking"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_3/README.md",
+      "summary": "Định danh workspace của agent Explorer Workers 3 dùng để đánh giá bổ sung workers và runtime.",
+      "tags": ["readme", "workspace", "explorer"],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

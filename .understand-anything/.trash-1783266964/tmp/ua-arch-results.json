@@ -1,0 +1,2885 @@
+{
+  "scriptCompleted": true,
+  "directoryGroups": {
+    "sever/adapters_stt.py": [
+      "file:sever/adapters_stt.py"
+    ],
+    "sever/browser_controller": [
+      "file:sever/browser_controller/worker.py",
+      "file:sever/browser_controller/__init__.py"
+    ],
+    "sever/control": [
+      "file:sever/control/factory.py",
+      "file:sever/control/process_manager.py",
+      "file:sever/control/reconciler.py",
+      "file:sever/control/registry.py",
+      "file:sever/control/runtime.py"
+    ],
+    "sever/core": [
+      "file:sever/core/blackboard.py",
+      "file:sever/core/contracts.py",
+      "file:sever/core/enums.py",
+      "file:sever/core/event_emitter.py",
+      "file:sever/core/events.py",
+      "file:sever/core/heartbeat.py",
+      "file:sever/core/inflight.py",
+      "file:sever/core/keys.py",
+      "file:sever/core/lua_scripts.py",
+      "file:sever/core/metrics.py",
+      "file:sever/core/queue_consumer.py",
+      "file:sever/core/stage_readiness.py",
+      "file:sever/core/stage_worker_base.py",
+      "file:sever/core/transitions.py",
+      "file:sever/core/worker_runtime.py",
+      "file:sever/core/watcher_state.py",
+      "file:sever/core/url_utils.py",
+      "file:sever/core/exceptions.py",
+      "file:sever/core/ffmpeg.py",
+      "file:sever/core/__init__.py",
+      "file:sever/core/redis_utils.py"
+    ],
+    "sever/observer": [
+      "file:sever/observer/observer_worker.py",
+      "file:sever/observer/__init__.py"
+    ],
+    "sever/recovery": [
+      "file:sever/recovery/__init__.py",
+      "file:sever/recovery/audit.py",
+      "file:sever/recovery/candidate_builder.py",
+      "file:sever/recovery/classifier.py",
+      "file:sever/recovery/models.py",
+      "file:sever/recovery/recovery_executor.py",
+      "file:sever/recovery/recovery_worker.py",
+      "file:sever/recovery/snapshot.py"
+    ],
+    "sever/services": [
+      "file:sever/services/audio_chunk_service.py",
+      "file:sever/services/stt_service.py",
+      "file:sever/services/upload_schedule.py",
+      "file:sever/services/watcher.py",
+      "file:sever/services/__init__.py",
+      "file:sever/services/admin_config.py",
+      "file:sever/services/bilibili_profile_service.py",
+      "file:sever/services/browser_profile_sessions.py",
+      "file:sever/services/qc_service.py",
+      "file:sever/services/render_profiles.py",
+      "file:sever/services/tts_service.py",
+      "file:sever/services/bilibili_scraper_service.py",
+      "file:sever/services/bilibili_service.py",
+      "file:sever/services/bilibili_source_service.py",
+      "file:sever/services/translation_service.py",
+      "file:sever/services/publish_service.py",
+      "file:sever/services/thumbnail_service.py",
+      "file:sever/services/thumbnail_vision_service.py",
+      "file:sever/services/overlay_render_service.py",
+      "file:sever/services/render_service.py",
+      "file:sever/services/watermark_vision_service.py",
+      "file:sever/services/metadata_service.py"
+    ],
+    "sever/startup": [
+      "file:sever/startup/__init__.py",
+      "file:sever/startup/resume.py",
+      "file:sever/startup/sanitize.py"
+    ],
+    "sever/telemetry": [
+      "file:sever/telemetry/delivery_worker.py",
+      "file:sever/telemetry/client.py",
+      "file:sever/telemetry/__init__.py"
+    ],
+    "sever/tests": [
+      "file:sever/tests/test_audio_chunk_worker.py",
+      "file:sever/tests/test_blackboard.py",
+      "file:sever/tests/test_blackboard_cas.py",
+      "file:sever/tests/test_browser_controller.py",
+      "file:sever/tests/test_properties_full.py",
+      "file:sever/tests/test_recovery_classifier.py",
+      "file:sever/tests/test_recovery_runtime.py",
+      "file:sever/tests/test_integration.py",
+      "file:sever/tests/test_job_init_worker.py",
+      "file:sever/tests/test_metadata_series_title_reuse.py",
+      "file:sever/tests/test_metrics_and_workers.py",
+      "file:sever/tests/test_observer_worker.py",
+      "file:sever/tests/test_orphan_job_janitor.py",
+      "file:sever/tests/test_properties.py",
+      "file:sever/tests/test_contracts.py",
+      "file:sever/tests/test_control_worker_runtime.py",
+      "file:sever/tests/test_events.py",
+      "file:sever/tests/test_final_concat_worker.py",
+      "file:sever/tests/test_stt_worker.py",
+      "file:sever/tests/test_transitions.py",
+      "file:sever/tests/test_translate_worker.py",
+      "file:sever/tests/test_watcher_worker.py",
+      "file:sever/tests/test_watermark_worker.py",
+      "file:sever/tests/test_recovery_snapshot.py",
+      "file:sever/tests/test_resume_recovery_runtime.py",
+      "file:sever/tests/test_stage_readiness.py",
+      "file:sever/tests/test_stage_readiness_workflow.py",
+      "file:sever/tests/test_stage_worker_base.py",
+      "file:sever/tests/test_stt_token_timestamps.py",
+      "file:sever/tests/test_admin_config_service.py",
+      "file:sever/tests/test_api_jobs_service.py",
+      "file:sever/tests/test_api_routes.py",
+      "file:sever/tests/test_browser_profile_sessions.py",
+      "file:sever/tests/test_tts_worker.py",
+      "file:sever/tests/test_upload_schedule.py",
+      "file:sever/tests/test_worker_grouping.py",
+      "file:sever/tests/test_frontend_alignment.py",
+      "file:sever/tests/test_runtime_entrypoint.py",
+      "file:sever/tests/test_runtime_settings.py",
+      "file:sever/tests/test_singleton_workers.py",
+      "file:sever/tests/test_tts_service.py",
+      "file:sever/tests/test_tts_voice_seed.py",
+      "file:sever/tests/test_adapters.py",
+      "file:sever/tests/test_bilibili_source_service.py",
+      "file:sever/tests/test_metadata_download_bilibili.py",
+      "file:sever/tests/test_publish_worker.py",
+      "file:sever/tests/test_telemetry.py",
+      "file:sever/tests/test_thumbnail_service.py",
+      "file:sever/tests/test_upload_queue_worker.py",
+      "file:sever/tests/test_overlay_chunk_worker.py",
+      "file:sever/tests/test_render_service.py",
+      "file:sever/tests/test_watermark_vision_service.py",
+      "file:sever/tests/test_ffmpeg_runner.py",
+      "file:sever/tests/__init__.py",
+      "file:sever/tests/test_api_architecture.py",
+      "file:sever/tests/test_config_architecture.py",
+      "file:sever/tests/test_metadata_service.py",
+      "file:sever/tests/test_observer_architecture.py",
+      "file:sever/tests/test_recovery_architecture.py",
+      "file:sever/tests/test_run_script.py",
+      "file:sever/tests/test_state_authority_architecture.py",
+      "file:sever/tests/test_tts_video_alignment.py",
+      "file:sever/tests/test_worker_architecture.py"
+    ],
+    "sever/workers": [
+      "file:sever/workers/translate_worker.py",
+      "file:sever/workers/watcher_command_handler.py",
+      "file:sever/workers/watcher_worker.py",
+      "file:sever/workers/stt_worker.py",
+      "file:sever/workers/publish_bridge.py",
+      "file:sever/workers/tts_worker.py",
+      "file:sever/workers/downloader/strategies/base.py",
+      "file:sever/workers/downloader/strategies/bbdown.py",
+      "file:sever/workers/downloader/strategies/browser.py",
+      "file:sever/workers/downloader/utils.py",
+      "file:sever/workers/job_init_worker.py",
+      "file:sever/workers/metadata_worker.py",
+      "file:sever/workers/audio_chunk_worker.py",
+      "file:sever/workers/download_worker.py",
+      "file:sever/workers/downloader/monitor.py",
+      "file:sever/workers/publish_worker.py",
+      "file:sever/workers/final_concat_worker.py",
+      "file:sever/workers/overlay_chunk_worker.py",
+      "file:sever/workers/watermark_worker.py",
+      "file:sever/workers/__init__.py",
+      "file:sever/workers/downloader/__init__.py",
+      "file:sever/workers/downloader/strategies/__init__.py"
+    ],
+    "sever/api": [
+      "file:sever/api/services/workers.py",
+      "file:sever/api/services/metrics.py",
+      "file:sever/api/services/profiles.py",
+      "file:sever/api/services/settings.py",
+      "file:sever/api/services/system.py",
+      "file:sever/api/services/upload_queue.py",
+      "file:sever/api/services/watcher.py",
+      "file:sever/api/routes/crud.py",
+      "file:sever/api/routes/jobs.py",
+      "file:sever/api/routes/metrics.py",
+      "file:sever/api/routes/short_films.py",
+      "file:sever/api/routes/workers.py",
+      "file:sever/api/schemas.py",
+      "file:sever/api/services/__init__.py",
+      "file:sever/api/services/actions.py",
+      "file:sever/api/services/artifacts.py",
+      "file:sever/api/services/jobs.py",
+      "file:sever/api/services/logs.py",
+      "file:sever/api/app.py",
+      "file:sever/api/routes/__init__.py",
+      "file:sever/api/routes/api.py",
+      "file:sever/api/__init__.py"
+    ],
+    "sever/config": [
+      "file:sever/config/__init__.py",
+      "file:sever/config/activation.py",
+      "file:sever/config/dynamic.py",
+      "file:sever/config/runtime_settings.py",
+      "file:sever/config/schemas.py",
+      "file:sever/config/static.py"
+    ],
+    "sever/adapters_tts.py": [
+      "file:sever/adapters_tts.py"
+    ],
+    "sever/data": [
+      "file:sever/data/db.py",
+      "table:sever/data/sever.db",
+      "table:sever/data/sever.db.backup-before-bilibili-cookie-20260428-205559",
+      "table:sever/data/sever.db.backup-before-tiktok-link-20260428-163509",
+      "table:sever/data/sever.db.backup-before-video-job-cleanup-20260505-160430"
+    ],
+    "sever/runtime.py": [
+      "file:sever/runtime.py"
+    ],
+    "Fontend/src": [
+      "file:Fontend/src/App.tsx",
+      "file:Fontend/src/__tests__/api.test.ts",
+      "file:Fontend/src/__tests__/dashboard.test.ts",
+      "file:Fontend/src/__tests__/subtitle-stroke-preset.test.ts",
+      "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "file:Fontend/src/components/BilibiliLoginCard.tsx",
+      "file:Fontend/src/components/ConfirmDialog.tsx",
+      "file:Fontend/src/components/ErrorBoundary.tsx",
+      "file:Fontend/src/components/LogViewer.tsx",
+      "file:Fontend/src/components/ProviderManager.tsx",
+      "file:Fontend/src/components/WorkerProgress.tsx",
+      "file:Fontend/src/components/dashboard/StatTiles.tsx",
+      "file:Fontend/src/components/icons.tsx",
+      "file:Fontend/src/components/layout/AppLayout.tsx",
+      "file:Fontend/src/components/layout/Sidebar.tsx",
+      "file:Fontend/src/components/layout/ThemeToggle.tsx",
+      "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "file:Fontend/src/components/ui/Button.tsx",
+      "file:Fontend/src/components/ui/Card.tsx",
+      "file:Fontend/src/components/ui/EmptyState.tsx",
+      "file:Fontend/src/components/ui/Field.tsx",
+      "file:Fontend/src/components/ui/Skeleton.tsx",
+      "file:Fontend/src/components/ui/StatusDot.tsx",
+      "file:Fontend/src/components/ui/index.ts",
+      "file:Fontend/src/components/ui/motion-tokens.ts",
+      "file:Fontend/src/components/ui/motion.tsx",
+      "file:Fontend/src/index.css",
+      "file:Fontend/src/styles/fonts.css"
+    ],
+    "fontend_v3/src": [
+      "file:fontend_v3/src/App.tsx",
+      "file:fontend_v3/src/components/BilibiliLoginCard.tsx",
+      "file:fontend_v3/src/components/ConfirmDialog.tsx",
+      "file:fontend_v3/src/components/ErrorBoundary.tsx",
+      "file:fontend_v3/src/components/LogViewer.tsx",
+      "file:fontend_v3/src/components/ProviderManager.tsx",
+      "file:fontend_v3/src/components/Toast.tsx",
+      "file:fontend_v3/src/components/WorkerProgress.tsx",
+      "file:fontend_v3/src/components/dashboard/StatTiles.tsx",
+      "file:fontend_v3/src/components/layout/AppLayout.tsx",
+      "file:fontend_v3/src/components/layout/Sidebar.tsx",
+      "file:fontend_v3/src/components/layout/ThemeToggle.tsx",
+      "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "file:fontend_v3/src/components/ui/Badge.tsx",
+      "file:fontend_v3/src/components/ui/Button.tsx",
+      "file:fontend_v3/src/components/ui/Card.tsx",
+      "file:fontend_v3/src/components/ui/ChannelAvatar.tsx",
+      "file:fontend_v3/src/components/ui/EmptyState.tsx",
+      "file:fontend_v3/src/components/ui/Field.tsx",
+      "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "file:fontend_v3/src/components/ui/StatusIndicator.tsx",
+      "file:fontend_v3/src/components/ui/index.ts",
+      "file:fontend_v3/src/components/ui/motion-tokens.ts",
+      "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "file:fontend_v3/src/components/ui/motion.tsx",
+      "file:fontend_v3/src/hooks/usePageTracking.ts",
+      "file:fontend_v3/src/lib/api.ts",
+      "file:fontend_v3/src/lib/icons.ts",
+      "file:fontend_v3/src/lib/realtime.ts",
+      "file:fontend_v3/src/lib/types.ts",
+      "file:fontend_v3/src/lib/url-safety.ts",
+      "file:fontend_v3/src/lib/utils.ts",
+      "file:fontend_v3/src/main.tsx",
+      "file:fontend_v3/src/pages/AnalyticsPage.tsx",
+      "file:fontend_v3/src/pages/BrowserIdentitiesPage.tsx",
+      "file:fontend_v3/src/pages/Dashboard/MonitorPage.tsx",
+      "file:fontend_v3/src/pages/LogsPage.tsx",
+      "file:fontend_v3/src/pages/SettingsHistoryPage.tsx",
+      "file:fontend_v3/src/pages/ShortFilmsPage.tsx",
+      "file:fontend_v3/src/lib/extractVideoFrame.ts",
+      "file:fontend_v3/src/lib/renderStudio.ts",
+      "file:fontend_v3/src/lib/subtitleStrokePresets.ts",
+      "file:fontend_v3/src/vite-env.d.ts",
+      "file:fontend_v3/src/index.css",
+      "file:fontend_v3/src/styles/fonts.css"
+    ],
+    "sever/adapters.py": [
+      "file:sever/adapters.py"
+    ],
+    "sever/adapters_audio_chunk.py": [
+      "file:sever/adapters_audio_chunk.py"
+    ],
+    "sever/adapters_download.py": [
+      "file:sever/adapters_download.py"
+    ],
+    "sever/adapters_metadata.py": [
+      "file:sever/adapters_metadata.py"
+    ],
+    "sever/adapters_translate.py": [
+      "file:sever/adapters_translate.py"
+    ],
+    "sever/upload_queue": [
+      "file:sever/upload_queue/facebook_upload_helpers.py",
+      "file:sever/upload_queue/facebook_uploader.py",
+      "file:sever/upload_queue/tiktok_uploader.py",
+      "file:sever/upload_queue/worker.py",
+      "file:sever/upload_queue/youtube_upload_helpers.py",
+      "file:sever/upload_queue/youtube_uploader.py",
+      "file:sever/upload_queue/__init__.py"
+    ],
+    "fontend_v3/Dockerfile": [
+      "service:fontend_v3/Dockerfile",
+      "service:fontend_v3/Dockerfile:build",
+      "service:fontend_v3/Dockerfile:nginx"
+    ],
+    ".agents": [
+      "document:.agents/orchestrator/BRIEFING.md",
+      "document:.agents/orchestrator/ORIGINAL_REQUEST.md",
+      "document:.agents/orchestrator/PROJECT.md",
+      "document:.agents/orchestrator/README.md",
+      "document:.agents/orchestrator/plan.md",
+      "document:.agents/orchestrator/progress.md",
+      "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_api_1/README.md",
+      "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "document:.agents/teamwork_preview_explorer_api_1/progress.md",
+      "document:.agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_api_2/README.md",
+      "document:.agents/teamwork_preview_explorer_api_2/handoff.md",
+      "document:.agents/teamwork_preview_explorer_api_2/progress.md",
+      "document:.agents/teamwork_preview_explorer_api_3/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_api_3/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_api_3/README.md",
+      "document:.agents/teamwork_preview_explorer_api_3/handoff.md",
+      "document:.agents/teamwork_preview_explorer_api_3/progress.md",
+      "document:.agents/teamwork_preview_explorer_control_1/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_control_1/README.md",
+      "document:.agents/teamwork_preview_explorer_control_2/README.md",
+      "document:.agents/teamwork_preview_explorer_control_2/briefing.md",
+      "document:.agents/teamwork_preview_explorer_control_2/original_request.md",
+      "document:.agents/teamwork_preview_explorer_control_2/progress.md",
+      "document:.agents/teamwork_preview_explorer_control_3/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_control_3/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_control_3/README.md",
+      "document:.agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_core_1/README.md",
+      "document:.agents/teamwork_preview_explorer_core_1/handoff.md",
+      "document:.agents/teamwork_preview_explorer_core_1/progress.md",
+      "document:.agents/teamwork_preview_explorer_core_2/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_core_2/handoff.md",
+      "document:.agents/teamwork_preview_explorer_core_2/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_core_2/progress.md",
+      "document:.agents/teamwork_preview_explorer_core_2/README.md",
+      "document:.agents/teamwork_preview_explorer_core_3/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_core_3/handoff.md",
+      "document:.agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_core_3/progress.md",
+      "document:.agents/teamwork_preview_explorer_core_3/README.md",
+      "document:.agents/teamwork_preview_explorer_workers_1/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_workers_1/handoff.md",
+      "document:.agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_workers_1/progress.md",
+      "document:.agents/teamwork_preview_explorer_workers_1/README.md",
+      "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "document:.agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_workers_2/progress.md",
+      "document:.agents/teamwork_preview_explorer_workers_2/README.md",
+      "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "document:.agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_workers_3/progress.md",
+      "document:.agents/teamwork_preview_explorer_workers_3/README.md",
+      "document:.agents/ORIGINAL_REQUEST.md",
+      "document:.agents/sentinel/BRIEFING.md",
+      "document:.agents/sentinel/handoff.md"
+    ],
+    ".env.example": [
+      "config:.env.example"
+    ],
+    "AGENTS.md": [
+      "document:AGENTS.md"
+    ],
+    "ARCHITECTURE.md": [
+      "document:ARCHITECTURE.md"
+    ],
+    "CLAUDE.md": [
+      "document:CLAUDE.md"
+    ],
+    "DEPENDENCY_MAP.md": [
+      "document:DEPENDENCY_MAP.md"
+    ],
+    "c.txt": [
+      "document:c.txt"
+    ],
+    "dev_workers_terminal.sh": [
+      "file:dev_workers_terminal.sh"
+    ],
+    "run.sh": [
+      "file:run.sh"
+    ],
+    "docker-compose.yml": [
+      "service:docker-compose.yml"
+    ],
+    "patch.txt": [
+      "document:patch.txt"
+    ],
+    "sever-deep-audit-report.md": [
+      "document:sever-deep-audit-report.md"
+    ],
+    "Fontend/.env.example": [
+      "config:Fontend/.env.example"
+    ],
+    "Fontend/README.md": [
+      "document:Fontend/README.md"
+    ],
+    "Fontend/index.html": [
+      "file:Fontend/index.html"
+    ],
+    "Fontend/package.json": [
+      "config:Fontend/package.json"
+    ],
+    "Fontend/tsconfig.app.json": [
+      "config:Fontend/tsconfig.app.json"
+    ],
+    "Fontend/tsconfig.json": [
+      "config:Fontend/tsconfig.json"
+    ],
+    "Fontend/tsconfig.node.json": [
+      "config:Fontend/tsconfig.node.json"
+    ],
+    "fontend_v3/index.html": [
+      "file:fontend_v3/index.html"
+    ],
+    "fontend_v3/package.json": [
+      "config:fontend_v3/package.json"
+    ],
+    "fontend_v3/tsconfig.app.json": [
+      "config:fontend_v3/tsconfig.app.json"
+    ],
+    "fontend_v3/tsconfig.json": [
+      "config:fontend_v3/tsconfig.json"
+    ],
+    "fontend_v3/tsconfig.node.json": [
+      "config:fontend_v3/tsconfig.node.json"
+    ],
+    "sever/.playwright-mcp": [
+      "service:sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-25T00-19-06-652Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T12-59-18-557Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T12-59-58-284Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T13-00-20-939Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T13-16-57-496Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T13-17-07-935Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T13-17-24-054Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-35-02-523Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-35-34-513Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-45-27-343Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-46-08-653Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-46-11-536Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-46-22-946Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-46-26-137Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-46-37-195Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-50-26-376Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-51-27-121Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-52-03-382Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T16-01-28-250Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T16-09-45-204Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml"
+    ],
+    ".mimocode": [
+      "document:.mimocode/plans/1781711221477-kind-squid.md"
+    ],
+    ".understand-anything": [
+      "config:.understand-anything/.understandignore",
+      "config:.understand-anything/config.json"
+    ],
+    "fontend_v3/postcss.config.js": [
+      "config:fontend_v3/postcss.config.js"
+    ],
+    "fontend_v3/tailwind.config.js": [
+      "config:fontend_v3/tailwind.config.js"
+    ],
+    "fontend_v3/vite.config.ts": [
+      "config:fontend_v3/vite.config.ts"
+    ],
+    "Fontend/eslint.config.js": [
+      "config:Fontend/eslint.config.js"
+    ],
+    "Fontend/postcss.config.js": [
+      "config:Fontend/postcss.config.js"
+    ],
+    "fontend_v3/nginx.conf": [
+      "service:fontend_v3/nginx.conf"
+    ],
+    "fontend_v3/.gitkeep": [
+      "file:fontend_v3/.gitkeep"
+    ],
+    "audit_jobs.py": [
+      "file:audit_jobs.py"
+    ],
+    "audit_redis.py": [
+      "file:audit_redis.py"
+    ],
+    "fontend_v3/fix-frontend.mjs": [
+      "file:fontend_v3/fix-frontend.mjs"
+    ],
+    "Fontend/refactorSettings.py": [
+      "file:Fontend/refactorSettings.py"
+    ],
+    "Fontend/tailwind.config.js": [
+      "config:Fontend/tailwind.config.js"
+    ],
+    "Fontend/vite.config.ts": [
+      "config:Fontend/vite.config.ts"
+    ],
+    "Fontend/vitest.config.ts": [
+      "config:Fontend/vitest.config.ts"
+    ],
+    "sever/CLAUDE.md": [
+      "document:sever/CLAUDE.md"
+    ],
+    "sever/__init__.py": [
+      "file:sever/__init__.py"
+    ]
+  },
+  "nodeTypeGroups": {
+    "file": [
+      "file:sever/adapters_stt.py",
+      "file:sever/browser_controller/worker.py",
+      "file:sever/control/factory.py",
+      "file:sever/core/blackboard.py",
+      "file:sever/core/contracts.py",
+      "file:sever/core/enums.py",
+      "file:sever/core/event_emitter.py",
+      "file:sever/core/events.py",
+      "file:sever/core/heartbeat.py",
+      "file:sever/observer/observer_worker.py",
+      "file:sever/recovery/__init__.py",
+      "file:sever/recovery/audit.py",
+      "file:sever/recovery/candidate_builder.py",
+      "file:sever/recovery/classifier.py",
+      "file:sever/recovery/models.py",
+      "file:sever/recovery/recovery_executor.py",
+      "file:sever/recovery/recovery_worker.py",
+      "file:sever/recovery/snapshot.py",
+      "file:sever/core/inflight.py",
+      "file:sever/core/keys.py",
+      "file:sever/core/lua_scripts.py",
+      "file:sever/core/metrics.py",
+      "file:sever/core/queue_consumer.py",
+      "file:sever/core/stage_readiness.py",
+      "file:sever/core/stage_worker_base.py",
+      "file:sever/core/transitions.py",
+      "file:sever/core/worker_runtime.py",
+      "file:sever/services/audio_chunk_service.py",
+      "file:sever/services/stt_service.py",
+      "file:sever/startup/__init__.py",
+      "file:sever/startup/resume.py",
+      "file:sever/startup/sanitize.py",
+      "file:sever/telemetry/delivery_worker.py",
+      "file:sever/tests/test_audio_chunk_worker.py",
+      "file:sever/tests/test_blackboard.py",
+      "file:sever/tests/test_blackboard_cas.py",
+      "file:sever/tests/test_browser_controller.py",
+      "file:sever/tests/test_properties_full.py",
+      "file:sever/tests/test_recovery_classifier.py",
+      "file:sever/tests/test_recovery_runtime.py",
+      "file:sever/tests/test_integration.py",
+      "file:sever/tests/test_job_init_worker.py",
+      "file:sever/tests/test_metadata_series_title_reuse.py",
+      "file:sever/tests/test_metrics_and_workers.py",
+      "file:sever/tests/test_observer_worker.py",
+      "file:sever/tests/test_orphan_job_janitor.py",
+      "file:sever/tests/test_properties.py",
+      "file:sever/workers/translate_worker.py",
+      "file:sever/workers/watcher_command_handler.py",
+      "file:sever/workers/watcher_worker.py",
+      "file:sever/tests/test_contracts.py",
+      "file:sever/tests/test_control_worker_runtime.py",
+      "file:sever/tests/test_events.py",
+      "file:sever/tests/test_final_concat_worker.py",
+      "file:sever/tests/test_stt_worker.py",
+      "file:sever/tests/test_transitions.py",
+      "file:sever/tests/test_translate_worker.py",
+      "file:sever/tests/test_watcher_worker.py",
+      "file:sever/tests/test_watermark_worker.py",
+      "file:sever/workers/stt_worker.py",
+      "file:sever/tests/test_recovery_snapshot.py",
+      "file:sever/tests/test_resume_recovery_runtime.py",
+      "file:sever/tests/test_stage_readiness.py",
+      "file:sever/tests/test_stage_readiness_workflow.py",
+      "file:sever/tests/test_stage_worker_base.py",
+      "file:sever/tests/test_stt_token_timestamps.py",
+      "file:sever/api/services/workers.py",
+      "file:sever/config/__init__.py",
+      "file:sever/config/activation.py",
+      "file:sever/config/dynamic.py",
+      "file:sever/config/runtime_settings.py",
+      "file:sever/config/schemas.py",
+      "file:sever/config/static.py",
+      "file:sever/control/process_manager.py",
+      "file:sever/control/reconciler.py",
+      "file:sever/api/services/metrics.py",
+      "file:sever/api/services/profiles.py",
+      "file:sever/api/services/settings.py",
+      "file:sever/api/services/system.py",
+      "file:sever/api/services/upload_queue.py",
+      "file:sever/api/services/watcher.py",
+      "file:sever/api/routes/crud.py",
+      "file:sever/api/routes/jobs.py",
+      "file:sever/api/routes/metrics.py",
+      "file:sever/api/routes/short_films.py",
+      "file:sever/api/routes/workers.py",
+      "file:sever/api/schemas.py",
+      "file:sever/api/services/__init__.py",
+      "file:sever/api/services/actions.py",
+      "file:sever/api/services/artifacts.py",
+      "file:sever/api/services/jobs.py",
+      "file:sever/api/services/logs.py",
+      "file:sever/adapters_tts.py",
+      "file:sever/api/app.py",
+      "file:sever/api/routes/__init__.py",
+      "file:sever/api/routes/api.py",
+      "file:sever/services/upload_schedule.py",
+      "file:sever/services/watcher.py",
+      "file:sever/tests/test_admin_config_service.py",
+      "file:sever/tests/test_api_jobs_service.py",
+      "file:sever/tests/test_api_routes.py",
+      "file:sever/tests/test_browser_profile_sessions.py",
+      "file:sever/control/registry.py",
+      "file:sever/control/runtime.py",
+      "file:sever/core/watcher_state.py",
+      "file:sever/data/db.py",
+      "file:sever/runtime.py",
+      "file:sever/services/__init__.py",
+      "file:sever/tests/test_tts_worker.py",
+      "file:sever/tests/test_upload_schedule.py",
+      "file:sever/tests/test_worker_grouping.py",
+      "file:sever/workers/publish_bridge.py",
+      "file:sever/workers/tts_worker.py",
+      "file:sever/tests/test_frontend_alignment.py",
+      "file:sever/tests/test_runtime_entrypoint.py",
+      "file:sever/tests/test_runtime_settings.py",
+      "file:sever/tests/test_singleton_workers.py",
+      "file:sever/tests/test_tts_service.py",
+      "file:sever/tests/test_tts_voice_seed.py",
+      "file:sever/services/admin_config.py",
+      "file:sever/services/bilibili_profile_service.py",
+      "file:sever/services/browser_profile_sessions.py",
+      "file:sever/services/qc_service.py",
+      "file:sever/services/render_profiles.py",
+      "file:sever/services/tts_service.py",
+      "file:Fontend/src/App.tsx",
+      "file:Fontend/src/__tests__/api.test.ts",
+      "file:Fontend/src/__tests__/dashboard.test.ts",
+      "file:Fontend/src/__tests__/subtitle-stroke-preset.test.ts",
+      "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "file:Fontend/src/components/BilibiliLoginCard.tsx",
+      "file:Fontend/src/components/ConfirmDialog.tsx",
+      "file:Fontend/src/components/ErrorBoundary.tsx",
+      "file:Fontend/src/components/LogViewer.tsx",
+      "file:Fontend/src/components/ProviderManager.tsx",
+      "file:Fontend/src/components/WorkerProgress.tsx",
+      "file:Fontend/src/components/dashboard/StatTiles.tsx",
+      "file:Fontend/src/components/icons.tsx",
+      "file:Fontend/src/components/layout/AppLayout.tsx",
+      "file:Fontend/src/components/layout/Sidebar.tsx",
+      "file:Fontend/src/components/layout/ThemeToggle.tsx",
+      "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "file:Fontend/src/components/ui/Button.tsx",
+      "file:Fontend/src/components/ui/Card.tsx",
+      "file:Fontend/src/components/ui/EmptyState.tsx",
+      "file:Fontend/src/components/ui/Field.tsx",
+      "file:Fontend/src/components/ui/Skeleton.tsx",
+      "file:Fontend/src/components/ui/StatusDot.tsx",
+      "file:Fontend/src/components/ui/index.ts",
+      "file:Fontend/src/components/ui/motion-tokens.ts",
+      "file:Fontend/src/components/ui/motion.tsx",
+      "file:fontend_v3/src/App.tsx",
+      "file:fontend_v3/src/components/BilibiliLoginCard.tsx",
+      "file:fontend_v3/src/components/ConfirmDialog.tsx",
+      "file:fontend_v3/src/components/ErrorBoundary.tsx",
+      "file:fontend_v3/src/components/LogViewer.tsx",
+      "file:fontend_v3/src/components/ProviderManager.tsx",
+      "file:fontend_v3/src/components/Toast.tsx",
+      "file:fontend_v3/src/components/WorkerProgress.tsx",
+      "file:fontend_v3/src/components/dashboard/StatTiles.tsx",
+      "file:fontend_v3/src/components/layout/AppLayout.tsx",
+      "file:fontend_v3/src/components/layout/Sidebar.tsx",
+      "file:fontend_v3/src/components/layout/ThemeToggle.tsx",
+      "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "file:fontend_v3/src/components/ui/Badge.tsx",
+      "file:fontend_v3/src/components/ui/Button.tsx",
+      "file:fontend_v3/src/components/ui/Card.tsx",
+      "file:fontend_v3/src/components/ui/ChannelAvatar.tsx",
+      "file:fontend_v3/src/components/ui/EmptyState.tsx",
+      "file:fontend_v3/src/components/ui/Field.tsx",
+      "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "file:fontend_v3/src/components/ui/StatusIndicator.tsx",
+      "file:fontend_v3/src/components/ui/index.ts",
+      "file:fontend_v3/src/components/ui/motion-tokens.ts",
+      "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "file:fontend_v3/src/components/ui/motion.tsx",
+      "file:fontend_v3/src/hooks/usePageTracking.ts",
+      "file:fontend_v3/src/lib/api.ts",
+      "file:fontend_v3/src/lib/icons.ts",
+      "file:fontend_v3/src/lib/realtime.ts",
+      "file:fontend_v3/src/lib/types.ts",
+      "file:fontend_v3/src/lib/url-safety.ts",
+      "file:fontend_v3/src/lib/utils.ts",
+      "file:fontend_v3/src/main.tsx",
+      "file:fontend_v3/src/pages/AnalyticsPage.tsx",
+      "file:fontend_v3/src/pages/BrowserIdentitiesPage.tsx",
+      "file:fontend_v3/src/pages/Dashboard/MonitorPage.tsx",
+      "file:fontend_v3/src/pages/LogsPage.tsx",
+      "file:fontend_v3/src/pages/SettingsHistoryPage.tsx",
+      "file:fontend_v3/src/pages/ShortFilmsPage.tsx",
+      "file:sever/workers/downloader/strategies/base.py",
+      "file:sever/workers/downloader/strategies/bbdown.py",
+      "file:sever/workers/downloader/strategies/browser.py",
+      "file:sever/workers/downloader/utils.py",
+      "file:sever/workers/job_init_worker.py",
+      "file:sever/workers/metadata_worker.py",
+      "file:sever/adapters.py",
+      "file:sever/adapters_audio_chunk.py",
+      "file:sever/adapters_download.py",
+      "file:sever/adapters_metadata.py",
+      "file:sever/adapters_translate.py",
+      "file:sever/core/url_utils.py",
+      "file:sever/services/bilibili_scraper_service.py",
+      "file:sever/services/bilibili_service.py",
+      "file:sever/services/bilibili_source_service.py",
+      "file:sever/services/translation_service.py",
+      "file:sever/tests/test_adapters.py",
+      "file:sever/tests/test_bilibili_source_service.py",
+      "file:sever/tests/test_metadata_download_bilibili.py",
+      "file:sever/workers/audio_chunk_worker.py",
+      "file:sever/workers/download_worker.py",
+      "file:sever/workers/downloader/monitor.py",
+      "file:sever/upload_queue/facebook_upload_helpers.py",
+      "file:sever/upload_queue/facebook_uploader.py",
+      "file:sever/upload_queue/tiktok_uploader.py",
+      "file:sever/upload_queue/worker.py",
+      "file:sever/upload_queue/youtube_upload_helpers.py",
+      "file:sever/upload_queue/youtube_uploader.py",
+      "file:sever/workers/publish_worker.py",
+      "file:sever/services/publish_service.py",
+      "file:sever/services/thumbnail_service.py",
+      "file:sever/services/thumbnail_vision_service.py",
+      "file:sever/telemetry/client.py",
+      "file:sever/tests/test_publish_worker.py",
+      "file:sever/tests/test_telemetry.py",
+      "file:sever/tests/test_thumbnail_service.py",
+      "file:sever/tests/test_upload_queue_worker.py",
+      "file:sever/tests/test_overlay_chunk_worker.py",
+      "file:sever/tests/test_render_service.py",
+      "file:sever/tests/test_watermark_vision_service.py",
+      "file:sever/workers/final_concat_worker.py",
+      "file:sever/workers/overlay_chunk_worker.py",
+      "file:sever/workers/watermark_worker.py",
+      "file:sever/core/exceptions.py",
+      "file:sever/core/ffmpeg.py",
+      "file:sever/services/overlay_render_service.py",
+      "file:sever/services/render_service.py",
+      "file:sever/services/watermark_vision_service.py",
+      "file:sever/tests/test_ffmpeg_runner.py",
+      "file:dev_workers_terminal.sh",
+      "file:run.sh",
+      "file:Fontend/index.html",
+      "file:fontend_v3/index.html",
+      "file:fontend_v3/.gitkeep",
+      "file:audit_jobs.py",
+      "file:audit_redis.py",
+      "file:fontend_v3/fix-frontend.mjs",
+      "file:fontend_v3/src/lib/extractVideoFrame.ts",
+      "file:fontend_v3/src/lib/renderStudio.ts",
+      "file:fontend_v3/src/lib/subtitleStrokePresets.ts",
+      "file:fontend_v3/src/vite-env.d.ts",
+      "file:Fontend/refactorSettings.py",
+      "file:fontend_v3/src/index.css",
+      "file:fontend_v3/src/styles/fonts.css",
+      "file:Fontend/src/index.css",
+      "file:Fontend/src/styles/fonts.css",
+      "file:sever/api/__init__.py",
+      "file:sever/browser_controller/__init__.py",
+      "file:sever/core/__init__.py",
+      "file:sever/core/redis_utils.py",
+      "file:sever/observer/__init__.py",
+      "file:sever/telemetry/__init__.py",
+      "file:sever/tests/__init__.py",
+      "file:sever/tests/test_api_architecture.py",
+      "file:sever/tests/test_config_architecture.py",
+      "file:sever/__init__.py",
+      "file:sever/services/metadata_service.py",
+      "file:sever/tests/test_metadata_service.py",
+      "file:sever/tests/test_observer_architecture.py",
+      "file:sever/tests/test_recovery_architecture.py",
+      "file:sever/tests/test_run_script.py",
+      "file:sever/tests/test_state_authority_architecture.py",
+      "file:sever/tests/test_tts_video_alignment.py",
+      "file:sever/tests/test_worker_architecture.py",
+      "file:sever/upload_queue/__init__.py",
+      "file:sever/workers/__init__.py",
+      "file:sever/workers/downloader/__init__.py",
+      "file:sever/workers/downloader/strategies/__init__.py"
+    ],
+    "service": [
+      "service:fontend_v3/Dockerfile",
+      "service:fontend_v3/Dockerfile:build",
+      "service:fontend_v3/Dockerfile:nginx",
+      "service:docker-compose.yml",
+      "service:sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-25T00-19-06-652Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T12-59-18-557Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T12-59-58-284Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T13-00-20-939Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T13-16-57-496Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T13-17-07-935Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T13-17-24-054Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-35-02-523Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-35-34-513Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-45-27-343Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-46-08-653Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-46-11-536Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-46-22-946Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-46-26-137Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-46-37-195Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-50-26-376Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-51-27-121Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-52-03-382Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T16-01-28-250Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T16-09-45-204Z.yml",
+      "service:sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml",
+      "service:fontend_v3/nginx.conf"
+    ],
+    "document": [
+      "document:.agents/orchestrator/BRIEFING.md",
+      "document:.agents/orchestrator/ORIGINAL_REQUEST.md",
+      "document:.agents/orchestrator/PROJECT.md",
+      "document:.agents/orchestrator/README.md",
+      "document:.agents/orchestrator/plan.md",
+      "document:.agents/orchestrator/progress.md",
+      "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_api_1/README.md",
+      "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "document:.agents/teamwork_preview_explorer_api_1/progress.md",
+      "document:.agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_api_2/README.md",
+      "document:.agents/teamwork_preview_explorer_api_2/handoff.md",
+      "document:.agents/teamwork_preview_explorer_api_2/progress.md",
+      "document:.agents/teamwork_preview_explorer_api_3/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_api_3/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_api_3/README.md",
+      "document:.agents/teamwork_preview_explorer_api_3/handoff.md",
+      "document:.agents/teamwork_preview_explorer_api_3/progress.md",
+      "document:.agents/teamwork_preview_explorer_control_1/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_control_1/README.md",
+      "document:.agents/teamwork_preview_explorer_control_2/README.md",
+      "document:.agents/teamwork_preview_explorer_control_2/briefing.md",
+      "document:.agents/teamwork_preview_explorer_control_2/original_request.md",
+      "document:.agents/teamwork_preview_explorer_control_2/progress.md",
+      "document:.agents/teamwork_preview_explorer_control_3/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_control_3/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_control_3/README.md",
+      "document:.agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_core_1/README.md",
+      "document:.agents/teamwork_preview_explorer_core_1/handoff.md",
+      "document:.agents/teamwork_preview_explorer_core_1/progress.md",
+      "document:.agents/teamwork_preview_explorer_core_2/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_core_2/handoff.md",
+      "document:.agents/teamwork_preview_explorer_core_2/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_core_2/progress.md",
+      "document:.agents/teamwork_preview_explorer_core_2/README.md",
+      "document:.agents/teamwork_preview_explorer_core_3/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_core_3/handoff.md",
+      "document:.agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_core_3/progress.md",
+      "document:.agents/teamwork_preview_explorer_core_3/README.md",
+      "document:.agents/teamwork_preview_explorer_workers_1/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_workers_1/handoff.md",
+      "document:.agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_workers_1/progress.md",
+      "document:.agents/teamwork_preview_explorer_workers_1/README.md",
+      "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "document:.agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_workers_2/progress.md",
+      "document:.agents/teamwork_preview_explorer_workers_2/README.md",
+      "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "document:.agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "document:.agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+      "document:.agents/teamwork_preview_explorer_workers_3/progress.md",
+      "document:.agents/teamwork_preview_explorer_workers_3/README.md",
+      "document:AGENTS.md",
+      "document:ARCHITECTURE.md",
+      "document:CLAUDE.md",
+      "document:DEPENDENCY_MAP.md",
+      "document:c.txt",
+      "document:patch.txt",
+      "document:sever-deep-audit-report.md",
+      "document:Fontend/README.md",
+      "document:.agents/ORIGINAL_REQUEST.md",
+      "document:.agents/sentinel/BRIEFING.md",
+      "document:.agents/sentinel/handoff.md",
+      "document:.mimocode/plans/1781711221477-kind-squid.md",
+      "document:sever/CLAUDE.md"
+    ],
+    "config": [
+      "config:.env.example",
+      "config:Fontend/.env.example",
+      "config:Fontend/package.json",
+      "config:Fontend/tsconfig.app.json",
+      "config:Fontend/tsconfig.json",
+      "config:Fontend/tsconfig.node.json",
+      "config:fontend_v3/package.json",
+      "config:fontend_v3/tsconfig.app.json",
+      "config:fontend_v3/tsconfig.json",
+      "config:fontend_v3/tsconfig.node.json",
+      "config:.understand-anything/.understandignore",
+      "config:.understand-anything/config.json",
+      "config:fontend_v3/postcss.config.js",
+      "config:fontend_v3/tailwind.config.js",
+      "config:fontend_v3/vite.config.ts",
+      "config:Fontend/eslint.config.js",
+      "config:Fontend/postcss.config.js",
+      "config:Fontend/tailwind.config.js",
+      "config:Fontend/vite.config.ts",
+      "config:Fontend/vitest.config.ts"
+    ],
+    "table": [
+      "table:sever/data/sever.db",
+      "table:sever/data/sever.db.backup-before-bilibili-cookie-20260428-205559",
+      "table:sever/data/sever.db.backup-before-tiktok-link-20260428-163509",
+      "table:sever/data/sever.db.backup-before-video-job-cleanup-20260505-160430"
+    ]
+  },
+  "crossCategoryEdges": [
+    {
+      "fromType": "file",
+      "toType": "file",
+      "edgeType": "imports",
+      "count": 770
+    },
+    {
+      "fromType": "file",
+      "toType": "file",
+      "edgeType": "depends_on",
+      "count": 132
+    },
+    {
+      "fromType": "document",
+      "toType": "file",
+      "edgeType": "documents",
+      "count": 43
+    },
+    {
+      "fromType": "file",
+      "toType": "file",
+      "edgeType": "tested_by",
+      "count": 36
+    },
+    {
+      "fromType": "document",
+      "toType": "document",
+      "edgeType": "related",
+      "count": 35
+    },
+    {
+      "fromType": "config",
+      "toType": "file",
+      "edgeType": "configures",
+      "count": 14
+    },
+    {
+      "fromType": "file",
+      "toType": "file",
+      "edgeType": "configures",
+      "count": 7
+    },
+    {
+      "fromType": "service",
+      "toType": "file",
+      "edgeType": "deploys",
+      "count": 4
+    },
+    {
+      "fromType": "config",
+      "toType": "config",
+      "edgeType": "configures",
+      "count": 4
+    },
+    {
+      "fromType": "service",
+      "toType": "service",
+      "edgeType": "contains",
+      "count": 2
+    },
+    {
+      "fromType": "service",
+      "toType": "service",
+      "edgeType": "related",
+      "count": 2
+    },
+    {
+      "fromType": "file",
+      "toType": "file",
+      "edgeType": "calls",
+      "count": 1
+    },
+    {
+      "fromType": "file",
+      "toType": "file",
+      "edgeType": "related",
+      "count": 1
+    },
+    {
+      "fromType": "service",
+      "toType": "service",
+      "edgeType": "depends_on",
+      "count": 1
+    },
+    {
+      "fromType": "config",
+      "toType": "document",
+      "edgeType": "related",
+      "count": 1
+    },
+    {
+      "fromType": "service",
+      "toType": "file",
+      "edgeType": "related",
+      "count": 1
+    },
+    {
+      "fromType": "document",
+      "toType": "config",
+      "edgeType": "documents",
+      "count": 1
+    }
+  ],
+  "interGroupImports": [
+    {
+      "from": "sever/tests",
+      "to": "sever/core",
+      "count": 86
+    },
+    {
+      "from": "sever/workers",
+      "to": "sever/core",
+      "count": 30
+    },
+    {
+      "from": "sever/recovery",
+      "to": "sever/core",
+      "count": 27
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/workers",
+      "count": 24
+    },
+    {
+      "from": "sever/api",
+      "to": "sever/core",
+      "count": 20
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/services",
+      "count": 18
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/api",
+      "count": 17
+    },
+    {
+      "from": "sever/workers",
+      "to": "sever/services",
+      "count": 14
+    },
+    {
+      "from": "sever/control",
+      "to": "sever/workers",
+      "count": 12
+    },
+    {
+      "from": "sever/services",
+      "to": "sever/core",
+      "count": 12
+    },
+    {
+      "from": "sever/startup",
+      "to": "sever/core",
+      "count": 12
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/recovery",
+      "count": 10
+    },
+    {
+      "from": "sever/workers",
+      "to": "sever/config",
+      "count": 10
+    },
+    {
+      "from": "sever/api",
+      "to": "sever/control",
+      "count": 10
+    },
+    {
+      "from": "sever/api",
+      "to": "sever/config",
+      "count": 10
+    },
+    {
+      "from": "sever/control",
+      "to": "sever/core",
+      "count": 9
+    },
+    {
+      "from": "sever/services",
+      "to": "sever/config",
+      "count": 9
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/control",
+      "count": 9
+    },
+    {
+      "from": "sever/api",
+      "to": "sever/services",
+      "count": 9
+    },
+    {
+      "from": "sever/core",
+      "to": "sever/config",
+      "count": 6
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/config",
+      "count": 6
+    },
+    {
+      "from": "sever/workers",
+      "to": "sever/data",
+      "count": 6
+    },
+    {
+      "from": "sever/services",
+      "to": "sever/data",
+      "count": 5
+    },
+    {
+      "from": "sever/observer",
+      "to": "sever/core",
+      "count": 4
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/upload_queue",
+      "count": 4
+    },
+    {
+      "from": "sever/api",
+      "to": "sever/data",
+      "count": 4
+    },
+    {
+      "from": "sever/upload_queue",
+      "to": "sever/core",
+      "count": 4
+    },
+    {
+      "from": "sever/browser_controller",
+      "to": "sever/core",
+      "count": 3
+    },
+    {
+      "from": "sever/recovery",
+      "to": "sever/config",
+      "count": 3
+    },
+    {
+      "from": "sever/startup",
+      "to": "sever/recovery",
+      "count": 3
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/adapters.py",
+      "count": 3
+    },
+    {
+      "from": "sever/workers",
+      "to": "sever/adapters.py",
+      "count": 3
+    },
+    {
+      "from": "sever/browser_controller",
+      "to": "sever/services",
+      "count": 2
+    },
+    {
+      "from": "sever/browser_controller",
+      "to": "sever/config",
+      "count": 2
+    },
+    {
+      "from": "sever/services",
+      "to": "sever/api",
+      "count": 2
+    },
+    {
+      "from": "sever/startup",
+      "to": "sever/config",
+      "count": 2
+    },
+    {
+      "from": "sever/telemetry",
+      "to": "sever/core",
+      "count": 2
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/adapters_stt.py",
+      "count": 2
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/data",
+      "count": 2
+    },
+    {
+      "from": "sever/workers",
+      "to": "sever/telemetry",
+      "count": 2
+    },
+    {
+      "from": "sever/api",
+      "to": "sever/adapters_tts.py",
+      "count": 2
+    },
+    {
+      "from": "sever/api",
+      "to": "sever/startup",
+      "count": 2
+    },
+    {
+      "from": "sever/runtime.py",
+      "to": "sever/control",
+      "count": 2
+    },
+    {
+      "from": "sever/upload_queue",
+      "to": "sever/services",
+      "count": 2
+    },
+    {
+      "from": "sever/adapters_stt.py",
+      "to": "sever/core",
+      "count": 1
+    },
+    {
+      "from": "sever/adapters_stt.py",
+      "to": "sever/config",
+      "count": 1
+    },
+    {
+      "from": "sever/browser_controller",
+      "to": "sever/data",
+      "count": 1
+    },
+    {
+      "from": "sever/control",
+      "to": "sever/config",
+      "count": 1
+    },
+    {
+      "from": "sever/control",
+      "to": "sever/browser_controller",
+      "count": 1
+    },
+    {
+      "from": "sever/control",
+      "to": "sever/observer",
+      "count": 1
+    },
+    {
+      "from": "sever/control",
+      "to": "sever/recovery",
+      "count": 1
+    },
+    {
+      "from": "sever/control",
+      "to": "sever/telemetry",
+      "count": 1
+    },
+    {
+      "from": "sever/control",
+      "to": "sever/upload_queue",
+      "count": 1
+    },
+    {
+      "from": "sever/core",
+      "to": "sever/control",
+      "count": 1
+    },
+    {
+      "from": "sever/observer",
+      "to": "sever/config",
+      "count": 1
+    },
+    {
+      "from": "sever/observer",
+      "to": "sever/services",
+      "count": 1
+    },
+    {
+      "from": "sever/recovery",
+      "to": "sever/telemetry",
+      "count": 1
+    },
+    {
+      "from": "sever/services",
+      "to": "sever/workers",
+      "count": 1
+    },
+    {
+      "from": "sever/telemetry",
+      "to": "sever/config",
+      "count": 1
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/adapters_metadata.py",
+      "count": 1
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/observer",
+      "count": 1
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/startup",
+      "count": 1
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/runtime.py",
+      "count": 1
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/adapters_download.py",
+      "count": 1
+    },
+    {
+      "from": "sever/tests",
+      "to": "sever/telemetry",
+      "count": 1
+    },
+    {
+      "from": "sever/workers",
+      "to": "sever/adapters_translate.py",
+      "count": 1
+    },
+    {
+      "from": "sever/workers",
+      "to": "sever/adapters_stt.py",
+      "count": 1
+    },
+    {
+      "from": "sever/workers",
+      "to": "sever/api",
+      "count": 1
+    },
+    {
+      "from": "sever/workers",
+      "to": "sever/adapters_tts.py",
+      "count": 1
+    },
+    {
+      "from": "sever/api",
+      "to": "sever/workers",
+      "count": 1
+    },
+    {
+      "from": "sever/api",
+      "to": "sever/telemetry",
+      "count": 1
+    },
+    {
+      "from": "sever/config",
+      "to": "sever/core",
+      "count": 1
+    },
+    {
+      "from": "sever/adapters_tts.py",
+      "to": "sever/services",
+      "count": 1
+    },
+    {
+      "from": "sever/runtime.py",
+      "to": "sever/api",
+      "count": 1
+    },
+    {
+      "from": "sever/runtime.py",
+      "to": "sever/config",
+      "count": 1
+    },
+    {
+      "from": "sever/adapters.py",
+      "to": "sever/adapters_audio_chunk.py",
+      "count": 1
+    },
+    {
+      "from": "sever/adapters.py",
+      "to": "sever/adapters_download.py",
+      "count": 1
+    },
+    {
+      "from": "sever/adapters.py",
+      "to": "sever/adapters_metadata.py",
+      "count": 1
+    },
+    {
+      "from": "sever/adapters.py",
+      "to": "sever/adapters_stt.py",
+      "count": 1
+    },
+    {
+      "from": "sever/adapters.py",
+      "to": "sever/adapters_translate.py",
+      "count": 1
+    },
+    {
+      "from": "sever/adapters.py",
+      "to": "sever/adapters_tts.py",
+      "count": 1
+    },
+    {
+      "from": "sever/adapters.py",
+      "to": "sever/config",
+      "count": 1
+    },
+    {
+      "from": "sever/adapters_translate.py",
+      "to": "sever/services",
+      "count": 1
+    },
+    {
+      "from": "sever/upload_queue",
+      "to": "sever/telemetry",
+      "count": 1
+    },
+    {
+      "from": "sever/upload_queue",
+      "to": "sever/config",
+      "count": 1
+    }
+  ],
+  "intraGroupDensity": {
+    "sever/adapters_stt.py": {
+      "internalEdges": 0,
+      "totalEdges": 6,
+      "density": 0
+    },
+    "sever/browser_controller": {
+      "internalEdges": 0,
+      "totalEdges": 9,
+      "density": 0
+    },
+    "sever/control": {
+      "internalEdges": 4,
+      "totalEdges": 53,
+      "density": 0.08
+    },
+    "sever/core": {
+      "internalEdges": 47,
+      "totalEdges": 265,
+      "density": 0.18
+    },
+    "sever/observer": {
+      "internalEdges": 0,
+      "totalEdges": 8,
+      "density": 0
+    },
+    "sever/recovery": {
+      "internalEdges": 16,
+      "totalEdges": 61,
+      "density": 0.26
+    },
+    "sever/services": {
+      "internalEdges": 7,
+      "totalEdges": 84,
+      "density": 0.08
+    },
+    "sever/startup": {
+      "internalEdges": 3,
+      "totalEdges": 23,
+      "density": 0.13
+    },
+    "sever/telemetry": {
+      "internalEdges": 1,
+      "totalEdges": 11,
+      "density": 0.09
+    },
+    "sever/tests": {
+      "internalEdges": 32,
+      "totalEdges": 219,
+      "density": 0.15
+    },
+    "sever/workers": {
+      "internalEdges": 7,
+      "totalEdges": 114,
+      "density": 0.06
+    },
+    "sever/api": {
+      "internalEdges": 30,
+      "totalEdges": 110,
+      "density": 0.27
+    },
+    "sever/config": {
+      "internalEdges": 7,
+      "totalEdges": 63,
+      "density": 0.11
+    },
+    "sever/adapters_tts.py": {
+      "internalEdges": 0,
+      "totalEdges": 5,
+      "density": 0
+    },
+    "sever/data": {
+      "internalEdges": 0,
+      "totalEdges": 18,
+      "density": 0
+    },
+    "sever/runtime.py": {
+      "internalEdges": 0,
+      "totalEdges": 5,
+      "density": 0
+    },
+    "Fontend/src": {
+      "internalEdges": 26,
+      "totalEdges": 26,
+      "density": 1
+    },
+    "fontend_v3/src": {
+      "internalEdges": 118,
+      "totalEdges": 118,
+      "density": 1
+    },
+    "sever/adapters.py": {
+      "internalEdges": 0,
+      "totalEdges": 13,
+      "density": 0
+    },
+    "sever/adapters_audio_chunk.py": {
+      "internalEdges": 0,
+      "totalEdges": 1,
+      "density": 0
+    },
+    "sever/adapters_download.py": {
+      "internalEdges": 0,
+      "totalEdges": 2,
+      "density": 0
+    },
+    "sever/adapters_metadata.py": {
+      "internalEdges": 0,
+      "totalEdges": 2,
+      "density": 0
+    },
+    "sever/adapters_translate.py": {
+      "internalEdges": 0,
+      "totalEdges": 3,
+      "density": 0
+    },
+    "sever/upload_queue": {
+      "internalEdges": 5,
+      "totalEdges": 18,
+      "density": 0.28
+    },
+    "fontend_v3/Dockerfile": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    ".agents": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    ".env.example": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "AGENTS.md": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "ARCHITECTURE.md": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "CLAUDE.md": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "DEPENDENCY_MAP.md": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "c.txt": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "dev_workers_terminal.sh": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "run.sh": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "docker-compose.yml": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "patch.txt": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "sever-deep-audit-report.md": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/.env.example": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/README.md": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/index.html": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/package.json": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/tsconfig.app.json": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/tsconfig.json": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/tsconfig.node.json": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/index.html": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/package.json": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/tsconfig.app.json": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/tsconfig.json": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/tsconfig.node.json": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "sever/.playwright-mcp": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    ".mimocode": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    ".understand-anything": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/postcss.config.js": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/tailwind.config.js": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/vite.config.ts": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/eslint.config.js": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/postcss.config.js": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/nginx.conf": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/.gitkeep": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "audit_jobs.py": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "audit_redis.py": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "fontend_v3/fix-frontend.mjs": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/refactorSettings.py": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/tailwind.config.js": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/vite.config.ts": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "Fontend/vitest.config.ts": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "sever/CLAUDE.md": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    },
+    "sever/__init__.py": {
+      "internalEdges": 0,
+      "totalEdges": 0,
+      "density": 0
+    }
+  },
+  "patternMatches": {
+    "sever/browser_controller": "browser-automation",
+    "sever/control": "control",
+    "sever/core": "service",
+    "sever/observer": "monitoring",
+    "sever/recovery": "recovery",
+    "sever/services": "service",
+    "sever/startup": "startup",
+    "sever/telemetry": "monitoring",
+    "sever/tests": "test",
+    "sever/workers": "worker",
+    "sever/api": "api",
+    "sever/config": "config",
+    "sever/data": "data",
+    "sever/runtime.py": "entry",
+    "Fontend/src": "mixed",
+    "fontend_v3/src": "mixed",
+    "sever/upload_queue": "uploader",
+    "fontend_v3/Dockerfile": "infrastructure",
+    ".agents": "documentation",
+    "AGENTS.md": "documentation",
+    "ARCHITECTURE.md": "documentation",
+    "CLAUDE.md": "documentation",
+    "DEPENDENCY_MAP.md": "documentation",
+    "docker-compose.yml": "infrastructure",
+    "sever-deep-audit-report.md": "documentation",
+    "Fontend/README.md": "documentation",
+    "Fontend/package.json": "config",
+    "Fontend/tsconfig.json": "config",
+    "fontend_v3/package.json": "config",
+    "fontend_v3/tsconfig.json": "config",
+    "sever/.playwright-mcp": "browser-automation",
+    ".mimocode": "documentation",
+    "fontend_v3/postcss.config.js": "config",
+    "fontend_v3/tailwind.config.js": "config",
+    "fontend_v3/vite.config.ts": "config",
+    "Fontend/postcss.config.js": "config",
+    "fontend_v3/nginx.conf": "infrastructure",
+    "Fontend/tailwind.config.js": "config",
+    "Fontend/vite.config.ts": "config",
+    "sever/CLAUDE.md": "documentation",
+    "sever/__init__.py": "entry"
+  },
+  "deploymentTopology": {
+    "hasDockerfile": true,
+    "hasCompose": true,
+    "hasK8s": false,
+    "hasTerraform": false,
+    "hasCI": false,
+    "infraFiles": [
+      "fontend_v3/Dockerfile",
+      "docker-compose.yml",
+      "sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+      "sever/.playwright-mcp/page-2026-04-25T00-19-06-652Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T12-59-18-557Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T12-59-58-284Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T13-00-20-939Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T13-16-57-496Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T13-17-07-935Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T13-17-24-054Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-35-02-523Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-35-34-513Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-45-27-343Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-46-08-653Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-46-11-536Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-46-22-946Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-46-26-137Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-46-37-195Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-50-26-376Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-51-27-121Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-52-03-382Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T16-01-28-250Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T16-09-45-204Z.yml",
+      "sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml",
+      "fontend_v3/nginx.conf"
+    ]
+  },
+  "dataPipeline": {
+    "schemaFiles": [
+      "sever/data/sever.db",
+      "sever/data/sever.db.backup-before-bilibili-cookie-20260428-205559",
+      "sever/data/sever.db.backup-before-tiktok-link-20260428-163509",
+      "sever/data/sever.db.backup-before-video-job-cleanup-20260505-160430"
+    ],
+    "migrationFiles": [],
+    "dataModelFiles": [],
+    "apiHandlerFiles": [
+      "sever/api/services/workers.py",
+      "sever/api/services/metrics.py",
+      "sever/api/services/profiles.py",
+      "sever/api/services/settings.py",
+      "sever/api/services/system.py",
+      "sever/api/services/upload_queue.py",
+      "sever/api/services/watcher.py",
+      "sever/api/routes/crud.py",
+      "sever/api/routes/jobs.py",
+      "sever/api/routes/metrics.py",
+      "sever/api/routes/short_films.py",
+      "sever/api/routes/workers.py",
+      "sever/api/schemas.py",
+      "sever/api/services/__init__.py",
+      "sever/api/services/actions.py",
+      "sever/api/services/artifacts.py",
+      "sever/api/services/jobs.py",
+      "sever/api/services/logs.py",
+      "sever/api/app.py",
+      "sever/api/routes/__init__.py",
+      "sever/api/routes/api.py",
+      "sever/api/__init__.py"
+    ]
+  },
+  "docCoverage": {
+    "groupsWithDocs": 11,
+    "totalGroups": 68,
+    "coverageRatio": 0.16,
+    "undocumentedGroups": [
+      "sever/adapters_stt.py",
+      "sever/browser_controller",
+      "sever/control",
+      "sever/core",
+      "sever/observer",
+      "sever/recovery",
+      "sever/services",
+      "sever/startup",
+      "sever/telemetry",
+      "sever/tests",
+      "sever/workers",
+      "sever/api",
+      "sever/config",
+      "sever/adapters_tts.py",
+      "sever/data",
+      "sever/runtime.py",
+      "Fontend/src",
+      "fontend_v3/src",
+      "sever/adapters.py",
+      "sever/adapters_audio_chunk.py",
+      "sever/adapters_download.py",
+      "sever/adapters_metadata.py",
+      "sever/adapters_translate.py",
+      "sever/upload_queue",
+      "fontend_v3/Dockerfile",
+      ".env.example",
+      "dev_workers_terminal.sh",
+      "run.sh",
+      "docker-compose.yml",
+      "Fontend/.env.example",
+      "Fontend/index.html",
+      "Fontend/package.json",
+      "Fontend/tsconfig.app.json",
+      "Fontend/tsconfig.json",
+      "Fontend/tsconfig.node.json",
+      "fontend_v3/index.html",
+      "fontend_v3/package.json",
+      "fontend_v3/tsconfig.app.json",
+      "fontend_v3/tsconfig.json",
+      "fontend_v3/tsconfig.node.json",
+      "sever/.playwright-mcp",
+      ".understand-anything",
+      "fontend_v3/postcss.config.js",
+      "fontend_v3/tailwind.config.js",
+      "fontend_v3/vite.config.ts",
+      "Fontend/eslint.config.js",
+      "Fontend/postcss.config.js",
+      "fontend_v3/nginx.conf",
+      "fontend_v3/.gitkeep",
+      "audit_jobs.py",
+      "audit_redis.py",
+      "fontend_v3/fix-frontend.mjs",
+      "Fontend/refactorSettings.py",
+      "Fontend/tailwind.config.js",
+      "Fontend/vite.config.ts",
+      "Fontend/vitest.config.ts",
+      "sever/__init__.py"
+    ]
+  },
+  "dependencyDirection": [
+    {
+      "dependent": "sever/adapters_stt.py",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/adapters_stt.py",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/browser_controller",
+      "dependsOn": "sever/services"
+    },
+    {
+      "dependent": "sever/browser_controller",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/browser_controller",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/control",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/control",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/observer",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/observer",
+      "dependsOn": "sever/services"
+    },
+    {
+      "dependent": "sever/recovery",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/recovery",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/core",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/services",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/services",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/startup",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/startup",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/telemetry",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/services"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/workers"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/api"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/recovery"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/adapters.py"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/adapters_metadata.py"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/observer"
+    },
+    {
+      "dependent": "sever/workers",
+      "dependsOn": "sever/adapters_translate.py"
+    },
+    {
+      "dependent": "sever/workers",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/workers",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/workers",
+      "dependsOn": "sever/data"
+    },
+    {
+      "dependent": "sever/workers",
+      "dependsOn": "sever/services"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/control"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/adapters_stt.py"
+    },
+    {
+      "dependent": "sever/workers",
+      "dependsOn": "sever/adapters_stt.py"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/startup"
+    },
+    {
+      "dependent": "sever/api",
+      "dependsOn": "sever/control"
+    },
+    {
+      "dependent": "sever/api",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/api",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/api",
+      "dependsOn": "sever/data"
+    },
+    {
+      "dependent": "sever/api",
+      "dependsOn": "sever/services"
+    },
+    {
+      "dependent": "sever/api",
+      "dependsOn": "sever/adapters_tts.py"
+    },
+    {
+      "dependent": "sever/adapters_tts.py",
+      "dependsOn": "sever/services"
+    },
+    {
+      "dependent": "sever/api",
+      "dependsOn": "sever/startup"
+    },
+    {
+      "dependent": "sever/api",
+      "dependsOn": "sever/telemetry"
+    },
+    {
+      "dependent": "sever/services",
+      "dependsOn": "sever/data"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/data"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/runtime.py",
+      "dependsOn": "sever/api"
+    },
+    {
+      "dependent": "sever/runtime.py",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/runtime.py",
+      "dependsOn": "sever/control"
+    },
+    {
+      "dependent": "sever/workers",
+      "dependsOn": "sever/adapters_tts.py"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/runtime.py"
+    },
+    {
+      "dependent": "sever/adapters.py",
+      "dependsOn": "sever/adapters_audio_chunk.py"
+    },
+    {
+      "dependent": "sever/adapters.py",
+      "dependsOn": "sever/adapters_download.py"
+    },
+    {
+      "dependent": "sever/adapters.py",
+      "dependsOn": "sever/adapters_metadata.py"
+    },
+    {
+      "dependent": "sever/adapters.py",
+      "dependsOn": "sever/adapters_stt.py"
+    },
+    {
+      "dependent": "sever/adapters.py",
+      "dependsOn": "sever/adapters_translate.py"
+    },
+    {
+      "dependent": "sever/adapters.py",
+      "dependsOn": "sever/adapters_tts.py"
+    },
+    {
+      "dependent": "sever/adapters.py",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/adapters_translate.py",
+      "dependsOn": "sever/services"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/adapters_download.py"
+    },
+    {
+      "dependent": "sever/workers",
+      "dependsOn": "sever/adapters.py"
+    },
+    {
+      "dependent": "sever/workers",
+      "dependsOn": "sever/telemetry"
+    },
+    {
+      "dependent": "sever/upload_queue",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/upload_queue",
+      "dependsOn": "sever/services"
+    },
+    {
+      "dependent": "sever/upload_queue",
+      "dependsOn": "sever/telemetry"
+    },
+    {
+      "dependent": "sever/upload_queue",
+      "dependsOn": "sever/config"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/telemetry"
+    },
+    {
+      "dependent": "sever/tests",
+      "dependsOn": "sever/upload_queue"
+    },
+    {
+      "dependent": "sever/browser_controller",
+      "dependsOn": "sever/data"
+    },
+    {
+      "dependent": "sever/control",
+      "dependsOn": "sever/browser_controller"
+    },
+    {
+      "dependent": "sever/control",
+      "dependsOn": "sever/observer"
+    },
+    {
+      "dependent": "sever/control",
+      "dependsOn": "sever/recovery"
+    },
+    {
+      "dependent": "sever/control",
+      "dependsOn": "sever/telemetry"
+    },
+    {
+      "dependent": "sever/control",
+      "dependsOn": "sever/upload_queue"
+    },
+    {
+      "dependent": "sever/control",
+      "dependsOn": "sever/workers"
+    },
+    {
+      "dependent": "sever/observer",
+      "dependsOn": "sever/core"
+    },
+    {
+      "dependent": "sever/recovery",
+      "dependsOn": "sever/telemetry"
+    },
+    {
+      "dependent": "sever/startup",
+      "dependsOn": "sever/recovery"
+    },
+    {
+      "dependent": "sever/telemetry",
+      "dependsOn": "sever/core"
+    }
+  ],
+  "fileStats": {
+    "totalFileNodes": 413,
+    "filesPerGroup": {
+      "sever/adapters_stt.py": 1,
+      "sever/browser_controller": 2,
+      "sever/control": 5,
+      "sever/core": 21,
+      "sever/observer": 2,
+      "sever/recovery": 8,
+      "sever/services": 22,
+      "sever/startup": 3,
+      "sever/telemetry": 3,
+      "sever/tests": 63,
+      "sever/workers": 22,
+      "sever/api": 22,
+      "sever/config": 6,
+      "sever/adapters_tts.py": 1,
+      "sever/data": 5,
+      "sever/runtime.py": 1,
+      "Fontend/src": 28,
+      "fontend_v3/src": 54,
+      "sever/adapters.py": 1,
+      "sever/adapters_audio_chunk.py": 1,
+      "sever/adapters_download.py": 1,
+      "sever/adapters_metadata.py": 1,
+      "sever/adapters_translate.py": 1,
+      "sever/upload_queue": 7,
+      "fontend_v3/Dockerfile": 3,
+      ".agents": 64,
+      ".env.example": 1,
+      "AGENTS.md": 1,
+      "ARCHITECTURE.md": 1,
+      "CLAUDE.md": 1,
+      "DEPENDENCY_MAP.md": 1,
+      "c.txt": 1,
+      "dev_workers_terminal.sh": 1,
+      "run.sh": 1,
+      "docker-compose.yml": 1,
+      "patch.txt": 1,
+      "sever-deep-audit-report.md": 1,
+      "Fontend/.env.example": 1,
+      "Fontend/README.md": 1,
+      "Fontend/index.html": 1,
+      "Fontend/package.json": 1,
+      "Fontend/tsconfig.app.json": 1,
+      "Fontend/tsconfig.json": 1,
+      "Fontend/tsconfig.node.json": 1,
+      "fontend_v3/index.html": 1,
+      "fontend_v3/package.json": 1,
+      "fontend_v3/tsconfig.app.json": 1,
+      "fontend_v3/tsconfig.json": 1,
+      "fontend_v3/tsconfig.node.json": 1,
+      "sever/.playwright-mcp": 23,
+      ".mimocode": 1,
+      ".understand-anything": 2,
+      "fontend_v3/postcss.config.js": 1,
+      "fontend_v3/tailwind.config.js": 1,
+      "fontend_v3/vite.config.ts": 1,
+      "Fontend/eslint.config.js": 1,
+      "Fontend/postcss.config.js": 1,
+      "fontend_v3/nginx.conf": 1,
+      "fontend_v3/.gitkeep": 1,
+      "audit_jobs.py": 1,
+      "audit_redis.py": 1,
+      "fontend_v3/fix-frontend.mjs": 1,
+      "Fontend/refactorSettings.py": 1,
+      "Fontend/tailwind.config.js": 1,
+      "Fontend/vite.config.ts": 1,
+      "Fontend/vitest.config.ts": 1,
+      "sever/CLAUDE.md": 1,
+      "sever/__init__.py": 1
+    },
+    "nodeTypeCounts": {
+      "file": 287,
+      "service": 28,
+      "document": 74,
+      "config": 20,
+      "table": 4
+    }
+  },
+  "fileFanIn": {
+    "file:sever/core/keys.py": 56,
+    "file:sever/core/enums.py": 39,
+    "file:sever/core/blackboard.py": 37,
+    "file:sever/tests/test_blackboard.py": 32,
+    "file:sever/config/static.py": 28,
+    "file:sever/config/runtime_settings.py": 22,
+    "file:fontend_v3/src/lib/icons.ts": 21,
+    "file:sever/core/contracts.py": 18,
+    "file:sever/data/db.py": 18,
+    "file:fontend_v3/src/lib/api.ts": 18,
+    "file:sever/core/events.py": 15,
+    "file:fontend_v3/src/components/ui/index.ts": 15,
+    "file:sever/core/stage_worker_base.py": 14,
+    "file:fontend_v3/src/lib/utils.ts": 13,
+    "file:fontend_v3/src/lib/types.ts": 12,
+    "file:sever/core/event_emitter.py": 11,
+    "file:sever/recovery/models.py": 11,
+    "file:sever/core/stage_readiness.py": 10,
+    "file:sever/core/transitions.py": 10,
+    "file:sever/control/registry.py": 9
+  },
+  "fileFanOut": {
+    "file:sever/control/factory.py": 27,
+    "file:sever/tests/test_integration.py": 19,
+    "file:sever/api/app.py": 17,
+    "file:sever/api/routes/api.py": 17,
+    "file:sever/core/stage_worker_base.py": 16,
+    "file:sever/tests/test_api_routes.py": 16,
+    "file:sever/recovery/recovery_worker.py": 13,
+    "file:sever/startup/resume.py": 13,
+    "file:sever/recovery/recovery_executor.py": 12,
+    "file:sever/api/routes/crud.py": 11,
+    "file:sever/workers/publish_worker.py": 11,
+    "file:sever/api/services/actions.py": 10,
+    "file:sever/upload_queue/worker.py": 10,
+    "file:sever/tests/test_tts_worker.py": 9,
+    "file:sever/tests/test_metadata_download_bilibili.py": 9,
+    "file:sever/browser_controller/worker.py": 8,
+    "file:sever/recovery/candidate_builder.py": 8,
+    "file:sever/recovery/snapshot.py": 8,
+    "file:sever/core/worker_runtime.py": 8,
+    "file:sever/workers/watcher_worker.py": 8
+  },
+  "nodeDirGroups": {
+    "file:sever/adapters_stt.py": "sever/adapters_stt.py",
+    "file:sever/browser_controller/worker.py": "sever/browser_controller",
+    "file:sever/control/factory.py": "sever/control",
+    "file:sever/core/blackboard.py": "sever/core",
+    "file:sever/core/contracts.py": "sever/core",
+    "file:sever/core/enums.py": "sever/core",
+    "file:sever/core/event_emitter.py": "sever/core",
+    "file:sever/core/events.py": "sever/core",
+    "file:sever/core/heartbeat.py": "sever/core",
+    "file:sever/observer/observer_worker.py": "sever/observer",
+    "file:sever/recovery/__init__.py": "sever/recovery",
+    "file:sever/recovery/audit.py": "sever/recovery",
+    "file:sever/recovery/candidate_builder.py": "sever/recovery",
+    "file:sever/recovery/classifier.py": "sever/recovery",
+    "file:sever/recovery/models.py": "sever/recovery",
+    "file:sever/recovery/recovery_executor.py": "sever/recovery",
+    "file:sever/recovery/recovery_worker.py": "sever/recovery",
+    "file:sever/recovery/snapshot.py": "sever/recovery",
+    "file:sever/core/inflight.py": "sever/core",
+    "file:sever/core/keys.py": "sever/core",
+    "file:sever/core/lua_scripts.py": "sever/core",
+    "file:sever/core/metrics.py": "sever/core",
+    "file:sever/core/queue_consumer.py": "sever/core",
+    "file:sever/core/stage_readiness.py": "sever/core",
+    "file:sever/core/stage_worker_base.py": "sever/core",
+    "file:sever/core/transitions.py": "sever/core",
+    "file:sever/core/worker_runtime.py": "sever/core",
+    "file:sever/services/audio_chunk_service.py": "sever/services",
+    "file:sever/services/stt_service.py": "sever/services",
+    "file:sever/startup/__init__.py": "sever/startup",
+    "file:sever/startup/resume.py": "sever/startup",
+    "file:sever/startup/sanitize.py": "sever/startup",
+    "file:sever/telemetry/delivery_worker.py": "sever/telemetry",
+    "file:sever/tests/test_audio_chunk_worker.py": "sever/tests",
+    "file:sever/tests/test_blackboard.py": "sever/tests",
+    "file:sever/tests/test_blackboard_cas.py": "sever/tests",
+    "file:sever/tests/test_browser_controller.py": "sever/tests",
+    "file:sever/tests/test_properties_full.py": "sever/tests",
+    "file:sever/tests/test_recovery_classifier.py": "sever/tests",
+    "file:sever/tests/test_recovery_runtime.py": "sever/tests",
+    "file:sever/tests/test_integration.py": "sever/tests",
+    "file:sever/tests/test_job_init_worker.py": "sever/tests",
+    "file:sever/tests/test_metadata_series_title_reuse.py": "sever/tests",
+    "file:sever/tests/test_metrics_and_workers.py": "sever/tests",
+    "file:sever/tests/test_observer_worker.py": "sever/tests",
+    "file:sever/tests/test_orphan_job_janitor.py": "sever/tests",
+    "file:sever/tests/test_properties.py": "sever/tests",
+    "file:sever/workers/translate_worker.py": "sever/workers",
+    "file:sever/workers/watcher_command_handler.py": "sever/workers",
+    "file:sever/workers/watcher_worker.py": "sever/workers",
+    "file:sever/tests/test_contracts.py": "sever/tests",
+    "file:sever/tests/test_control_worker_runtime.py": "sever/tests",
+    "file:sever/tests/test_events.py": "sever/tests",
+    "file:sever/tests/test_final_concat_worker.py": "sever/tests",
+    "file:sever/tests/test_stt_worker.py": "sever/tests",
+    "file:sever/tests/test_transitions.py": "sever/tests",
+    "file:sever/tests/test_translate_worker.py": "sever/tests",
+    "file:sever/tests/test_watcher_worker.py": "sever/tests",
+    "file:sever/tests/test_watermark_worker.py": "sever/tests",
+    "file:sever/workers/stt_worker.py": "sever/workers",
+    "file:sever/tests/test_recovery_snapshot.py": "sever/tests",
+    "file:sever/tests/test_resume_recovery_runtime.py": "sever/tests",
+    "file:sever/tests/test_stage_readiness.py": "sever/tests",
+    "file:sever/tests/test_stage_readiness_workflow.py": "sever/tests",
+    "file:sever/tests/test_stage_worker_base.py": "sever/tests",
+    "file:sever/tests/test_stt_token_timestamps.py": "sever/tests",
+    "file:sever/api/services/workers.py": "sever/api",
+    "file:sever/config/__init__.py": "sever/config",
+    "file:sever/config/activation.py": "sever/config",
+    "file:sever/config/dynamic.py": "sever/config",
+    "file:sever/config/runtime_settings.py": "sever/config",
+    "file:sever/config/schemas.py": "sever/config",
+    "file:sever/config/static.py": "sever/config",
+    "file:sever/control/process_manager.py": "sever/control",
+    "file:sever/control/reconciler.py": "sever/control",
+    "file:sever/api/services/metrics.py": "sever/api",
+    "file:sever/api/services/profiles.py": "sever/api",
+    "file:sever/api/services/settings.py": "sever/api",
+    "file:sever/api/services/system.py": "sever/api",
+    "file:sever/api/services/upload_queue.py": "sever/api",
+    "file:sever/api/services/watcher.py": "sever/api",
+    "file:sever/api/routes/crud.py": "sever/api",
+    "file:sever/api/routes/jobs.py": "sever/api",
+    "file:sever/api/routes/metrics.py": "sever/api",
+    "file:sever/api/routes/short_films.py": "sever/api",
+    "file:sever/api/routes/workers.py": "sever/api",
+    "file:sever/api/schemas.py": "sever/api",
+    "file:sever/api/services/__init__.py": "sever/api",
+    "file:sever/api/services/actions.py": "sever/api",
+    "file:sever/api/services/artifacts.py": "sever/api",
+    "file:sever/api/services/jobs.py": "sever/api",
+    "file:sever/api/services/logs.py": "sever/api",
+    "file:sever/adapters_tts.py": "sever/adapters_tts.py",
+    "file:sever/api/app.py": "sever/api",
+    "file:sever/api/routes/__init__.py": "sever/api",
+    "file:sever/api/routes/api.py": "sever/api",
+    "file:sever/services/upload_schedule.py": "sever/services",
+    "file:sever/services/watcher.py": "sever/services",
+    "file:sever/tests/test_admin_config_service.py": "sever/tests",
+    "file:sever/tests/test_api_jobs_service.py": "sever/tests",
+    "file:sever/tests/test_api_routes.py": "sever/tests",
+    "file:sever/tests/test_browser_profile_sessions.py": "sever/tests",
+    "file:sever/control/registry.py": "sever/control",
+    "file:sever/control/runtime.py": "sever/control",
+    "file:sever/core/watcher_state.py": "sever/core",
+    "file:sever/data/db.py": "sever/data",
+    "file:sever/runtime.py": "sever/runtime.py",
+    "file:sever/services/__init__.py": "sever/services",
+    "file:sever/tests/test_tts_worker.py": "sever/tests",
+    "file:sever/tests/test_upload_schedule.py": "sever/tests",
+    "file:sever/tests/test_worker_grouping.py": "sever/tests",
+    "file:sever/workers/publish_bridge.py": "sever/workers",
+    "file:sever/workers/tts_worker.py": "sever/workers",
+    "file:sever/tests/test_frontend_alignment.py": "sever/tests",
+    "file:sever/tests/test_runtime_entrypoint.py": "sever/tests",
+    "file:sever/tests/test_runtime_settings.py": "sever/tests",
+    "file:sever/tests/test_singleton_workers.py": "sever/tests",
+    "file:sever/tests/test_tts_service.py": "sever/tests",
+    "file:sever/tests/test_tts_voice_seed.py": "sever/tests",
+    "file:sever/services/admin_config.py": "sever/services",
+    "file:sever/services/bilibili_profile_service.py": "sever/services",
+    "file:sever/services/browser_profile_sessions.py": "sever/services",
+    "file:sever/services/qc_service.py": "sever/services",
+    "file:sever/services/render_profiles.py": "sever/services",
+    "file:sever/services/tts_service.py": "sever/services",
+    "file:Fontend/src/App.tsx": "Fontend/src",
+    "file:Fontend/src/__tests__/api.test.ts": "Fontend/src",
+    "file:Fontend/src/__tests__/dashboard.test.ts": "Fontend/src",
+    "file:Fontend/src/__tests__/subtitle-stroke-preset.test.ts": "Fontend/src",
+    "file:Fontend/src/__tests__/ux-copy.test.tsx": "Fontend/src",
+    "file:Fontend/src/components/BilibiliLoginCard.tsx": "Fontend/src",
+    "file:Fontend/src/components/ConfirmDialog.tsx": "Fontend/src",
+    "file:Fontend/src/components/ErrorBoundary.tsx": "Fontend/src",
+    "file:Fontend/src/components/LogViewer.tsx": "Fontend/src",
+    "file:Fontend/src/components/ProviderManager.tsx": "Fontend/src",
+    "file:Fontend/src/components/WorkerProgress.tsx": "Fontend/src",
+    "file:Fontend/src/components/dashboard/StatTiles.tsx": "Fontend/src",
+    "file:Fontend/src/components/icons.tsx": "Fontend/src",
+    "file:Fontend/src/components/layout/AppLayout.tsx": "Fontend/src",
+    "file:Fontend/src/components/layout/Sidebar.tsx": "Fontend/src",
+    "file:Fontend/src/components/layout/ThemeToggle.tsx": "Fontend/src",
+    "file:Fontend/src/components/theme/ThemeProvider.tsx": "Fontend/src",
+    "file:Fontend/src/components/ui/Button.tsx": "Fontend/src",
+    "file:Fontend/src/components/ui/Card.tsx": "Fontend/src",
+    "file:Fontend/src/components/ui/EmptyState.tsx": "Fontend/src",
+    "file:Fontend/src/components/ui/Field.tsx": "Fontend/src",
+    "file:Fontend/src/components/ui/Skeleton.tsx": "Fontend/src",
+    "file:Fontend/src/components/ui/StatusDot.tsx": "Fontend/src",
+    "file:Fontend/src/components/ui/index.ts": "Fontend/src",
+    "file:Fontend/src/components/ui/motion-tokens.ts": "Fontend/src",
+    "file:Fontend/src/components/ui/motion.tsx": "Fontend/src",
+    "file:fontend_v3/src/App.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/BilibiliLoginCard.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ConfirmDialog.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ErrorBoundary.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/LogViewer.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ProviderManager.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/Toast.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/WorkerProgress.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/dashboard/StatTiles.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/layout/AppLayout.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/layout/Sidebar.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/layout/ThemeToggle.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/theme/ThemeProvider.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/Badge.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/Button.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/Card.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/ChannelAvatar.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/EmptyState.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/Field.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/PlatformIcon.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/Skeleton.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/StatusIndicator.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/index.ts": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/motion-tokens.ts": "fontend_v3/src",
+    "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/Jobs/JobListPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/PlaylistsPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/Settings/SettingsPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/Settings/SettingsSections.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/UploadQueuePage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/browser-identities/types.ts": "fontend_v3/src",
+    "file:fontend_v3/src/components/ui/motion.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/hooks/usePageTracking.ts": "fontend_v3/src",
+    "file:fontend_v3/src/lib/api.ts": "fontend_v3/src",
+    "file:fontend_v3/src/lib/icons.ts": "fontend_v3/src",
+    "file:fontend_v3/src/lib/realtime.ts": "fontend_v3/src",
+    "file:fontend_v3/src/lib/types.ts": "fontend_v3/src",
+    "file:fontend_v3/src/lib/url-safety.ts": "fontend_v3/src",
+    "file:fontend_v3/src/lib/utils.ts": "fontend_v3/src",
+    "file:fontend_v3/src/main.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/AnalyticsPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/BrowserIdentitiesPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/Dashboard/MonitorPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/LogsPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/SettingsHistoryPage.tsx": "fontend_v3/src",
+    "file:fontend_v3/src/pages/ShortFilmsPage.tsx": "fontend_v3/src",
+    "file:sever/workers/downloader/strategies/base.py": "sever/workers",
+    "file:sever/workers/downloader/strategies/bbdown.py": "sever/workers",
+    "file:sever/workers/downloader/strategies/browser.py": "sever/workers",
+    "file:sever/workers/downloader/utils.py": "sever/workers",
+    "file:sever/workers/job_init_worker.py": "sever/workers",
+    "file:sever/workers/metadata_worker.py": "sever/workers",
+    "file:sever/adapters.py": "sever/adapters.py",
+    "file:sever/adapters_audio_chunk.py": "sever/adapters_audio_chunk.py",
+    "file:sever/adapters_download.py": "sever/adapters_download.py",
+    "file:sever/adapters_metadata.py": "sever/adapters_metadata.py",
+    "file:sever/adapters_translate.py": "sever/adapters_translate.py",
+    "file:sever/core/url_utils.py": "sever/core",
+    "file:sever/services/bilibili_scraper_service.py": "sever/services",
+    "file:sever/services/bilibili_service.py": "sever/services",
+    "file:sever/services/bilibili_source_service.py": "sever/services",
+    "file:sever/services/translation_service.py": "sever/services",
+    "file:sever/tests/test_adapters.py": "sever/tests",
+    "file:sever/tests/test_bilibili_source_service.py": "sever/tests",
+    "file:sever/tests/test_metadata_download_bilibili.py": "sever/tests",
+    "file:sever/workers/audio_chunk_worker.py": "sever/workers",
+    "file:sever/workers/download_worker.py": "sever/workers",
+    "file:sever/workers/downloader/monitor.py": "sever/workers",
+    "file:sever/upload_queue/facebook_upload_helpers.py": "sever/upload_queue",
+    "file:sever/upload_queue/facebook_uploader.py": "sever/upload_queue",
+    "file:sever/upload_queue/tiktok_uploader.py": "sever/upload_queue",
+    "file:sever/upload_queue/worker.py": "sever/upload_queue",
+    "file:sever/upload_queue/youtube_upload_helpers.py": "sever/upload_queue",
+    "file:sever/upload_queue/youtube_uploader.py": "sever/upload_queue",
+    "file:sever/workers/publish_worker.py": "sever/workers",
+    "file:sever/services/publish_service.py": "sever/services",
+    "file:sever/services/thumbnail_service.py": "sever/services",
+    "file:sever/services/thumbnail_vision_service.py": "sever/services",
+    "file:sever/telemetry/client.py": "sever/telemetry",
+    "file:sever/tests/test_publish_worker.py": "sever/tests",
+    "file:sever/tests/test_telemetry.py": "sever/tests",
+    "file:sever/tests/test_thumbnail_service.py": "sever/tests",
+    "file:sever/tests/test_upload_queue_worker.py": "sever/tests",
+    "file:sever/tests/test_overlay_chunk_worker.py": "sever/tests",
+    "file:sever/tests/test_render_service.py": "sever/tests",
+    "file:sever/tests/test_watermark_vision_service.py": "sever/tests",
+    "file:sever/workers/final_concat_worker.py": "sever/workers",
+    "file:sever/workers/overlay_chunk_worker.py": "sever/workers",
+    "file:sever/workers/watermark_worker.py": "sever/workers",
+    "file:sever/core/exceptions.py": "sever/core",
+    "file:sever/core/ffmpeg.py": "sever/core",
+    "file:sever/services/overlay_render_service.py": "sever/services",
+    "file:sever/services/render_service.py": "sever/services",
+    "file:sever/services/watermark_vision_service.py": "sever/services",
+    "file:sever/tests/test_ffmpeg_runner.py": "sever/tests",
+    "service:fontend_v3/Dockerfile": "fontend_v3/Dockerfile",
+    "service:fontend_v3/Dockerfile:build": "fontend_v3/Dockerfile",
+    "service:fontend_v3/Dockerfile:nginx": "fontend_v3/Dockerfile",
+    "document:.agents/orchestrator/BRIEFING.md": ".agents",
+    "document:.agents/orchestrator/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/orchestrator/PROJECT.md": ".agents",
+    "document:.agents/orchestrator/README.md": ".agents",
+    "document:.agents/orchestrator/plan.md": ".agents",
+    "document:.agents/orchestrator/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_1/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_1/handoff.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_1/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_2/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_2/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_2/handoff.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_2/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_3/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_3/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_3/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_3/handoff.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_api_3/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_control_1/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_control_1/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_control_2/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_control_2/briefing.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_control_2/original_request.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_control_2/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_control_3/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_control_3/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_control_3/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_1/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_1/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_1/handoff.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_1/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_2/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_2/handoff.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_2/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_2/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_2/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_3/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_3/handoff.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_3/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_core_3/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_1/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_1/handoff.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_1/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_1/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_2/handoff.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_2/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_2/README.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_3/handoff.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_3/progress.md": ".agents",
+    "document:.agents/teamwork_preview_explorer_workers_3/README.md": ".agents",
+    "config:.env.example": ".env.example",
+    "document:AGENTS.md": "AGENTS.md",
+    "document:ARCHITECTURE.md": "ARCHITECTURE.md",
+    "document:CLAUDE.md": "CLAUDE.md",
+    "document:DEPENDENCY_MAP.md": "DEPENDENCY_MAP.md",
+    "document:c.txt": "c.txt",
+    "file:dev_workers_terminal.sh": "dev_workers_terminal.sh",
+    "file:run.sh": "run.sh",
+    "service:docker-compose.yml": "docker-compose.yml",
+    "document:patch.txt": "patch.txt",
+    "document:sever-deep-audit-report.md": "sever-deep-audit-report.md",
+    "config:Fontend/.env.example": "Fontend/.env.example",
+    "document:Fontend/README.md": "Fontend/README.md",
+    "file:Fontend/index.html": "Fontend/index.html",
+    "config:Fontend/package.json": "Fontend/package.json",
+    "config:Fontend/tsconfig.app.json": "Fontend/tsconfig.app.json",
+    "config:Fontend/tsconfig.json": "Fontend/tsconfig.json",
+    "config:Fontend/tsconfig.node.json": "Fontend/tsconfig.node.json",
+    "file:fontend_v3/index.html": "fontend_v3/index.html",
+    "config:fontend_v3/package.json": "fontend_v3/package.json",
+    "config:fontend_v3/tsconfig.app.json": "fontend_v3/tsconfig.app.json",
+    "config:fontend_v3/tsconfig.json": "fontend_v3/tsconfig.json",
+    "config:fontend_v3/tsconfig.node.json": "fontend_v3/tsconfig.node.json",
+    "service:sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-25T00-19-06-652Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T12-59-18-557Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T12-59-58-284Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T13-00-20-939Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T13-16-57-496Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T13-17-07-935Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T13-17-24-054Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-35-02-523Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-35-34-513Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-45-27-343Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-46-08-653Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-46-11-536Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-46-22-946Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-46-26-137Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-46-37-195Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-50-26-376Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-51-27-121Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-52-03-382Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T16-01-28-250Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T16-09-45-204Z.yml": "sever/.playwright-mcp",
+    "service:sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml": "sever/.playwright-mcp",
+    "document:.agents/ORIGINAL_REQUEST.md": ".agents",
+    "document:.agents/sentinel/BRIEFING.md": ".agents",
+    "document:.agents/sentinel/handoff.md": ".agents",
+    "document:.mimocode/plans/1781711221477-kind-squid.md": ".mimocode",
+    "config:.understand-anything/.understandignore": ".understand-anything",
+    "config:.understand-anything/config.json": ".understand-anything",
+    "config:fontend_v3/postcss.config.js": "fontend_v3/postcss.config.js",
+    "config:fontend_v3/tailwind.config.js": "fontend_v3/tailwind.config.js",
+    "config:fontend_v3/vite.config.ts": "fontend_v3/vite.config.ts",
+    "config:Fontend/eslint.config.js": "Fontend/eslint.config.js",
+    "config:Fontend/postcss.config.js": "Fontend/postcss.config.js",
+    "service:fontend_v3/nginx.conf": "fontend_v3/nginx.conf",
+    "file:fontend_v3/.gitkeep": "fontend_v3/.gitkeep",
+    "file:audit_jobs.py": "audit_jobs.py",
+    "file:audit_redis.py": "audit_redis.py",
+    "file:fontend_v3/fix-frontend.mjs": "fontend_v3/fix-frontend.mjs",
+    "file:fontend_v3/src/lib/extractVideoFrame.ts": "fontend_v3/src",
+    "file:fontend_v3/src/lib/renderStudio.ts": "fontend_v3/src",
+    "file:fontend_v3/src/lib/subtitleStrokePresets.ts": "fontend_v3/src",
+    "file:fontend_v3/src/vite-env.d.ts": "fontend_v3/src",
+    "file:Fontend/refactorSettings.py": "Fontend/refactorSettings.py",
+    "file:fontend_v3/src/index.css": "fontend_v3/src",
+    "file:fontend_v3/src/styles/fonts.css": "fontend_v3/src",
+    "file:Fontend/src/index.css": "Fontend/src",
+    "file:Fontend/src/styles/fonts.css": "Fontend/src",
+    "file:sever/api/__init__.py": "sever/api",
+    "file:sever/browser_controller/__init__.py": "sever/browser_controller",
+    "file:sever/core/__init__.py": "sever/core",
+    "file:sever/core/redis_utils.py": "sever/core",
+    "table:sever/data/sever.db": "sever/data",
+    "table:sever/data/sever.db.backup-before-bilibili-cookie-20260428-205559": "sever/data",
+    "table:sever/data/sever.db.backup-before-tiktok-link-20260428-163509": "sever/data",
+    "table:sever/data/sever.db.backup-before-video-job-cleanup-20260505-160430": "sever/data",
+    "file:sever/observer/__init__.py": "sever/observer",
+    "file:sever/telemetry/__init__.py": "sever/telemetry",
+    "file:sever/tests/__init__.py": "sever/tests",
+    "file:sever/tests/test_api_architecture.py": "sever/tests",
+    "file:sever/tests/test_config_architecture.py": "sever/tests",
+    "config:Fontend/tailwind.config.js": "Fontend/tailwind.config.js",
+    "config:Fontend/vite.config.ts": "Fontend/vite.config.ts",
+    "config:Fontend/vitest.config.ts": "Fontend/vitest.config.ts",
+    "document:sever/CLAUDE.md": "sever/CLAUDE.md",
+    "file:sever/__init__.py": "sever/__init__.py",
+    "file:sever/services/metadata_service.py": "sever/services",
+    "file:sever/tests/test_metadata_service.py": "sever/tests",
+    "file:sever/tests/test_observer_architecture.py": "sever/tests",
+    "file:sever/tests/test_recovery_architecture.py": "sever/tests",
+    "file:sever/tests/test_run_script.py": "sever/tests",
+    "file:sever/tests/test_state_authority_architecture.py": "sever/tests",
+    "file:sever/tests/test_tts_video_alignment.py": "sever/tests",
+    "file:sever/tests/test_worker_architecture.py": "sever/tests",
+    "file:sever/upload_queue/__init__.py": "sever/upload_queue",
+    "file:sever/workers/__init__.py": "sever/workers",
+    "file:sever/workers/downloader/__init__.py": "sever/workers",
+    "file:sever/workers/downloader/strategies/__init__.py": "sever/workers"
+  }
+}

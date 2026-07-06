@@ -138,6 +138,8 @@ def backfill_sqlite_from_active_settings(snapshot: dict[str, Any]) -> None:
     for profile_id, profile in render_profiles.items():
         if not isinstance(profile, dict):
             continue
+        if RenderProfilesDB.get(str(profile_id)) is not None:
+            continue
         config = profile.get("config") if isinstance(profile.get("config"), dict) else profile
         RenderProfilesDB.upsert(
             str(profile_id),

@@ -34,7 +34,8 @@ from sever.core.contracts import (
 )
 from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord
-from sever.core.keys import active_jobs_key, all_jobs_key, audit_key, chunk_key, gap_key, inflight_key, job_key, no_transcript_key, queue_key, segment_key
+from sever.core.keys import active_jobs_key, all_jobs_key, audit_key, chunk_key, gap_key, inflight_key, job_key, no_transcript_key, queue_key, segment_key, series_episodes_key
+from sever.core.lua_scripts import LUA_CAS_HASH_FIELD, LUA_CREATE_JOB, LUA_ENQUEUE_DEDUP
 from sever.core.transitions import validate_job_transition, validate_stage_transition
 
 logger = logging.getLogger(__name__)
@@ -42,73 +43,6 @@ logger = logging.getLogger(__name__)
 
 def _stage_field(stage: str) -> str:
     return stage if stage.endswith("_state") else f"{stage}_state"
-
-
-# ---------------------------------------------------------------------------
-# Lua scripts for atomic compare-and-swap.
-#
-# Redis runs each EVAL call atomically against the keyspace, so checking a
-# field's current value and writing the new value inside one script gives us
-# a true CAS without WATCH/MULTI/EXEC retries.
-# ---------------------------------------------------------------------------
-
-# Compare-and-swap on a single hash field.
-#   KEYS[1]   = redis hash key
-#   ARGV[1]   = hash field name
-#   ARGV[2]   = expected current value (empty string ⇒ "absent")
-#   ARGV[3]   = next value to write
-#   ARGV[4]   = optional auxiliary field name to set in the same atomic step
-#   ARGV[5]   = auxiliary field value (only written when ARGV[4] is non-empty)
-# Returns 1 on successful swap, 0 when current value did not match.
-_LUA_CAS_HASH_FIELD = """
-local current = redis.call('HGET', KEYS[1], ARGV[1])
-local expected = ARGV[2]
-if expected == '' then
-    if current ~= false and current ~= '' then
-        return 0
-    end
-elseif current == false or current ~= expected then
-    return 0
-end
-redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
-if ARGV[4] ~= nil and ARGV[4] ~= '' then
-    redis.call('HSET', KEYS[1], ARGV[4], ARGV[5])
-end
-return 1
-"""
-
-# Remove-then-push for deduplicated enqueue.
-#   KEYS[1]   = redis list key (the stage queue)
-#   ARGV[1]   = serialised JSON payload to enqueue
-# Returns the new queue length.
-_LUA_ENQUEUE_DEDUP = """
-local key = KEYS[1]
-local val = ARGV[1]
-redis.call('LREM', key, 0, val)
-return redis.call('RPUSH', key, val)
-"""
-
-# Atomic job-record creation.
-#   KEYS[1]   = job hash key
-#   KEYS[2]   = jobs:all set key
-#   KEYS[3]   = jobs:active set key
-#   KEYS[4]   = series episodes ZSET key (empty string when not applicable)
-#   ARGV[1]   = JSON-encoded fields dict
-#   ARGV[2]   = job_id
-#   ARGV[3]   = episode number (integer)
-# Returns 1.
-_LUA_CREATE_JOB = """
-local fields = cjson.decode(ARGV[1])
-for k, v in pairs(fields) do
-    redis.call('HSET', KEYS[1], k, v)
-end
-redis.call('SADD', KEYS[2], ARGV[2])
-redis.call('SADD', KEYS[3], ARGV[2])
-if KEYS[4] and KEYS[4] ~= '' then
-    redis.call('ZADD', KEYS[4], ARGV[3], ARGV[2])
-end
-return 1
-"""
 
 
 class BlackboardClient:
@@ -127,10 +61,10 @@ class BlackboardClient:
         # ``register_script`` lets the client cache the SHA1 and use EVALSHA
         # automatically on subsequent calls. ``_FakeRedis`` exposes the same
         # method for tests so production and unit-test paths stay identical.
-        self._cas_hash_field = redis.register_script(_LUA_CAS_HASH_FIELD)
+        self._cas_hash_field = redis.register_script(LUA_CAS_HASH_FIELD)
         self.redis_client = redis
-        self._enqueue_dedup = redis.register_script(_LUA_ENQUEUE_DEDUP)
-        self._create_job = redis.register_script(_LUA_CREATE_JOB)
+        self._enqueue_dedup = redis.register_script(LUA_ENQUEUE_DEDUP)
+        self._create_job = redis.register_script(LUA_CREATE_JOB)
 
     # ------------------------------------------------------------------
     # Read helpers
@@ -153,11 +87,21 @@ class BlackboardClient:
         try:
             return JobStatus(value)
         except ValueError:
-            logger.warning(
-                "get_job_status: corrupt status value %r for job %s — returning None "
-                "(caller should handle via heal_corrupt_job_status)",
-                value, job_id,
+            logger.error(
+                "get_job_status: corrupt status value %r for job %s — auto-healing",
+                value,
+                job_id,
             )
+            # Auto-heal: fetch full job hash and heal corrupt status in place
+            job_hash = await self._redis.hgetall(job_key(job_id))
+            await self.heal_corrupt_job_status(job_id, {k.decode() if isinstance(k, bytes) else k: v.decode() if isinstance(v, bytes) else v for k, v in job_hash.items()})
+            healed_raw: Optional[bytes] = await self._redis.hget(job_key(job_id), "status")
+            if healed_raw is not None:
+                healed_value = healed_raw.decode() if isinstance(healed_raw, bytes) else healed_raw
+                try:
+                    return JobStatus(healed_value)
+                except ValueError:
+                    pass
             return None
 
     async def job_is_authoritative(self, job_id: str) -> bool:
@@ -483,14 +427,9 @@ class BlackboardClient:
         current: StageState,
         next_state: StageState,
     ) -> bool:
-        """Transition chunk-scoped *stage* state.  Uses atomic Lua CAS."""
-        validate_stage_transition(current, next_state)
-        key, field = self._stage_state_key_field(
-            job_id, stage, chunk_index=chunk_index
-        )
-        expected = current.value
-        return await self._cas_hash_field_value(
-            key, field, expected, next_state.value
+        """Transition chunk-scoped *stage* state.  Delegates to :meth:`set_stage_state`."""
+        return await self.set_stage_state(
+            job_id, stage, current, next_state, chunk_index=chunk_index
         )
 
     async def set_segment_stage_state(
@@ -502,14 +441,10 @@ class BlackboardClient:
         current: StageState,
         next_state: StageState,
     ) -> bool:
-        """Transition segment-scoped *stage* state.  Uses atomic Lua CAS."""
-        validate_stage_transition(current, next_state)
-        key, field = self._stage_state_key_field(
-            job_id, stage, chunk_index=chunk_index, segment_index=segment_index
-        )
-        expected = current.value
-        return await self._cas_hash_field_value(
-            key, field, expected, next_state.value
+        """Transition segment-scoped *stage* state.  Delegates to :meth:`set_stage_state`."""
+        return await self.set_stage_state(
+            job_id, stage, current, next_state,
+            chunk_index=chunk_index, segment_index=segment_index
         )
 
     async def set_segment_fields(
@@ -669,8 +604,6 @@ class BlackboardClient:
                 ep = int(ep_raw)
             except (ValueError, TypeError):
                 ep = 0
-        from sever.core.keys import series_episodes_key
-
         keys = [job_key(job_id), all_jobs_key(), active_jobs_key()]
         if has_series:
             keys.append(series_episodes_key(series_key_val))
@@ -964,12 +897,10 @@ class BlackboardClient:
     # ------------------------------------------------------------------
     # Atomic stage-state transition (CAS — Compare And Swap)
     #
-    # TODO(Q5): 6 redundant CAS methods — set_stage_state, set_job_stage_state,
-    # set_chunk_stage_state, set_segment_stage_state, set_job_stage_state_cas,
-    # and cas_stage_state_for_item all do the same Lua-backed CAS with slightly
-    # different argument shapes. Collapse into one core method (set_stage_state
-    # already exists) and remove wrappers. Keep cas_stage_state_for_item because
-    # stage_worker_base uses item-dict routing.
+    # set_job_stage_state, set_chunk_stage_state, set_segment_stage_state,
+    # and set_job_stage_state_cas all delegate to set_stage_state now.
+    # Keep signatures for backward compat. cas_stage_state_for_item stays
+    # because stage_worker_base uses item-dict routing.
     # ------------------------------------------------------------------
 
     async def set_job_stage_state_cas(
@@ -984,30 +915,14 @@ class BlackboardClient:
     ) -> bool:
         """Atomically transition *stage* state only if it currently equals *expected*.
 
-        Implemented as a single Lua ``EVAL`` so the read of the current value
-        and the conditional write happen as one indivisible step against the
-        Redis keyspace. Two workers racing the same transition cannot both
-        observe the expected state and both succeed.
-
-        Args:
-            job_id: Unique job identifier.
-            stage: Pipeline stage name.
-            expected: The state that must currently be in Redis.
-            next_state: The desired next state.
-            chunk_index: Required for chunk-scoped stages.
-            segment_index: Required for segment-scoped stages.
-
-        Returns:
-            ``True`` if the transition was applied, ``False`` if the current
-            state in Redis did not match *expected* (caller should retry or skip).
+        .. deprecated::
+            Use :meth:`set_stage_state` directly — same signature, same semantics.
+            This wrapper exists only for backward compatibility with callers
+            in ``recovery_executor`` and ``publish_worker``.
         """
-        validate_stage_transition(expected, next_state)
-
-        key, field = self._stage_state_key_field(
-            job_id, stage, chunk_index=chunk_index, segment_index=segment_index
-        )
-        return await self._cas_hash_field_value(
-            key, field, expected.value, next_state.value
+        return await self.set_stage_state(
+            job_id, stage, expected, next_state,
+            chunk_index=chunk_index, segment_index=segment_index,
         )
 
     async def cas_stage_state_for_item(
@@ -1139,95 +1054,6 @@ class BlackboardClient:
         raw: bytes | None = await self._redis.hget(key, field)
         return raw.decode() if isinstance(raw, bytes) else (str(raw) if raw is not None else None)
 
-
-    # ------------------------------------------------------------------
-    # Redis primitives for workers (hiding _redis)
-    # ------------------------------------------------------------------
-
-    async def hgetall(self, name: str) -> dict:
-        """Get all fields of a Redis hash. Returns decoded dict (str→str)."""
-        raw = await self._redis.hgetall(name)
-        return {
-            (k.decode() if isinstance(k, bytes) else k): (
-                v.decode() if isinstance(v, bytes) else v
-            )
-            for k, v in raw.items()
-        }
-
-    async def hset(self, name: str, key: str | None = None, value: str | None = None, mapping: dict | None = None) -> int:
-        if mapping:
-            return await self._redis.hset(name, mapping=mapping)
-        return await self._redis.hset(name, key, value)
-
-
-
-    async def scan(self, cursor: int = 0, match: str | None = None, count: int = 10) -> tuple[int, list]:
-        """Scan Redis keys matching pattern (passthrough to keep scan centralized)."""
-        return await self._redis.scan(cursor=cursor, match=match, count=count)
-
-    async def delete(self, key: str) -> int:
-        """Delete a Redis key."""
-        return await self._redis.delete(key)
-
-    async def exists(self, key: str) -> int:
-        """Check if a Redis key exists."""
-        return await self._redis.exists(key)
-
-    async def expire(self, key: str, ttl: int) -> None:
-        """Set TTL on a Redis key."""
-        await self._redis.expire(key, ttl)
-
-    async def llen(self, key: str) -> int:
-        """Get length of a Redis list."""
-        return await self._redis.llen(key)
-
-    async def lpush(self, key: str, value: str) -> int:
-        """Push to front of a Redis list."""
-        return await self._redis.lpush(key, value)
-
-    async def lrem(self, key: str, count: int, value: str) -> int:
-        """Remove items from a Redis list."""
-        return await self._redis.lrem(key, count, value)
-
-    async def ltrim(self, key: str, start: int, stop: int) -> None:
-        """Trim a Redis list to the specified range."""
-        await self._redis.ltrim(key, start, stop)
-
-    async def sadd(self, key: str, *values: str) -> int:
-        """Add members to a Redis set."""
-        return await self._redis.sadd(key, *values)
-
-    async def smembers(self, key: str) -> set:
-        """Get all members of a Redis set."""
-        raw = await self._redis.smembers(key)
-        return {m.decode() if isinstance(m, bytes) else str(m) for m in raw}
-
-    async def srem(self, key: str, *values: str) -> int:
-        """Remove members from a Redis set."""
-        return await self._redis.srem(key, *values)
-
-    async def sismember(self, key: str, value: str) -> bool:
-        """Check if value is a member of a Redis set."""
-        return bool(await self._redis.sismember(key, value))
-
-    async def redis_type(self, key: str) -> str:
-        """Get Redis key type."""
-        raw = await self._redis.type(key)
-        return raw.decode() if isinstance(raw, bytes) else str(raw)
-    async def lrange(self, name: str, start: int, end: int) -> list:
-        return await self._redis.lrange(name, start, end)
-
-    async def zrangebyscore(self, name: str, min: str | int | float, max: str | int | float, withscores: bool = False) -> list:
-        return await self._redis.zrangebyscore(name, min, max, withscores=withscores)
-
-    async def zadd(self, name: str, mapping: dict) -> int:
-        return await self._redis.zadd(name, mapping)
-
-    async def zrem(self, name: str, *values: str) -> int:
-        return await self._redis.zrem(name, *values)
-
-    async def delete_key(self, name: str) -> int:
-        return await self._redis.delete(name)
 
     # ------------------------------------------------------------------
     # Series-title cache (key namespace: ``series_title:{key}``)

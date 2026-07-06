@@ -406,7 +406,7 @@ function BrowserIdentityListPage() {
                   size="sm"
                   onClick={() => setDeleteId(profile.id)}
                   className="text-rose-500 hover:text-rose-600 ml-auto"
-                  title="Delete"
+                  aria-label="Delete profile"
                 >
                   <Trash2 weight="bold" className="h-3.5 w-3.5" />
                 </Button>

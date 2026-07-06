@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import logging
 import logging.handlers
-import math
 import os
 import signal
 import sys
@@ -27,12 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def _validate_supervisor_interval(interval_seconds: float) -> None:
-    if (
-        isinstance(interval_seconds, bool)
-        or not isinstance(interval_seconds, Real)
-        or not math.isfinite(interval_seconds)
-        or interval_seconds <= 0
-    ):
+    if isinstance(interval_seconds, bool) or not isinstance(interval_seconds, Real) or interval_seconds <= 0 or interval_seconds != interval_seconds:
         raise ValueError("supervisor interval must be a finite value > 0")
 
 

@@ -1,8 +1,13 @@
-import type { JobDetailResponse, QueueEntry, TierTestResult, TranslationTierConfig } from './types';
+import type {
+  AuditRecord, BrowserProfile, Job, JobDetailResponse,
+  LogEntry, PlaylistItem, QueueEntry, QueueStats,
+  SettingsHistoryItem, ShortFilmItem, TierTestResult,
+  TranslationTierConfig, UploadProfile, VoiceItem, WorkerInfo,
+} from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
-async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+async function apiRequest(path: string, init?: RequestInit): Promise<unknown> {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), 30_000);
 
@@ -10,6 +15,11 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     'Content-Type': 'application/json',
     ...(init?.headers as Record<string, string>),
   };
+
+  // Let browser set Content-Type for FormData (multipart boundary)
+  if (init?.body instanceof FormData) {
+    delete headers['Content-Type'];
+  }
 
   const apiKey = getApiKey();
   if (apiKey) headers['X-API-Key'] = apiKey;
@@ -21,21 +31,49 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       signal: controller.signal,
     });
 
-    if (res.status === 204) return undefined as T;
+    if (res.status === 204) return undefined;
 
     if (!res.ok) {
       let msg = `HTTP ${res.status}`;
       try {
         const body = await res.json();
-        msg = body.detail ?? JSON.stringify(body);
-      } catch { /* ignore */ }
+        msg = typeof body?.detail === 'string' ? body.detail : JSON.stringify(sanitizeForLog(body));
+      } catch {
+        msg += ` (non-JSON response)`;
+      }
       throw new Error(msg);
     }
 
-    return (await res.json()) as T;
+    try {
+      return await res.json();
+    } catch {
+      throw new Error(`Non-JSON response from ${path}`);
+    }
   } finally {
     clearTimeout(id);
   }
+}
+
+/** Strip known sensitive keys before logging error bodies. */
+function sanitizeForLog(obj: unknown): unknown {
+  if (!obj || typeof obj !== 'object') return obj;
+  const SENSITIVE = new Set(['api_key', 'apiKey', 'sessionid', 'cookies', 'token', 'password', 'secret']);
+  if (Array.isArray(obj)) return obj.map(sanitizeForLog);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    if (SENSITIVE.has(k)) { out[k] = '***'; continue; }
+    out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * v2 endpoint wrapper: unwrap ApiResponse envelope {data: T, meta, error} → T.
+ * v1 (legacy) and array endpoints use regular apiRequest + unwrapArray.
+ */
+async function v2Request<T = unknown>(path: string, init?: RequestInit): Promise<T> {
+  const res = await apiRequest(path, init) as any;
+  return (res?.data ?? res) as T;
 }
 
 function unwrapArray(raw: unknown, ...keys: string[]): unknown[] {
@@ -79,45 +117,52 @@ interface GetJobsParams {
   page_size?: number;
 }
 
-function getJobs(params?: GetJobsParams) {
+interface CreateJobResponse {
+  job_id: string;
+}
+
+function getJobs(params?: GetJobsParams): Promise<Job[]> {
   const sp = new URLSearchParams();
   if (params?.status) sp.set('status', params.status);
-  // backend uses limit/offset, not page/page_size
   if (params?.page != null && params?.page_size != null) {
     sp.set('offset', String((params.page - 1) * params.page_size));
     sp.set('limit', String(params.page_size));
   }
   const qs = sp.toString();
-  return apiRequest<unknown>(`/api/v2/jobs${qs ? '?' + qs : ''}`).then(r => unwrapArray(r, 'items'));
+  return apiRequest(`/api/v2/jobs${qs ? '?' + qs : ''}`).then(r => unwrapArray(r, 'items') as Job[]);
 }
 
-function getJobDetail(jobId: string) {
-  return apiRequest<JobDetailResponse>(`/api/v2/jobs/${jobId}`);
+function getWorkerDetail(name: string): Promise<unknown> {
+  return v2Request(`/api/v2/workers/${name}`);
 }
 
-function getWorkers() {
-  return apiRequest<unknown>('/api/v2/workers').then(r => unwrapArray(r, 'workers', 'items'));
+function getJobDetail(jobId: string): Promise<JobDetailResponse> {
+  return v2Request<JobDetailResponse>(`/api/v2/jobs/${jobId}`);
 }
 
-function createJob(payload: unknown) {
-  return apiRequest<unknown>('/api/v2/jobs', {
+function getWorkers(): Promise<WorkerInfo[]> {
+  return apiRequest('/api/v2/workers').then(r => unwrapArray(r, 'workers', 'items') as WorkerInfo[]);
+}
+
+function createJob(payload: unknown): Promise<CreateJobResponse> {
+  return v2Request<CreateJobResponse>('/api/v2/jobs', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
 }
 
-function cancelJob(jobId: string) {
-  return apiRequest<unknown>(`/api/v2/jobs/${jobId}/cancel`, { method: 'POST' });
+function cancelJob(jobId: string): Promise<unknown> {
+  return v2Request(`/api/v2/jobs/${jobId}/cancel`, { method: 'POST' });
 }
 
-function deleteJob(jobId: string) {
-  return apiRequest<void>(`/api/v2/jobs/${jobId}`, { method: 'DELETE' });
+function deleteJob(jobId: string): Promise<void> {
+  return v2Request<void>(`/api/v2/jobs/${jobId}`, { method: 'DELETE' });
 }
 
 /* ---- System ---- */
 
-function getSystemStatus() {
-  return apiRequest<unknown>('/api/v2/system/status');
+function getSystemStatus(): Promise<unknown> {
+  return v2Request('/api/v2/system/status');
 }
 
 interface GetLogsParams {
@@ -128,42 +173,48 @@ interface GetLogsParams {
   job_id?: string;
 }
 
-function getLogs(params?: GetLogsParams) {
+function getLogs(params?: GetLogsParams): Promise<LogEntry[]> {
   const sp = new URLSearchParams();
-  if (params?.since) sp.set('since', params.since);
-  if (params?.level) sp.set('level', params.level);
   if (params?.limit) sp.set('limit', String(params.limit));
-  if (params?.worker) sp.set('worker', params.worker);
-  if (params?.job_id) sp.set('job_id', params.job_id);
+  // Backend only supports limit/offset; frontend-side filtering for level, worker, job_id
   const qs = sp.toString();
-  return apiRequest<unknown[]>(`/api/v2/system/logs${qs ? '?' + qs : ''}`);
+  return apiRequest(`/api/v2/system/logs${qs ? '?' + qs : ''}`).then(r => {
+    const items = unwrapArray(r, 'data', 'logs', 'entries') as LogEntry[];
+    return items.filter(item => {
+      if (params?.level && item.level !== params.level) return false;
+      if (params?.worker && item.actor !== params.worker) return false;
+      if (params?.job_id && item.message?.includes(params.job_id)) return false;
+      return true;
+    });
+  });
 }
 
-function getSettings() {
-  return apiRequest<unknown>('/api/v2/settings');
+function getSettings(): Promise<unknown> {
+  return v2Request('/api/v2/settings');
 }
 
-function saveSettings(settings: unknown, reason: string) {
-  return apiRequest<unknown>('/api/v2/settings/activate', {
+function saveSettings(settings: unknown, reason: string): Promise<unknown> {
+  return v2Request('/api/v2/settings/activate', {
     method: 'POST',
     body: JSON.stringify({ settings, actor: "admin_ui", reason }),
   });
 }
 
 async function testTranslationTier(tier: TranslationTierConfig): Promise<TierTestResult> {
-  const response = await apiRequest<any>('/api/settings/test-tier', {
+  const response = await apiRequest('/api/settings/test-tier', {
     method: 'POST',
     body: JSON.stringify({ tier }),
   });
-  const data = response?.data ?? response;
+  const data = (response as Record<string, unknown>)?.data ?? response;
+  const dataObj = data as Record<string, unknown>;
   return {
-    success: Boolean(response?.success ?? data?.success),
-    provider: data?.provider ?? tier.provider,
-    model: data?.model ?? tier.model ?? '',
-    test_kind: data?.test_kind,
-    output: data?.output,
-    message: response?.message ?? data?.message,
-    detail: response?.detail ?? data?.detail,
+    success: Boolean((response as Record<string, unknown>)?.success ?? dataObj?.success),
+    provider: (dataObj?.provider as string) ?? tier.provider,
+    model: (dataObj?.model as string) ?? tier.model ?? '',
+    test_kind: dataObj?.test_kind as string | undefined,
+    output: dataObj?.output as string | undefined,
+    message: ((response as Record<string, unknown>)?.message ?? dataObj?.message) as string | undefined,
+    detail: (response as Record<string, unknown>)?.detail ?? dataObj?.detail,
   };
 }
 
@@ -178,7 +229,7 @@ interface QueueParams {
   search?: string;
 }
 
-function getUploadQueue(params?: QueueParams) {
+function getUploadQueue(params?: QueueParams): Promise<QueueEntry[]> {
   const sp = new URLSearchParams();
   if (params?.status) sp.set('status', params.status);
   if (params?.page) sp.set('page', String(params.page));
@@ -187,56 +238,62 @@ function getUploadQueue(params?: QueueParams) {
   if (params?.series) sp.set('series', params.series);
   if (params?.search) sp.set('search', params.search);
   const qs = sp.toString();
-  return apiRequest<unknown>(`/api/upload-queue/entries${qs ? '?' + qs : ''}`).then(r => unwrapArray(r, 'entries'));
+  return apiRequest(`/api/upload-queue/entries${qs ? '?' + qs : ''}`).then(r => unwrapArray(r, 'entries') as QueueEntry[]);
 }
 
-function getRenderProfiles() {
-  return apiRequest<unknown>('/api/render-profiles/').then(r => unwrapArray(r, 'profiles'));
+function getRenderProfiles(): Promise<unknown[]> {
+  return apiRequest('/api/render-profiles/').then(r => unwrapArray(r, 'profiles') as unknown[]);
 }
 
-function getVoices(params?: { engine?: string; language?: string }) {
+function getVoices(params?: { engine?: string; language?: string }): Promise<VoiceItem[]> {
   const qs = params
     ? '?' + new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([_, v]) => v))).toString()
     : '';
-  return apiRequest<unknown>(`/api/profiles/voices${qs}`).then(r => unwrapArray(r, 'voices'));
+  return apiRequest(`/api/profiles/voices${qs}`).then(r => unwrapArray(r, 'voices') as VoiceItem[]);
 }
 
-function getUploadProfiles() {
-  return apiRequest<unknown>('/api/profiles/browser?type=upload').then(r => unwrapArray(r, 'upload_profiles', 'profiles'));
+function getUploadProfiles(): Promise<UploadProfile[]> {
+  return apiRequest('/api/profiles/browser?type=upload').then(r => unwrapArray(r, 'upload_profiles', 'profiles') as UploadProfile[]);
 }
 
 function getLanguages(): Promise<Record<string, string>> {
-  return apiRequest<unknown>('/api/profiles/languages').then(r => {
-    const data = (r as any)?.data ?? r;
-    return typeof data === 'object' ? data : {};
+  return apiRequest('/api/profiles/languages').then(r => {
+    const data = (r as Record<string, unknown>)?.data ?? r;
+    return typeof data === 'object' ? (data as Record<string, string>) : {};
   });
 }
 
 /* ---- Worker control ---- */
 
-function startWorker(name: string) {
-  return apiRequest<unknown>(`/api/v2/workers/${name}/start`, { method: 'POST' });
+function startWorker(name: string): Promise<unknown> {
+  return v2Request(`/api/v2/workers/${name}/start`, { method: 'POST' });
 }
 
-function stopWorker(name: string) {
-  return apiRequest<unknown>(`/api/v2/workers/${name}/stop`, { method: 'POST' });
+function stopWorker(name: string): Promise<unknown> {
+  return v2Request(`/api/v2/workers/${name}/stop`, { method: 'POST' });
 }
 
 /** No single restart route exists — stop then start. */
-async function restartWorker(name: string) {
+async function restartWorker(name: string): Promise<void> {
   await stopWorker(name);
+  // Poll for stopped state before starting
+  for (let i = 0; i < 10; i++) {
+    const detail = await getWorkerDetail(name) as any;
+    if (detail?.desired_state === 'stopped' || detail?.instances?.length === 0) break;
+    await new Promise(r => setTimeout(r, 500));
+  }
   await startWorker(name);
 }
 
-function scaleWorker(name: string, count: number) {
-  return apiRequest<unknown>(`/api/v2/workers/${name}/scale`, {
+function scaleWorker(name: string, count: number): Promise<unknown> {
+  return v2Request(`/api/v2/workers/${name}/scale`, {
     method: 'POST',
     body: JSON.stringify({ desired_scale: count }),
   });
 }
 
-function mutateAllWorkers(action: 'start' | 'stop' | 'restart') {
-  return apiRequest<unknown>(`/api/v2/system/control/${action}`, { method: 'POST' });
+function mutateAllWorkers(action: 'start' | 'stop' | 'restart'): Promise<unknown> {
+  return v2Request(`/api/v2/system/control/${action}`, { method: 'POST' });
 }
 
 /* ---- Helpers ---- */
@@ -253,7 +310,8 @@ function toVietnamTime(iso?: string | number | Date | null): string {
       second: '2-digit',
       hour12: false,
     }).format(new Date(iso));
-  } catch {
+  } catch (e) {
+    console.warn("toVietnamTime: failed to format date:", e);
     return String(iso);
   }
 }
@@ -302,12 +360,12 @@ function statusClassName(status: string): string {
 
 /* ---- Job v2 ---- */
 
-function getJobAudit(jobId: string) {
-  return apiRequest<unknown[]>(`/api/v2/jobs/${jobId}/audit`);
+function getJobAudit(jobId: string): Promise<AuditRecord[]> {
+  return v2Request<AuditRecord[]>(`/api/v2/jobs/${jobId}/audit`);
 }
 
-function retryJobStage(jobId: string, stage: string, itemId: string, chunkIndex?: number, segmentIndex?: number, reason?: string) {
-  return apiRequest<unknown>(`/api/v2/jobs/${jobId}/retry`, {
+function retryJobStage(jobId: string, stage: string, itemId: string, chunkIndex?: number, segmentIndex?: number, reason?: string): Promise<unknown> {
+  return v2Request(`/api/v2/jobs/${jobId}/retry`, {
     method: 'POST',
     body: JSON.stringify({
       stage,
@@ -319,8 +377,8 @@ function retryJobStage(jobId: string, stage: string, itemId: string, chunkIndex?
   });
 }
 
-function updateJob(jobId: string, updates: Record<string, unknown>) {
-  return apiRequest<unknown>(`/api/v2/jobs/${jobId}`, {
+function updateJob(jobId: string, updates: Record<string, unknown>): Promise<unknown> {
+  return v2Request(`/api/v2/jobs/${jobId}`, {
     method: 'PATCH',
     body: JSON.stringify(updates),
   });
@@ -328,42 +386,42 @@ function updateJob(jobId: string, updates: Record<string, unknown>) {
 
 /* ---- Playlists ---- */
 
-function getPlaylists() {
-  return apiRequest<unknown>('/api/v2/playlists').then(r => unwrapArray(r, 'playlists'));
+function getPlaylists(): Promise<PlaylistItem[]> {
+  return apiRequest('/api/v2/playlists').then(r => unwrapArray(r, 'playlists') as PlaylistItem[]);
 }
 
-function getPlaylistVideos(playlistId: string) {
-  return apiRequest<unknown>(`/api/v2/playlists/${playlistId}/videos?limit=1000`).then(r => unwrapArray(r, 'videos'));
+function getPlaylistVideos(playlistId: string): Promise<unknown[]> {
+  return apiRequest(`/api/v2/playlists/${playlistId}/videos?limit=1000`).then(r => unwrapArray(r, 'videos') as unknown[]);
 }
 
-function updatePlaylist(id: string, patch: Record<string, unknown>) {
-  return apiRequest<unknown>(`/api/v2/playlists/${id}`, {
+function updatePlaylist(id: string, patch: Record<string, unknown>): Promise<unknown> {
+  return apiRequest(`/api/v2/playlists/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
   });
 }
 
-function rescanPlaylist(id: string) {
-  return apiRequest<unknown>(`/api/v2/playlists/${id}/rescan`, { method: 'POST' });
+function rescanPlaylist(id: string): Promise<unknown> {
+  return apiRequest(`/api/v2/playlists/${id}/rescan`, { method: 'POST' });
 }
 
-function deletePlaylist(id: string) {
-  return apiRequest<void>(`/api/v2/playlists/${id}`, { method: 'DELETE' });
+function deletePlaylist(id: string): Promise<void> {
+  return apiRequest(`/api/v2/playlists/${id}`, { method: 'DELETE' }) as Promise<void>;
 }
 
-function reorderPlaylistVideos(id: string, videoIds: string[]) {
-  return apiRequest<unknown>(`/api/v2/playlists/${id}/reorder`, {
+function reorderPlaylistVideos(id: string, videoIds: string[]): Promise<unknown> {
+  return apiRequest(`/api/v2/playlists/${id}/reorder`, {
     method: 'POST',
     body: JSON.stringify({ video_ids: videoIds }),
   });
 }
 
-function removePlaylistVideo(playlistId: string, videoId: string) {
-  return apiRequest<void>(`/api/v2/playlists/${playlistId}/videos/${videoId}`, { method: 'DELETE' });
+function removePlaylistVideo(playlistId: string, videoId: string): Promise<void> {
+  return apiRequest(`/api/v2/playlists/${playlistId}/videos/${videoId}`, { method: 'DELETE' }) as Promise<void>;
 }
 
-function createPlaylist(payload: Record<string, unknown>) {
-  return apiRequest<unknown>('/api/v2/playlists', {
+function createPlaylist(payload: Record<string, unknown>): Promise<unknown> {
+  return apiRequest('/api/v2/playlists', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -371,63 +429,63 @@ function createPlaylist(payload: Record<string, unknown>) {
 
 /* ---- Short Films ---- */
 
-function getShortFilms() {
-  return apiRequest<unknown>('/api/v2/short-films').then(r => unwrapArray(r, 'data'));
+function getShortFilms(): Promise<ShortFilmItem[]> {
+  return apiRequest('/api/v2/short-films').then(r => unwrapArray(r, 'data') as ShortFilmItem[]);
 }
 
-function createShortFilm(url: string) {
-  return apiRequest<unknown>('/api/v2/short-films', {
+function createShortFilm(url: string): Promise<unknown> {
+  return apiRequest('/api/v2/short-films', {
     method: 'POST',
     body: JSON.stringify({ url }),
   });
 }
 
-function deleteShortFilm(id: string) {
-  return apiRequest<void>(`/api/v2/short-films/${id}`, { method: 'DELETE' });
+function deleteShortFilm(id: string): Promise<void> {
+  return apiRequest(`/api/v2/short-films/${id}`, { method: 'DELETE' }) as Promise<void>;
 }
 
 /* ---- Browser Profiles ---- */
 
-function getBrowserProfiles(type?: string) {
+function getBrowserProfiles(type?: string): Promise<BrowserProfile[]> {
   const qs = type ? `?type=${encodeURIComponent(type)}` : '';
-  return apiRequest<unknown>(`/api/profiles/browser${qs}`).then(r => unwrapArray(r, 'upload_profiles', 'profiles'));
+  return apiRequest(`/api/profiles/browser${qs}`).then(r => unwrapArray(r, 'upload_profiles', 'profiles') as BrowserProfile[]);
 }
 
-function createBrowserProfile(payload: Record<string, unknown>) {
-  return apiRequest<unknown>('/api/profiles/browser', {
+function createBrowserProfile(payload: Record<string, unknown>): Promise<unknown> {
+  return apiRequest('/api/profiles/browser', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
 }
 
-function updateBrowserProfile(id: string, payload: Record<string, unknown>) {
-  return apiRequest<unknown>(`/api/profiles/browser/${id}`, {
+function updateBrowserProfile(id: string, payload: Record<string, unknown>): Promise<unknown> {
+  return apiRequest(`/api/profiles/browser/${id}`, {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
 }
 
-function deleteBrowserProfile(id: string) {
-  return apiRequest<void>(`/api/profiles/browser/${id}`, { method: 'DELETE' });
+function deleteBrowserProfile(id: string): Promise<void> {
+  return apiRequest(`/api/profiles/browser/${id}`, { method: 'DELETE' }) as Promise<void>;
 }
 
-function openBrowserProfile(id: string) {
-  return apiRequest<unknown>(`/api/profiles/browser/${id}/open`, { method: 'POST' });
+function openBrowserProfile(id: string): Promise<unknown> {
+  return apiRequest(`/api/profiles/browser/${id}/open`, { method: 'POST' });
 }
 
 /* ---- Metrics & Settings ---- */
 
-function getMetrics() {
-  return apiRequest<unknown>('/metrics');
+function getMetrics(): Promise<unknown> {
+  return apiRequest('/metrics');
 }
 
-function getSettingsHistory(limit?: number) {
+function getSettingsHistory(limit?: number): Promise<SettingsHistoryItem[]> {
   const qs = limit ? `?limit=${limit}` : '';
-  return apiRequest<unknown>(`/api/v2/settings/history${qs}`).then(r => unwrapArray(r, 'items'));
+  return apiRequest(`/api/v2/settings/history${qs}`).then(r => unwrapArray(r, 'items') as SettingsHistoryItem[]);
 }
 
-function rollbackSettings(versionId?: string) {
-  return apiRequest<unknown>('/api/v2/settings/rollback', {
+function rollbackSettings(versionId?: string): Promise<unknown> {
+  return v2Request('/api/v2/settings/rollback', {
     method: 'POST',
     body: versionId ? JSON.stringify({ version_id: versionId }) : undefined,
   });
@@ -435,39 +493,49 @@ function rollbackSettings(versionId?: string) {
 
 /* ---- Upload Queue Management ---- */
 
-function getQueueStats() {
-  return apiRequest<unknown>('/api/upload-queue/stats').then(r => {
+function getQueueStats(): Promise<QueueStats> {
+  return apiRequest('/api/upload-queue/stats').then(r => {
     const obj = r as Record<string, unknown>;
     const data = obj.data as Record<string, unknown> | undefined;
-    return (data?.totals ?? obj) as Record<string, number>;
+    const totals = (data?.totals ?? obj) as Record<string, unknown>;
+    // Map backend keys (queued, uploaded, error) to display keys (pending, done, failed)
+    const keyMap: Record<string, string> = {
+      queued: 'pending', uploaded: 'done', error: 'failed',
+    };
+    const normalized: Record<string, number> = {};
+    for (const [k, v] of Object.entries(totals)) {
+      const mapped = keyMap[k] ?? k;
+      normalized[mapped] = Number(v) || 0;
+    }
+    return normalized as unknown as QueueStats;
   });
 }
 
-function retryUpload(channelId: string, jobId: string) {
-  return apiRequest<unknown>(`/api/upload-queue/retry/${channelId}/${jobId}`, { method: 'POST' });
+function retryUpload(channelId: string, jobId: string): Promise<unknown> {
+  return apiRequest(`/api/upload-queue/retry/${channelId}/${jobId}`, { method: 'POST' });
 }
 
-function uploadNow(channelId: string, jobId: string) {
-  return apiRequest<unknown>(`/api/upload-queue/upload-now/${channelId}/${jobId}`, { method: 'POST' });
+function uploadNow(channelId: string, jobId: string): Promise<unknown> {
+  return apiRequest(`/api/upload-queue/upload-now/${channelId}/${jobId}`, { method: 'POST' });
 }
 
-function cancelUpload(channelId: string, jobId: string) {
-  return apiRequest<void>(`/api/upload-queue/cancel/${channelId}/${jobId}`, { method: 'DELETE' });
+function cancelUpload(channelId: string, jobId: string): Promise<void> {
+  return apiRequest(`/api/upload-queue/cancel/${channelId}/${jobId}`, { method: 'DELETE' }) as Promise<void>;
 }
 
-function deleteUpload(channelId: string, jobId: string) {
-  return apiRequest<void>(`/api/upload-queue/delete/${channelId}/${jobId}`, { method: 'DELETE' });
+function deleteUpload(channelId: string, jobId: string): Promise<void> {
+  return apiRequest(`/api/upload-queue/delete/${channelId}/${jobId}`, { method: 'DELETE' }) as Promise<void>;
 }
 
-function requeueUpload(jobId: string, channelIds: string[]) {
-  return apiRequest<unknown>('/api/upload-queue/requeue', {
+function requeueUpload(jobId: string, channelIds: string[]): Promise<unknown> {
+  return apiRequest('/api/upload-queue/requeue', {
     method: 'POST',
     body: JSON.stringify({ job_id: jobId, channel_ids: channelIds }),
   });
 }
 
 function openUploadVideo(channelId: string, jobId: string): void {
-  window.open(`/api/upload-queue/open/${channelId}/${jobId}`, '_blank');
+  window.open(`/api/upload-queue/open/${encodeURIComponent(channelId)}/${encodeURIComponent(jobId)}`, '_blank');
 }
 
 /* ---- Queue Entry Status Helper ---- */
@@ -483,6 +551,17 @@ function normalizeQueueEntryStatus(entry: QueueEntry): string {
     cancelled: 'cancelled',
   };
   return map[raw] ?? raw;
+}
+
+/**
+ * Standardized settings envelope unwrap. Backend returns {settings: {...}, version: {...}}
+ * but some older responses nest it differently. Handles all known shapes.
+ */
+function unwrapSettingsResponse(raw: any): any {
+  if (raw?.data?.settings) return raw.data.settings;
+  if (raw?.settings) return raw.settings;
+  if (raw?.data && typeof raw.data === 'object') return raw.data;
+  return raw;
 }
 
 export {
@@ -544,4 +623,5 @@ export {
   requeueUpload,
   openUploadVideo,
   normalizeQueueEntryStatus,
+  unwrapSettingsResponse,
 };

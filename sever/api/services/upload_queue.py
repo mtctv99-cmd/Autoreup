@@ -24,6 +24,7 @@ def _load_profile_names() -> dict[str, str]:
             for p in profiles
         }
     except Exception:
+        logger.debug("upload_queue: failed to load profile name cache")
         _profile_name_cache = {}
     return _profile_name_cache
 

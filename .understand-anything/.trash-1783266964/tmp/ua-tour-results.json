@@ -1,0 +1,3577 @@
+{
+  "scriptCompleted": true,
+  "entryPointCandidates": [
+    {
+      "id": "file:sever/api/app.py",
+      "score": 5,
+      "name": "app.py",
+      "summary": "Khởi tạo ứng dụng FastAPI, thiết lập middleware (CORS, rate limit, API key auth), WebSocket endpoint và runtime lifecycl"
+    },
+    {
+      "id": "document:ARCHITECTURE.md",
+      "score": 5,
+      "name": "ARCHITECTURE.md",
+      "summary": "Tài liệu kiến trúc toàn diện gồm business domain, overlay-only pipeline design, state machine rules, blackboard-driven a"
+    },
+    {
+      "id": "file:sever/control/runtime.py",
+      "score": 4,
+      "name": "runtime.py",
+      "summary": "Quan ly vong doi worker process trong backend. WorkerRuntimeManager dieu phien start/stop/reconcile cac worker thong qua"
+    },
+    {
+      "id": "file:sever/runtime.py",
+      "score": 4,
+      "name": "runtime.py",
+      "summary": "Entrypoint chinh cua backend. Ho tro cac mode: api, supervisor, stack, worker. SupervisorLoop chay reconcile dinh ky."
+    },
+    {
+      "id": "file:sever/tests/test_integration.py",
+      "score": 3,
+      "name": "test_integration.py",
+      "summary": "Integration tests cho full pipeline: job init, metadata, download, STT, translate, TTS, audio chunk, publish, failure in"
+    },
+    {
+      "id": "file:Fontend/src/components/ui/index.ts",
+      "score": 3,
+      "name": "index.ts",
+      "summary": "Barrel file re-export tất cả UI components (Skeleton, Card, Button, Field, StatusDot, EmptyState, motion components, tok"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/index.ts",
+      "score": 3,
+      "name": "index.ts",
+      "summary": "Barrel file re-export tất cả UI components và motion tokens cho import tiện lợi."
+    },
+    {
+      "id": "file:sever/control/factory.py",
+      "score": 2,
+      "name": "factory.py",
+      "summary": "Nhà máy xây dựng worker runtime: gắn kết heartbeat, inflight, metrics, event emitter và worker class."
+    },
+    {
+      "id": "file:sever/recovery/candidate_builder.py",
+      "score": 2,
+      "name": "candidate_builder.py",
+      "summary": "Xây dựng RecoveryCandidate từ Redis scan, kiểm tra artifact và queue state."
+    },
+    {
+      "id": "file:sever/recovery/recovery_executor.py",
+      "score": 2,
+      "name": "recovery_executor.py",
+      "summary": "Engine thực thi recovery: rollback, retry, cleanup artifacts, profile swap."
+    }
+  ],
+  "fanInRanking": [
+    {
+      "id": "file:sever/core/keys.py",
+      "fanIn": 62,
+      "name": "keys.py"
+    },
+    {
+      "id": "file:sever/tests/test_blackboard.py",
+      "fanIn": 53,
+      "name": "test_blackboard.py"
+    },
+    {
+      "id": "file:sever/core/blackboard.py",
+      "fanIn": 40,
+      "name": "blackboard.py"
+    },
+    {
+      "id": "file:sever/core/enums.py",
+      "fanIn": 39,
+      "name": "enums.py"
+    },
+    {
+      "id": "file:fontend_v3/src/lib/icons.ts",
+      "fanIn": 36,
+      "name": "icons.ts"
+    },
+    {
+      "id": "file:fontend_v3/src/lib/api.ts",
+      "fanIn": 31,
+      "name": "api.ts"
+    },
+    {
+      "id": "file:sever/config/static.py",
+      "fanIn": 30,
+      "name": "static.py"
+    },
+    {
+      "id": "file:sever/config/runtime_settings.py",
+      "fanIn": 25,
+      "name": "runtime_settings.py"
+    },
+    {
+      "id": "file:sever/core/contracts.py",
+      "fanIn": 25,
+      "name": "contracts.py"
+    },
+    {
+      "id": "file:fontend_v3/src/lib/types.ts",
+      "fanIn": 22,
+      "name": "types.ts"
+    },
+    {
+      "id": "file:sever/data/db.py",
+      "fanIn": 20,
+      "name": "db.py"
+    },
+    {
+      "id": "file:sever/core/events.py",
+      "fanIn": 15,
+      "name": "events.py"
+    },
+    {
+      "id": "file:sever/core/stage_worker_base.py",
+      "fanIn": 15,
+      "name": "stage_worker_base.py"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/index.ts",
+      "fanIn": 15,
+      "name": "index.ts"
+    },
+    {
+      "id": "file:sever/recovery/models.py",
+      "fanIn": 14,
+      "name": "models.py"
+    },
+    {
+      "id": "file:sever/core/event_emitter.py",
+      "fanIn": 13,
+      "name": "event_emitter.py"
+    },
+    {
+      "id": "file:fontend_v3/src/lib/utils.ts",
+      "fanIn": 13,
+      "name": "utils.ts"
+    },
+    {
+      "id": "file:sever/core/ffmpeg.py",
+      "fanIn": 13,
+      "name": "ffmpeg.py"
+    },
+    {
+      "id": "file:sever/core/transitions.py",
+      "fanIn": 11,
+      "name": "transitions.py"
+    },
+    {
+      "id": "file:sever/api/services/profiles.py",
+      "fanIn": 11,
+      "name": "profiles.py"
+    }
+  ],
+  "fanOutRanking": [
+    {
+      "id": "file:sever/tests/test_integration.py",
+      "fanOut": 28,
+      "name": "test_integration.py"
+    },
+    {
+      "id": "file:sever/control/factory.py",
+      "fanOut": 27,
+      "name": "factory.py"
+    },
+    {
+      "id": "file:sever/recovery/recovery_worker.py",
+      "fanOut": 18,
+      "name": "recovery_worker.py"
+    },
+    {
+      "id": "file:fontend_v3/src/App.tsx",
+      "fanOut": 18,
+      "name": "App.tsx"
+    },
+    {
+      "id": "file:sever/startup/resume.py",
+      "fanOut": 17,
+      "name": "resume.py"
+    },
+    {
+      "id": "file:sever/api/app.py",
+      "fanOut": 17,
+      "name": "app.py"
+    },
+    {
+      "id": "file:sever/api/routes/api.py",
+      "fanOut": 17,
+      "name": "api.py"
+    },
+    {
+      "id": "file:sever/core/stage_worker_base.py",
+      "fanOut": 16,
+      "name": "stage_worker_base.py"
+    },
+    {
+      "id": "file:sever/tests/test_api_routes.py",
+      "fanOut": 16,
+      "name": "test_api_routes.py"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_3/handoff.md",
+      "fanOut": 16,
+      "name": "handoff.md"
+    },
+    {
+      "id": "file:sever/recovery/recovery_executor.py",
+      "fanOut": 15,
+      "name": "recovery_executor.py"
+    },
+    {
+      "id": "file:sever/workers/publish_worker.py",
+      "fanOut": 12,
+      "name": "publish_worker.py"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "fanOut": 12,
+      "name": "handoff.md"
+    },
+    {
+      "id": "file:sever/api/routes/crud.py",
+      "fanOut": 11,
+      "name": "crud.py"
+    },
+    {
+      "id": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "fanOut": 11,
+      "name": "SettingsPage.tsx"
+    },
+    {
+      "id": "file:sever/upload_queue/worker.py",
+      "fanOut": 11,
+      "name": "worker.py"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_2/handoff.md",
+      "fanOut": 11,
+      "name": "handoff.md"
+    },
+    {
+      "id": "file:sever/recovery/candidate_builder.py",
+      "fanOut": 10,
+      "name": "candidate_builder.py"
+    },
+    {
+      "id": "file:sever/recovery/snapshot.py",
+      "fanOut": 10,
+      "name": "snapshot.py"
+    },
+    {
+      "id": "file:sever/api/services/actions.py",
+      "fanOut": 10,
+      "name": "actions.py"
+    }
+  ],
+  "bfsTraversal": {
+    "backend": {
+      "startNode": "file:sever/api/app.py",
+      "order": [
+        "file:sever/api/app.py",
+        "file:sever/api/routes/__init__.py",
+        "file:sever/api/routes/api.py",
+        "file:sever/api/routes/crud.py",
+        "file:sever/api/routes/jobs.py",
+        "file:sever/api/routes/metrics.py",
+        "file:sever/api/routes/short_films.py",
+        "file:sever/api/routes/workers.py",
+        "file:sever/api/services/profiles.py",
+        "file:sever/config/activation.py",
+        "file:sever/config/runtime_settings.py",
+        "file:sever/config/static.py",
+        "file:sever/control/process_manager.py",
+        "file:sever/control/runtime.py",
+        "file:sever/core/blackboard.py",
+        "file:sever/services/admin_config.py",
+        "file:sever/startup/resume.py",
+        "file:sever/startup/sanitize.py",
+        "file:sever/adapters_tts.py",
+        "file:sever/api/schemas.py",
+        "file:sever/api/services/actions.py",
+        "file:sever/api/services/artifacts.py",
+        "file:sever/api/services/jobs.py",
+        "file:sever/api/services/logs.py",
+        "file:sever/api/services/metrics.py",
+        "file:sever/api/services/settings.py",
+        "file:sever/api/services/system.py",
+        "file:sever/api/services/watcher.py",
+        "file:sever/api/services/workers.py",
+        "file:sever/services/translation_service.py",
+        "file:sever/services/tts_service.py",
+        "file:sever/telemetry/client.py",
+        "file:sever/api/services/upload_queue.py",
+        "file:sever/core/keys.py",
+        "file:sever/data/db.py",
+        "file:sever/services/browser_profile_sessions.py",
+        "file:sever/services/upload_schedule.py",
+        "file:sever/core/watcher_state.py",
+        "file:sever/config/schemas.py",
+        "file:sever/core/exceptions.py",
+        "file:sever/control/registry.py",
+        "file:sever/tests/test_api_routes.py",
+        "file:sever/core/lua_scripts.py",
+        "file:sever/core/transitions.py",
+        "file:sever/core/contracts.py",
+        "file:sever/core/enums.py",
+        "file:sever/core/events.py",
+        "file:sever/tests/test_admin_config_service.py",
+        "file:sever/core/event_emitter.py",
+        "file:sever/core/stage_readiness.py",
+        "file:sever/recovery/classifier.py",
+        "file:sever/recovery/models.py",
+        "file:sever/recovery/snapshot.py",
+        "file:sever/core/stage_worker_base.py",
+        "file:sever/control/reconciler.py",
+        "file:sever/workers/publish_bridge.py",
+        "file:sever/core/metrics.py",
+        "file:sever/services/watcher.py",
+        "file:sever/tests/test_tts_service.py",
+        "file:sever/tests/test_tts_worker.py",
+        "file:sever/tests/test_telemetry.py",
+        "file:sever/tests/test_tts_voice_seed.py",
+        "file:sever/tests/test_browser_profile_sessions.py",
+        "file:sever/tests/test_upload_schedule.py",
+        "file:sever/tests/test_singleton_workers.py",
+        "file:sever/adapters.py",
+        "file:sever/tests/test_blackboard.py",
+        "file:sever/api/services/__init__.py",
+        "file:sever/core/queue_consumer.py",
+        "file:sever/core/inflight.py",
+        "file:sever/core/heartbeat.py",
+        "file:sever/core/worker_runtime.py",
+        "file:sever/tests/test_adapters.py",
+        "file:sever/workers/watcher_worker.py",
+        "file:sever/services/__init__.py",
+        "file:sever/workers/tts_worker.py",
+        "file:sever/adapters_audio_chunk.py",
+        "file:sever/adapters_download.py",
+        "file:sever/adapters_metadata.py",
+        "file:sever/adapters_stt.py",
+        "file:sever/adapters_translate.py",
+        "file:sever/config/dynamic.py",
+        "file:sever/services/bilibili_source_service.py",
+        "file:sever/workers/watcher_command_handler.py",
+        "file:sever/tests/test_watcher_worker.py",
+        "file:sever/services/render_profiles.py",
+        "file:sever/services/qc_service.py",
+        "file:sever/tests/test_metadata_download_bilibili.py",
+        "file:sever/services/bilibili_scraper_service.py",
+        "file:sever/services/bilibili_service.py",
+        "file:sever/tests/test_bilibili_source_service.py",
+        "file:sever/workers/downloader/strategies/bbdown.py",
+        "file:sever/workers/metadata_worker.py",
+        "file:sever/workers/download_worker.py",
+        "file:sever/workers/downloader/strategies/base.py",
+        "file:sever/workers/downloader/utils.py",
+        "file:sever/core/ffmpeg.py",
+        "file:sever/workers/downloader/monitor.py",
+        "file:sever/tests/test_ffmpeg_runner.py"
+      ],
+      "depthMap": {
+        "file:sever/api/app.py": 0,
+        "file:sever/api/routes/__init__.py": 1,
+        "file:sever/api/routes/api.py": 1,
+        "file:sever/api/routes/crud.py": 1,
+        "file:sever/api/routes/jobs.py": 1,
+        "file:sever/api/routes/metrics.py": 1,
+        "file:sever/api/routes/short_films.py": 1,
+        "file:sever/api/routes/workers.py": 1,
+        "file:sever/api/services/profiles.py": 1,
+        "file:sever/config/activation.py": 1,
+        "file:sever/config/runtime_settings.py": 1,
+        "file:sever/config/static.py": 1,
+        "file:sever/control/process_manager.py": 1,
+        "file:sever/control/runtime.py": 1,
+        "file:sever/core/blackboard.py": 1,
+        "file:sever/services/admin_config.py": 1,
+        "file:sever/startup/resume.py": 1,
+        "file:sever/startup/sanitize.py": 1,
+        "file:sever/adapters_tts.py": 2,
+        "file:sever/api/schemas.py": 2,
+        "file:sever/api/services/actions.py": 2,
+        "file:sever/api/services/artifacts.py": 2,
+        "file:sever/api/services/jobs.py": 2,
+        "file:sever/api/services/logs.py": 2,
+        "file:sever/api/services/metrics.py": 2,
+        "file:sever/api/services/settings.py": 2,
+        "file:sever/api/services/system.py": 2,
+        "file:sever/api/services/watcher.py": 2,
+        "file:sever/api/services/workers.py": 2,
+        "file:sever/services/translation_service.py": 2,
+        "file:sever/services/tts_service.py": 2,
+        "file:sever/telemetry/client.py": 2,
+        "file:sever/api/services/upload_queue.py": 2,
+        "file:sever/core/keys.py": 2,
+        "file:sever/data/db.py": 2,
+        "file:sever/services/browser_profile_sessions.py": 2,
+        "file:sever/services/upload_schedule.py": 2,
+        "file:sever/core/watcher_state.py": 2,
+        "file:sever/config/schemas.py": 2,
+        "file:sever/core/exceptions.py": 2,
+        "file:sever/control/registry.py": 2,
+        "file:sever/tests/test_api_routes.py": 2,
+        "file:sever/core/lua_scripts.py": 2,
+        "file:sever/core/transitions.py": 2,
+        "file:sever/core/contracts.py": 2,
+        "file:sever/core/enums.py": 2,
+        "file:sever/core/events.py": 2,
+        "file:sever/tests/test_admin_config_service.py": 2,
+        "file:sever/core/event_emitter.py": 2,
+        "file:sever/core/stage_readiness.py": 2,
+        "file:sever/recovery/classifier.py": 2,
+        "file:sever/recovery/models.py": 2,
+        "file:sever/recovery/snapshot.py": 2,
+        "file:sever/core/stage_worker_base.py": 2,
+        "file:sever/control/reconciler.py": 3,
+        "file:sever/workers/publish_bridge.py": 3,
+        "file:sever/core/metrics.py": 3,
+        "file:sever/services/watcher.py": 3,
+        "file:sever/tests/test_tts_service.py": 3,
+        "file:sever/tests/test_tts_worker.py": 3,
+        "file:sever/tests/test_telemetry.py": 3,
+        "file:sever/tests/test_tts_voice_seed.py": 3,
+        "file:sever/tests/test_browser_profile_sessions.py": 3,
+        "file:sever/tests/test_upload_schedule.py": 3,
+        "file:sever/tests/test_singleton_workers.py": 3,
+        "file:sever/adapters.py": 3,
+        "file:sever/tests/test_blackboard.py": 3,
+        "file:sever/api/services/__init__.py": 3,
+        "file:sever/core/queue_consumer.py": 3,
+        "file:sever/core/inflight.py": 3,
+        "file:sever/core/heartbeat.py": 3,
+        "file:sever/core/worker_runtime.py": 3,
+        "file:sever/tests/test_adapters.py": 4,
+        "file:sever/workers/watcher_worker.py": 4,
+        "file:sever/services/__init__.py": 4,
+        "file:sever/workers/tts_worker.py": 4,
+        "file:sever/adapters_audio_chunk.py": 4,
+        "file:sever/adapters_download.py": 4,
+        "file:sever/adapters_metadata.py": 4,
+        "file:sever/adapters_stt.py": 4,
+        "file:sever/adapters_translate.py": 4,
+        "file:sever/config/dynamic.py": 4,
+        "file:sever/services/bilibili_source_service.py": 5,
+        "file:sever/workers/watcher_command_handler.py": 5,
+        "file:sever/tests/test_watcher_worker.py": 5,
+        "file:sever/services/render_profiles.py": 5,
+        "file:sever/services/qc_service.py": 5,
+        "file:sever/tests/test_metadata_download_bilibili.py": 5,
+        "file:sever/services/bilibili_scraper_service.py": 6,
+        "file:sever/services/bilibili_service.py": 6,
+        "file:sever/tests/test_bilibili_source_service.py": 6,
+        "file:sever/workers/downloader/strategies/bbdown.py": 6,
+        "file:sever/workers/metadata_worker.py": 6,
+        "file:sever/workers/download_worker.py": 6,
+        "file:sever/workers/downloader/strategies/base.py": 7,
+        "file:sever/workers/downloader/utils.py": 7,
+        "file:sever/core/ffmpeg.py": 7,
+        "file:sever/workers/downloader/monitor.py": 8,
+        "file:sever/tests/test_ffmpeg_runner.py": 8
+      },
+      "byDepth": {
+        "0": [
+          "file:sever/api/app.py"
+        ],
+        "1": [
+          "file:sever/api/routes/__init__.py",
+          "file:sever/api/routes/api.py",
+          "file:sever/api/routes/crud.py",
+          "file:sever/api/routes/jobs.py",
+          "file:sever/api/routes/metrics.py",
+          "file:sever/api/routes/short_films.py",
+          "file:sever/api/routes/workers.py",
+          "file:sever/api/services/profiles.py",
+          "file:sever/config/activation.py",
+          "file:sever/config/runtime_settings.py",
+          "file:sever/config/static.py",
+          "file:sever/control/process_manager.py",
+          "file:sever/control/runtime.py",
+          "file:sever/core/blackboard.py",
+          "file:sever/services/admin_config.py",
+          "file:sever/startup/resume.py",
+          "file:sever/startup/sanitize.py"
+        ],
+        "2": [
+          "file:sever/adapters_tts.py",
+          "file:sever/api/schemas.py",
+          "file:sever/api/services/actions.py",
+          "file:sever/api/services/artifacts.py",
+          "file:sever/api/services/jobs.py",
+          "file:sever/api/services/logs.py",
+          "file:sever/api/services/metrics.py",
+          "file:sever/api/services/settings.py",
+          "file:sever/api/services/system.py",
+          "file:sever/api/services/watcher.py",
+          "file:sever/api/services/workers.py",
+          "file:sever/services/translation_service.py",
+          "file:sever/services/tts_service.py",
+          "file:sever/telemetry/client.py",
+          "file:sever/api/services/upload_queue.py",
+          "file:sever/core/keys.py",
+          "file:sever/data/db.py",
+          "file:sever/services/browser_profile_sessions.py",
+          "file:sever/services/upload_schedule.py",
+          "file:sever/core/watcher_state.py",
+          "file:sever/config/schemas.py",
+          "file:sever/core/exceptions.py",
+          "file:sever/control/registry.py",
+          "file:sever/tests/test_api_routes.py",
+          "file:sever/core/lua_scripts.py",
+          "file:sever/core/transitions.py",
+          "file:sever/core/contracts.py",
+          "file:sever/core/enums.py",
+          "file:sever/core/events.py",
+          "file:sever/tests/test_admin_config_service.py",
+          "file:sever/core/event_emitter.py",
+          "file:sever/core/stage_readiness.py",
+          "file:sever/recovery/classifier.py",
+          "file:sever/recovery/models.py",
+          "file:sever/recovery/snapshot.py",
+          "file:sever/core/stage_worker_base.py"
+        ],
+        "3": [
+          "file:sever/control/reconciler.py",
+          "file:sever/workers/publish_bridge.py",
+          "file:sever/core/metrics.py",
+          "file:sever/services/watcher.py",
+          "file:sever/tests/test_tts_service.py",
+          "file:sever/tests/test_tts_worker.py",
+          "file:sever/tests/test_telemetry.py",
+          "file:sever/tests/test_tts_voice_seed.py",
+          "file:sever/tests/test_browser_profile_sessions.py",
+          "file:sever/tests/test_upload_schedule.py",
+          "file:sever/tests/test_singleton_workers.py",
+          "file:sever/adapters.py",
+          "file:sever/tests/test_blackboard.py",
+          "file:sever/api/services/__init__.py",
+          "file:sever/core/queue_consumer.py",
+          "file:sever/core/inflight.py",
+          "file:sever/core/heartbeat.py",
+          "file:sever/core/worker_runtime.py"
+        ],
+        "4": [
+          "file:sever/tests/test_adapters.py",
+          "file:sever/workers/watcher_worker.py",
+          "file:sever/services/__init__.py",
+          "file:sever/workers/tts_worker.py",
+          "file:sever/adapters_audio_chunk.py",
+          "file:sever/adapters_download.py",
+          "file:sever/adapters_metadata.py",
+          "file:sever/adapters_stt.py",
+          "file:sever/adapters_translate.py",
+          "file:sever/config/dynamic.py"
+        ],
+        "5": [
+          "file:sever/services/bilibili_source_service.py",
+          "file:sever/workers/watcher_command_handler.py",
+          "file:sever/tests/test_watcher_worker.py",
+          "file:sever/services/render_profiles.py",
+          "file:sever/services/qc_service.py",
+          "file:sever/tests/test_metadata_download_bilibili.py"
+        ],
+        "6": [
+          "file:sever/services/bilibili_scraper_service.py",
+          "file:sever/services/bilibili_service.py",
+          "file:sever/tests/test_bilibili_source_service.py",
+          "file:sever/workers/downloader/strategies/bbdown.py",
+          "file:sever/workers/metadata_worker.py",
+          "file:sever/workers/download_worker.py"
+        ],
+        "7": [
+          "file:sever/workers/downloader/strategies/base.py",
+          "file:sever/workers/downloader/utils.py",
+          "file:sever/core/ffmpeg.py"
+        ],
+        "8": [
+          "file:sever/workers/downloader/monitor.py",
+          "file:sever/tests/test_ffmpeg_runner.py"
+        ]
+      }
+    },
+    "frontend": {
+      "startNode": "file:fontend_v3/src/main.tsx",
+      "order": [
+        "file:fontend_v3/src/main.tsx",
+        "file:fontend_v3/src/App.tsx",
+        "file:fontend_v3/src/components/ErrorBoundary.tsx",
+        "file:fontend_v3/src/index.css",
+        "file:fontend_v3/src/components/layout/AppLayout.tsx",
+        "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+        "file:fontend_v3/src/components/Toast.tsx",
+        "file:fontend_v3/src/components/ui/index.ts",
+        "file:fontend_v3/src/hooks/usePageTracking.ts",
+        "file:fontend_v3/src/pages/Dashboard/MonitorPage.tsx",
+        "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+        "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+        "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+        "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+        "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+        "file:fontend_v3/src/pages/SettingsHistoryPage.tsx",
+        "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+        "file:fontend_v3/src/pages/ShortFilmsPage.tsx",
+        "file:fontend_v3/src/pages/AnalyticsPage.tsx",
+        "file:fontend_v3/src/pages/LogsPage.tsx",
+        "file:fontend_v3/src/pages/BrowserIdentitiesPage.tsx",
+        "file:fontend_v3/src/components/layout/Sidebar.tsx",
+        "file:fontend_v3/src/lib/icons.ts",
+        "file:fontend_v3/src/lib/utils.ts",
+        "file:fontend_v3/src/components/ui/motion-tokens.ts",
+        "file:fontend_v3/src/lib/api.ts",
+        "file:fontend_v3/src/lib/types.ts",
+        "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+        "file:fontend_v3/src/lib/url-safety.ts",
+        "file:fontend_v3/src/lib/realtime.ts",
+        "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+        "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+        "file:fontend_v3/src/pages/browser-identities/types.ts",
+        "file:fontend_v3/src/components/layout/ThemeToggle.tsx",
+        "file:fontend_v3/src/components/BilibiliLoginCard.tsx"
+      ],
+      "depthMap": {
+        "file:fontend_v3/src/main.tsx": 0,
+        "file:fontend_v3/src/App.tsx": 1,
+        "file:fontend_v3/src/components/ErrorBoundary.tsx": 1,
+        "file:fontend_v3/src/index.css": 1,
+        "file:fontend_v3/src/components/layout/AppLayout.tsx": 2,
+        "file:fontend_v3/src/components/theme/ThemeProvider.tsx": 2,
+        "file:fontend_v3/src/components/Toast.tsx": 2,
+        "file:fontend_v3/src/components/ui/index.ts": 2,
+        "file:fontend_v3/src/hooks/usePageTracking.ts": 2,
+        "file:fontend_v3/src/pages/Dashboard/MonitorPage.tsx": 2,
+        "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx": 2,
+        "file:fontend_v3/src/pages/Jobs/JobListPage.tsx": 2,
+        "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx": 2,
+        "file:fontend_v3/src/pages/UploadQueuePage.tsx": 2,
+        "file:fontend_v3/src/pages/Settings/SettingsPage.tsx": 2,
+        "file:fontend_v3/src/pages/SettingsHistoryPage.tsx": 2,
+        "file:fontend_v3/src/pages/PlaylistsPage.tsx": 2,
+        "file:fontend_v3/src/pages/ShortFilmsPage.tsx": 2,
+        "file:fontend_v3/src/pages/AnalyticsPage.tsx": 2,
+        "file:fontend_v3/src/pages/LogsPage.tsx": 2,
+        "file:fontend_v3/src/pages/BrowserIdentitiesPage.tsx": 2,
+        "file:fontend_v3/src/components/layout/Sidebar.tsx": 3,
+        "file:fontend_v3/src/lib/icons.ts": 3,
+        "file:fontend_v3/src/lib/utils.ts": 3,
+        "file:fontend_v3/src/components/ui/motion-tokens.ts": 3,
+        "file:fontend_v3/src/lib/api.ts": 3,
+        "file:fontend_v3/src/lib/types.ts": 3,
+        "file:fontend_v3/src/components/ui/PlatformIcon.tsx": 3,
+        "file:fontend_v3/src/lib/url-safety.ts": 3,
+        "file:fontend_v3/src/lib/realtime.ts": 3,
+        "file:fontend_v3/src/pages/Settings/SettingsSections.tsx": 3,
+        "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx": 3,
+        "file:fontend_v3/src/pages/browser-identities/types.ts": 3,
+        "file:fontend_v3/src/components/layout/ThemeToggle.tsx": 4,
+        "file:fontend_v3/src/components/BilibiliLoginCard.tsx": 4
+      },
+      "byDepth": {
+        "0": [
+          "file:fontend_v3/src/main.tsx"
+        ],
+        "1": [
+          "file:fontend_v3/src/App.tsx",
+          "file:fontend_v3/src/components/ErrorBoundary.tsx",
+          "file:fontend_v3/src/index.css"
+        ],
+        "2": [
+          "file:fontend_v3/src/components/layout/AppLayout.tsx",
+          "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+          "file:fontend_v3/src/components/Toast.tsx",
+          "file:fontend_v3/src/components/ui/index.ts",
+          "file:fontend_v3/src/hooks/usePageTracking.ts",
+          "file:fontend_v3/src/pages/Dashboard/MonitorPage.tsx",
+          "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+          "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+          "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+          "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+          "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+          "file:fontend_v3/src/pages/SettingsHistoryPage.tsx",
+          "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+          "file:fontend_v3/src/pages/ShortFilmsPage.tsx",
+          "file:fontend_v3/src/pages/AnalyticsPage.tsx",
+          "file:fontend_v3/src/pages/LogsPage.tsx",
+          "file:fontend_v3/src/pages/BrowserIdentitiesPage.tsx"
+        ],
+        "3": [
+          "file:fontend_v3/src/components/layout/Sidebar.tsx",
+          "file:fontend_v3/src/lib/icons.ts",
+          "file:fontend_v3/src/lib/utils.ts",
+          "file:fontend_v3/src/components/ui/motion-tokens.ts",
+          "file:fontend_v3/src/lib/api.ts",
+          "file:fontend_v3/src/lib/types.ts",
+          "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+          "file:fontend_v3/src/lib/url-safety.ts",
+          "file:fontend_v3/src/lib/realtime.ts",
+          "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+          "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+          "file:fontend_v3/src/pages/browser-identities/types.ts"
+        ],
+        "4": [
+          "file:fontend_v3/src/components/layout/ThemeToggle.tsx",
+          "file:fontend_v3/src/components/BilibiliLoginCard.tsx"
+        ]
+      }
+    }
+  },
+  "nonCodeFiles": {
+    "infrastructure": [
+      {
+        "id": "service:fontend_v3/Dockerfile",
+        "name": "Dockerfile",
+        "summary": "Dockerfile da giai doan (multi-stage) dung Node.js 20 de build frontend va Nginx de phuc vu tai nguyen tinh, ho tro SPA routing va reverse proxy."
+      },
+      {
+        "id": "service:fontend_v3/Dockerfile:build",
+        "name": "build",
+        "summary": "Giai doan build trong Dockerfile: cai dat npm dependencies va build frontend bang npm run build."
+      },
+      {
+        "id": "service:fontend_v3/Dockerfile:nginx",
+        "name": "nginx",
+        "summary": "Giai doan production: copy built assets tu build stage vao Nginx, ap dung config SPA routing, expose port 80."
+      },
+      {
+        "id": "service:docker-compose.yml",
+        "name": "docker-compose.yml",
+        "summary": "Docker Compose định nghĩa service frontend build từ thư mục fontend_v3, expose cổng 15173 và hỗ trợ host.docker.internal."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+        "name": "page-2026-04-25T00-18-35-084Z.yml",
+        "summary": "Bản ghi snapshot giao diện Studio v3.0.0 dashboard — navigation, job creation form, worker status. Chụp từ Playwright MCP."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-25T00-19-06-652Z.yml",
+        "name": "page-2026-04-25T00-19-06-652Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-25T00:19:06Z, ghi lại DOM state cho mục đích debugging."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T12-59-18-557Z.yml",
+        "name": "page-2026-04-27T12-59-18-557Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T12:59:18Z với khoảng 102 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T12-59-58-284Z.yml",
+        "name": "page-2026-04-27T12-59-58-284Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T12:59:58Z với khoảng 101 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T13-00-20-939Z.yml",
+        "name": "page-2026-04-27T13-00-20-939Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T13:00:20Z với khoảng 101 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T13-16-57-496Z.yml",
+        "name": "page-2026-04-27T13-16-57-496Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T13:16:57Z với khoảng 95 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T13-17-07-935Z.yml",
+        "name": "page-2026-04-27T13-17-07-935Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T13:17:07Z với khoảng 102 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T13-17-24-054Z.yml",
+        "name": "page-2026-04-27T13-17-24-054Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T13:17:24Z với khoảng 67 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-35-02-523Z.yml",
+        "name": "page-2026-04-27T15-35-02-523Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:35:02Z với khoảng 119 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-35-34-513Z.yml",
+        "name": "page-2026-04-27T15-35-34-513Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:35:34Z với khoảng 119 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-45-27-343Z.yml",
+        "name": "page-2026-04-27T15-45-27-343Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:45:27Z với khoảng 119 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-46-08-653Z.yml",
+        "name": "page-2026-04-27T15-46-08-653Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:08Z với khoảng 115 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-46-11-536Z.yml",
+        "name": "page-2026-04-27T15-46-11-536Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:11Z với khoảng 69 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-46-22-946Z.yml",
+        "name": "page-2026-04-27T15-46-22-946Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:22Z với khoảng 134 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-46-26-137Z.yml",
+        "name": "page-2026-04-27T15-46-26-137Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:26Z với khoảng 61 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-46-37-195Z.yml",
+        "name": "page-2026-04-27T15-46-37-195Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:37Z với khoảng 65 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-50-26-376Z.yml",
+        "name": "page-2026-04-27T15-50-26-376Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:50:26Z với khoảng 134 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-51-27-121Z.yml",
+        "name": "page-2026-04-27T15-51-27-121Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:51:27Z với khoảng 69 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-52-03-382Z.yml",
+        "name": "page-2026-04-27T15-52-03-382Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T15:52:03Z với khoảng 69 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml",
+        "name": "page-2026-04-27T15-55-22-924Z.yml",
+        "summary": "Bản ghi snapshot giao diện Settings — worker runtime controls, tiers, tabs. Chụp từ Playwright MCP."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T16-01-28-250Z.yml",
+        "name": "page-2026-04-27T16-01-28-250Z.yml",
+        "summary": "Playwright MCP page snapshot tại 2026-04-27T16:01:28Z với khoảng 69 dòng YAML DOM data."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T16-09-45-204Z.yml",
+        "name": "page-2026-04-27T16-09-45-204Z.yml",
+        "summary": "Playwright MCP page snapshot rỗng tại 2026-04-27T16:09:45Z, không có nội dung DOM."
+      },
+      {
+        "id": "service:sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml",
+        "name": "page-2026-04-27T16-10-19-777Z.yml",
+        "summary": "Bản ghi snapshot giao diện Jobs — job list, system readiness checks, create job form. Chụp từ Playwright MCP."
+      },
+      {
+        "id": "service:fontend_v3/nginx.conf",
+        "name": "nginx.conf",
+        "summary": "Nginx config cho Docker — reverse proxy API/WS/metrics sang backend host, SPA fallback, security headers."
+      }
+    ],
+    "documentation": [
+      {
+        "id": "document:.agents/orchestrator/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Briefing dieu phoi cho Orchestrator agent, mo ta su menh, identity, workflow rang buoc, team roster va trang thai ke tiep cho code review du an Sever."
+      },
+      {
+        "id": "document:.agents/orchestrator/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yeu cau goc tu nguoi dung: code review toan dien thu muc sever/ (Python backend), phat hien bugs, technical debt, security flaws, logic errors."
+      },
+      {
+        "id": "document:.agents/orchestrator/PROJECT.md",
+        "name": "PROJECT.md",
+        "summary": "Mo ta du an Sever Code Review and Audit: kien truc, milestones, code layout cua backend sever gom api, core, workers, control, recovery."
+      },
+      {
+        "id": "document:.agents/orchestrator/README.md",
+        "name": "README.md",
+        "summary": "Gioi thieu thu muc Orchestrator: chua ke hoach, tien do va metadata cho Code Review Orchestrator."
+      },
+      {
+        "id": "document:.agents/orchestrator/plan.md",
+        "name": "plan.md",
+        "summary": "Ke hoach chi tiet va milestones cho du an code review: khao sat, review doc lap cac module, tong hop bao cao, kiem tra cheo va ban giao."
+      },
+      {
+        "id": "document:.agents/orchestrator/progress.md",
+        "name": "progress.md",
+        "summary": "Theo doi tien do code review: da hoan thanh khao sat va review core/api/workers, dang tien hanh review control & recovery."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Briefing cho Explorer API 1: danh gia logic bao mat, race conditions, exception handling trong sever/api va sever/services cho Milestone 3."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yeu cau goc cho Explorer API 1: review sever/api va sever/services, tim bugs, technical debt va security issues."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_1/README.md",
+        "name": "README.md",
+        "summary": "Gioi thieu thu muc lam viec cua Explorer 1 cho Milestone 3: Review sever/api va sever/services."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+        "name": "handoff.md",
+        "summary": "Bao cao danh gia chi tiet 13 phat hien: broken voice cloning, LLM parse loi, Redis SCAN hieu nang kem, zombie processes, rate limiter bugs, cookie dec"
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_1/progress.md",
+        "name": "progress.md",
+        "summary": "Theo doi tien do Explorer API 1: da hoan thanh review api/services, tong hop bao cao va ban giao cho Orchestrator."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Briefing cho Explorer API 2: danh gia ma nguon va logic sever/api va sever/services, tim bugs bao mat va hieu nang."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yeu cau goc cho Explorer API 2: phan tich api endpoints, services, phat hien bugs, technical debt, security issues."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_2/README.md",
+        "name": "README.md",
+        "summary": "Gioi thieu thu muc lam viec cua Explorer 2 cho Milestone 3: Review sever/api va sever/services."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_2/handoff.md",
+        "name": "handoff.md",
+        "summary": "Bao cao danh gia 14 phat hien: LLM parse bug, mat audio clone voice, event loop blocking, path traversal, auth bypass, SQLite thread-safety, Redis SCA"
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_2/progress.md",
+        "name": "progress.md",
+        "summary": "Theo doi tien do Explorer API 2: da hoan thanh ra soat cau truc, phan tich endpoints/services, tong hop bao cao va ban giao."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_3/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Briefing cho Explorer API 3: danh gia logic, bao mat, hieu nang cua sever/api va sever/services cho Milestone 3."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_3/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yeu cau goc cho Explorer API 3: phan tich chi tiet ma nguon backend, ghi nhan bugs va de xuat cai thien."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_3/README.md",
+        "name": "README.md",
+        "summary": "Gioi thieu thu muc lam viec cua Explorer 3 cho Milestone 3: Review sever/api va sever/services."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_3/handoff.md",
+        "name": "handoff.md",
+        "summary": "Bao cao danh gia toan dien 18 phat hien: SQLite thread-safety, auth bypass, module import sai, zombie processes, configuration out-of-sync, cookie pla"
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_api_3/progress.md",
+        "name": "progress.md",
+        "summary": "Theo doi tien do Explorer API 3: da hoan thanh ra soat cau truc, phan tich code, ghi nhan bug va viet bao cao ban giao."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_control_1/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Briefing cho Explorer Control 1: danh gia sever/control, sever/recovery, sever/startup va sever/telemetry cho Milestone 5."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yeu cau goc cho Explorer Control 1: phan tich ma nguon control, recovery, startup, telemetry module."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_control_1/README.md",
+        "name": "README.md",
+        "summary": "Gioi thieu thu muc lam viec cua Explorer 1 cho Milestone 5: Review sever/control, recovery, startup, telemetry."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_control_2/README.md",
+        "name": "README.md",
+        "summary": "Gioi thieu thu muc lam viec cua Explorer 2 cho Milestone 5: Review sever/control, recovery, startup, telemetry."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_control_2/briefing.md",
+        "name": "briefing.md",
+        "summary": "Briefing cho Explorer Control 2: danh gia sever/control, sever/recovery, sever/startup va sever/telemetry."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_control_2/original_request.md",
+        "name": "original_request.md",
+        "summary": "Yeu cau goc cho Explorer Control 2: phan tich control, recovery, startup, telemetry code."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_control_2/progress.md",
+        "name": "progress.md",
+        "summary": "Theo doi tien do Explorer Control 2: bat dau dieu tra cau truc ma nguon, liet ke danh sach file."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_control_3/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Briefing cho Explorer Control 3: danh gia sever/control, sever/recovery, sever/startup va sever/telemetry."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_control_3/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yeu cau goc cho Explorer Control 3: phan tich control, recovery, startup, telemetry module."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_control_3/README.md",
+        "name": "README.md",
+        "summary": "Gioi thieu thu muc lam viec cua Explorer 3 cho Milestone 5: Review sever/control, recovery, startup, telemetry."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Briefing cho Explorer Core 1: danh gia sever/core gom contracts, blackboard, transitions, stage worker base cho Milestone 2."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yeu cau goc cho Explorer Core 1: phan tich ma nguon va logic sever/core, tim bugs, technical debt, security issues."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_1/README.md",
+        "name": "README.md",
+        "summary": "Gioi thieu thu muc lam viec cua Explorer 1 cho Milestone 2: Review sever/core."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_1/handoff.md",
+        "name": "handoff.md",
+        "summary": "Bao cao danh gia sever/core: manual retry broken, gap/no-transcript key routing sai, recovery bo qua gap keys, ZSET latency bug, race condition giua e"
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_1/progress.md",
+        "name": "progress.md",
+        "summary": "Theo doi tien do Explorer Core 1: da hoan thanh phan tich blackboard, transitions, stage_worker_base va tong hop bao cao."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_2/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Nhiệm vụ khám phá và đánh giá mã nguồn `sever/core/` với trọng tâm phát hiện lỗi logic, kiến trúc và hiệu năng."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_2/handoff.md",
+        "name": "handoff.md",
+        "summary": "Báo cáo đánh giá toàn diện mã nguồn `sever/core/` với 6 phát hiện bao gồm lỗi retry_count, race condition recovery, hiệu năng FFmpeg, trùng lặp class,"
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_2/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yêu cầu gốc cho tác vụ khám phá core module, bao gồm mục tiêu audit kiến trúc và phát hiện bugs."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_2/progress.md",
+        "name": "progress.md",
+        "summary": "Theo dõi tiến độ và trạng thái heartbeat của agent khám phá core module."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_2/README.md",
+        "name": "README.md",
+        "summary": "Định danh workspace của agent Explorer Core 2 dùng để khám phá và đánh giá mã nguồn core module."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_3/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Nhiệm vụ đánh giá bổ sung mã nguồn `sever/core/` với focus stage readiness cho multi-language channel và lỗi naming mismatch."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_3/handoff.md",
+        "name": "handoff.md",
+        "summary": "Báo cáo phát hiện critical lỗi stage readiness overlay_chunk cho ngôn ngữ phi-Việt, bug naming mismatch tiếng Việt, lỗi gán nhầm index retry_count, cù"
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yêu cầu gốc cho tác vụ đánh giá bổ sung core module với multi-language pipeline focus."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_3/progress.md",
+        "name": "progress.md",
+        "summary": "Theo dõi tiến độ khám phá core module với các bước planned steps."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_core_3/README.md",
+        "name": "README.md",
+        "summary": "Định danh workspace của agent Explorer Core 3 dùng để đánh giá bổ sung core module."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_1/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Nhiệm vụ khám phá và đánh giá mã nguồn workers và adapters với focus phát hiện lỗi, rò rỉ tài nguyên và vấn đề hiệu năng."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_1/handoff.md",
+        "name": "handoff.md",
+        "summary": "Báo cáo đánh giá workers và adapters với 7 phát hiện: deadlock publish worker, rò rỉ disk khi xóa job, bất nhất quán đa ngôn ngữ TTS, mất gói TTS audi"
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yêu cầu gốc cho tác vụ khám phá workers module bao gồm adapters và runtime."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_1/progress.md",
+        "name": "progress.md",
+        "summary": "Theo dõi tiến độ và cập nhật trạng thái heartbeat của agent khám phá workers."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_1/README.md",
+        "name": "README.md",
+        "summary": "Định danh workspace của agent Explorer Workers 1 dùng để khám phá workers và adapters."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Nhiệm vụ đánh giá worker runtime, lock scope, STT và các vấn đề đa ngôn ngữ trong workers và adapters."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_2/handoff.md",
+        "name": "handoff.md",
+        "summary": "Báo cáo đánh giá chi tiết với 10 phát hiện: critical lock scope leak gây crash CUDA STT, nhầm lẫn profile ID, vi phạm đa ngôn ngữ, non-atomic file wri"
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yêu cầu gốc cho tác vụ đánh giá workers, adapters và runtime."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_2/progress.md",
+        "name": "progress.md",
+        "summary": "Theo dõi tiến độ khám phá workers module đợt 2."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_2/README.md",
+        "name": "README.md",
+        "summary": "Định danh workspace của agent Explorer Workers 2 dùng để đánh giá workers và adapters đợt 2."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Nhiệm vụ đánh giá bổ sung workers, adapters và runtime với focus các vấn đề critical còn tồn đọng."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_3/handoff.md",
+        "name": "handoff.md",
+        "summary": "Báo cáo đánh giá workers và runtime với 5 mức độ nghiêm trọng, bao gồm các phát hiện critical, high, medium, low và optimization cho pipeline xử lý vi"
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Yêu cầu gốc cho tác vụ đánh giá bổ sung workers, adapters và runtime đợt 3."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_3/progress.md",
+        "name": "progress.md",
+        "summary": "Theo dõi tiến độ khám phá workers module đợt 3."
+      },
+      {
+        "id": "document:.agents/teamwork_preview_explorer_workers_3/README.md",
+        "name": "README.md",
+        "summary": "Định danh workspace của agent Explorer Workers 3 dùng để đánh giá bổ sung workers và runtime."
+      },
+      {
+        "id": "document:AGENTS.md",
+        "name": "AGENTS.md",
+        "summary": "Hướng dẫn cho các AI agent khi làm việc với codebase, bao gồm commands, pipeline invariants, config gotchas, testing notes và multi-language channel d"
+      },
+      {
+        "id": "document:ARCHITECTURE.md",
+        "name": "ARCHITECTURE.md",
+        "summary": "Tài liệu kiến trúc toàn diện gồm business domain, overlay-only pipeline design, state machine rules, blackboard-driven architecture, anti-drift rules,"
+      },
+      {
+        "id": "document:CLAUDE.md",
+        "name": "CLAUDE.md",
+        "summary": "Hướng dẫn phát triển cho Claude Code gồm lệnh backend/frontend, runtime model, config architecture và worker test conventions."
+      },
+      {
+        "id": "document:DEPENDENCY_MAP.md",
+        "name": "DEPENDENCY_MAP.md",
+        "summary": "Bản đồ dependency và luồng logic toàn bộ module sever gồm 20 phần: layer architecture, import graph, pipeline flow, config chains, circular import ris"
+      },
+      {
+        "id": "document:c.txt",
+        "name": "c.txt",
+        "summary": "Tệp văn bản rất ngắn chứa ký tự 'b', không có nội dung đáng kể."
+      },
+      {
+        "id": "document:patch.txt",
+        "name": "patch.txt",
+        "summary": "Bản vá mô tả thay đổi code: xóa export của unwrapSettingsResponse và loại bỏ uploadProfiles khỏi SettingsPage."
+      },
+      {
+        "id": "document:sever-deep-audit-report.md",
+        "name": "sever-deep-audit-report.md",
+        "summary": "Báo cáo audit bảo mật và chất lượng code sever-v2 với 10 phần, bao gồm critical findings (non-CAS DONE/FAILED race, API keys plaintext, auth disabled)"
+      },
+      {
+        "id": "document:Fontend/README.md",
+        "name": "README.md",
+        "summary": "Hướng dẫn thiết lập dự án React + TypeScript + Vite, bao gồm cấu hình React Compiler và ESLint."
+      },
+      {
+        "id": "document:.agents/ORIGINAL_REQUEST.md",
+        "name": "ORIGINAL_REQUEST.md",
+        "summary": "Mô tả yêu cầu gốc cho agent sentinel — nhiệm vụ giám sát kiến trúc."
+      },
+      {
+        "id": "document:.agents/sentinel/BRIEFING.md",
+        "name": "BRIEFING.md",
+        "summary": "Hướng dẫn cho sentinel agent về các nguyên tắc kiến trúc cần theo dõi."
+      },
+      {
+        "id": "document:.agents/sentinel/handoff.md",
+        "name": "handoff.md",
+        "summary": "Tài liệu bàn giao sentinel — trạng thái và kết luận giám sát."
+      },
+      {
+        "id": "document:.mimocode/plans/1781711221477-kind-squid.md",
+        "name": "1781711221477-kind-squid.md",
+        "summary": "Kế hoạch thực thi dài — multi-phase spec cho pipeline architecture."
+      },
+      {
+        "id": "document:sever/CLAUDE.md",
+        "name": "CLAUDE.md",
+        "summary": "Hướng dẫn phát triển cho Claude — commands, architecture overview, pipeline stages, recovery semantics."
+      }
+    ],
+    "config": [
+      {
+        "id": "config:.env.example",
+        "name": ".env.example",
+        "summary": "Mẫu cấu hình môi trường cho Redis và Amplitude analytics, dùng làm template cho triển khai production."
+      },
+      {
+        "id": "config:Fontend/.env.example",
+        "name": ".env.example",
+        "summary": "Mẫu cấu hình môi trường frontend với VITE_API_BASE_URL, VITE_API_KEY và Amplitude settings dùng cho phát triển local."
+      },
+      {
+        "id": "config:Fontend/package.json",
+        "name": "package.json",
+        "summary": "Cấu hình npm package cho frontend với dependencies React 19, framer-motion, react-router-dom, tailwindcss và dev dependencies Vite, Vitest, ESLint, Ty"
+      },
+      {
+        "id": "config:Fontend/tsconfig.app.json",
+        "name": "tsconfig.app.json",
+        "summary": "TypeScript config cho application code với strict mode, path alias @/ và JSX react-jsx."
+      },
+      {
+        "id": "config:Fontend/tsconfig.json",
+        "name": "tsconfig.json",
+        "summary": "TypeScript config gốc references tsconfig.app.json và tsconfig.node.json cho project references."
+      },
+      {
+        "id": "config:Fontend/tsconfig.node.json",
+        "name": "tsconfig.node.json",
+        "summary": "TypeScript config cho Vite/Node environment với ESNext module và bundler moduleResolution."
+      },
+      {
+        "id": "config:fontend_v3/package.json",
+        "name": "package.json",
+        "summary": "Cấu hình npm package cho fontend_v3 với dependencies React 19, framer-motion, react-router-dom và dev dependencies Vite 6, TypeScript ~5.7, ESLint."
+      },
+      {
+        "id": "config:fontend_v3/tsconfig.app.json",
+        "name": "tsconfig.app.json",
+        "summary": "TypeScript config cho application code fontend_v3 với strict mode, JSX react-jsx và bundler moduleResolution."
+      },
+      {
+        "id": "config:fontend_v3/tsconfig.json",
+        "name": "tsconfig.json",
+        "summary": "TypeScript config gốc references tsconfig.app.json và tsconfig.node.json cho fontend_v3."
+      },
+      {
+        "id": "config:fontend_v3/tsconfig.node.json",
+        "name": "tsconfig.node.json",
+        "summary": "TypeScript config cho Vite/Node environment trong fontend_v3 với ESNext module và bundler moduleResolution."
+      },
+      {
+        "id": "config:.understand-anything/.understandignore",
+        "name": ".understandignore",
+        "summary": "Cấu hình loại trừ file cho Understand Anything — patterns giống .gitignore."
+      },
+      {
+        "id": "config:.understand-anything/config.json",
+        "name": "config.json",
+        "summary": "Cấu hình Understand Anything — outputLanguage: vi."
+      },
+      {
+        "id": "config:fontend_v3/postcss.config.js",
+        "name": "postcss.config.js",
+        "summary": "Cấu hình PostCSS với Tailwind CSS và autoprefixer."
+      },
+      {
+        "id": "config:fontend_v3/tailwind.config.js",
+        "name": "tailwind.config.js",
+        "summary": "Cấu hình Tailwind CSS với design tokens custom — dark mode, color palette, border radius, shadows."
+      },
+      {
+        "id": "config:fontend_v3/vite.config.ts",
+        "name": "vite.config.ts",
+        "summary": "Cấu hình Vite dev server — proxy API/WS sang backend 18001, chunk splitting cho vendor."
+      },
+      {
+        "id": "config:Fontend/eslint.config.js",
+        "name": "eslint.config.js",
+        "summary": "Cấu hình ESLint flat config — TypeScript, React hooks, React Refresh."
+      },
+      {
+        "id": "config:Fontend/postcss.config.js",
+        "name": "postcss.config.js",
+        "summary": "Cấu hình PostCSS với Tailwind và autoprefixer (Fontend)."
+      },
+      {
+        "id": "config:Fontend/tailwind.config.js",
+        "name": "tailwind.config.js",
+        "summary": "Cấu hình Tailwind CSS Fontend — design tokens, Deep Rose accent, diffusion shadows, breathe animation."
+      },
+      {
+        "id": "config:Fontend/vite.config.ts",
+        "name": "vite.config.ts",
+        "summary": "Cấu hình Vite Fontend — proxy /api, /jobs, /workers, /metrics, /ws sang backend 8001, vendor chunk splitting."
+      },
+      {
+        "id": "config:Fontend/vitest.config.ts",
+        "name": "vitest.config.ts",
+        "summary": "Cấu hình Vitest — jsdom environment, globals, test patterns."
+      }
+    ],
+    "data": [
+      {
+        "id": "table:sever/data/sever.db",
+        "name": "sever.db",
+        "summary": "SQLite database — persistent state cho pipeline jobs, render profiles, browser profiles."
+      },
+      {
+        "id": "table:sever/data/sever.db.backup-before-bilibili-cookie-20260428-205559",
+        "name": "sever.db.backup-before-bilibili-cookie-20260428-205559",
+        "summary": "Backup SQLite trước khi thêm Bilibili cookie support."
+      },
+      {
+        "id": "table:sever/data/sever.db.backup-before-tiktok-link-20260428-163509",
+        "name": "sever.db.backup-before-tiktok-link-20260428-163509",
+        "summary": "Backup SQLite trước khi thêm TikTok link support."
+      },
+      {
+        "id": "table:sever/data/sever.db.backup-before-video-job-cleanup-20260505-160430",
+        "name": "sever.db.backup-before-video-job-cleanup-20260505-160430",
+        "summary": "Backup SQLite trước cleanup video jobs."
+      }
+    ]
+  },
+  "clusters": [
+    {
+      "nodes": [
+        "file:sever/core/blackboard.py",
+        "file:sever/core/enums.py",
+        "file:sever/core/keys.py",
+        "file:sever/tests/test_blackboard.py",
+        "file:sever/tests/test_recovery_runtime.py"
+      ],
+      "edgeCount": 9
+    },
+    {
+      "nodes": [
+        "file:sever/api/routes/crud.py",
+        "file:sever/api/services/profiles.py",
+        "file:sever/config/runtime_settings.py",
+        "file:sever/core/keys.py",
+        "file:sever/tests/test_api_routes.py"
+      ],
+      "edgeCount": 9
+    },
+    {
+      "nodes": [
+        "file:sever/control/factory.py",
+        "file:sever/control/registry.py",
+        "file:sever/core/keys.py",
+        "file:sever/tests/test_upload_queue_worker.py",
+        "file:sever/upload_queue/worker.py"
+      ],
+      "edgeCount": 9
+    },
+    {
+      "nodes": [
+        "file:sever/core/contracts.py",
+        "file:sever/core/enums.py",
+        "file:sever/recovery/classifier.py",
+        "file:sever/recovery/models.py",
+        "file:sever/recovery/snapshot.py"
+      ],
+      "edgeCount": 8
+    },
+    {
+      "nodes": [
+        "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+        "file:sever/api/app.py",
+        "file:sever/api/routes/crud.py",
+        "file:sever/api/routes/short_films.py",
+        "file:sever/api/services/profiles.py"
+      ],
+      "edgeCount": 8
+    },
+    {
+      "nodes": [
+        "file:sever/core/keys.py",
+        "file:sever/core/watcher_state.py",
+        "file:sever/data/db.py",
+        "file:sever/services/watcher.py",
+        "file:sever/workers/watcher_worker.py"
+      ],
+      "edgeCount": 8
+    },
+    {
+      "nodes": [
+        "file:sever/config/static.py",
+        "file:sever/core/event_emitter.py",
+        "file:sever/core/keys.py",
+        "file:sever/core/worker_runtime.py",
+        "file:sever/observer/observer_worker.py"
+      ],
+      "edgeCount": 8
+    },
+    {
+      "nodes": [
+        "file:sever/core/keys.py",
+        "file:sever/services/publish_service.py",
+        "file:sever/tests/test_publish_worker.py",
+        "file:sever/workers/publish_worker.py"
+      ],
+      "edgeCount": 7
+    },
+    {
+      "nodes": [
+        "file:sever/core/blackboard.py",
+        "file:sever/core/enums.py",
+        "file:sever/services/audio_chunk_service.py",
+        "file:sever/tests/test_audio_chunk_worker.py"
+      ],
+      "edgeCount": 6
+    },
+    {
+      "nodes": [
+        "file:sever/core/enums.py",
+        "file:sever/core/keys.py",
+        "file:sever/tests/test_translate_worker.py",
+        "file:sever/workers/translate_worker.py"
+      ],
+      "edgeCount": 6
+    }
+  ],
+  "layers": {
+    "count": 9,
+    "list": [
+      {
+        "id": "layer:api",
+        "name": "Tầng API",
+        "description": "Endpoint FastAPI, route handler, và service API cho backend sever-v2"
+      },
+      {
+        "id": "layer:core",
+        "name": "Tầng Core",
+        "description": "Cấu hình hệ thống, blackboard, contracts, state machine, entrypoint runtime, và cơ sở dữ liệu SQLite"
+      },
+      {
+        "id": "layer:services",
+        "name": "Tầng Dịch vụ",
+        "description": "Business logic về STT, TTS, dịch thuật, metadata, download, và điều khiển trình duyệt"
+      },
+      {
+        "id": "layer:workers",
+        "name": "Tầng Worker",
+        "description": "Pipeline worker xử lý media và upload queue cho YouTube, TikTok, Facebook"
+      },
+      {
+        "id": "layer:runtime",
+        "name": "Tầng Runtime",
+        "description": "Control plane: registry worker, reconciler, recovery, startup, telemetry, và observer"
+      },
+      {
+        "id": "layer:ui",
+        "name": "Tầng Giao diện",
+        "description": "React 19 + Vite + Tailwind frontend (fontend_v3 và Fontend kế thừa)"
+      },
+      {
+        "id": "layer:infrastructure",
+        "name": "Tầng Hạ tầng & Cấu hình",
+        "description": "Docker, docker-compose, Nginx, script vận hành, và cấu hình dự án (package.json, tsconfig, vite, tailwind)"
+      },
+      {
+        "id": "layer:documentation",
+        "name": "Tầng Tài liệu",
+        "description": "Tài liệu kiến trúc, hướng dẫn, agent planning docs, và audit report"
+      },
+      {
+        "id": "layer:tests",
+        "name": "Tầng Kiểm thử",
+        "description": "Bộ test pytest cho backend sever (unit test, integration test, architecture test)"
+      }
+    ]
+  },
+  "nodeSummaryIndex": {
+    "file:sever/adapters_stt.py": {
+      "name": "adapters_stt.py",
+      "type": "file",
+      "summary": "Bộ chuyển đổi STT: wrapper cho faster_whisper, whisper_timestamped với xử lý segment nâng cao (merge, split, trim)."
+    },
+    "file:sever/browser_controller/worker.py": {
+      "name": "worker.py",
+      "type": "file",
+      "summary": "Worker điều khiển trình duyệt Playwright, quản lý profile browser và session TikTok qua Redis."
+    },
+    "file:sever/control/factory.py": {
+      "name": "factory.py",
+      "type": "file",
+      "summary": "Nhà máy xây dựng worker runtime: gắn kết heartbeat, inflight, metrics, event emitter và worker class."
+    },
+    "file:sever/core/blackboard.py": {
+      "name": "blackboard.py",
+      "type": "file",
+      "summary": "Client Redis blackboard - nguồn sự thật duy nhất cho trạng thái job, chunk, segment, stage."
+    },
+    "file:sever/core/contracts.py": {
+      "name": "contracts.py",
+      "type": "file",
+      "summary": "Hợp đồng pipeline: scope queue item, schema validation, builder cho job creation fields."
+    },
+    "file:sever/core/enums.py": {
+      "name": "enums.py",
+      "type": "file",
+      "summary": "Enum định nghĩa JobStatus, StageState, WorkerRuntimeStatus cho state machine pipeline."
+    },
+    "file:sever/core/event_emitter.py": {
+      "name": "event_emitter.py",
+      "type": "file",
+      "summary": "Redis stream-based event emitter cho pipeline events qua consumer groups."
+    },
+    "file:sever/core/events.py": {
+      "name": "events.py",
+      "type": "file",
+      "summary": "Dataclass PipelineEvent và AuditTrailRecord cho event system pipeline."
+    },
+    "file:sever/core/heartbeat.py": {
+      "name": "heartbeat.py",
+      "type": "file",
+      "summary": "Dịch vụ heartbeat worker: renew context, busy/idle/stopping states qua Redis."
+    },
+    "file:sever/observer/observer_worker.py": {
+      "name": "observer_worker.py",
+      "type": "file",
+      "summary": "Worker quan sát pipeline: heartbeat timeout, queue depth, stuck jobs, event stream."
+    },
+    "file:sever/recovery/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init rỗng cho module recovery."
+    },
+    "file:sever/recovery/audit.py": {
+      "name": "audit.py",
+      "type": "file",
+      "summary": "Ghi audit trail cho quyết định recovery qua BlackboardClient."
+    },
+    "file:sever/recovery/candidate_builder.py": {
+      "name": "candidate_builder.py",
+      "type": "file",
+      "summary": "Xây dựng RecoveryCandidate từ Redis scan, kiểm tra artifact và queue state."
+    },
+    "file:sever/recovery/classifier.py": {
+      "name": "classifier.py",
+      "type": "file",
+      "summary": "Phân loại trạng thái job/stage, quyết định action recovery: retry, rollback, defer."
+    },
+    "file:sever/recovery/models.py": {
+      "name": "models.py",
+      "type": "file",
+      "summary": "Data model: QueueState, RuntimeState, RecoveryCandidate, RecoveryAction."
+    },
+    "file:sever/recovery/recovery_executor.py": {
+      "name": "recovery_executor.py",
+      "type": "file",
+      "summary": "Engine thực thi recovery: rollback, retry, cleanup artifacts, profile swap."
+    },
+    "file:sever/recovery/recovery_worker.py": {
+      "name": "recovery_worker.py",
+      "type": "file",
+      "summary": "Worker recovery orchestration: scan blackboard, build candidates, classify, execute."
+    },
+    "file:sever/recovery/snapshot.py": {
+      "name": "snapshot.py",
+      "type": "file",
+      "summary": "Snapshot trạng thái job cho classifier: fields, stage state, readiness, artifacts."
+    },
+    "file:sever/core/inflight.py": {
+      "name": "inflight.py",
+      "type": "file",
+      "summary": "Quản lý inflight claim: claim, renew, release, kiểm tra tính hợp lệ qua blackboard."
+    },
+    "file:sever/core/keys.py": {
+      "name": "keys.py",
+      "type": "file",
+      "summary": "Quy ước key Redis: job, chunk, segment, inflight, queue, metrics, playlist keys."
+    },
+    "file:sever/core/lua_scripts.py": {
+      "name": "lua_scripts.py",
+      "type": "file",
+      "summary": "Script Lua cho Redis atomic operations (CAS, dedup enqueue)."
+    },
+    "file:sever/core/metrics.py": {
+      "name": "metrics.py",
+      "type": "file",
+      "summary": "Ghi nhận metrics Redis: duration, success/error count, latency percentiles."
+    },
+    "file:sever/core/queue_consumer.py": {
+      "name": "queue_consumer.py",
+      "type": "file",
+      "summary": "Base consumer cho Redis queue: dequeue BLPOP, enqueue, ack, nack với dedup."
+    },
+    "file:sever/core/stage_readiness.py": {
+      "name": "stage_readiness.py",
+      "type": "file",
+      "summary": "Kiểm tra readiness cho từng stage pipeline: artifact, segment, chunk dependencies."
+    },
+    "file:sever/core/stage_worker_base.py": {
+      "name": "stage_worker_base.py",
+      "type": "file",
+      "summary": "Base class cho mọi worker pipeline: lifecycle, inflight, error handling, event emission."
+    },
+    "file:sever/core/transitions.py": {
+      "name": "transitions.py",
+      "type": "file",
+      "summary": "Máy trạng thái: validate stage và job transitions với InvalidTransitionError."
+    },
+    "file:sever/core/worker_runtime.py": {
+      "name": "worker_runtime.py",
+      "type": "file",
+      "summary": "Base runtime worker: start/stop, signal handlers, graceful shutdown lifecycle."
+    },
+    "file:sever/services/audio_chunk_service.py": {
+      "name": "audio_chunk_service.py",
+      "type": "file",
+      "summary": "Dịch vụ chunk audio: chia audio thành segment dựa trên silence detection."
+    },
+    "file:sever/services/stt_service.py": {
+      "name": "stt_service.py",
+      "type": "file",
+      "summary": "Dịch vụ STT: speech-to-text pipeline, whisper integration, language detection."
+    },
+    "file:sever/startup/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init rỗng cho module startup."
+    },
+    "file:sever/startup/resume.py": {
+      "name": "resume.py",
+      "type": "file",
+      "summary": "Logic resume startup: tiếp tục stage bị gián đoạn từ Redis state."
+    },
+    "file:sever/startup/sanitize.py": {
+      "name": "sanitize.py",
+      "type": "file",
+      "summary": "Dọn dẹp ephemeral keys Redis khi khởi động: inflight, heartbeat cũ."
+    },
+    "file:sever/telemetry/delivery_worker.py": {
+      "name": "delivery_worker.py",
+      "type": "file",
+      "summary": "Worker gửi telemetry: thu thập và chuyển tiếp metrics qua telemetry client."
+    },
+    "file:sever/tests/test_audio_chunk_worker.py": {
+      "name": "test_audio_chunk_worker.py",
+      "type": "file",
+      "summary": "Kiểm thử AudioChunkWorker: resolve audio source, persist chunks, process item lifecycle."
+    },
+    "file:sever/tests/test_blackboard.py": {
+      "name": "test_blackboard.py",
+      "type": "file",
+      "summary": "Fake Redis doubles (FakeRedis, FakePipeline) dùng trong tất cả test backend + kiểm thử BlackboardClient operations."
+    },
+    "file:sever/tests/test_blackboard_cas.py": {
+      "name": "test_blackboard_cas.py",
+      "type": "file",
+      "summary": "Kiểm thử compare-and-set (CAS) operations trên Blackboard: stage state, job status, race conditions."
+    },
+    "file:sever/tests/test_browser_controller.py": {
+      "name": "test_browser_controller.py",
+      "type": "file",
+      "summary": "Kiểm thử BrowserController worker: launch/kill profile, reserve/release, tiktok session sync."
+    },
+    "file:sever/tests/test_properties_full.py": {
+      "name": "test_properties_full.py",
+      "type": "file",
+      "summary": "Property-based tests mở rộng: state values, transition enforcement, event payloads, error protocol, retry policy."
+    },
+    "file:sever/tests/test_recovery_classifier.py": {
+      "name": "test_recovery_classifier.py",
+      "type": "file",
+      "summary": "Kiểm thử RecoveryClassifier: retry/rollback classification cho failed stages, budget tracking, dependency resolution."
+    },
+    "file:sever/tests/test_recovery_runtime.py": {
+      "name": "test_recovery_runtime.py",
+      "type": "file",
+      "summary": "Kiểm thử RecoveryWorker runtime: scan blackboard, execute recovery, requeue/rollback, artifact validation."
+    },
+    "file:sever/tests/test_integration.py": {
+      "name": "test_integration.py",
+      "type": "file",
+      "summary": "Integration tests cho full pipeline: job init, metadata, download, STT, translate, TTS, audio chunk, publish, failure injection, reload matrix."
+    },
+    "file:sever/tests/test_job_init_worker.py": {
+      "name": "test_job_init_worker.py",
+      "type": "file",
+      "summary": "Kiểm thử JobInitWorker: supported download types, playlist execution, bilibili profile handling."
+    },
+    "file:sever/tests/test_metadata_series_title_reuse.py": {
+      "name": "test_metadata_series_title_reuse.py",
+      "type": "file",
+      "summary": "Kiểm thử MetadataWorker series title reuse caching và move output dir idempotency."
+    },
+    "file:sever/tests/test_metrics_and_workers.py": {
+      "name": "test_metrics_and_workers.py",
+      "type": "file",
+      "summary": "Kiểm thử metrics endpoint: queue depth, worker health, invalid heartbeat, STT worker emit."
+    },
+    "file:sever/tests/test_observer_worker.py": {
+      "name": "test_observer_worker.py",
+      "type": "file",
+      "summary": "Kiểm thử ObserverWorker: ISO heartbeat timestamp acceptance."
+    },
+    "file:sever/tests/test_orphan_job_janitor.py": {
+      "name": "test_orphan_job_janitor.py",
+      "type": "file",
+      "summary": "Kiểm thử orphan job cleanup: dry run reporting, key/queue deletion, authoritative job refusal."
+    },
+    "file:sever/tests/test_properties.py": {
+      "name": "test_properties.py",
+      "type": "file",
+      "summary": "Property-based tests cho stage/job state machines: transition matrix, event completeness, inflight keys, audit trail."
+    },
+    "file:sever/workers/translate_worker.py": {
+      "name": "translate_worker.py",
+      "type": "file",
+      "summary": "TranslateWorker pipeline stage: dịch segments sang target languages, persist translated text, emit TTS queue."
+    },
+    "file:sever/workers/watcher_command_handler.py": {
+      "name": "watcher_command_handler.py",
+      "type": "file",
+      "summary": "WatcherCommandHandler: dispatch SCAN/CREATE_JOB/DRIP commands, playlist CRUD, drip-feed logic."
+    },
+    "file:sever/workers/watcher_worker.py": {
+      "name": "watcher_worker.py",
+      "type": "file",
+      "summary": "WatcherWorker v2 worker runtime: monitor Bilibili sources, scan playlists, manage drip-feed queue."
+    },
+    "file:sever/tests/test_contracts.py": {
+      "name": "test_contracts.py",
+      "type": "file",
+      "summary": "Kiểm thử pipeline contracts: stage scope ownership, queue item validation, enqueue/nack validation."
+    },
+    "file:sever/tests/test_control_worker_runtime.py": {
+      "name": "test_control_worker_runtime.py",
+      "type": "file",
+      "summary": "Kiểm thử control worker runtime heartbeat: heartbeat key writes, idle/busy context recording."
+    },
+    "file:sever/tests/test_events.py": {
+      "name": "test_events.py",
+      "type": "file",
+      "summary": "Kiểm thử pipeline event system: event consume, consumer group recreation, audit trail records."
+    },
+    "file:sever/tests/test_final_concat_worker.py": {
+      "name": "test_final_concat_worker.py",
+      "type": "file",
+      "summary": "Kiểm thử FinalConcatWorker: load overlay chunks in order, persist final video, emit publish."
+    },
+    "file:sever/tests/test_stt_worker.py": {
+      "name": "test_stt_worker.py",
+      "type": "file",
+      "summary": "Kiểm thử STTWorker: transcription, empty segments, adapter paths, segment refinement, sentence boundary parsing."
+    },
+    "file:sever/tests/test_transitions.py": {
+      "name": "test_transitions.py",
+      "type": "file",
+      "summary": "Kiểm thử stage/job state transition matrices: valid/invalid transitions, enum value consistency."
+    },
+    "file:sever/tests/test_translate_worker.py": {
+      "name": "test_translate_worker.py",
+      "type": "file",
+      "summary": "Kiểm thử TranslateWorker: multi-language translation, segment persistence, emit next stage, retry/backoff."
+    },
+    "file:sever/tests/test_watcher_worker.py": {
+      "name": "test_watcher_worker.py",
+      "type": "file",
+      "summary": "Kiểm thử WatcherWorker: SCAN/DRIP commands, playlist management, job creation, drip-feed scheduling."
+    },
+    "file:sever/tests/test_watermark_worker.py": {
+      "name": "test_watermark_worker.py",
+      "type": "file",
+      "summary": "Kiểm thử WatermarkWorker: blur region detection, render profile skip logic."
+    },
+    "file:sever/workers/stt_worker.py": {
+      "name": "stt_worker.py",
+      "type": "file",
+      "summary": "STTWorker pipeline stage: transcribe audio chunk to text segments, persist to Redis, emit translate queue."
+    },
+    "file:sever/tests/test_recovery_snapshot.py": {
+      "name": "test_recovery_snapshot.py",
+      "type": "file",
+      "summary": "Kiểm thử recovery snapshot: collect segment state, detect missing artifacts, warn orphan jobs."
+    },
+    "file:sever/tests/test_resume_recovery_runtime.py": {
+      "name": "test_resume_recovery_runtime.py",
+      "type": "file",
+      "summary": "Kiểm thử startup resume: requeue running stages, heal corrupt status, preserve terminal jobs."
+    },
+    "file:sever/tests/test_stage_readiness.py": {
+      "name": "test_stage_readiness.py",
+      "type": "file",
+      "summary": "Kiểm thử stage readiness checks: publish needs target_channels, overlay_chunk needs all TTS paths."
+    },
+    "file:sever/tests/test_stage_readiness_workflow.py": {
+      "name": "test_stage_readiness_workflow.py",
+      "type": "file",
+      "summary": "Kiểm thử stage readiness workflow: subtitle-only vs TTS-dubbed mode segmentation render readiness."
+    },
+    "file:sever/tests/test_stage_worker_base.py": {
+      "name": "test_stage_worker_base.py",
+      "type": "file",
+      "summary": "Kiểm thử StageWorkerBase lifecycle: process item success/failure, inflight, heartbeat, queue state cleanup."
+    },
+    "file:sever/tests/test_stt_token_timestamps.py": {
+      "name": "test_stt_token_timestamps.py",
+      "type": "file",
+      "summary": "Kiểm thử STT token timestamp preservation: split/merge segments by audio islands, punctuation, target duration."
+    },
+    "file:sever/api/services/workers.py": {
+      "name": "workers.py",
+      "type": "file",
+      "summary": "Service quản lý worker runtime: đọc trạng thái worker, collect health data, build worker detail payloads."
+    },
+    "file:sever/config/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "File khởi tạo package config, re-export dynamic, runtime_settings và static."
+    },
+    "file:sever/config/activation.py": {
+      "name": "activation.py",
+      "type": "file",
+      "summary": "Quản lý config activation lifecycle: lưu, kích hoạt, rollback config snapshots với audit trail."
+    },
+    "file:sever/config/dynamic.py": {
+      "name": "dynamic.py",
+      "type": "file",
+      "summary": "Đọc cấu hình động từ Redis: shared tier configs, render config, worker profile overrides."
+    },
+    "file:sever/config/runtime_settings.py": {
+      "name": "runtime_settings.py",
+      "type": "file",
+      "summary": "Quản lý runtime settings: đọc từ file/env, merge settings, cung cấp worker và render profile configs."
+    },
+    "file:sever/config/schemas.py": {
+      "name": "schemas.py",
+      "type": "file",
+      "summary": "Định nghĩa Pydantic models cho business settings: WorkerTierConfig, TTSConfig, RenderProfile, BusinessSettings và validation."
+    },
+    "file:sever/config/static.py": {
+      "name": "static.py",
+      "type": "file",
+      "summary": "Config tĩnh đọc từ environment variables: Redis, FFmpeg, paths, browser modes, API key và runtime parameters."
+    },
+    "file:sever/control/process_manager.py": {
+      "name": "process_manager.py",
+      "type": "file",
+      "summary": "Quản lý worker processes: start/stop/reconcile workers trong terminal windows."
+    },
+    "file:sever/control/reconciler.py": {
+      "name": "reconciler.py",
+      "type": "file",
+      "summary": "Reconciler cho worker control state: đọc/ghi desired state và scale từ Redis."
+    },
+    "file:sever/api/services/metrics.py": {
+      "name": "metrics.py",
+      "type": "file",
+      "summary": "Service thu thập và build metrics snapshots từ Redis cho pipeline stages và workers."
+    },
+    "file:sever/api/services/profiles.py": {
+      "name": "profiles.py",
+      "type": "file",
+      "summary": "Service quản lý browser profiles: liệt kê, lưu, và quản lý voices cho TTS."
+    },
+    "file:sever/api/services/settings.py": {
+      "name": "settings.py",
+      "type": "file",
+      "summary": "Service quản lý settings: đọc, validate, activate, rollback và lấy lịch sử settings."
+    },
+    "file:sever/api/services/system.py": {
+      "name": "system.py",
+      "type": "file",
+      "summary": "Service cho system status, capabilities, worker control (start/stop/scale) và system actions."
+    },
+    "file:sever/api/services/upload_queue.py": {
+      "name": "upload_queue.py",
+      "type": "file",
+      "summary": "Service quản lý upload queue: đọc entries từ filesystem manifest, di chuyển và xóa entries."
+    },
+    "file:sever/api/services/watcher.py": {
+      "name": "watcher.py",
+      "type": "file",
+      "summary": "Service proxy chuyển tiếp import tới sever/services/watcher.py."
+    },
+    "file:sever/api/routes/crud.py": {
+      "name": "crud.py",
+      "type": "file",
+      "summary": "Router API CRUD cho browser profiles, providers, render profiles, playlists, Bilibili accounts và upload queue management."
+    },
+    "file:sever/api/routes/jobs.py": {
+      "name": "jobs.py",
+      "type": "file",
+      "summary": "Router API cho job operations: tạo job, lấy chi tiết job và audit trail."
+    },
+    "file:sever/api/routes/metrics.py": {
+      "name": "metrics.py",
+      "type": "file",
+      "summary": "Router API cho truy vấn metrics pipeline stages và worker health."
+    },
+    "file:sever/api/routes/short_films.py": {
+      "name": "short_films.py",
+      "type": "file",
+      "summary": "Router API cho short film sources: tạo, liệt kê và quản lý short film jobs."
+    },
+    "file:sever/api/routes/workers.py": {
+      "name": "workers.py",
+      "type": "file",
+      "summary": "Router API cho worker operations: liệt kê workers và manual retry jobs."
+    },
+    "file:sever/api/schemas.py": {
+      "name": "schemas.py",
+      "type": "file",
+      "summary": "Định nghĩa Pydantic models chung cho API response format (ApiResponse, ErrorBody)."
+    },
+    "file:sever/api/services/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "File khởi tạo package services, không chứa logic."
+    },
+    "file:sever/api/services/actions.py": {
+      "name": "actions.py",
+      "type": "file",
+      "summary": "Service layer cho manual retry, cancel job và worker/system reconciliation actions."
+    },
+    "file:sever/api/services/artifacts.py": {
+      "name": "artifacts.py",
+      "type": "file",
+      "summary": "Service quản lý job artifacts: liệt kê và truy xuất file artifacts từ filesystem."
+    },
+    "file:sever/api/services/jobs.py": {
+      "name": "jobs.py",
+      "type": "file",
+      "summary": "Service core cho job CRUD operations: tạo, đọc, cập nhật, xóa jobs và audit records với Redis blackboard."
+    },
+    "file:sever/api/services/logs.py": {
+      "name": "logs.py",
+      "type": "file",
+      "summary": "Service ghi và đọc logs từ Redis streams cho system events."
+    },
+    "file:sever/adapters_tts.py": {
+      "name": "adapters_tts.py",
+      "type": "file",
+      "summary": "Cung cấp adapter TTS (Text-to-Speech) với các engine edge_tts, gtts, TikTok và remote TTS. Quản lý voice profile và caching provider."
+    },
+    "file:sever/api/app.py": {
+      "name": "app.py",
+      "type": "file",
+      "summary": "Khởi tạo ứng dụng FastAPI, thiết lập middleware (CORS, rate limit, API key auth), WebSocket endpoint và runtime lifecycle (startup/shutdown)."
+    },
+    "file:sever/api/routes/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "File khởi tạo package routes, không chứa logic."
+    },
+    "file:sever/api/routes/api.py": {
+      "name": "api.py",
+      "type": "file",
+      "summary": "Router API chính định nghĩa các endpoint REST cho jobs, workers, metrics, settings, playlists, voices, watcher và system control."
+    },
+    "file:sever/services/upload_schedule.py": {
+      "name": "upload_schedule.py",
+      "type": "file",
+      "summary": "Dich vu lap lich upload. Dinh nghia slot thoi gian, ngay trong tuan, timezone, va ham next_slot_after."
+    },
+    "file:sever/services/watcher.py": {
+      "name": "watcher.py",
+      "type": "file",
+      "summary": "Dich vu watcher backend cho playlist va video discovery. Quan ly playlist, queue video, tao reup jobs, gui command den watcher workers."
+    },
+    "file:sever/tests/test_admin_config_service.py": {
+      "name": "test_admin_config_service.py",
+      "type": "file",
+      "summary": "Test cho AdminConfigService. Kiem tra project SQLite profiles len Redis, backfill, shared tiers hydration."
+    },
+    "file:sever/tests/test_api_jobs_service.py": {
+      "name": "test_api_jobs_service.py",
+      "type": "file",
+      "summary": "Test cho API jobs service. Kiem tra build create job fields, video URL alias, enqueue payload."
+    },
+    "file:sever/tests/test_api_routes.py": {
+      "name": "test_api_routes.py",
+      "type": "file",
+      "summary": "Test tong hop cho API routes. Bao gom worker control, settings, browser profiles (Facebook/TikTok), jobs CRUD, system status."
+    },
+    "file:sever/tests/test_browser_profile_sessions.py": {
+      "name": "test_browser_profile_sessions.py",
+      "type": "file",
+      "summary": "Test cho browser profile session handling. Kiem tra TikTok session detection tu Chrome cookies DB."
+    },
+    "file:sever/control/registry.py": {
+      "name": "registry.py",
+      "type": "file",
+      "summary": "Dinh nghia cac loai worker (pipeline/control-plane) va quy tac singleton. Cung cap WorkerTypeDefinition dataclass va ham kiem tra/enforce singleton scale."
+    },
+    "file:sever/control/runtime.py": {
+      "name": "runtime.py",
+      "type": "file",
+      "summary": "Quan ly vong doi worker process trong backend. WorkerRuntimeManager dieu phien start/stop/reconcile cac worker thong qua ProcessWorkerManager."
+    },
+    "file:sever/core/watcher_state.py": {
+      "name": "watcher_state.py",
+      "type": "file",
+      "summary": "Client Redis cho watcher state. Quan ly nguon quet (source), hang doi phat hien video, theo doi video da thay qua seen set, va gui command den watcher worker."
+    },
+    "file:sever/data/db.py": {
+      "name": "db.py",
+      "type": "file",
+      "summary": "Lop truy xuat SQLite cho toan bo ung dung. Dinh nghia SettingsDB, ProvidersDB, RenderProfilesDB, BrowserProfilesDB, TTSVoicesDB, BilibiliAccountDB, TikTokAccountDB, PlaylistsDB."
+    },
+    "file:sever/runtime.py": {
+      "name": "runtime.py",
+      "type": "file",
+      "summary": "Entrypoint chinh cua backend. Ho tro cac mode: api, supervisor, stack, worker. SupervisorLoop chay reconcile dinh ky."
+    },
+    "file:sever/services/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Barrel init cho services package. Import runtime_settings va render_profiles de dam bao side-effects khoi tao."
+    },
+    "file:sever/tests/test_tts_worker.py": {
+      "name": "test_tts_worker.py",
+      "type": "file",
+      "summary": "Test cho TTS worker. Voice resolution, engine derivation, audio generation, silence trim, text splitting."
+    },
+    "file:sever/tests/test_upload_schedule.py": {
+      "name": "test_upload_schedule.py",
+      "type": "file",
+      "summary": "Test cho upload schedule service. Normalize schedule, default values, next_slot_after, weekday filtering."
+    },
+    "file:sever/tests/test_worker_grouping.py": {
+      "name": "test_worker_grouping.py",
+      "type": "file",
+      "summary": "Test cho worker grouping trong API. Kiem tra worker summaries group runtime instances theo worker type."
+    },
+    "file:sever/workers/publish_bridge.py": {
+      "name": "publish_bridge.py",
+      "type": "file",
+      "summary": "Bridge worker cho publish manifest. Lay upload target tu runtime settings hoac browser profile, ghi manifest file vao drop folder."
+    },
+    "file:sever/workers/tts_worker.py": {
+      "name": "tts_worker.py",
+      "type": "file",
+      "summary": "Pipeline worker xu ly TTS stage. Nhan segment hash voi translated text, goi TTS service, persist audio path, emit overlay chunk."
+    },
+    "file:sever/tests/test_frontend_alignment.py": {
+      "name": "test_frontend_alignment.py",
+      "type": "file",
+      "summary": "Test alignment giua backend payload va frontend expectations. Job detail, browser profile flatten, upload queue."
+    },
+    "file:sever/tests/test_runtime_entrypoint.py": {
+      "name": "test_runtime_entrypoint.py",
+      "type": "file",
+      "summary": "Test cho runtime entrypoint. Supervisor loop, reconcile, worker control state, log level."
+    },
+    "file:sever/tests/test_runtime_settings.py": {
+      "name": "test_runtime_settings.py",
+      "type": "file",
+      "summary": "Test cho runtime settings va config authority. Redis URL, bool env parsing, settings schema validation, activation/rollback."
+    },
+    "file:sever/tests/test_singleton_workers.py": {
+      "name": "test_singleton_workers.py",
+      "type": "file",
+      "summary": "Test cho singleton worker enforcement. Kiem tra scale clamping, control state validation cho publish worker."
+    },
+    "file:sever/tests/test_tts_service.py": {
+      "name": "test_tts_service.py",
+      "type": "file",
+      "summary": "Test cho TTS service. Session pool, TikTok engine retry/cooldown, voice resolution, gTTS fallback."
+    },
+    "file:sever/tests/test_tts_voice_seed.py": {
+      "name": "test_tts_voice_seed.py",
+      "type": "file",
+      "summary": "Test cho TTS voice seed. Kiem tra voices duoc seed khi database rong va default voices ton tai."
+    },
+    "file:sever/services/admin_config.py": {
+      "name": "admin_config.py",
+      "type": "file",
+      "summary": "Dich vu quan ly cau hinh admin. Project render/browser profiles tu SQLite len Redis, quan ly settings activation, backfill du lieu."
+    },
+    "file:sever/services/bilibili_profile_service.py": {
+      "name": "bilibili_profile_service.py",
+      "type": "file",
+      "summary": "Dich vu quan ly profile Bilibili. Lay profile tot nhat, danh dau het han/block, xac thuc tai khoan, lay cookies file."
+    },
+    "file:sever/services/browser_profile_sessions.py": {
+      "name": "browser_profile_sessions.py",
+      "type": "file",
+      "summary": "Doc session TikTok tu browser profile cookies. Ho tro Chrome cookie decrypt (v11), devtools protocol, va kiem tra session con hieu luc."
+    },
+    "file:sever/services/qc_service.py": {
+      "name": "qc_service.py",
+      "type": "file",
+      "summary": "Dich vu kiem tra chat luong audio. Validate audio file, detect/tim silence bang FFmpeg."
+    },
+    "file:sever/services/render_profiles.py": {
+      "name": "render_profiles.py",
+      "type": "file",
+      "summary": "Re-export render profiles config. File 3 dong, alias cho runtime_settings."
+    },
+    "file:sever/services/tts_service.py": {
+      "name": "tts_service.py",
+      "type": "file",
+      "summary": "Dich vu Text-to-Speech da engine (TikTok, gTTS, F5). Quan ly session pool TikTok, rate limiting, engine resolution tu voice registry."
+    },
+    "file:Fontend/src/App.tsx": {
+      "name": "App.tsx",
+      "type": "file",
+      "summary": "Điểm vào chính của frontend Antigravity Studio. Khai báo router chính với React Router, code-splitting lazy-load cho từng page, bọc trong ErrorBoundary và ThemeProvider."
+    },
+    "file:Fontend/src/__tests__/api.test.ts": {
+      "name": "api.test.ts",
+      "type": "file",
+      "summary": "Test suite cho API layer. Kiểm tra các fetch wrapper, response normalization, và error handling trong api.ts và renderStudio.ts."
+    },
+    "file:Fontend/src/__tests__/dashboard.test.ts": {
+      "name": "dashboard.test.ts",
+      "type": "file",
+      "summary": "Test suite cho dashboard payload. Kiểm tra cấu trúc dữ liệu dashboard backend trả về."
+    },
+    "file:Fontend/src/__tests__/subtitle-stroke-preset.test.ts": {
+      "name": "subtitle-stroke-preset.test.ts",
+      "type": "file",
+      "summary": "Test suite cho subtitle stroke presets. Kiểm tra logic xác định stroke màu dựa trên độ sáng nền."
+    },
+    "file:Fontend/src/__tests__/ux-copy.test.tsx": {
+      "name": "ux-copy.test.tsx",
+      "type": "file",
+      "summary": "Test integration toàn diện cho UX copy và navigation. Render từng page qua router, kiểm tra nội dung text hiển thị."
+    },
+    "file:Fontend/src/components/BilibiliLoginCard.tsx": {
+      "name": "BilibiliLoginCard.tsx",
+      "type": "file",
+      "summary": "Component đăng nhập Bilibili qua QR code và cookie import. Quản lý danh sách profile, polling QR status, force refresh, và import thủ công sessdata."
+    },
+    "file:Fontend/src/components/ConfirmDialog.tsx": {
+      "name": "ConfirmDialog.tsx",
+      "type": "file",
+      "summary": "Dialog xác nhận có animation framer-motion. Hỗ trợ tone danger, busy state, và spring transition."
+    },
+    "file:Fontend/src/components/ErrorBoundary.tsx": {
+      "name": "ErrorBoundary.tsx",
+      "type": "file",
+      "summary": "React error boundary class component. Bắt lỗi render con, hiển thị fallback UI và gọi onError callback."
+    },
+    "file:Fontend/src/components/LogViewer.tsx": {
+      "name": "LogViewer.tsx",
+      "type": "file",
+      "summary": "Trình xem log realtime với WebSocket. Hỗ trợ filter level, debounced search, auto-refresh, clear log, và expand từng entry."
+    },
+    "file:Fontend/src/components/ProviderManager.tsx": {
+      "name": "ProviderManager.tsx",
+      "type": "file",
+      "summary": "Quản lý AI provider configuration. CRUD provider (OpenAI, Anthropic, Groq, Ollama...), test kết nối, xóa provider."
+    },
+    "file:Fontend/src/components/WorkerProgress.tsx": {
+      "name": "WorkerProgress.tsx",
+      "type": "file",
+      "summary": "Hiển thị trạng thái worker pipeline. Thanh progress, liveness indicator, và instance detail cho từng worker type."
+    },
+    "file:Fontend/src/components/dashboard/StatTiles.tsx": {
+      "name": "StatTiles.tsx",
+      "type": "file",
+      "summary": "Bento grid stat tiles cho dashboard. Animated stagger reveal, spring physics hover, memoized."
+    },
+    "file:Fontend/src/components/icons.tsx": {
+      "name": "icons.tsx",
+      "type": "file",
+      "summary": "Adapter icon tập trung. Ánh xạ @phosphor-icons/react sang tên semantic ổn định để đổi icon set không ảnh hưởng call sites."
+    },
+    "file:Fontend/src/components/layout/AppLayout.tsx": {
+      "name": "AppLayout.tsx",
+      "type": "file",
+      "summary": "Layout chính với sidebar và main content outlet. Mobile sidebar toggle với hamburger button."
+    },
+    "file:Fontend/src/components/layout/Sidebar.tsx": {
+      "name": "Sidebar.tsx",
+      "type": "file",
+      "summary": "Sidebar navigation với nav groups, active pill indicator, theme toggle, và responsive overlay."
+    },
+    "file:Fontend/src/components/layout/ThemeToggle.tsx": {
+      "name": "ThemeToggle.tsx",
+      "type": "file",
+      "summary": "Nút toggle light/dark với animated thumb sử dụng framer-motion layoutId spring."
+    },
+    "file:Fontend/src/components/theme/ThemeProvider.tsx": {
+      "name": "ThemeProvider.tsx",
+      "type": "file",
+      "summary": "Provider theme context. Quản lý light/dark/system mode, localStorage persistence, sync với prefers-color-scheme media query."
+    },
+    "file:Fontend/src/components/ui/Button.tsx": {
+      "name": "Button.tsx",
+      "type": "file",
+      "summary": "Button component với variant primary/secondary/ghost/danger, size sm/md, và spring scale feedback."
+    },
+    "file:Fontend/src/components/ui/Card.tsx": {
+      "name": "Card.tsx",
+      "type": "file",
+      "summary": "Card surface container với diffusion shadow, border, và hover elevation. Hỗ trợ as polymorphic."
+    },
+    "file:Fontend/src/components/ui/EmptyState.tsx": {
+      "name": "EmptyState.tsx",
+      "type": "file",
+      "summary": "Empty state placeholder với icon, title, description, và action slot. Dùng border dashed."
+    },
+    "file:Fontend/src/components/ui/Field.tsx": {
+      "name": "Field.tsx",
+      "type": "file",
+      "summary": "Form field wrapper với label, helper text, error message, và accessibility attributes (aria-describedby)."
+    },
+    "file:Fontend/src/components/ui/Skeleton.tsx": {
+      "name": "Skeleton.tsx",
+      "type": "file",
+      "summary": "Bộ skeleton loader: Skeleton, SkeletonText, SkeletonTable, SkeletonCards, SkeletonPanel. Shimmer animation."
+    },
+    "file:Fontend/src/components/ui/StatusDot.tsx": {
+      "name": "StatusDot.tsx",
+      "type": "file",
+      "summary": "Breathing status indicator dot với tone live/busy/idle/error/muted và pulse hiệu ứng CSS."
+    },
+    "file:Fontend/src/components/ui/index.ts": {
+      "name": "index.ts",
+      "type": "file",
+      "summary": "Barrel file re-export tất cả UI components (Skeleton, Card, Button, Field, StatusDot, EmptyState, motion components, tokens)."
+    },
+    "file:Fontend/src/components/ui/motion-tokens.ts": {
+      "name": "motion-tokens.ts",
+      "type": "file",
+      "summary": "Framer-motion animation tokens: springTransition config, staggerParent variants, fadeRise variants."
+    },
+    "file:Fontend/src/components/ui/motion.tsx": {
+      "name": "motion.tsx",
+      "type": "file",
+      "summary": "Motion wrapper components: StaggerGrid và StaggerItem dùng staggerParent/fadeRise variants."
+    },
+    "file:fontend_v3/src/App.tsx": {
+      "name": "App.tsx",
+      "type": "file",
+      "summary": "Điểm vào chính của frontend, định nghĩa routing và lazy-load tất cả trang, bọc trong ErrorBoundary và ThemeProvider."
+    },
+    "file:fontend_v3/src/components/BilibiliLoginCard.tsx": {
+      "name": "BilibiliLoginCard.tsx",
+      "type": "file",
+      "summary": "Component đăng nhập Bilibili qua QR code, hỗ trợ polling trạng thái, import cookie và quản lý nhiều profile."
+    },
+    "file:fontend_v3/src/components/ConfirmDialog.tsx": {
+      "name": "ConfirmDialog.tsx",
+      "type": "file",
+      "summary": "Dialog xác nhận tùy biến với animation framer-motion, hỗ trợ tone danger và keyboard Escape."
+    },
+    "file:fontend_v3/src/components/ErrorBoundary.tsx": {
+      "name": "ErrorBoundary.tsx",
+      "type": "file",
+      "summary": "React error boundary class component bắt lỗi render tree, cung cấp nút Reload và Reset."
+    },
+    "file:fontend_v3/src/components/LogViewer.tsx": {
+      "name": "LogViewer.tsx",
+      "type": "file",
+      "summary": "Component hiển thị log với filter theo level, search text, skeleton loading và empty state."
+    },
+    "file:fontend_v3/src/components/ProviderManager.tsx": {
+      "name": "ProviderManager.tsx",
+      "type": "file",
+      "summary": "Quản lý AI providers (ProxyAPI, Ollama, Copilot) với CRUD, connect test và expandable model list."
+    },
+    "file:fontend_v3/src/components/Toast.tsx": {
+      "name": "Toast.tsx",
+      "type": "file",
+      "summary": "Hệ thống toast notification global với store độc lập, hỗ trợ pause/resume dismiss trên hover và portal rendering."
+    },
+    "file:fontend_v3/src/components/WorkerProgress.tsx": {
+      "name": "WorkerProgress.tsx",
+      "type": "file",
+      "summary": "Hiển thị trạng thái worker instances dạng progress bar và dot indicators, hỗ trợ idle và running states."
+    },
+    "file:fontend_v3/src/components/dashboard/StatTiles.tsx": {
+      "name": "StatTiles.tsx",
+      "type": "file",
+      "summary": "Dashboard stat tiles với animation stagger, hover effect và StatusIndicator cho từng tile."
+    },
+    "file:fontend_v3/src/components/layout/AppLayout.tsx": {
+      "name": "AppLayout.tsx",
+      "type": "file",
+      "summary": "Layout chính của ứng dụng với sidebar, mobile hamburger menu và Outlet cho react-router."
+    },
+    "file:fontend_v3/src/components/layout/Sidebar.tsx": {
+      "name": "Sidebar.tsx",
+      "type": "file",
+      "summary": "Sidebar navigation với nav groups, active pill indicator animation, theme toggle và mobile overlay."
+    },
+    "file:fontend_v3/src/components/layout/ThemeToggle.tsx": {
+      "name": "ThemeToggle.tsx",
+      "type": "file",
+      "summary": "Toggle chuyển đổi dark/light mode với animated pill slider và icon Sun/Moon."
+    },
+    "file:fontend_v3/src/components/theme/ThemeProvider.tsx": {
+      "name": "ThemeProvider.tsx",
+      "type": "file",
+      "summary": "Theme provider quản lý dark/light/system mode, persist vào localStorage và lắng nghe system preference changes."
+    },
+    "file:fontend_v3/src/components/ui/Badge.tsx": {
+      "name": "Badge.tsx",
+      "type": "file",
+      "summary": "Badge component hiển thị status text với màu sắc từ statusClassName API."
+    },
+    "file:fontend_v3/src/components/ui/Button.tsx": {
+      "name": "Button.tsx",
+      "type": "file",
+      "summary": "Button đa năng với variants (primary/secondary/ghost/danger), sizes và forwardRef support."
+    },
+    "file:fontend_v3/src/components/ui/Card.tsx": {
+      "name": "Card.tsx",
+      "type": "file",
+      "summary": "Card component với sub-components CardHeader, CardTitle và inset support."
+    },
+    "file:fontend_v3/src/components/ui/ChannelAvatar.tsx": {
+      "name": "ChannelAvatar.tsx",
+      "type": "file",
+      "summary": "Hiển thị avatar kênh với PlatformIcon và thông tin name/meta, hỗ trợ sizes sm/md."
+    },
+    "file:fontend_v3/src/components/ui/EmptyState.tsx": {
+      "name": "EmptyState.tsx",
+      "type": "file",
+      "summary": "Empty state placeholder với icon, title, description và action button."
+    },
+    "file:fontend_v3/src/components/ui/Field.tsx": {
+      "name": "Field.tsx",
+      "type": "file",
+      "summary": "Form field wrapper với label, helper text, error message và Input sub-component forwardRef."
+    },
+    "file:fontend_v3/src/components/ui/PlatformIcon.tsx": {
+      "name": "PlatformIcon.tsx",
+      "type": "file",
+      "summary": "Icon badge cho platform social (Facebook, TikTok, YouTube, Bilibili) với abbreviation và label."
+    },
+    "file:fontend_v3/src/components/ui/Skeleton.tsx": {
+      "name": "Skeleton.tsx",
+      "type": "file",
+      "summary": "Bộ skeleton loading components dạng text, table, cards và panel với hiệu ứng shimmer."
+    },
+    "file:fontend_v3/src/components/ui/StatusIndicator.tsx": {
+      "name": "StatusIndicator.tsx",
+      "type": "file",
+      "summary": "Chấm trạng thái với màu sắc theo tone (live/error/idle/warning), tùy chọn pulse animation."
+    },
+    "file:fontend_v3/src/components/ui/index.ts": {
+      "name": "index.ts",
+      "type": "file",
+      "summary": "Barrel file re-export tất cả UI components và motion tokens cho import tiện lợi."
+    },
+    "file:fontend_v3/src/components/ui/motion-tokens.ts": {
+      "name": "motion-tokens.ts",
+      "type": "file",
+      "summary": "Animation tokens cho framer-motion: spring transitions, fade/slide variants và stagger parent config."
+    },
+    "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx": {
+      "name": "AddJobPage.tsx",
+      "type": "file",
+      "summary": "Form tao pipeline job. URL, download type, render profile, voice, target channels."
+    },
+    "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx": {
+      "name": "JobDetailPage.tsx",
+      "type": "file",
+      "summary": "Chi tiet job pipeline: stage progress, audit trail timeline, job info, cancel/delete actions."
+    },
+    "file:fontend_v3/src/pages/Jobs/JobListPage.tsx": {
+      "name": "JobListPage.tsx",
+      "type": "file",
+      "summary": "Danh sach jobs: status filter, search, pagination, quick-add form, cancel/delete inline."
+    },
+    "file:fontend_v3/src/pages/PlaylistsPage.tsx": {
+      "name": "PlaylistsPage.tsx",
+      "type": "file",
+      "summary": "Quan ly playlist: them/xoa/sua, video table, reorder, rescan, reup modal."
+    },
+    "file:fontend_v3/src/pages/Settings/SettingsPage.tsx": {
+      "name": "SettingsPage.tsx",
+      "type": "file",
+      "summary": "Trang cai dat: workers, AI tiers/providers, defaults, TTS voices, render studio tabs. Realtime settings push."
+    },
+    "file:fontend_v3/src/pages/Settings/SettingsSections.tsx": {
+      "name": "SettingsSections.tsx",
+      "type": "file",
+      "summary": "Cac section cai dat: TTS voices, remote TTS form, render studio config, browser identities, defaults, AI providers."
+    },
+    "file:fontend_v3/src/pages/UploadQueuePage.tsx": {
+      "name": "UploadQueuePage.tsx",
+      "type": "file",
+      "summary": "Quan ly upload queue: stats, filters, group by series, retry/upload-now/cancel/delete/requeue actions."
+    },
+    "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx": {
+      "name": "BrowserIdentityListPage.tsx",
+      "type": "file",
+      "summary": "Danh sach browser profiles: add/delete, health/cookies badges, open browser button."
+    },
+    "file:fontend_v3/src/pages/browser-identities/types.ts": {
+      "name": "types.ts",
+      "type": "file",
+      "summary": "Types cho browser-identities: BrowserProfile, ScheduleSettings, FacebookPage, helpers clone/updateSchedule/fetchBrowserProfiles."
+    },
+    "file:fontend_v3/src/components/ui/motion.tsx": {
+      "name": "motion.tsx",
+      "type": "file",
+      "summary": "Cung cap component animation StaggerGrid va StaggerItem su dung framer-motion cho hieu ung xuat hien theo block."
+    },
+    "file:fontend_v3/src/hooks/usePageTracking.ts": {
+      "name": "usePageTracking.ts",
+      "type": "file",
+      "summary": "Hook React de track page views bang console.debug khi dieu huong trang."
+    },
+    "file:fontend_v3/src/lib/api.ts": {
+      "name": "api.ts",
+      "type": "file",
+      "summary": "Lop API trung tam cho toan bo frontend. apiRequest, unwrapArray, 50+ ham goi backend endpoint (jobs, workers, settings, playlists, upload-queue, browser-profiles)."
+    },
+    "file:fontend_v3/src/lib/icons.ts": {
+      "name": "icons.ts",
+      "type": "file",
+      "summary": "Barrel re-export va alias icon tu @phosphor-icons/react. Map icon name sang camelCase."
+    },
+    "file:fontend_v3/src/lib/realtime.ts": {
+      "name": "realtime.ts",
+      "type": "file",
+      "summary": "WebSocket channel manager voi auto-reconnect exponential backoff. Proxy event handler, API key query param."
+    },
+    "file:fontend_v3/src/lib/types.ts": {
+      "name": "types.ts",
+      "type": "file",
+      "summary": "Dinh nghia TypeScript interfaces cho frontend: Job, WorkerInfo, QueueEntry, BrowserProfile, LogEntry, PlaylistItem, RenderProfile."
+    },
+    "file:fontend_v3/src/lib/url-safety.ts": {
+      "name": "url-safety.ts",
+      "type": "file",
+      "summary": "Ham safeHref validate URL, chan XSS javascript: protocol. Tra ve '#' neu URL khong hop le."
+    },
+    "file:fontend_v3/src/lib/utils.ts": {
+      "name": "utils.ts",
+      "type": "file",
+      "summary": "Tiep hop tien ich: cn (clsx+twMerge), isRunning, isDone, isFailed, isPending de kiem tra status."
+    },
+    "file:fontend_v3/src/main.tsx": {
+      "name": "main.tsx",
+      "type": "file",
+      "summary": "Entry point React app. Render App component trong StrictMode va ErrorBoundary."
+    },
+    "file:fontend_v3/src/pages/AnalyticsPage.tsx": {
+      "name": "AnalyticsPage.tsx",
+      "type": "file",
+      "summary": "Trang phan tich SystemStats: MetricCard, ti le thanh cong job/upload, auto-refresh 10s."
+    },
+    "file:fontend_v3/src/pages/BrowserIdentitiesPage.tsx": {
+      "name": "BrowserIdentitiesPage.tsx",
+      "type": "file",
+      "summary": "Trang chi tiet Browser Identity editor. General/schedule/publishing/health tabs, scan Facebook Pages."
+    },
+    "file:fontend_v3/src/pages/Dashboard/MonitorPage.tsx": {
+      "name": "MonitorPage.tsx",
+      "type": "file",
+      "summary": "Dashboard monitor: worker cards, system stats, recent jobs/logs. Auto-poll workers 10s."
+    },
+    "file:fontend_v3/src/pages/LogsPage.tsx": {
+      "name": "LogsPage.tsx",
+      "type": "file",
+      "summary": "Trang xem log he thong: filter level, search text, auto-refresh 10s, pause/resume."
+    },
+    "file:fontend_v3/src/pages/SettingsHistoryPage.tsx": {
+      "name": "SettingsHistoryPage.tsx",
+      "type": "file",
+      "summary": "Lich su settings changes. Bang version history, rollback ve phien ban cu."
+    },
+    "file:fontend_v3/src/pages/ShortFilmsPage.tsx": {
+      "name": "ShortFilmsPage.tsx",
+      "type": "file",
+      "summary": "Quan ly Short Film series. Bang sources + progress, expandable job details, add/delete."
+    },
+    "file:sever/workers/downloader/strategies/base.py": {
+      "name": "base.py",
+      "type": "file",
+      "summary": "Abstract base class for download strategies defining download() interface and ffmpeg path resolution."
+    },
+    "file:sever/workers/downloader/strategies/bbdown.py": {
+      "name": "bbdown.py",
+      "type": "file",
+      "summary": "BBDown download strategy implementing URL normalization, Netscape cookie conversion to header format, and async process execution with stall monitoring."
+    },
+    "file:sever/workers/downloader/strategies/browser.py": {
+      "name": "browser.py",
+      "type": "file",
+      "summary": "Two browser-based download strategies: DrissionPageStrategy (yt-dlp+curl) and DrissionPageNetworkStrategy (direct browser media capture with full playback automation)."
+    },
+    "file:sever/workers/downloader/utils.py": {
+      "name": "utils.py",
+      "type": "file",
+      "summary": "Shared download utilities: process monitoring, video duration detection, CFR normalization via ffmpeg, video file discovery, and timeout calculation per strategy tier."
+    },
+    "file:sever/workers/job_init_worker.py": {
+      "name": "job_init_worker.py",
+      "type": "file",
+      "summary": "Pipeline entry worker that resolves Bilibili source type, discovers videos for series/playlist URLs, selects accounts, delegates to watcher, and initializes job state."
+    },
+    "file:sever/workers/metadata_worker.py": {
+      "name": "metadata_worker.py",
+      "type": "file",
+      "summary": "Pipeline worker that fetches metadata, resolves/reuses series titles, translates title, relocates thumbnail, and persists enriched job fields."
+    },
+    "file:sever/adapters.py": {
+      "name": "adapters.py",
+      "type": "file",
+      "summary": "entry-point file aggregating all pipeline adapter wrappers (audio chunk, download, metadata, STT, translate, TTS) and re-exporting shared tier config and render profile helpers."
+    },
+    "file:sever/adapters_audio_chunk.py": {
+      "name": "adapters_audio_chunk.py",
+      "type": "file",
+      "summary": "Provides AudioChunkAdapter that splits audio into timed segments and AudioChunkResult dataclass carrying chunk paths and split points."
+    },
+    "file:sever/adapters_download.py": {
+      "name": "adapters_download.py",
+      "type": "file",
+      "summary": "Large DownloadAdapter orchestrating BBDown, yt-dlp, and browser-based download strategies with cookie/auth handling, video duration validation, and timeout monitoring."
+    },
+    "file:sever/adapters_metadata.py": {
+      "name": "adapters_metadata.py",
+      "type": "file",
+      "summary": "MetadataAdapter fetching video metadata via BilibiliService, detecting source language, downloading thumbnails, and producing MetadataResult."
+    },
+    "file:sever/adapters_translate.py": {
+      "name": "adapters_translate.py",
+      "type": "file",
+      "summary": "TranslateAdapter wrapping TranslationService, providing translator resolution and segment-to-batch conversion for pipeline translation stage."
+    },
+    "file:sever/core/url_utils.py": {
+      "name": "url_utils.py",
+      "type": "file",
+      "summary": "Utility module exposing SourceType enum and detect_bilibili_source_type() to classify Bilibili URLs into BV, series, or user types."
+    },
+    "file:sever/services/bilibili_scraper_service.py": {
+      "name": "bilibili_scraper_service.py",
+      "type": "file",
+      "summary": "BilibiliScraperService using DrissionPage browser automation to scrape playlist videos from Bilibili series pages."
+    },
+    "file:sever/services/bilibili_service.py": {
+      "name": "bilibili_service.py",
+      "type": "file",
+      "summary": "BilibiliService managing Bilibili account cookies, account selection by tier priority, cookie file generation, account verification, and failure tracking."
+    },
+    "file:sever/services/bilibili_source_service.py": {
+      "name": "bilibili_source_service.py",
+      "type": "file",
+      "summary": "BilibiliSourceService with rate-limited discovery of videos from Bilibili URLs, resolving source context, parsing HTML for series/multi-part videos, and expanding direct BV entries."
+    },
+    "file:sever/services/translation_service.py": {
+      "name": "translation_service.py",
+      "type": "file",
+      "summary": "Core translation service supporting multi-tier LLM translation with Redis-backed cooldowns, validation, prompt construction, and title/segment translation."
+    },
+    "file:sever/tests/test_adapters.py": {
+      "name": "test_adapters.py",
+      "type": "file",
+      "summary": "Comprehensive tests for all adapter modules, verifying public surfaces stay narrow, download/fallback behavior, TTS engine resolution, and architecture invariants."
+    },
+    "file:sever/tests/test_bilibili_source_service.py": {
+      "name": "test_bilibili_source_service.py",
+      "type": "file",
+      "summary": "Tests for BilibiliSourceService verifying HTML source fetch, direct BV expansion, and explicit series URL discovery."
+    },
+    "file:sever/tests/test_metadata_download_bilibili.py": {
+      "name": "test_metadata_download_bilibili.py",
+      "type": "file",
+      "summary": "Integration tests for metadata and download stages with Bilibili, covering account selection, series title reuse, cookie regeneration, and BBDown command building."
+    },
+    "file:sever/workers/audio_chunk_worker.py": {
+      "name": "audio_chunk_worker.py",
+      "type": "file",
+      "summary": "Pipeline worker that loads audio chunk job input, splits audio via AudioChunkAdapter, persists chunk metadata, and enqueues next stage."
+    },
+    "file:sever/workers/download_worker.py": {
+      "name": "download_worker.py",
+      "type": "file",
+      "summary": "Pipeline worker orchestrating video download: loads input with Bilibili cookie/profile resolution, downloads via DownloadAdapter, applies default speed, persists results."
+    },
+    "file:sever/workers/downloader/monitor.py": {
+      "name": "monitor.py",
+      "type": "file",
+      "summary": "StallMonitor for download processes, tracking stdout/stderr activity, killing stalled processes, plus sanitize_filename utility."
+    },
+    "file:sever/upload_queue/facebook_upload_helpers.py": {
+      "name": "facebook_upload_helpers.py",
+      "type": "file",
+      "summary": "Mixin chứa DOM/Playwright helpers cho Facebook upload. Cung cấp các method tìm button, dismiss popup, chờ upload thành công, extract post URL."
+    },
+    "file:sever/upload_queue/facebook_uploader.py": {
+      "name": "facebook_uploader.py",
+      "type": "file",
+      "summary": "Facebook video uploader dùng Playwright. Đăng nhập page, upload file video, fill caption, chọn thumbnail, publish lên Facebook fanpage."
+    },
+    "file:sever/upload_queue/tiktok_uploader.py": {
+      "name": "tiktok_uploader.py",
+      "type": "file",
+      "summary": "TikTok video uploader dùng DrissionPage. Mở trang upload, đính kèm file, fill caption, post video và xử lý native alert."
+    },
+    "file:sever/upload_queue/worker.py": {
+      "name": "worker.py",
+      "type": "file",
+      "summary": "Upload queue worker chính. Quét thư mục drop folder, xử lý pending manifests: upload lên YouTube/TikTok/Facebook, quản lý retry, recovery, browser profile reservation và series episode ordering."
+    },
+    "file:sever/upload_queue/youtube_upload_helpers.py": {
+      "name": "youtube_upload_helpers.py",
+      "type": "file",
+      "summary": "Mixin chứa DOM/DrissionPage helpers cho YouTube upload. Cung cấp element finding, click, input, privacy setting, tag filling helpers."
+    },
+    "file:sever/upload_queue/youtube_uploader.py": {
+      "name": "youtube_uploader.py",
+      "type": "file",
+      "summary": "YouTube video uploader dùng DrissionPage. Mở YouTube Studio, upload file, fill details (title, description, tags), set visibility, publish và confirm success."
+    },
+    "file:sever/workers/publish_worker.py": {
+      "name": "publish_worker.py",
+      "type": "file",
+      "summary": "Publish worker - stage cuối pipeline. Đưa final video vào drop folder, tạo manifest với thumbnail, quản lý series ordering và gửi telemetry job.completed."
+    },
+    "file:sever/services/publish_service.py": {
+      "name": "publish_service.py",
+      "type": "file",
+      "summary": "Dịch vụ ghi manifest xuất bản video vào drop folder. Quản lý lịch trình đăng tải theo timezone, phân bố slot upload và sao chép thumbnail."
+    },
+    "file:sever/services/thumbnail_service.py": {
+      "name": "thumbnail_service.py",
+      "type": "file",
+      "summary": "Dịch vụ tạo thumbnail cho video upload. Phát hiện vùng text trên ảnh cover bằng OCR và computer vision, render tiêu đề với font và gradient."
+    },
+    "file:sever/services/thumbnail_vision_service.py": {
+      "name": "thumbnail_vision_service.py",
+      "type": "file",
+      "summary": "Dịch vụ AI vision phát hiện layout thumbnail. Gọi API OpenAI-compatible hoặc Ollama để phân tích vị trí text trên ảnh cover."
+    },
+    "file:sever/telemetry/client.py": {
+      "name": "client.py",
+      "type": "file",
+      "summary": "Client telemetry gửi event đến Amplitude API. Cung cấp hàm track cho single event và track_batch cho multiple events."
+    },
+    "file:sever/tests/test_publish_worker.py": {
+      "name": "test_publish_worker.py",
+      "type": "file",
+      "summary": "Test suite cho PublishWorker và PublishService. Bao gồm 26 test functions kiểm tra manifest writing, series ordering, thumbnail copy, upload scheduling và error handling."
+    },
+    "file:sever/tests/test_telemetry.py": {
+      "name": "test_telemetry.py",
+      "type": "file",
+      "summary": "Test suite cho telemetry client. Kiểm tra track, track_batch, get_user_id khi disabled/enabled và xử lý HTTP error."
+    },
+    "file:sever/tests/test_thumbnail_service.py": {
+      "name": "test_thumbnail_service.py",
+      "type": "file",
+      "summary": "Test suite cho ThumbnailService. Kiểm tra thumbnail rendering, vision detector, OCR detection, text wrapping, layout parsing và AI layout expansion."
+    },
+    "file:sever/tests/test_upload_queue_worker.py": {
+      "name": "test_upload_queue_worker.py",
+      "type": "file",
+      "summary": "Test suite cho upload queue worker. Kiểm tra upload lên YouTube, TikTok, Facebook: session validation, file upload, series ordering, retry, recovery, browser profile management."
+    },
+    "file:sever/tests/test_overlay_chunk_worker.py": {
+      "name": "test_overlay_chunk_worker.py",
+      "type": "file",
+      "summary": "Unit test cho OverlayChunkWorker. Kiểm tra merge detected blur regions với profile regions, skip auto-box khi không có regions, và xử lý speechless chunk."
+    },
+    "file:sever/tests/test_render_service.py": {
+      "name": "test_render_service.py",
+      "type": "file",
+      "summary": "Unit test toàn diện cho OverlayRenderService và RenderService. Bao gồm test blur region, logo, subtitle, mute mask, encoder options, auto-box positioning, và TTS track batch."
+    },
+    "file:sever/tests/test_watermark_vision_service.py": {
+      "name": "test_watermark_vision_service.py",
+      "type": "file",
+      "summary": "Unit test cho WatermarkVisionService. Kiểm tra sampling, text box detection, vote regions, và end-to-end detect_regions với fake OCR."
+    },
+    "file:sever/workers/final_concat_worker.py": {
+      "name": "final_concat_worker.py",
+      "type": "file",
+      "summary": "Worker cho stage final_concat. Nối các overlay chunk thành video hoàn chỉnh, hỗ trợ ghép series short film, cleanup intermediate files, persist kết quả vào database và blackboard."
+    },
+    "file:sever/workers/overlay_chunk_worker.py": {
+      "name": "overlay_chunk_worker.py",
+      "type": "file",
+      "summary": "Worker cho stage overlay_chunk. Load input từ chunk data, gọi OverlayRenderService để render overlay, merge detected blur regions với profile config, persist output và emit next stage."
+    },
+    "file:sever/workers/watermark_worker.py": {
+      "name": "watermark_worker.py",
+      "type": "file",
+      "summary": "Worker cho stage watermark. Phát hiện vùng watermark/text trên video source dùng vision service hoặc static regions từ job data. Hỗ trợ fallback detector chain và normalize regions."
+    },
+    "file:sever/core/exceptions.py": {
+      "name": "exceptions.py",
+      "type": "file",
+      "summary": "Định nghĩa hệ thống exception hierarchy cho toàn bộ pipeline. Các lớp lỗi chuyên biệt cho FFmpeg, profile, job, stage, config, queue và tài nguyên."
+    },
+    "file:sever/core/ffmpeg.py": {
+      "name": "ffmpeg.py",
+      "type": "file",
+      "summary": "Wrapper FFmpeg bất đồng bộ dùng asyncio. Cung cấp các phương thức phát hiện GPU encoder, lấy duration/dimensions, concat video, phát hiện silent edge, apply speed, và chạy lệnh FFmpeg với timeout."
+    },
+    "file:sever/services/overlay_render_service.py": {
+      "name": "overlay_render_service.py",
+      "type": "file",
+      "summary": "Dịch vụ render overlay chính. Xây dựng overlay plan từ segments, tạo TTS track, mix audio, tạo ASS subtitle, xử lý blur region, logo overlay, mute mask và chunked rendering cho video dài."
+    },
+    "file:sever/services/render_service.py": {
+      "name": "render_service.py",
+      "type": "file",
+      "summary": "Dịch vụ render video segment cho pipeline. Hỗ trợ smart sync qua speed ratio, blur region, crop, logo, background music, atempo chain và encoder options cho cả CPU và GPU."
+    },
+    "file:sever/services/watermark_vision_service.py": {
+      "name": "watermark_vision_service.py",
+      "type": "file",
+      "summary": "Dịch vụ phát hiện vùng watermark/text trên video dùng OCR (RapidOCR) và CV. Trích xuất frame, detect text boxes bằng OCR và contour detection, vote regions qua nhiều frame, lọc kết quả thành blur regi"
+    },
+    "file:sever/tests/test_ffmpeg_runner.py": {
+      "name": "test_ffmpeg_runner.py",
+      "type": "file",
+      "summary": "Unit test cho FFmpegRunner. Kiểm tra fallback binary path, concat an toàn dùng list file, escape path, và fallback duration khi thiếu ffprobe."
+    },
+    "service:fontend_v3/Dockerfile": {
+      "name": "Dockerfile",
+      "type": "service",
+      "summary": "Dockerfile da giai doan (multi-stage) dung Node.js 20 de build frontend va Nginx de phuc vu tai nguyen tinh, ho tro SPA routing va reverse proxy."
+    },
+    "service:fontend_v3/Dockerfile:build": {
+      "name": "build",
+      "type": "service",
+      "summary": "Giai doan build trong Dockerfile: cai dat npm dependencies va build frontend bang npm run build."
+    },
+    "service:fontend_v3/Dockerfile:nginx": {
+      "name": "nginx",
+      "type": "service",
+      "summary": "Giai doan production: copy built assets tu build stage vao Nginx, ap dung config SPA routing, expose port 80."
+    },
+    "document:.agents/orchestrator/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Briefing dieu phoi cho Orchestrator agent, mo ta su menh, identity, workflow rang buoc, team roster va trang thai ke tiep cho code review du an Sever."
+    },
+    "document:.agents/orchestrator/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yeu cau goc tu nguoi dung: code review toan dien thu muc sever/ (Python backend), phat hien bugs, technical debt, security flaws, logic errors."
+    },
+    "document:.agents/orchestrator/PROJECT.md": {
+      "name": "PROJECT.md",
+      "type": "document",
+      "summary": "Mo ta du an Sever Code Review and Audit: kien truc, milestones, code layout cua backend sever gom api, core, workers, control, recovery."
+    },
+    "document:.agents/orchestrator/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Gioi thieu thu muc Orchestrator: chua ke hoach, tien do va metadata cho Code Review Orchestrator."
+    },
+    "document:.agents/orchestrator/plan.md": {
+      "name": "plan.md",
+      "type": "document",
+      "summary": "Ke hoach chi tiet va milestones cho du an code review: khao sat, review doc lap cac module, tong hop bao cao, kiem tra cheo va ban giao."
+    },
+    "document:.agents/orchestrator/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo doi tien do code review: da hoan thanh khao sat va review core/api/workers, dang tien hanh review control & recovery."
+    },
+    "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Briefing cho Explorer API 1: danh gia logic bao mat, race conditions, exception handling trong sever/api va sever/services cho Milestone 3."
+    },
+    "document:.agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yeu cau goc cho Explorer API 1: review sever/api va sever/services, tim bugs, technical debt va security issues."
+    },
+    "document:.agents/teamwork_preview_explorer_api_1/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Gioi thieu thu muc lam viec cua Explorer 1 cho Milestone 3: Review sever/api va sever/services."
+    },
+    "document:.agents/teamwork_preview_explorer_api_1/handoff.md": {
+      "name": "handoff.md",
+      "type": "document",
+      "summary": "Bao cao danh gia chi tiet 13 phat hien: broken voice cloning, LLM parse loi, Redis SCAN hieu nang kem, zombie processes, rate limiter bugs, cookie decrypt sai thuat toan."
+    },
+    "document:.agents/teamwork_preview_explorer_api_1/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo doi tien do Explorer API 1: da hoan thanh review api/services, tong hop bao cao va ban giao cho Orchestrator."
+    },
+    "document:.agents/teamwork_preview_explorer_api_2/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Briefing cho Explorer API 2: danh gia ma nguon va logic sever/api va sever/services, tim bugs bao mat va hieu nang."
+    },
+    "document:.agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yeu cau goc cho Explorer API 2: phan tich api endpoints, services, phat hien bugs, technical debt, security issues."
+    },
+    "document:.agents/teamwork_preview_explorer_api_2/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Gioi thieu thu muc lam viec cua Explorer 2 cho Milestone 3: Review sever/api va sever/services."
+    },
+    "document:.agents/teamwork_preview_explorer_api_2/handoff.md": {
+      "name": "handoff.md",
+      "type": "document",
+      "summary": "Bao cao danh gia 14 phat hien: LLM parse bug, mat audio clone voice, event loop blocking, path traversal, auth bypass, SQLite thread-safety, Redis SCAN hieu nang kem."
+    },
+    "document:.agents/teamwork_preview_explorer_api_2/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo doi tien do Explorer API 2: da hoan thanh ra soat cau truc, phan tich endpoints/services, tong hop bao cao va ban giao."
+    },
+    "document:.agents/teamwork_preview_explorer_api_3/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Briefing cho Explorer API 3: danh gia logic, bao mat, hieu nang cua sever/api va sever/services cho Milestone 3."
+    },
+    "document:.agents/teamwork_preview_explorer_api_3/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yeu cau goc cho Explorer API 3: phan tich chi tiet ma nguon backend, ghi nhan bugs va de xuat cai thien."
+    },
+    "document:.agents/teamwork_preview_explorer_api_3/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Gioi thieu thu muc lam viec cua Explorer 3 cho Milestone 3: Review sever/api va sever/services."
+    },
+    "document:.agents/teamwork_preview_explorer_api_3/handoff.md": {
+      "name": "handoff.md",
+      "type": "document",
+      "summary": "Bao cao danh gia toan dien 18 phat hien: SQLite thread-safety, auth bypass, module import sai, zombie processes, configuration out-of-sync, cookie plain-text leak, CPU blocking on event loop."
+    },
+    "document:.agents/teamwork_preview_explorer_api_3/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo doi tien do Explorer API 3: da hoan thanh ra soat cau truc, phan tich code, ghi nhan bug va viet bao cao ban giao."
+    },
+    "document:.agents/teamwork_preview_explorer_control_1/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Briefing cho Explorer Control 1: danh gia sever/control, sever/recovery, sever/startup va sever/telemetry cho Milestone 5."
+    },
+    "document:.agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yeu cau goc cho Explorer Control 1: phan tich ma nguon control, recovery, startup, telemetry module."
+    },
+    "document:.agents/teamwork_preview_explorer_control_1/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Gioi thieu thu muc lam viec cua Explorer 1 cho Milestone 5: Review sever/control, recovery, startup, telemetry."
+    },
+    "document:.agents/teamwork_preview_explorer_control_2/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Gioi thieu thu muc lam viec cua Explorer 2 cho Milestone 5: Review sever/control, recovery, startup, telemetry."
+    },
+    "document:.agents/teamwork_preview_explorer_control_2/briefing.md": {
+      "name": "briefing.md",
+      "type": "document",
+      "summary": "Briefing cho Explorer Control 2: danh gia sever/control, sever/recovery, sever/startup va sever/telemetry."
+    },
+    "document:.agents/teamwork_preview_explorer_control_2/original_request.md": {
+      "name": "original_request.md",
+      "type": "document",
+      "summary": "Yeu cau goc cho Explorer Control 2: phan tich control, recovery, startup, telemetry code."
+    },
+    "document:.agents/teamwork_preview_explorer_control_2/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo doi tien do Explorer Control 2: bat dau dieu tra cau truc ma nguon, liet ke danh sach file."
+    },
+    "document:.agents/teamwork_preview_explorer_control_3/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Briefing cho Explorer Control 3: danh gia sever/control, sever/recovery, sever/startup va sever/telemetry."
+    },
+    "document:.agents/teamwork_preview_explorer_control_3/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yeu cau goc cho Explorer Control 3: phan tich control, recovery, startup, telemetry module."
+    },
+    "document:.agents/teamwork_preview_explorer_control_3/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Gioi thieu thu muc lam viec cua Explorer 3 cho Milestone 5: Review sever/control, recovery, startup, telemetry."
+    },
+    "document:.agents/teamwork_preview_explorer_core_1/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Briefing cho Explorer Core 1: danh gia sever/core gom contracts, blackboard, transitions, stage worker base cho Milestone 2."
+    },
+    "document:.agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yeu cau goc cho Explorer Core 1: phan tich ma nguon va logic sever/core, tim bugs, technical debt, security issues."
+    },
+    "document:.agents/teamwork_preview_explorer_core_1/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Gioi thieu thu muc lam viec cua Explorer 1 cho Milestone 2: Review sever/core."
+    },
+    "document:.agents/teamwork_preview_explorer_core_1/handoff.md": {
+      "name": "handoff.md",
+      "type": "document",
+      "summary": "Bao cao danh gia sever/core: manual retry broken, gap/no-transcript key routing sai, recovery bo qua gap keys, ZSET latency bug, race condition giua emit_next va _mark_stage_done."
+    },
+    "document:.agents/teamwork_preview_explorer_core_1/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo doi tien do Explorer Core 1: da hoan thanh phan tich blackboard, transitions, stage_worker_base va tong hop bao cao."
+    },
+    "document:.agents/teamwork_preview_explorer_core_2/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Nhiệm vụ khám phá và đánh giá mã nguồn `sever/core/` với trọng tâm phát hiện lỗi logic, kiến trúc và hiệu năng."
+    },
+    "document:.agents/teamwork_preview_explorer_core_2/handoff.md": {
+      "name": "handoff.md",
+      "type": "document",
+      "summary": "Báo cáo đánh giá toàn diện mã nguồn `sever/core/` với 6 phát hiện bao gồm lỗi retry_count, race condition recovery, hiệu năng FFmpeg, trùng lặp class, block event loop và deduplication kém hiệu quả."
+    },
+    "document:.agents/teamwork_preview_explorer_core_2/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yêu cầu gốc cho tác vụ khám phá core module, bao gồm mục tiêu audit kiến trúc và phát hiện bugs."
+    },
+    "document:.agents/teamwork_preview_explorer_core_2/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo dõi tiến độ và trạng thái heartbeat của agent khám phá core module."
+    },
+    "document:.agents/teamwork_preview_explorer_core_2/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Định danh workspace của agent Explorer Core 2 dùng để khám phá và đánh giá mã nguồn core module."
+    },
+    "document:.agents/teamwork_preview_explorer_core_3/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Nhiệm vụ đánh giá bổ sung mã nguồn `sever/core/` với focus stage readiness cho multi-language channel và lỗi naming mismatch."
+    },
+    "document:.agents/teamwork_preview_explorer_core_3/handoff.md": {
+      "name": "handoff.md",
+      "type": "document",
+      "summary": "Báo cáo phát hiện critical lỗi stage readiness overlay_chunk cho ngôn ngữ phi-Việt, bug naming mismatch tiếng Việt, lỗi gán nhầm index retry_count, cùng nhiều vấn đề medium/optimization khác."
+    },
+    "document:.agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yêu cầu gốc cho tác vụ đánh giá bổ sung core module với multi-language pipeline focus."
+    },
+    "document:.agents/teamwork_preview_explorer_core_3/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo dõi tiến độ khám phá core module với các bước planned steps."
+    },
+    "document:.agents/teamwork_preview_explorer_core_3/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Định danh workspace của agent Explorer Core 3 dùng để đánh giá bổ sung core module."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_1/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Nhiệm vụ khám phá và đánh giá mã nguồn workers và adapters với focus phát hiện lỗi, rò rỉ tài nguyên và vấn đề hiệu năng."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_1/handoff.md": {
+      "name": "handoff.md",
+      "type": "document",
+      "summary": "Báo cáo đánh giá workers và adapters với 7 phát hiện: deadlock publish worker, rò rỉ disk khi xóa job, bất nhất quán đa ngôn ngữ TTS, mất gói TTS audio khi dịch lại, thiết kế thread không an toàn, rò "
+    },
+    "document:.agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yêu cầu gốc cho tác vụ khám phá workers module bao gồm adapters và runtime."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_1/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo dõi tiến độ và cập nhật trạng thái heartbeat của agent khám phá workers."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_1/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Định danh workspace của agent Explorer Workers 1 dùng để khám phá workers và adapters."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Nhiệm vụ đánh giá worker runtime, lock scope, STT và các vấn đề đa ngôn ngữ trong workers và adapters."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_2/handoff.md": {
+      "name": "handoff.md",
+      "type": "document",
+      "summary": "Báo cáo đánh giá chi tiết với 10 phát hiện: critical lock scope leak gây crash CUDA STT, nhầm lẫn profile ID, vi phạm đa ngôn ngữ, non-atomic file write, UnboundLocalError, Redis CPU spike, disk leak,"
+    },
+    "document:.agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yêu cầu gốc cho tác vụ đánh giá workers, adapters và runtime."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_2/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo dõi tiến độ khám phá workers module đợt 2."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_2/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Định danh workspace của agent Explorer Workers 2 dùng để đánh giá workers và adapters đợt 2."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Nhiệm vụ đánh giá bổ sung workers, adapters và runtime với focus các vấn đề critical còn tồn đọng."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_3/handoff.md": {
+      "name": "handoff.md",
+      "type": "document",
+      "summary": "Báo cáo đánh giá workers và runtime với 5 mức độ nghiêm trọng, bao gồm các phát hiện critical, high, medium, low và optimization cho pipeline xử lý video."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Yêu cầu gốc cho tác vụ đánh giá bổ sung workers, adapters và runtime đợt 3."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_3/progress.md": {
+      "name": "progress.md",
+      "type": "document",
+      "summary": "Theo dõi tiến độ khám phá workers module đợt 3."
+    },
+    "document:.agents/teamwork_preview_explorer_workers_3/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Định danh workspace của agent Explorer Workers 3 dùng để đánh giá bổ sung workers và runtime."
+    },
+    "config:.env.example": {
+      "name": ".env.example",
+      "type": "config",
+      "summary": "Mẫu cấu hình môi trường cho Redis và Amplitude analytics, dùng làm template cho triển khai production."
+    },
+    "document:AGENTS.md": {
+      "name": "AGENTS.md",
+      "type": "document",
+      "summary": "Hướng dẫn cho các AI agent khi làm việc với codebase, bao gồm commands, pipeline invariants, config gotchas, testing notes và multi-language channel design."
+    },
+    "document:ARCHITECTURE.md": {
+      "name": "ARCHITECTURE.md",
+      "type": "document",
+      "summary": "Tài liệu kiến trúc toàn diện gồm business domain, overlay-only pipeline design, state machine rules, blackboard-driven architecture, anti-drift rules, data model Redis keys và testing philosophy."
+    },
+    "document:CLAUDE.md": {
+      "name": "CLAUDE.md",
+      "type": "document",
+      "summary": "Hướng dẫn phát triển cho Claude Code gồm lệnh backend/frontend, runtime model, config architecture và worker test conventions."
+    },
+    "document:DEPENDENCY_MAP.md": {
+      "name": "DEPENDENCY_MAP.md",
+      "type": "document",
+      "summary": "Bản đồ dependency và luồng logic toàn bộ module sever gồm 20 phần: layer architecture, import graph, pipeline flow, config chains, circular import risks, recovery chain và settings impact map."
+    },
+    "document:c.txt": {
+      "name": "c.txt",
+      "type": "document",
+      "summary": "Tệp văn bản rất ngắn chứa ký tự 'b', không có nội dung đáng kể."
+    },
+    "file:dev_workers_terminal.sh": {
+      "name": "dev_workers_terminal.sh",
+      "type": "file",
+      "summary": "Script phát triển khởi chạy pipeline workers trong các terminal riêng biệt để quan sát và gỡ lỗi từng worker."
+    },
+    "file:run.sh": {
+      "name": "run.sh",
+      "type": "file",
+      "summary": "Script phát triển chính khởi động backend API/supervisor cùng Vite frontend, với các hàm kiểm tra Redis, dọn dẹp port và chờ backend sẵn sàng."
+    },
+    "service:docker-compose.yml": {
+      "name": "docker-compose.yml",
+      "type": "service",
+      "summary": "Docker Compose định nghĩa service frontend build từ thư mục fontend_v3, expose cổng 15173 và hỗ trợ host.docker.internal."
+    },
+    "document:patch.txt": {
+      "name": "patch.txt",
+      "type": "document",
+      "summary": "Bản vá mô tả thay đổi code: xóa export của unwrapSettingsResponse và loại bỏ uploadProfiles khỏi SettingsPage."
+    },
+    "document:sever-deep-audit-report.md": {
+      "name": "sever-deep-audit-report.md",
+      "type": "document",
+      "summary": "Báo cáo audit bảo mật và chất lượng code sever-v2 với 10 phần, bao gồm critical findings (non-CAS DONE/FAILED race, API keys plaintext, auth disabled) và top 15 recommendations."
+    },
+    "config:Fontend/.env.example": {
+      "name": ".env.example",
+      "type": "config",
+      "summary": "Mẫu cấu hình môi trường frontend với VITE_API_BASE_URL, VITE_API_KEY và Amplitude settings dùng cho phát triển local."
+    },
+    "document:Fontend/README.md": {
+      "name": "README.md",
+      "type": "document",
+      "summary": "Hướng dẫn thiết lập dự án React + TypeScript + Vite, bao gồm cấu hình React Compiler và ESLint."
+    },
+    "file:Fontend/index.html": {
+      "name": "index.html",
+      "type": "file",
+      "summary": "Entry point HTML của frontend Antigravity Studio, mount React app vào #root và load main.tsx."
+    },
+    "config:Fontend/package.json": {
+      "name": "package.json",
+      "type": "config",
+      "summary": "Cấu hình npm package cho frontend với dependencies React 19, framer-motion, react-router-dom, tailwindcss và dev dependencies Vite, Vitest, ESLint, TypeScript."
+    },
+    "config:Fontend/tsconfig.app.json": {
+      "name": "tsconfig.app.json",
+      "type": "config",
+      "summary": "TypeScript config cho application code với strict mode, path alias @/ và JSX react-jsx."
+    },
+    "config:Fontend/tsconfig.json": {
+      "name": "tsconfig.json",
+      "type": "config",
+      "summary": "TypeScript config gốc references tsconfig.app.json và tsconfig.node.json cho project references."
+    },
+    "config:Fontend/tsconfig.node.json": {
+      "name": "tsconfig.node.json",
+      "type": "config",
+      "summary": "TypeScript config cho Vite/Node environment với ESNext module và bundler moduleResolution."
+    },
+    "file:fontend_v3/index.html": {
+      "name": "index.html",
+      "type": "file",
+      "summary": "Entry point HTML cho frontend Sever Studio với theme dark mặc định, mount React app và load main.tsx."
+    },
+    "config:fontend_v3/package.json": {
+      "name": "package.json",
+      "type": "config",
+      "summary": "Cấu hình npm package cho fontend_v3 với dependencies React 19, framer-motion, react-router-dom và dev dependencies Vite 6, TypeScript ~5.7, ESLint."
+    },
+    "config:fontend_v3/tsconfig.app.json": {
+      "name": "tsconfig.app.json",
+      "type": "config",
+      "summary": "TypeScript config cho application code fontend_v3 với strict mode, JSX react-jsx và bundler moduleResolution."
+    },
+    "config:fontend_v3/tsconfig.json": {
+      "name": "tsconfig.json",
+      "type": "config",
+      "summary": "TypeScript config gốc references tsconfig.app.json và tsconfig.node.json cho fontend_v3."
+    },
+    "config:fontend_v3/tsconfig.node.json": {
+      "name": "tsconfig.node.json",
+      "type": "config",
+      "summary": "TypeScript config cho Vite/Node environment trong fontend_v3 với ESNext module và bundler moduleResolution."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml": {
+      "name": "page-2026-04-25T00-18-35-084Z.yml",
+      "type": "service",
+      "summary": "Bản ghi snapshot giao diện Studio v3.0.0 dashboard — navigation, job creation form, worker status. Chụp từ Playwright MCP."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-25T00-19-06-652Z.yml": {
+      "name": "page-2026-04-25T00-19-06-652Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-25T00:19:06Z, ghi lại DOM state cho mục đích debugging."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T12-59-18-557Z.yml": {
+      "name": "page-2026-04-27T12-59-18-557Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T12:59:18Z với khoảng 102 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T12-59-58-284Z.yml": {
+      "name": "page-2026-04-27T12-59-58-284Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T12:59:58Z với khoảng 101 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T13-00-20-939Z.yml": {
+      "name": "page-2026-04-27T13-00-20-939Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T13:00:20Z với khoảng 101 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T13-16-57-496Z.yml": {
+      "name": "page-2026-04-27T13-16-57-496Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T13:16:57Z với khoảng 95 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T13-17-07-935Z.yml": {
+      "name": "page-2026-04-27T13-17-07-935Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T13:17:07Z với khoảng 102 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T13-17-24-054Z.yml": {
+      "name": "page-2026-04-27T13-17-24-054Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T13:17:24Z với khoảng 67 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-35-02-523Z.yml": {
+      "name": "page-2026-04-27T15-35-02-523Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:35:02Z với khoảng 119 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-35-34-513Z.yml": {
+      "name": "page-2026-04-27T15-35-34-513Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:35:34Z với khoảng 119 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-45-27-343Z.yml": {
+      "name": "page-2026-04-27T15-45-27-343Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:45:27Z với khoảng 119 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-46-08-653Z.yml": {
+      "name": "page-2026-04-27T15-46-08-653Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:08Z với khoảng 115 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-46-11-536Z.yml": {
+      "name": "page-2026-04-27T15-46-11-536Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:11Z với khoảng 69 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-46-22-946Z.yml": {
+      "name": "page-2026-04-27T15-46-22-946Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:22Z với khoảng 134 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-46-26-137Z.yml": {
+      "name": "page-2026-04-27T15-46-26-137Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:26Z với khoảng 61 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-46-37-195Z.yml": {
+      "name": "page-2026-04-27T15-46-37-195Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:46:37Z với khoảng 65 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-50-26-376Z.yml": {
+      "name": "page-2026-04-27T15-50-26-376Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:50:26Z với khoảng 134 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-51-27-121Z.yml": {
+      "name": "page-2026-04-27T15-51-27-121Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:51:27Z với khoảng 69 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-52-03-382Z.yml": {
+      "name": "page-2026-04-27T15-52-03-382Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T15:52:03Z với khoảng 69 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml": {
+      "name": "page-2026-04-27T15-55-22-924Z.yml",
+      "type": "service",
+      "summary": "Bản ghi snapshot giao diện Settings — worker runtime controls, tiers, tabs. Chụp từ Playwright MCP."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T16-01-28-250Z.yml": {
+      "name": "page-2026-04-27T16-01-28-250Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot tại 2026-04-27T16:01:28Z với khoảng 69 dòng YAML DOM data."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T16-09-45-204Z.yml": {
+      "name": "page-2026-04-27T16-09-45-204Z.yml",
+      "type": "service",
+      "summary": "Playwright MCP page snapshot rỗng tại 2026-04-27T16:09:45Z, không có nội dung DOM."
+    },
+    "service:sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml": {
+      "name": "page-2026-04-27T16-10-19-777Z.yml",
+      "type": "service",
+      "summary": "Bản ghi snapshot giao diện Jobs — job list, system readiness checks, create job form. Chụp từ Playwright MCP."
+    },
+    "document:.agents/ORIGINAL_REQUEST.md": {
+      "name": "ORIGINAL_REQUEST.md",
+      "type": "document",
+      "summary": "Mô tả yêu cầu gốc cho agent sentinel — nhiệm vụ giám sát kiến trúc."
+    },
+    "document:.agents/sentinel/BRIEFING.md": {
+      "name": "BRIEFING.md",
+      "type": "document",
+      "summary": "Hướng dẫn cho sentinel agent về các nguyên tắc kiến trúc cần theo dõi."
+    },
+    "document:.agents/sentinel/handoff.md": {
+      "name": "handoff.md",
+      "type": "document",
+      "summary": "Tài liệu bàn giao sentinel — trạng thái và kết luận giám sát."
+    },
+    "document:.mimocode/plans/1781711221477-kind-squid.md": {
+      "name": "1781711221477-kind-squid.md",
+      "type": "document",
+      "summary": "Kế hoạch thực thi dài — multi-phase spec cho pipeline architecture."
+    },
+    "config:.understand-anything/.understandignore": {
+      "name": ".understandignore",
+      "type": "config",
+      "summary": "Cấu hình loại trừ file cho Understand Anything — patterns giống .gitignore."
+    },
+    "config:.understand-anything/config.json": {
+      "name": "config.json",
+      "type": "config",
+      "summary": "Cấu hình Understand Anything — outputLanguage: vi."
+    },
+    "config:fontend_v3/postcss.config.js": {
+      "name": "postcss.config.js",
+      "type": "config",
+      "summary": "Cấu hình PostCSS với Tailwind CSS và autoprefixer."
+    },
+    "config:fontend_v3/tailwind.config.js": {
+      "name": "tailwind.config.js",
+      "type": "config",
+      "summary": "Cấu hình Tailwind CSS với design tokens custom — dark mode, color palette, border radius, shadows."
+    },
+    "config:fontend_v3/vite.config.ts": {
+      "name": "vite.config.ts",
+      "type": "config",
+      "summary": "Cấu hình Vite dev server — proxy API/WS sang backend 18001, chunk splitting cho vendor."
+    },
+    "config:Fontend/eslint.config.js": {
+      "name": "eslint.config.js",
+      "type": "config",
+      "summary": "Cấu hình ESLint flat config — TypeScript, React hooks, React Refresh."
+    },
+    "config:Fontend/postcss.config.js": {
+      "name": "postcss.config.js",
+      "type": "config",
+      "summary": "Cấu hình PostCSS với Tailwind và autoprefixer (Fontend)."
+    },
+    "service:fontend_v3/nginx.conf": {
+      "name": "nginx.conf",
+      "type": "service",
+      "summary": "Nginx config cho Docker — reverse proxy API/WS/metrics sang backend host, SPA fallback, security headers."
+    },
+    "file:fontend_v3/.gitkeep": {
+      "name": ".gitkeep",
+      "type": "file",
+      "summary": "File giữ thư mục fontend_v3 trong git."
+    },
+    "file:audit_jobs.py": {
+      "name": "audit_jobs.py",
+      "type": "file",
+      "summary": "Script audit Redis — liệt kê job, stage state, running jobs."
+    },
+    "file:audit_redis.py": {
+      "name": "audit_redis.py",
+      "type": "file",
+      "summary": "Script kiểm tra Redis — key patterns, queue lengths, worker heartbeats, inflight claims."
+    },
+    "file:fontend_v3/fix-frontend.mjs": {
+      "name": "fix-frontend.mjs",
+      "type": "file",
+      "summary": "Script multi-phase agent — audit và fix bugs frontend v3 (routing, API)."
+    },
+    "file:fontend_v3/src/lib/extractVideoFrame.ts": {
+      "name": "extractVideoFrame.ts",
+      "type": "file",
+      "summary": "Utility browser-side — extract frame từ video file, return dataUrl + dimensions."
+    },
+    "file:fontend_v3/src/lib/renderStudio.ts": {
+      "name": "renderStudio.ts",
+      "type": "file",
+      "summary": "Type definitions và helpers cho render profile. Gồm 4 hàm normalize/default profile."
+    },
+    "file:fontend_v3/src/lib/subtitleStrokePresets.ts": {
+      "name": "subtitleStrokePresets.ts",
+      "type": "file",
+      "summary": "Helper chọn stroke preset cho subtitle dựa trên outline width và font size."
+    },
+    "file:fontend_v3/src/vite-env.d.ts": {
+      "name": "vite-env.d.ts",
+      "type": "file",
+      "summary": "Type reference cho Vite client types."
+    },
+    "file:Fontend/refactorSettings.py": {
+      "name": "refactorSettings.py",
+      "type": "file",
+      "summary": "Script refactor SettingsPage.tsx — update API paths từ /api/settings/ sang /api/v2/settings."
+    },
+    "file:fontend_v3/src/index.css": {
+      "name": "index.css",
+      "type": "file",
+      "summary": "Stylesheet chính fontend_v3 — design tokens, components (card, bento, button), utilities."
+    },
+    "file:fontend_v3/src/styles/fonts.css": {
+      "name": "fonts.css",
+      "type": "file",
+      "summary": "Font-face declarations cho Geist Sans và Geist Mono variable fonts."
+    },
+    "file:Fontend/src/index.css": {
+      "name": "index.css",
+      "type": "file",
+      "summary": "Stylesheet chính Fontend — design tokens, dark mode, card component."
+    },
+    "file:Fontend/src/styles/fonts.css": {
+      "name": "fonts.css",
+      "type": "file",
+      "summary": "Font-face declarations cho Geist fonts (resolved từ npm geist package)."
+    },
+    "file:sever/api/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init API layer — FastAPI app, routes, dependency injection."
+    },
+    "file:sever/browser_controller/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init browser_controller (empty)."
+    },
+    "file:sever/core/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init core layer — enums, state machine, blackboard, base services."
+    },
+    "file:sever/core/redis_utils.py": {
+      "name": "redis_utils.py",
+      "type": "file",
+      "summary": "Shared Redis connection utility — async ping health check."
+    },
+    "table:sever/data/sever.db": {
+      "name": "sever.db",
+      "type": "table",
+      "summary": "SQLite database — persistent state cho pipeline jobs, render profiles, browser profiles."
+    },
+    "table:sever/data/sever.db.backup-before-bilibili-cookie-20260428-205559": {
+      "name": "sever.db.backup-before-bilibili-cookie-20260428-205559",
+      "type": "table",
+      "summary": "Backup SQLite trước khi thêm Bilibili cookie support."
+    },
+    "table:sever/data/sever.db.backup-before-tiktok-link-20260428-163509": {
+      "name": "sever.db.backup-before-tiktok-link-20260428-163509",
+      "type": "table",
+      "summary": "Backup SQLite trước khi thêm TikTok link support."
+    },
+    "table:sever/data/sever.db.backup-before-video-job-cleanup-20260505-160430": {
+      "name": "sever.db.backup-before-video-job-cleanup-20260505-160430",
+      "type": "table",
+      "summary": "Backup SQLite trước cleanup video jobs."
+    },
+    "file:sever/observer/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init observer layer — PipelineObserverWorker read-only monitoring."
+    },
+    "file:sever/telemetry/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init telemetry module — Amplitude analytics integration."
+    },
+    "file:sever/tests/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init test suite."
+    },
+    "file:sever/tests/test_api_architecture.py": {
+      "name": "test_api_architecture.py",
+      "type": "file",
+      "summary": "1087 dòng — architectural tests cho API layer. Kiểm tra route imports, service boundaries, response instantiation delegation."
+    },
+    "file:sever/tests/test_config_architecture.py": {
+      "name": "test_config_architecture.py",
+      "type": "file",
+      "summary": "1608 dòng — architectural tests cho config authority. Kiểm tra env reads, schema boundaries, activation flows, dead module cleanup."
+    },
+    "config:Fontend/tailwind.config.js": {
+      "name": "tailwind.config.js",
+      "type": "config",
+      "summary": "Cấu hình Tailwind CSS Fontend — design tokens, Deep Rose accent, diffusion shadows, breathe animation."
+    },
+    "config:Fontend/vite.config.ts": {
+      "name": "vite.config.ts",
+      "type": "config",
+      "summary": "Cấu hình Vite Fontend — proxy /api, /jobs, /workers, /metrics, /ws sang backend 8001, vendor chunk splitting."
+    },
+    "config:Fontend/vitest.config.ts": {
+      "name": "vitest.config.ts",
+      "type": "config",
+      "summary": "Cấu hình Vitest — jsdom environment, globals, test patterns."
+    },
+    "document:sever/CLAUDE.md": {
+      "name": "CLAUDE.md",
+      "type": "document",
+      "summary": "Hướng dẫn phát triển cho Claude — commands, architecture overview, pipeline stages, recovery semantics."
+    },
+    "file:sever/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init sever — thêm data/ vào sys.path."
+    },
+    "file:sever/services/metadata_service.py": {
+      "name": "metadata_service.py",
+      "type": "file",
+      "summary": "Service fetch metadata video từ Bilibili API, yt-dlp, browser scraper. Tách business logic khỏi worker."
+    },
+    "file:sever/tests/test_metadata_service.py": {
+      "name": "test_metadata_service.py",
+      "type": "file",
+      "summary": "Tests cho metadata_service — extract BVID, Bilibili API response parsing."
+    },
+    "file:sever/tests/test_observer_architecture.py": {
+      "name": "test_observer_architecture.py",
+      "type": "file",
+      "summary": "Architectural tests cho observer — write channels, import restrictions, orchestration calls."
+    },
+    "file:sever/tests/test_recovery_architecture.py": {
+      "name": "test_recovery_architecture.py",
+      "type": "file",
+      "summary": "Architectural tests cho recovery — audit writes, requeue validation, import restrictions."
+    },
+    "file:sever/tests/test_run_script.py": {
+      "name": "test_run_script.py",
+      "type": "file",
+      "summary": "Tests kiểm tra run.sh script — backend stack mode, venv bootstrap, dependencies."
+    },
+    "file:sever/tests/test_state_authority_architecture.py": {
+      "name": "test_state_authority_architecture.py",
+      "type": "file",
+      "summary": "Architectural tests cho state authority — Redis mutation ownership mapping."
+    },
+    "file:sever/tests/test_tts_video_alignment.py": {
+      "name": "test_tts_video_alignment.py",
+      "type": "file",
+      "summary": "811 dòng — property-based tests với Hypothesis cho TTS-video alignment bug. Overlay pipeline fix validation."
+    },
+    "file:sever/tests/test_worker_architecture.py": {
+      "name": "test_worker_architecture.py",
+      "type": "file",
+      "summary": "361 dòng — architectural tests cho workers. Responsibility matrix, import restrictions, reader helpers."
+    },
+    "file:sever/upload_queue/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init upload queue consumer."
+    },
+    "file:sever/workers/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init stage workers — một worker mỗi pipeline stage."
+    },
+    "file:sever/workers/downloader/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init downloader worker (empty)."
+    },
+    "file:sever/workers/downloader/strategies/__init__.py": {
+      "name": "__init__.py",
+      "type": "file",
+      "summary": "Package init download strategies (empty)."
+    }
+  },
+  "totalNodes": 413,
+  "totalEdges": 1055
+}

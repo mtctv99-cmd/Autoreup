@@ -44,7 +44,7 @@ class StallMonitor:
                                     captured_logs.pop(0)
 
                 except Exception:
-                    break
+                    break  # Stream read error, exit reader loop
 
         # Create background readers
         stdout_task = asyncio.create_task(read_stream(process.stdout))
@@ -59,7 +59,7 @@ class StallMonitor:
                     try:
                         process.kill()
                     except Exception:
-                        pass
+                        self.logger.debug(f"{log_prefix} process kill during stall timeout failed")
                     raise asyncio.TimeoutError(f"Process stalled for {stall_timeout}s")
 
                 # 2. Check Total Timeout
@@ -68,7 +68,7 @@ class StallMonitor:
                     try:
                         process.kill()
                     except Exception:
-                        pass
+                        self.logger.debug(f"{log_prefix} process kill during total timeout failed")
                     raise asyncio.TimeoutError(f"Process exceeded total timeout {total_timeout}s")
 
                 # 3. Check Exit

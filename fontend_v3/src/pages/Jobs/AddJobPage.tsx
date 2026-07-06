@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Card, Button, Badge } from "../../components/ui";
+import { Card, Button } from "../../components/ui";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import {
   Plus,
@@ -29,7 +29,7 @@ function Toggle({ label, checked, onChange }: {
 }) {
   return (
     <label className="flex cursor-pointer items-center gap-3" onClick={() => onChange(!checked)}>
-      <div className={`relative h-5 w-9 rounded-full transition-colors duration-200 ${checked ? "bg-primary" : "bg-border-strong"}`}>
+      <div className={`relative h-5 w-9 rounded-full transition-colors duration-200 ${checked ? "bg-primary" : "bg-border-strong"}`} role="switch" aria-checked={checked} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onChange(!checked); } }}>
         <div className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${checked ? "translate-x-4" : ""}`} />
       </div>
       <span className="text-sm text-content-muted">{label}</span>
@@ -118,6 +118,7 @@ function AddJobPage() {
 
   /* ── Form state ── */
   const [url, setUrl] = useState("");
+  const [jobTitle, setJobTitle] = useState("");
   const [downloadType, setDownloadType] = useState<"video" | "playlist" | "short_film">("video");
   const [renderProfileId, setRenderProfileId] = useState("");
   const [voiceId, setVoiceId] = useState("");
@@ -187,6 +188,7 @@ function AddJobPage() {
 
   const resetForm = useCallback(() => {
     setUrl("");
+    setJobTitle("");
     setDownloadType("video");
     setRenderProfileId("");
     setVoiceId("");
@@ -206,7 +208,8 @@ function AddJobPage() {
     let parsed: URL;
     try {
       parsed = new URL(url.trim());
-    } catch {
+    } catch (e) {
+      console.warn("Invalid URL format:", e);
       setError("Invalid URL format");
       return;
     }
@@ -220,6 +223,7 @@ function AddJobPage() {
     try {
       const payload = {
         source_url: url.trim(),
+        title: jobTitle.trim() || undefined,
         download_type: downloadType,
         render_profile_id: renderProfileId || undefined,
         voice_id: voiceId || undefined,
@@ -236,15 +240,6 @@ function AddJobPage() {
       setSubmitting(false);
     }
   }, [url, downloadType, renderProfileId, voiceId, targetChannels, uploadImmediately, removeVocals, resetForm]);
-
-  /* ── Quick source presets ── */
-  const QUICK_SOURCES = [
-    { label: "Bilibili video", url: "https://www.bilibili.com/video/BV1..." },
-  ];
-
-  const applyQuickSource = useCallback((u: string) => {
-    setUrl(u);
-  }, []);
 
   if (loading) {
     return (
@@ -279,15 +274,16 @@ function AddJobPage() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+            role="status" aria-live="polite"
           >
             <CheckSquare weight="fill" className="h-4 w-4 shrink-0" />
             {success}
-            <button className="ml-auto" onClick={() => setSuccess(null)}><X className="h-4 w-4" /></button>
+            <button className="ml-auto" onClick={() => setSuccess(null)} aria-label="Dismiss success message"><X className="h-4 w-4" /></button>
           </motion.div>
         )}
       </AnimatePresence>
       {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300">
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300" role="alert">
           {error}
         </div>
       )}
@@ -319,18 +315,16 @@ function AddJobPage() {
                 className="w-full rounded-xl border border-border bg-surface pl-10 pr-4 py-2.5 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
             </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {QUICK_SOURCES.map((s) => (
-                <button
-                  key={s.label}
-                  type="button"
-                  onClick={() => applyQuickSource(s.url)}
-                  className="rounded-md border border-border bg-surface-muted px-2 py-1 text-[10px] text-content-muted hover:text-content hover:border-primary/30 transition-colors"
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-content-muted">Job Title (optional)</label>
+            <input
+              type="text"
+              value={jobTitle}
+              onChange={(e) => setJobTitle(e.target.value)}
+              placeholder="Auto-detected from URL metadata if empty"
+              className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+            />
           </div>
 
           {/* Row: download type + render profile + voice */}
@@ -399,7 +393,10 @@ function AddJobPage() {
           {/* Toggles */}
           <div className="flex flex-wrap gap-6 border-t border-border pt-4">
             <Toggle label="Upload immediately" checked={uploadImmediately} onChange={setUploadImmediately} />
-            <Toggle label="Remove original vocals" checked={removeVocals} onChange={setRemoveVocals} />
+            <div>
+              <Toggle label="Remove original vocals" checked={removeVocals} onChange={setRemoveVocals} />
+              <p className="text-xs text-content-subtle mt-1">Removes original speech audio before TTS dubbing.</p>
+            </div>
           </div>
         </Card>
 
@@ -410,9 +407,14 @@ function AddJobPage() {
               <ListVideo weight="fill" className="h-4 w-4 text-content-subtle" />
               <h2 className="text-sm font-semibold text-content">Upload Targets</h2>
               {targetChannels.length > 0 && (
-                <Badge status={`${targetChannels.length} selected`} />
+                <span className="inline-flex items-center rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium">
+                  {targetChannels.length} selected
+                </span>
               )}
             </div>
+            {isRemoteOnly && (
+              <p className="text-xs text-amber-600">Note: Non-Vietnamese targets may require different TTS settings.</p>
+            )}
           </div>
 
           {uploadProfiles.length === 0 ? (
@@ -437,7 +439,7 @@ function AddJobPage() {
             Reset
           </Button>
           <div className="flex items-center gap-3">
-            <span className="text-xs text-content-subtle">Press Enter to submit</span>
+            <span className="text-xs text-content-subtle">Click Create Job to submit</span>
             <Button variant="primary" size="lg" type="submit" disabled={submitting}>
               {submitting ? (
                 <LoaderCircle weight="bold" className="h-4 w-4 animate-spin" />

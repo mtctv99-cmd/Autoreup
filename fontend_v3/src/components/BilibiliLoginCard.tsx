@@ -95,11 +95,11 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
   const refreshStatus = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiRequest<{
+      const data = await apiRequest('/api/bilibili/status') as {
         profiles?: BilibiliProfile[];
         profile_name?: string;
         logged_in?: boolean;
-      }>('/api/bilibili/status');
+      };
 
       if (data.profiles) {
         setProfiles(data.profiles);
@@ -107,6 +107,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
         setProfiles([data as unknown as BilibiliProfile]);
       }
     } catch (err) {
+      console.warn("Failed to refresh Bilibili status:", err);
       setProfiles([]);
     }
     setLoading(false);
@@ -119,9 +120,9 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
   const pollQR = useCallback(
     async (key: string) => {
       try {
-        const data = await apiRequest<QrPollResult>(
+        const data = await apiRequest(
           `/api/bilibili/qr-poll?qr_key=${encodeURIComponent(key)}`
-        );
+        ) as QrPollResult;
         setQrStatus(data.status);
 
         if (data.status === QR_STATUS.EXPIRED) {
@@ -136,7 +137,8 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
             window.dispatchEvent(new CustomEvent('browser-identities:refresh'));
           }, 2500);
         }
-      } catch {
+      } catch (e) {
+        console.warn("QR poll failed, stopping:", e);
         stopPolling();
       }
     },
@@ -150,9 +152,9 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
     stopPolling();
 
     try {
-      const data = await apiRequest<QrGenerateResult>('/api/bilibili/qr-generate', {
+      const data = await apiRequest('/api/bilibili/qr-generate', {
         method: 'POST',
-      });
+      }) as QrGenerateResult;
       setQrUrl(data.qr_url);
       setQrcodeKey(data.qrcode_key);
       setQrStatus(QR_STATUS.NOT_SCANNED);

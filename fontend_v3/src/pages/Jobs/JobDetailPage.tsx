@@ -46,7 +46,7 @@ function ConfirmDialog({
         <p className="text-sm text-content-muted">{message}</p>
         <div className="flex items-center justify-end gap-2 pt-2">
           <Button variant="secondary" size="sm" onClick={onCancel} disabled={loading}>
-            Keep
+            Cancel
           </Button>
           <Button variant={confirmVariant ?? "danger"} size="sm" onClick={onConfirm} disabled={loading}>
             {loading ? "Processing..." : confirmLabel}
@@ -62,6 +62,7 @@ const STAGE_ORDER = [
   "job_init",
   "metadata",
   "download",
+  "watermark",
   "audio_chunk",
   "stt",
   "translate",
@@ -270,7 +271,7 @@ function JobDetailPage() {
     { label: "Voice", value: job.voice_id },
     { label: "Render Profile", value: job.render_profile_id },
     { label: "Chunks", value: job.num_chunks },
-    { label: "Remove Vocals", value: job.remove_vocals },
+    { label: "Remove Vocals", value: job.remove_vocals ? "Yes" : "No" },
     { label: "Output Dir", value: job.output_dir },
     { label: "Final Video", value: job.final_video_path },
     { label: "Target Channels", value: job.target_channels?.join(", ") },
@@ -407,7 +408,7 @@ function JobDetailPage() {
             <Trash2 weight="bold" className="h-3.5 w-3.5" />
             Delete Job
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => navigate(`/jobs?highlight=${job.job_id}`)}>
+          <Button variant="secondary" size="sm" onClick={() => navigate(`/jobs`)}>
             View Logs
           </Button>
         </div>

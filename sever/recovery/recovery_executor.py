@@ -41,6 +41,8 @@ from sever.telemetry.client import track
 
 logger = logging.getLogger(__name__)
 
+# === Recovery Executor ==========================
+
 # Regex patterns (same as candidate_builder — needed for _rollback_chunk_segment_states).
 _CHUNK_KEY_RE = re.compile(
     r"^job:(?P<job_id>[^:]+):chunk:(?P<chunk_index>\d+)$"
@@ -251,6 +253,8 @@ async def _promote_from_dependency(
 # ------------------------------------------------------------------
 
 
+# === Decision Execution =======================
+
 async def _execute_recovery(
     redis: aioredis.Redis,
     blackboard: BlackboardClient,
@@ -391,6 +395,8 @@ async def _execute_recovery(
                 exc_info=True,
             )
 
+
+# === Rollback Logic ============================
 
 # ------------------------------------------------------------------
 # Retry matrix (legacy — kept for backward compatibility with tests)
@@ -1039,6 +1045,8 @@ async def _reset_job_resume_target_for_requeue(
     await blackboard.set_job_fields(candidate.job_id, updates)
 
 
+# === Queue Management =========================
+
 # ------------------------------------------------------------------
 # Candidate state helpers
 # ------------------------------------------------------------------
@@ -1177,6 +1185,8 @@ async def _clear_candidate_fields(
         return
     await blackboard.clear_job_fields(candidate.job_id, fields)
 
+
+# === Audit Helpers ===========================
 
 # ------------------------------------------------------------------
 # Cleanup helpers (rollback)
@@ -1367,6 +1377,8 @@ async def _rollback_chunk_segment_states(
             break
 
 
+# === Lock Management ==========================
+
 # ------------------------------------------------------------------
 # Terminal / profile / queued helpers
 # ------------------------------------------------------------------
@@ -1410,8 +1422,8 @@ async def _handle_profile_swap(
 ) -> None:
     from sever.services.bilibili_service import BilibiliService
 
-    job_data = await redis.hgetall(f"job:{candidate.job_id}")
-    old_profile_id = job_data.get(b"profile_id", b"").decode()
+    job_data = await blackboard.get_job_fields(candidate.job_id)
+    old_profile_id = job_data.get("profile_id", "")
 
     service = BilibiliService()
 

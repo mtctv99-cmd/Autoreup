@@ -1,0 +1,1235 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/api/services/system.py",
+      "type": "file",
+      "name": "system.py",
+      "filePath": "sever/api/services/system.py",
+      "summary": "Service cho system status, capabilities, worker control (start/stop/scale) và system actions.",
+      "tags": [
+        "python",
+        "backend",
+        "service"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_system_status_payload",
+      "type": "function",
+      "name": "build_system_status_payload",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        34,
+        46
+      ],
+      "summary": "Hàm build_system_status_payload xử lý build system status payload trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:system_status_response_from_payload",
+      "type": "function",
+      "name": "system_status_response_from_payload",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        49,
+        50
+      ],
+      "summary": "Hàm system_status_response_from_payload xử lý system status response from payload trong system.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_system_capabilities_payload",
+      "type": "function",
+      "name": "build_system_capabilities_payload",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        53,
+        54
+      ],
+      "summary": "Hàm build_system_capabilities_payload xử lý build system capabilities payload trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_system_control_response",
+      "type": "function",
+      "name": "build_system_control_response",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        57,
+        58
+      ],
+      "summary": "Hàm build_system_control_response xử lý build system control response trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_missing_worker_error",
+      "type": "function",
+      "name": "build_missing_worker_error",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        61,
+        62
+      ],
+      "summary": "Hàm build_missing_worker_error xử lý build missing worker error trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_invalid_scale_error",
+      "type": "function",
+      "name": "build_invalid_scale_error",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        65,
+        66
+      ],
+      "summary": "Hàm build_invalid_scale_error xử lý build invalid scale error trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_singleton_scale_error",
+      "type": "function",
+      "name": "build_singleton_scale_error",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        69,
+        76
+      ],
+      "summary": "Hàm build_singleton_scale_error xử lý build singleton scale error trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_unsupported_system_action_error",
+      "type": "function",
+      "name": "build_unsupported_system_action_error",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        79,
+        80
+      ],
+      "summary": "Hàm build_unsupported_system_action_error xử lý build unsupported system action error trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:ensure_known_worker",
+      "type": "function",
+      "name": "ensure_known_worker",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        83,
+        85
+      ],
+      "summary": "Hàm ensure_known_worker xử lý ensure known worker trong system.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:ensure_supported_system_action",
+      "type": "function",
+      "name": "ensure_supported_system_action",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        88,
+        90
+      ],
+      "summary": "Hàm ensure_supported_system_action xử lý ensure supported system action trong system.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:desired_scale_for_start",
+      "type": "function",
+      "name": "desired_scale_for_start",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        93,
+        94
+      ],
+      "summary": "Hàm desired_scale_for_start xử lý desired scale for start trong system.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:desired_state_for_scale",
+      "type": "function",
+      "name": "desired_state_for_scale",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        97,
+        98
+      ],
+      "summary": "Hàm desired_state_for_scale xử lý desired state for scale trong system.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:worker_start_target",
+      "type": "function",
+      "name": "worker_start_target",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        101,
+        107
+      ],
+      "summary": "Hàm worker_start_target xử lý worker start target trong system.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:worker_stop_target",
+      "type": "function",
+      "name": "worker_stop_target",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        110,
+        111
+      ],
+      "summary": "Hàm worker_stop_target xử lý worker stop target trong system.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:worker_scale_target",
+      "type": "function",
+      "name": "worker_scale_target",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        114,
+        115
+      ],
+      "summary": "Hàm worker_scale_target xử lý worker scale target trong system.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:get_worker_detail_payload",
+      "type": "function",
+      "name": "get_worker_detail_payload",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        118,
+        123
+      ],
+      "summary": "Hàm get_worker_detail_payload xử lý get worker detail payload trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:get_worker_detail_payload_or_error",
+      "type": "function",
+      "name": "get_worker_detail_payload_or_error",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        126,
+        134
+      ],
+      "summary": "Hàm get_worker_detail_payload_or_error xử lý get worker detail payload or error trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:reconcile_worker_and_fetch_detail_payload",
+      "type": "function",
+      "name": "reconcile_worker_and_fetch_detail_payload",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        137,
+        154
+      ],
+      "summary": "Hàm reconcile_worker_and_fetch_detail_payload xử lý reconcile worker and fetch detail payload trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reconciliation"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_worker_start_detail_payload",
+      "type": "function",
+      "name": "build_worker_start_detail_payload",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        157,
+        173
+      ],
+      "summary": "Hàm build_worker_start_detail_payload xử lý build worker start detail payload trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_worker_start_detail_payload_or_error",
+      "type": "function",
+      "name": "build_worker_start_detail_payload_or_error",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        176,
+        184
+      ],
+      "summary": "Hàm build_worker_start_detail_payload_or_error xử lý build worker start detail payload or error trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_worker_stop_detail_payload",
+      "type": "function",
+      "name": "build_worker_stop_detail_payload",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        187,
+        200
+      ],
+      "summary": "Hàm build_worker_stop_detail_payload xử lý build worker stop detail payload trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_worker_stop_detail_payload_or_error",
+      "type": "function",
+      "name": "build_worker_stop_detail_payload_or_error",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        203,
+        211
+      ],
+      "summary": "Hàm build_worker_stop_detail_payload_or_error xử lý build worker stop detail payload or error trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_worker_scale_detail_payload",
+      "type": "function",
+      "name": "build_worker_scale_detail_payload",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        214,
+        232
+      ],
+      "summary": "Hàm build_worker_scale_detail_payload xử lý build worker scale detail payload trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_worker_scale_detail_payload_or_error",
+      "type": "function",
+      "name": "build_worker_scale_detail_payload_or_error",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        235,
+        248
+      ],
+      "summary": "Hàm build_worker_scale_detail_payload_or_error xử lý build worker scale detail payload or error trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_system_control_response_payload",
+      "type": "function",
+      "name": "build_system_control_response_payload",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        251,
+        264
+      ],
+      "summary": "Hàm build_system_control_response_payload xử lý build system control response payload trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:system_control_response_from_payload",
+      "type": "function",
+      "name": "system_control_response_from_payload",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        267,
+        268
+      ],
+      "summary": "Hàm system_control_response_from_payload xử lý system control response from payload trong system.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/system.py:build_system_control_response_payload_or_error",
+      "type": "function",
+      "name": "build_system_control_response_payload_or_error",
+      "filePath": "sever/api/services/system.py",
+      "lineRange": [
+        271,
+        279
+      ],
+      "summary": "Hàm build_system_control_response_payload_or_error xử lý build system control response payload or error trong system.py.",
+      "tags": [
+        "function",
+        "exported",
+        "builder"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/api/services/upload_queue.py",
+      "type": "file",
+      "name": "upload_queue.py",
+      "filePath": "sever/api/services/upload_queue.py",
+      "summary": "Service quản lý upload queue: đọc entries từ filesystem manifest, di chuyển và xóa entries.",
+      "tags": [
+        "python",
+        "backend",
+        "service",
+        "upload-queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:_load_profile_names",
+      "type": "function",
+      "name": "_load_profile_names",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        15,
+        29
+      ],
+      "summary": "Hàm _load_profile_names xử lý  load profile names trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:_resolve_channel_name",
+      "type": "function",
+      "name": "_resolve_channel_name",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        31,
+        53
+      ],
+      "summary": "Hàm _resolve_channel_name xử lý  resolve channel name trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:_manifest_dirs",
+      "type": "function",
+      "name": "_manifest_dirs",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        56,
+        68
+      ],
+      "summary": "Hàm _manifest_dirs xử lý  manifest dirs trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:_read_manifest",
+      "type": "function",
+      "name": "_read_manifest",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        71,
+        72
+      ],
+      "summary": "Hàm _read_manifest xử lý  read manifest trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:_uploaded_video_url",
+      "type": "function",
+      "name": "_uploaded_video_url",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        75,
+        90
+      ],
+      "summary": "Hàm _uploaded_video_url xử lý  uploaded video url trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:_channel_url",
+      "type": "function",
+      "name": "_channel_url",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        93,
+        101
+      ],
+      "summary": "Hàm _channel_url xử lý  channel url trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported",
+        "private"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:read_upload_queue_entries",
+      "type": "function",
+      "name": "read_upload_queue_entries",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        104,
+        118
+      ],
+      "summary": "Hàm read_upload_queue_entries xử lý read upload queue entries trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:read_upload_queue_stats",
+      "type": "function",
+      "name": "read_upload_queue_stats",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        121,
+        125
+      ],
+      "summary": "Hàm read_upload_queue_stats xử lý read upload queue stats trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported",
+        "reader"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:find_upload_queue_entry",
+      "type": "function",
+      "name": "find_upload_queue_entry",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        128,
+        132
+      ],
+      "summary": "Hàm find_upload_queue_entry xử lý find upload queue entry trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:move_upload_queue_entry",
+      "type": "function",
+      "name": "move_upload_queue_entry",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        135,
+        147
+      ],
+      "summary": "Hàm move_upload_queue_entry xử lý move upload queue entry trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/api/services/upload_queue.py:delete_upload_queue_entry",
+      "type": "function",
+      "name": "delete_upload_queue_entry",
+      "filePath": "sever/api/services/upload_queue.py",
+      "lineRange": [
+        150,
+        155
+      ],
+      "summary": "Hàm delete_upload_queue_entry xử lý delete upload queue entry trong upload_queue.py.",
+      "tags": [
+        "function",
+        "exported",
+        "mutator"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/api/services/watcher.py",
+      "type": "file",
+      "name": "watcher.py",
+      "filePath": "sever/api/services/watcher.py",
+      "summary": "Service proxy chuyển tiếp import tới sever/services/watcher.py.",
+      "tags": [
+        "python",
+        "backend",
+        "service",
+        "watcher"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_system_status_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_system_status_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:system_status_response_from_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:system_status_response_from_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_system_capabilities_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_system_capabilities_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_system_control_response",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_system_control_response",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_missing_worker_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_missing_worker_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_invalid_scale_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_invalid_scale_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_singleton_scale_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_singleton_scale_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_unsupported_system_action_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_unsupported_system_action_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:ensure_known_worker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:ensure_known_worker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:ensure_supported_system_action",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:ensure_supported_system_action",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:desired_scale_for_start",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:desired_scale_for_start",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:desired_state_for_scale",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:desired_state_for_scale",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:worker_start_target",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:worker_start_target",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:worker_stop_target",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:worker_stop_target",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:worker_scale_target",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:worker_scale_target",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:get_worker_detail_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:get_worker_detail_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:get_worker_detail_payload_or_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:get_worker_detail_payload_or_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:reconcile_worker_and_fetch_detail_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:reconcile_worker_and_fetch_detail_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_start_detail_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_start_detail_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_start_detail_payload_or_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_start_detail_payload_or_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_stop_detail_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_stop_detail_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_stop_detail_payload_or_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_stop_detail_payload_or_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_scale_detail_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_scale_detail_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_scale_detail_payload_or_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_worker_scale_detail_payload_or_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_system_control_response_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_system_control_response_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:system_control_response_from_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:system_control_response_from_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_system_control_response_payload_or_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "function:sever/api/services/system.py:build_system_control_response_payload_or_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_load_profile_names",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_load_profile_names",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_resolve_channel_name",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_resolve_channel_name",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_manifest_dirs",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_manifest_dirs",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_read_manifest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_read_manifest",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_uploaded_video_url",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_uploaded_video_url",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_channel_url",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:_channel_url",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:read_upload_queue_entries",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:read_upload_queue_entries",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:read_upload_queue_stats",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:read_upload_queue_stats",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:find_upload_queue_entry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:find_upload_queue_entry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:move_upload_queue_entry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:move_upload_queue_entry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:delete_upload_queue_entry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/api/services/upload_queue.py",
+      "target": "function:sever/api/services/upload_queue.py:delete_upload_queue_entry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "file:sever/api/services/workers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/system.py",
+      "target": "file:sever/control/registry.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/api/services/watcher.py",
+      "target": "file:sever/services/watcher.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    }
+  ]
+}

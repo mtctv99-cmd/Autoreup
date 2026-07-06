@@ -1,0 +1,442 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/workers/translate_worker.py",
+      "type": "file",
+      "name": "translate_worker.py",
+      "filePath": "sever/workers/translate_worker.py",
+      "summary": "TranslateWorker pipeline stage: dịch segments sang target languages, persist translated text, emit TTS queue.",
+      "tags": [
+        "pipeline",
+        "translate",
+        "worker",
+        "multi-language"
+      ],
+      "complexity": "complex",
+      "languageNotes": "TranslateWorker dùng controlled error retry with exponential backoff (capped 900s) and context chain xuyên suốt chunks."
+    },
+    {
+      "id": "class:sever/workers/translate_worker.py:TranslateInput",
+      "type": "class",
+      "name": "TranslateInput",
+      "filePath": "sever/workers/translate_worker.py",
+      "lineRange": [
+        27,
+        32
+      ],
+      "summary": "Dataclass TranslateInput định nghĩa input/output schema cho worker stage.",
+      "tags": [
+        "dataclass",
+        "schema",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/workers/translate_worker.py:TranslateOutput",
+      "type": "class",
+      "name": "TranslateOutput",
+      "filePath": "sever/workers/translate_worker.py",
+      "lineRange": [
+        36,
+        39
+      ],
+      "summary": "Dataclass TranslateOutput định nghĩa input/output schema cho worker stage.",
+      "tags": [
+        "dataclass",
+        "schema",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/workers/translate_worker.py:TranslateWorker",
+      "type": "class",
+      "name": "TranslateWorker",
+      "filePath": "sever/workers/translate_worker.py",
+      "lineRange": [
+        42,
+        379
+      ],
+      "summary": "Worker class TranslateWorker: implement stage logic với lifecycle methods.",
+      "tags": [
+        "worker",
+        "pipeline-stage",
+        "lifecycle"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/workers/watcher_command_handler.py",
+      "type": "file",
+      "name": "watcher_command_handler.py",
+      "filePath": "sever/workers/watcher_command_handler.py",
+      "summary": "WatcherCommandHandler: dispatch SCAN/CREATE_JOB/DRIP commands, playlist CRUD, drip-feed logic.",
+      "tags": [
+        "watcher",
+        "command-handler",
+        "playlist",
+        "drip-feed"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/workers/watcher_command_handler.py:WatcherCommandHandler",
+      "type": "class",
+      "name": "WatcherCommandHandler",
+      "filePath": "sever/workers/watcher_command_handler.py",
+      "lineRange": [
+        26,
+        166
+      ],
+      "summary": "Command handler WatcherCommandHandler điều phối watcher commands.",
+      "tags": [
+        "command-handler",
+        "dispatcher",
+        "watcher"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/workers/watcher_worker.py",
+      "type": "file",
+      "name": "watcher_worker.py",
+      "filePath": "sever/workers/watcher_worker.py",
+      "summary": "WatcherWorker v2 worker runtime: monitor Bilibili sources, scan playlists, manage drip-feed queue.",
+      "tags": [
+        "watcher",
+        "worker",
+        "bilibili",
+        "scan",
+        "drip-feed"
+      ],
+      "complexity": "complex",
+      "languageNotes": "WatcherWorker v2 dùng Redis stream-based command dispatch với JSON command envelopes."
+    },
+    {
+      "id": "class:sever/workers/watcher_worker.py:WatcherWorker",
+      "type": "class",
+      "name": "WatcherWorker",
+      "filePath": "sever/workers/watcher_worker.py",
+      "lineRange": [
+        77,
+        712
+      ],
+      "summary": "Worker class WatcherWorker: implement stage logic với lifecycle methods.",
+      "tags": [
+        "worker",
+        "pipeline-stage",
+        "lifecycle"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/workers/watcher_worker.py:decode_watcher_video_item",
+      "type": "function",
+      "name": "decode_watcher_video_item",
+      "filePath": "sever/workers/watcher_worker.py",
+      "lineRange": [
+        44,
+        52
+      ],
+      "summary": "Method decode_watcher_video_item trong worker logic.",
+      "tags": [
+        "utility",
+        "helper",
+        "watcher"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/workers/watcher_worker.py:encode_watcher_video_item",
+      "type": "function",
+      "name": "encode_watcher_video_item",
+      "filePath": "sever/workers/watcher_worker.py",
+      "lineRange": [
+        55,
+        56
+      ],
+      "summary": "Method encode_watcher_video_item trong worker logic.",
+      "tags": [
+        "utility",
+        "helper",
+        "watcher"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/workers/watcher_worker.py:watcher_video_item_ids",
+      "type": "function",
+      "name": "watcher_video_item_ids",
+      "filePath": "sever/workers/watcher_worker.py",
+      "lineRange": [
+        59,
+        69
+      ],
+      "summary": "Method watcher_video_item_ids trong worker logic.",
+      "tags": [
+        "utility",
+        "helper",
+        "watcher"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/workers/watcher_worker.py:watcher_video_item_job_id",
+      "type": "function",
+      "name": "watcher_video_item_job_id",
+      "filePath": "sever/workers/watcher_worker.py",
+      "lineRange": [
+        72,
+        74
+      ],
+      "summary": "Method watcher_video_item_job_id trong worker logic.",
+      "tags": [
+        "utility",
+        "helper",
+        "watcher"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "class:sever/workers/translate_worker.py:TranslateInput",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "class:sever/workers/translate_worker.py:TranslateInput",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "class:sever/workers/translate_worker.py:TranslateOutput",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "class:sever/workers/translate_worker.py:TranslateOutput",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "class:sever/workers/translate_worker.py:TranslateWorker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "class:sever/workers/translate_worker.py:TranslateWorker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/workers/watcher_command_handler.py",
+      "target": "class:sever/workers/watcher_command_handler.py:WatcherCommandHandler",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/workers/watcher_command_handler.py",
+      "target": "class:sever/workers/watcher_command_handler.py:WatcherCommandHandler",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "class:sever/workers/watcher_worker.py:WatcherWorker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "class:sever/workers/watcher_worker.py:WatcherWorker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "function:sever/workers/watcher_worker.py:decode_watcher_video_item",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "function:sever/workers/watcher_worker.py:decode_watcher_video_item",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "function:sever/workers/watcher_worker.py:encode_watcher_video_item",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "function:sever/workers/watcher_worker.py:encode_watcher_video_item",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "function:sever/workers/watcher_worker.py:watcher_video_item_ids",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "function:sever/workers/watcher_worker.py:watcher_video_item_ids",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "function:sever/workers/watcher_worker.py:watcher_video_item_job_id",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "function:sever/workers/watcher_worker.py:watcher_video_item_job_id",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "file:sever/adapters_translate.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "file:sever/config/runtime_settings.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "file:sever/core/stage_worker_base.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/watcher_command_handler.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "file:sever/core/contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "file:sever/core/watcher_state.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "file:sever/core/worker_runtime.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "file:sever/data/db.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "file:sever/services/bilibili_source_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "file:sever/workers/watcher_command_handler.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/workers/translate_worker.py",
+      "target": "file:sever/tests/test_translate_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/workers/watcher_worker.py",
+      "target": "file:sever/tests/test_watcher_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

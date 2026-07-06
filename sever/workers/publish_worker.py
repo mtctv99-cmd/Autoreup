@@ -430,12 +430,12 @@ class PublishWorker(StageWorkerBase):
 
         # Use ZSET index: only fetch earlier episodes (score < current episode_number).
         zkey = series_episodes_key(stage_input.series_key)
-        raw_members = await self._blackboard.zrangebyscore(
+        raw_members = await self._blackboard.redis_client.zrangebyscore(
             zkey, "-inf", stage_input.episode_number - 1, withscores=False,
         )
-        if not raw_members and not await self._blackboard.zrangebyscore(zkey, "-inf", "+inf", withscores=False):
+        if not raw_members and not await self._blackboard.redis_client.zrangebyscore(zkey, "-inf", "+inf", withscores=False):
             await self._backfill_series_episode_index(stage_input.series_key, zkey)
-            raw_members = await self._blackboard.zrangebyscore(
+            raw_members = await self._blackboard.redis_client.zrangebyscore(
                 zkey, "-inf", stage_input.episode_number - 1, withscores=False,
             )
         for raw_member in raw_members:
@@ -444,7 +444,7 @@ class PublishWorker(StageWorkerBase):
                 continue
             job_data = await self._blackboard.get_job_fields(job_id)
             if not job_data:
-                await self._blackboard.zrem(zkey, job_id)
+                await self._blackboard.redis_client.zrem(zkey, job_id)
                 continue
             if job_data.get("queued_for_upload") == "true" or job_data.get("status") == "ready_for_upload":
                 continue
@@ -468,7 +468,7 @@ class PublishWorker(StageWorkerBase):
             ep = self._parse_episode_number(job_data.get("episode_number"))
             if ep is None:
                 continue
-            await self._blackboard.zadd(zkey, {job_id: ep})
+            await self._blackboard.redis_client.zadd(zkey, {job_id: ep})
             members.append(job_id.encode() if isinstance(job_id, str) else job_id)
         return members
 

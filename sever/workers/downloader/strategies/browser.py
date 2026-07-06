@@ -22,6 +22,7 @@ def _to_int(value) -> int:
     try:
         return int(float(value))
     except Exception:
+        logger.debug("browser: _to_int conversion failed")
         return 0
 
 
@@ -33,8 +34,8 @@ def _load_cookies_from_path(cookie_path: Optional[str], logger: logging.Logger) 
     try:
         with open(cookie_path, "r", encoding="utf-8") as f:
             raw = f.read().strip()
-    except Exception as e:
-        logger.warning(f"  ⚠️ Failed to read cookie file {cookie_path}: {e}")
+    except Exception:
+        logger.error(f"  ⚠️ Failed to read cookie file {cookie_path}", exc_info=True)
         return []
 
     if not raw:
@@ -114,7 +115,7 @@ def _inject_cookies_to_page(page, cookies: List[Dict], logger: logging.Logger) -
         logger.info(f"  🍪 Injected {len(cookies)} cookies into browser session")
         return
     except Exception:
-        pass
+        logger.debug("browser: failed to inject cookies in bulk, trying individually")
 
     injected = 0
     for cookie in cookies:
@@ -122,6 +123,7 @@ def _inject_cookies_to_page(page, cookies: List[Dict], logger: logging.Logger) -
             page.set.cookies(cookie)
             injected += 1
         except Exception:
+            logger.debug("browser: failed to inject individual cookie")
             continue
 
     if injected > 0:
@@ -469,7 +471,7 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
                                 self.logger.info(f"    Clicked: {selector}")
                                 break
                         except Exception:
-                            pass
+                            logger.debug("browser: element click failed for selector %s", selector)
                 except Exception as e:
                     self.logger.warning(f"    Play click failed: {e}")
 

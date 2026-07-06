@@ -1,0 +1,4541 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/tests/test_properties_full.py",
+      "type": "file",
+      "name": "test_properties_full.py",
+      "filePath": "sever/tests/test_properties_full.py",
+      "summary": "Property-based tests mở rộng: state values, transition enforcement, event payloads, error protocol, retry policy.",
+      "tags": [
+        "test",
+        "property-based",
+        "state-machine",
+        "retry-policy"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_1_state_values_always_valid_enum",
+      "type": "function",
+      "name": "test_property_1_state_values_always_valid_enum",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        59,
+        79
+      ],
+      "summary": "Kiểm thử property 1 state values always valid enum.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_2_stage_transition_matrix_enforcement",
+      "type": "function",
+      "name": "test_property_2_stage_transition_matrix_enforcement",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        92,
+        120
+      ],
+      "summary": "Kiểm thử property 2 stage transition matrix enforcement.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_2_job_transition_matrix_enforcement",
+      "type": "function",
+      "name": "test_property_2_job_transition_matrix_enforcement",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        129,
+        147
+      ],
+      "summary": "Kiểm thử property 2 job transition matrix enforcement.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_3_stage_failure_not_immediate_job_failure",
+      "type": "function",
+      "name": "test_property_3_stage_failure_not_immediate_job_failure",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        160,
+        184
+      ],
+      "summary": "Kiểm thử property 3 stage failure not immediate job failure.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_4_stage_worker_post_conditions",
+      "type": "function",
+      "name": "test_property_4_stage_worker_post_conditions",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        197,
+        230
+      ],
+      "summary": "Kiểm thử property 4 stage worker post conditions.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_6_event_payload_consistency",
+      "type": "function",
+      "name": "test_property_6_event_payload_consistency",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        245,
+        279
+      ],
+      "summary": "Kiểm thử property 6 event payload consistency.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_7_error_protocol_completeness",
+      "type": "function",
+      "name": "test_property_7_error_protocol_completeness",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        294,
+        323
+      ],
+      "summary": "Kiểm thử property 7 error protocol completeness.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_12_audit_trail_completeness",
+      "type": "function",
+      "name": "test_property_12_audit_trail_completeness",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        343,
+        386
+      ],
+      "summary": "Kiểm thử property 12 audit trail completeness.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_10_recovery_deduplication",
+      "type": "function",
+      "name": "test_property_10_recovery_deduplication",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        404,
+        438
+      ],
+      "summary": "Kiểm thử property 10 recovery deduplication.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_11_retry_policy_correctness",
+      "type": "function",
+      "name": "test_property_11_retry_policy_correctness",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        452,
+        484
+      ],
+      "summary": "Kiểm thử property 11 retry policy correctness.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_8_stale_item_detection",
+      "type": "function",
+      "name": "test_property_8_stale_item_detection",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        497,
+        521
+      ],
+      "summary": "Kiểm thử property 8 stale item detection.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_properties_full.py:test_property_9_observer_non_interference",
+      "type": "function",
+      "name": "test_property_9_observer_non_interference",
+      "filePath": "sever/tests/test_properties_full.py",
+      "lineRange": [
+        529,
+        550
+      ],
+      "summary": "Kiểm thử property 9 observer non interference.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_recovery_classifier.py",
+      "type": "file",
+      "name": "test_recovery_classifier.py",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "summary": "Kiểm thử RecoveryClassifier: retry/rollback classification cho failed stages, budget tracking, dependency resolution.",
+      "tags": [
+        "test",
+        "recovery",
+        "classifier",
+        "rollback"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:_input",
+      "type": "function",
+      "name": "_input",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        22,
+        39
+      ],
+      "summary": "Helper function _input dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_terminal_job_skip",
+      "type": "function",
+      "name": "test_terminal_job_skip",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        44,
+        58
+      ],
+      "summary": "Kiểm thử terminal job skip.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_recovery_terminal_cleanup",
+      "type": "function",
+      "name": "test_recovery_terminal_cleanup",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        63,
+        65
+      ],
+      "summary": "Kiểm thử recovery terminal cleanup.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_artifact_missing_rolls_back_to_same_owner_stage",
+      "type": "function",
+      "name": "test_artifact_missing_rolls_back_to_same_owner_stage",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        68,
+        77
+      ],
+      "summary": "Kiểm thử artifact missing rolls back to same owner stage.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_failed_stage_with_existing_artifact_requeues_for_verification",
+      "type": "function",
+      "name": "test_failed_stage_with_existing_artifact_requeues_for_verification",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        80,
+        90
+      ],
+      "summary": "Kiểm thử failed stage with existing artifact requeues for verification.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_failed_tts_missing_translated_rolls_back_to_translate",
+      "type": "function",
+      "name": "test_failed_tts_missing_translated_rolls_back_to_translate",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        93,
+        105
+      ],
+      "summary": "Kiểm thử failed tts missing translated rolls back to translate.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_tts_missing_translated_rolls_back_before_requeue",
+      "type": "function",
+      "name": "test_retry_scheduled_tts_missing_translated_rolls_back_before_requeue",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        108,
+        119
+      ],
+      "summary": "Kiểm thử retry scheduled tts missing translated rolls back before requeue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_failed_overlay_chunk_missing_audio_rolls_back_to_translate",
+      "type": "function",
+      "name": "test_failed_overlay_chunk_missing_audio_rolls_back_to_translate",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        122,
+        132
+      ],
+      "summary": "Kiểm thử failed overlay chunk missing audio rolls back to translate.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_failed_overlay_chunk_missing_video_rolls_back_to_audio_chunk",
+      "type": "function",
+      "name": "test_failed_overlay_chunk_missing_video_rolls_back_to_audio_chunk",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        135,
+        145
+      ],
+      "summary": "Kiểm thử failed overlay chunk missing video rolls back to audio chunk.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_failed_stt_missing_audio_chunk_rolls_back_to_audio_chunk",
+      "type": "function",
+      "name": "test_failed_stt_missing_audio_chunk_rolls_back_to_audio_chunk",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        148,
+        158
+      ],
+      "summary": "Kiểm thử failed stt missing audio chunk rolls back to audio chunk.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_running_with_valid_inflight_skip",
+      "type": "function",
+      "name": "test_running_with_valid_inflight_skip",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        163,
+        168
+      ],
+      "summary": "Kiểm thử running with valid inflight skip.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_running_without_inflight_requeue",
+      "type": "function",
+      "name": "test_running_without_inflight_requeue",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        173,
+        181
+      ],
+      "summary": "Kiểm thử running without inflight requeue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_with_queue_item_skip",
+      "type": "function",
+      "name": "test_retry_scheduled_with_queue_item_skip",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        186,
+        193
+      ],
+      "summary": "Kiểm thử retry scheduled with queue item skip.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_missing_from_queue_requeue",
+      "type": "function",
+      "name": "test_retry_scheduled_missing_from_queue_requeue",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        198,
+        206
+      ],
+      "summary": "Kiểm thử retry scheduled missing from queue requeue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_missing_from_queue_respects_retry_budget",
+      "type": "function",
+      "name": "test_retry_scheduled_missing_from_queue_respects_retry_budget",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        209,
+        220
+      ],
+      "summary": "Kiểm thử retry scheduled missing from queue respects retry budget.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_queued_with_queue_item_skip",
+      "type": "function",
+      "name": "test_queued_with_queue_item_skip",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        225,
+        233
+      ],
+      "summary": "Kiểm thử queued with queue item skip.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_queued_missing_from_queue_cleanup",
+      "type": "function",
+      "name": "test_queued_missing_from_queue_cleanup",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        238,
+        246
+      ],
+      "summary": "Kiểm thử queued missing from queue cleanup.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_deferred_ready_requeue",
+      "type": "function",
+      "name": "test_deferred_ready_requeue",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        251,
+        259
+      ],
+      "summary": "Kiểm thử deferred ready requeue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_deferred_not_ready_defer",
+      "type": "function",
+      "name": "test_deferred_not_ready_defer",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        264,
+        272
+      ],
+      "summary": "Kiểm thử deferred not ready defer.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_terminal_dependency_takes_priority_over_defer",
+      "type": "function",
+      "name": "test_terminal_dependency_takes_priority_over_defer",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        275,
+        286
+      ],
+      "summary": "Kiểm thử terminal dependency takes priority over defer.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_failed_ready_within_budget_requeue",
+      "type": "function",
+      "name": "test_failed_ready_within_budget_requeue",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        291,
+        309
+      ],
+      "summary": "Kiểm thử failed ready within budget requeue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_failed_not_ready_defer",
+      "type": "function",
+      "name": "test_failed_not_ready_defer",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        314,
+        321
+      ],
+      "summary": "Kiểm thử failed not ready defer.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_overlay_chunk_missing_tts_prerequisite_rolls_back_to_chunk_scope_stage",
+      "type": "function",
+      "name": "test_overlay_chunk_missing_tts_prerequisite_rolls_back_to_chunk_scope_stage",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        324,
+        334
+      ],
+      "summary": "Kiểm thử overlay chunk missing tts prerequisite rolls back to chunk scope stage.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_job_retry_count_over_escalation_limit_terminal_fails",
+      "type": "function",
+      "name": "test_job_retry_count_over_escalation_limit_terminal_fails",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        337,
+        348
+      ],
+      "summary": "Kiểm thử job retry count over escalation limit terminal fails.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_pending_ready_queue_gap_requeue",
+      "type": "function",
+      "name": "test_pending_ready_queue_gap_requeue",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        353,
+        361
+      ],
+      "summary": "Kiểm thử pending ready queue gap requeue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_pending_not_ready_skip",
+      "type": "function",
+      "name": "test_pending_not_ready_skip",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        366,
+        373
+      ],
+      "summary": "Kiểm thử pending not ready skip.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_pending_not_ready_with_deferred_marker_defer",
+      "type": "function",
+      "name": "test_pending_not_ready_with_deferred_marker_defer",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        376,
+        384
+      ],
+      "summary": "Kiểm thử pending not ready with deferred marker defer.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_retry_budget_exhausted_rolls_back_to_upstream",
+      "type": "function",
+      "name": "test_retry_budget_exhausted_rolls_back_to_upstream",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        389,
+        400
+      ],
+      "summary": "Kiểm thử retry budget exhausted rolls back to upstream.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_output_owner_stage_exhausted_with_ready_inputs_rolls_back",
+      "type": "function",
+      "name": "test_output_owner_stage_exhausted_with_ready_inputs_rolls_back",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        403,
+        418
+      ],
+      "summary": "Kiểm thử output owner stage exhausted with ready inputs rolls back.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_retry_budget_strict_boundary",
+      "type": "function",
+      "name": "test_retry_budget_strict_boundary",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        423,
+        445
+      ],
+      "summary": "Kiểm thử retry budget strict boundary.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_retry_budget_exhausted_at_floor_requeues",
+      "type": "function",
+      "name": "test_retry_budget_exhausted_at_floor_requeues",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        447,
+        456
+      ],
+      "summary": "Kiểm thử retry budget exhausted at floor requeues.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_download_budget_exhausted_requeues",
+      "type": "function",
+      "name": "test_download_budget_exhausted_requeues",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        459,
+        468
+      ],
+      "summary": "Kiểm thử download budget exhausted requeues.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_rollback_target_basic",
+      "type": "function",
+      "name": "test_rollback_target_basic",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        473,
+        479
+      ],
+      "summary": "Kiểm thử rollback target basic.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_exhausted_overlay_chunk_rolls_back_to_chunk_scope_stage",
+      "type": "function",
+      "name": "test_exhausted_overlay_chunk_rolls_back_to_chunk_scope_stage",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        482,
+        492
+      ],
+      "summary": "Kiểm thử exhausted overlay chunk rolls back to chunk scope stage.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_rollback_target_at_floor_returns_none",
+      "type": "function",
+      "name": "test_rollback_target_at_floor_returns_none",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        495,
+        499
+      ],
+      "summary": "Kiểm thử rollback target at floor returns none.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_all_stages_have_budgets",
+      "type": "function",
+      "name": "test_all_stages_have_budgets",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        504,
+        508
+      ],
+      "summary": "Kiểm thử all stages have budgets.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_retry_budgets_match_spec",
+      "type": "function",
+      "name": "test_retry_budgets_match_spec",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        511,
+        517
+      ],
+      "summary": "Kiểm thử retry budgets match spec.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_running_stale_with_queued_state_requeue",
+      "type": "function",
+      "name": "test_running_stale_with_queued_state_requeue",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        522,
+        532
+      ],
+      "summary": "Kiểm thử running stale with queued state requeue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_takes_priority_over_queued",
+      "type": "function",
+      "name": "test_retry_scheduled_takes_priority_over_queued",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        537,
+        547
+      ],
+      "summary": "Kiểm thử retry scheduled takes priority over queued.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_chunk_scope_classification",
+      "type": "function",
+      "name": "test_chunk_scope_classification",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        552,
+        560
+      ],
+      "summary": "Kiểm thử chunk scope classification.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_segment_scope_classification",
+      "type": "function",
+      "name": "test_segment_scope_classification",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        565,
+        574
+      ],
+      "summary": "Kiểm thử segment scope classification.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_unclassified_state_skip",
+      "type": "function",
+      "name": "test_unclassified_state_skip",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        579,
+        586
+      ],
+      "summary": "Kiểm thử unclassified state skip.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_uploaded_promotes",
+      "type": "function",
+      "name": "test_dependency_target_uploaded_promotes",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        590,
+        603
+      ],
+      "summary": "Kiểm thử dependency target uploaded promotes.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_ready_for_upload_promotes",
+      "type": "function",
+      "name": "test_dependency_target_ready_for_upload_promotes",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        605,
+        616
+      ],
+      "summary": "Kiểm thử dependency target ready for upload promotes.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_running_skips",
+      "type": "function",
+      "name": "test_dependency_target_running_skips",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        618,
+        629
+      ],
+      "summary": "Kiểm thử dependency target running skips.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_failed_cascades_terminal",
+      "type": "function",
+      "name": "test_dependency_target_failed_cascades_terminal",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        631,
+        642
+      ],
+      "summary": "Kiểm thử dependency target failed cascades terminal.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_unknown_status_keeps_waiting",
+      "type": "function",
+      "name": "test_dependency_target_unknown_status_keeps_waiting",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        644,
+        655
+      ],
+      "summary": "Kiểm thử dependency target unknown status keeps waiting.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_dependency_wait_skipped_when_job_status_is_terminal",
+      "type": "function",
+      "name": "test_dependency_wait_skipped_when_job_status_is_terminal",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        657,
+        673
+      ],
+      "summary": "Kiểm thử dependency wait skipped when job status is terminal.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_classifier.py:test_dependency_wait_does_not_fire_for_non_publish_stages",
+      "type": "function",
+      "name": "test_dependency_wait_does_not_fire_for_non_publish_stages",
+      "filePath": "sever/tests/test_recovery_classifier.py",
+      "lineRange": [
+        675,
+        694
+      ],
+      "summary": "Kiểm thử dependency wait does not fire for non publish stages.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_recovery_runtime.py",
+      "type": "file",
+      "name": "test_recovery_runtime.py",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "summary": "Kiểm thử RecoveryWorker runtime: scan blackboard, execute recovery, requeue/rollback, artifact validation.",
+      "tags": [
+        "test",
+        "recovery",
+        "runtime",
+        "requeue"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_recovery_runtime.py:_MediaProbe",
+      "type": "class",
+      "name": "_MediaProbe",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        17,
+        26
+      ],
+      "summary": "Test double _MediaProbe mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:_register_job",
+      "type": "function",
+      "name": "_register_job",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        29,
+        31
+      ],
+      "summary": "Helper function _register_job dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:_worker",
+      "type": "function",
+      "name": "_worker",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        34,
+        64
+      ],
+      "summary": "Helper function _worker dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_orphan_candidates",
+      "type": "function",
+      "name": "test_scan_blackboard_skips_orphan_candidates",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        68,
+        80
+      ],
+      "summary": "Kiểm thử scan blackboard skips orphan candidates.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_active_job_in_jobs_all",
+      "type": "function",
+      "name": "test_scan_blackboard_recovers_active_job_in_jobs_all",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        84,
+        105
+      ],
+      "summary": "Kiểm thử scan blackboard recovers active job in jobs all.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_nonterminal_jobs_all_job_missing_from_active",
+      "type": "function",
+      "name": "test_scan_blackboard_recovers_nonterminal_jobs_all_job_missing_from_active",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        109,
+        128
+      ],
+      "summary": "Kiểm thử scan blackboard recovers nonterminal jobs all job missing from active.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_promotes_segment_missing_translation_to_job_translate",
+      "type": "function",
+      "name": "test_scan_blackboard_promotes_segment_missing_translation_to_job_translate",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        132,
+        168
+      ],
+      "summary": "Kiểm thử scan blackboard promotes segment missing translation to job translate.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_includes_job_scope_candidate",
+      "type": "function",
+      "name": "test_scan_blackboard_includes_job_scope_candidate",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        172,
+        193
+      ],
+      "summary": "Kiểm thử scan blackboard includes job scope candidate.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_job_scope_candidate_with_live_inflight",
+      "type": "function",
+      "name": "test_scan_blackboard_skips_job_scope_candidate_with_live_inflight",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        197,
+        213
+      ],
+      "summary": "Kiểm thử scan blackboard skips job scope candidate with live inflight.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_includes_chunk_scope_candidate",
+      "type": "function",
+      "name": "test_scan_blackboard_includes_chunk_scope_candidate",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        217,
+        238
+      ],
+      "summary": "Kiểm thử scan blackboard includes chunk scope candidate.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_includes_segment_scope_candidate",
+      "type": "function",
+      "name": "test_scan_blackboard_includes_segment_scope_candidate",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        242,
+        263
+      ],
+      "summary": "Kiểm thử scan blackboard includes segment scope candidate.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_redoes_done_tts_when_audio_file_missing",
+      "type": "function",
+      "name": "test_scan_blackboard_redoes_done_tts_when_audio_file_missing",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        267,
+        288
+      ],
+      "summary": "Kiểm thử scan blackboard redoes done tts when audio file missing.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_suppresses_downstream_artifacts_when_download_missing",
+      "type": "function",
+      "name": "test_scan_blackboard_suppresses_downstream_artifacts_when_download_missing",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        292,
+        320
+      ],
+      "summary": "Kiểm thử scan blackboard suppresses downstream artifacts when download missing.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_redoes_final_concat_when_done_final_file_missing",
+      "type": "function",
+      "name": "test_scan_blackboard_redoes_final_concat_when_done_final_file_missing",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        324,
+        342
+      ],
+      "summary": "Kiểm thử scan blackboard redoes final concat when done final file missing.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_redoes_final_concat_when_done_final_has_no_video_stream",
+      "type": "function",
+      "name": "test_scan_blackboard_redoes_final_concat_when_done_final_has_no_video_stream",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        346,
+        369
+      ],
+      "summary": "Kiểm thử scan blackboard redoes final concat when done final has no video stream.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_requeues_failed_final_concat_when_final_file_exists",
+      "type": "function",
+      "name": "test_scan_blackboard_requeues_failed_final_concat_when_final_file_exists",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        373,
+        394
+      ],
+      "summary": "Kiểm thử scan blackboard requeues failed final concat when final file exists.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_recovery_failed_download_with_existing_video_targets_audio_chunk",
+      "type": "function",
+      "name": "test_recovery_failed_download_with_existing_video_targets_audio_chunk",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        398,
+        420
+      ],
+      "summary": "Kiểm thử recovery failed download with existing video targets audio chunk.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_recovery_failed_download_missing_video_keeps_download_target",
+      "type": "function",
+      "name": "test_recovery_failed_download_missing_video_keeps_download_target",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        424,
+        443
+      ],
+      "summary": "Kiểm thử recovery failed download missing video keeps download target.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_recovery_final_concat_retries_same_stage_first",
+      "type": "function",
+      "name": "test_recovery_final_concat_retries_same_stage_first",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        447,
+        466
+      ],
+      "summary": "Kiểm thử recovery final concat retries same stage first.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_recovery_final_concat_rolls_back_after_retry_budget",
+      "type": "function",
+      "name": "test_recovery_final_concat_rolls_back_after_retry_budget",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        470,
+        489
+      ],
+      "summary": "Kiểm thử recovery final concat rolls back after retry budget.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_recovery_final_concat_existing_final_video_targets_publish",
+      "type": "function",
+      "name": "test_recovery_final_concat_existing_final_video_targets_publish",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        493,
+        513
+      ],
+      "summary": "Kiểm thử recovery final concat existing final video targets publish.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_recovery_translate_retries_same_stage_before_rollback",
+      "type": "function",
+      "name": "test_recovery_translate_retries_same_stage_before_rollback",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        518,
+        540
+      ],
+      "summary": "Kiểm thử recovery translate retries same stage before rollback.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_recovery_translate_rolls_back_after_same_stage_budget",
+      "type": "function",
+      "name": "test_recovery_translate_rolls_back_after_same_stage_budget",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        544,
+        566
+      ],
+      "summary": "Kiểm thử recovery translate rolls back after same stage budget.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_recovery_chunk_failure_with_existing_video_targets_audio_chunk",
+      "type": "function",
+      "name": "test_recovery_chunk_failure_with_existing_video_targets_audio_chunk",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        570,
+        595
+      ],
+      "summary": "Kiểm thử recovery chunk failure with existing video targets audio chunk.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_recovery_chunk_failure_missing_video_targets_download",
+      "type": "function",
+      "name": "test_recovery_chunk_failure_missing_video_targets_download",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        599,
+        620
+      ],
+      "summary": "Kiểm thử recovery chunk failure missing video targets download.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_recovery_segment_same_stage_retry_keeps_target_with_existing_video",
+      "type": "function",
+      "name": "test_recovery_segment_same_stage_retry_keeps_target_with_existing_video",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        624,
+        648
+      ],
+      "summary": "Kiểm thử recovery segment same stage retry keeps target with existing video.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_uses_declared_recovery_state_enums",
+      "type": "function",
+      "name": "test_scan_blackboard_uses_declared_recovery_state_enums",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        652,
+        671
+      ],
+      "summary": "Kiểm thử scan blackboard uses declared recovery state enums.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_logs_and_skips_invalid_recovery_state_values",
+      "type": "function",
+      "name": "test_scan_blackboard_logs_and_skips_invalid_recovery_state_values",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        675,
+        695
+      ],
+      "summary": "Kiểm thử scan blackboard logs and skips invalid recovery state values.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_processing_item_with_live_inflight",
+      "type": "function",
+      "name": "test_scan_blackboard_skips_processing_item_with_live_inflight",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        699,
+        716
+      ],
+      "summary": "Kiểm thử scan blackboard skips processing item with live inflight.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_job_scope_running_stage_with_worker_inflight_key",
+      "type": "function",
+      "name": "test_scan_blackboard_skips_job_scope_running_stage_with_worker_inflight_key",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        720,
+        736
+      ],
+      "summary": "Kiểm thử scan blackboard skips job scope running stage with worker inflight key.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_queued_item_missing_from_queue",
+      "type": "function",
+      "name": "test_scan_blackboard_recovers_queued_item_missing_from_queue",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        740,
+        759
+      ],
+      "summary": "Kiểm thử scan blackboard recovers queued item missing from queue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_does_not_infer_segment_render_from_video_clip_only",
+      "type": "function",
+      "name": "test_scan_blackboard_does_not_infer_segment_render_from_video_clip_only",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        763,
+        782
+      ],
+      "summary": "Kiểm thử scan blackboard does not infer segment render from video clip only.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_pending_ready_segment_missing_from_queue",
+      "type": "function",
+      "name": "test_scan_blackboard_recovers_pending_ready_segment_missing_from_queue",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        786,
+        808
+      ],
+      "summary": "Kiểm thử scan blackboard recovers pending ready segment missing from queue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_pending_queue_gap_retries_same_stage_despite_existing_retry_count",
+      "type": "function",
+      "name": "test_pending_queue_gap_retries_same_stage_despite_existing_retry_count",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        812,
+        833
+      ],
+      "summary": "Kiểm thử pending queue gap retries same stage despite existing retry count.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_recent_pending_queue_gap_to_avoid_spam",
+      "type": "function",
+      "name": "test_scan_blackboard_skips_recent_pending_queue_gap_to_avoid_spam",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        837,
+        860
+      ],
+      "summary": "Kiểm thử scan blackboard skips recent pending queue gap to avoid spam.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_retry_scheduled_item_missing_from_queue",
+      "type": "function",
+      "name": "test_scan_blackboard_recovers_retry_scheduled_item_missing_from_queue",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        864,
+        885
+      ],
+      "summary": "Kiểm thử scan blackboard recovers retry scheduled item missing from queue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_queued_item_still_in_queue",
+      "type": "function",
+      "name": "test_scan_blackboard_skips_queued_item_still_in_queue",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        889,
+        905
+      ],
+      "summary": "Kiểm thử scan blackboard skips queued item still in queue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_marks_interrupted_job_running_when_work_is_already_queued",
+      "type": "function",
+      "name": "test_scan_blackboard_marks_interrupted_job_running_when_work_is_already_queued",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        909,
+        930
+      ],
+      "summary": "Kiểm thử scan blackboard marks interrupted job running when work is already queued.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_queued_stt_chunk_missing_audio_artifact",
+      "type": "function",
+      "name": "test_scan_blackboard_recovers_queued_stt_chunk_missing_audio_artifact",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        934,
+        961
+      ],
+      "summary": "Kiểm thử scan blackboard recovers queued stt chunk missing audio artifact.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_running_job_stage_without_runtime_state",
+      "type": "function",
+      "name": "test_scan_blackboard_recovers_running_job_stage_without_runtime_state",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        965,
+        985
+      ],
+      "summary": "Kiểm thử scan blackboard recovers running job stage without runtime state.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_child_failures_for_upload_lifecycle_job",
+      "type": "function",
+      "name": "test_scan_blackboard_skips_child_failures_for_upload_lifecycle_job",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        990,
+        1007
+      ],
+      "summary": "Kiểm thử scan blackboard skips child failures for upload lifecycle job.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_recovery_terminal_candidate_for_same_stage",
+      "type": "function",
+      "name": "test_scan_blackboard_skips_recovery_terminal_candidate_for_same_stage",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1011,
+        1030
+      ],
+      "summary": "Kiểm thử scan blackboard skips recovery terminal candidate for same stage.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_terminal_failure_marks_candidate_non_recoverable",
+      "type": "function",
+      "name": "test_execute_recovery_terminal_failure_marks_candidate_non_recoverable",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1034,
+        1076
+      ],
+      "summary": "Kiểm thử execute recovery terminal failure marks candidate non recoverable.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_clears_stale_queued_state_when_queue_item_missing",
+      "type": "function",
+      "name": "test_scan_blackboard_clears_stale_queued_state_when_queue_item_missing",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1080,
+        1107
+      ],
+      "summary": "Kiểm thử scan blackboard clears stale queued state when queue item missing.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_requeues_retry_scheduled_item_missing_from_queue",
+      "type": "function",
+      "name": "test_execute_recovery_requeues_retry_scheduled_item_missing_from_queue",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1111,
+        1146
+      ],
+      "summary": "Kiểm thử execute recovery requeues retry scheduled item missing from queue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_enqueues_json_payload_matching_scope",
+      "type": "function",
+      "name": "test_execute_recovery_enqueues_json_payload_matching_scope",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1150,
+        1188
+      ],
+      "summary": "Kiểm thử execute recovery enqueues json payload matching scope.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_marks_interrupted_job_running_when_requeued",
+      "type": "function",
+      "name": "test_execute_recovery_marks_interrupted_job_running_when_requeued",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1192,
+        1223
+      ],
+      "summary": "Kiểm thử execute recovery marks interrupted job running when requeued.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_promotes_missing_audio_artifact_to_audio_chunk",
+      "type": "function",
+      "name": "test_scan_blackboard_promotes_missing_audio_artifact_to_audio_chunk",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1227,
+        1250
+      ],
+      "summary": "Kiểm thử scan blackboard promotes missing audio artifact to audio chunk.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_refuses_profile_expired_without_replacement",
+      "type": "function",
+      "name": "test_execute_recovery_refuses_profile_expired_without_replacement",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1254,
+        1290
+      ],
+      "summary": "Kiểm thử execute recovery refuses profile expired without replacement.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_skips_stale_done_state_without_requeue",
+      "type": "function",
+      "name": "test_execute_recovery_skips_stale_done_state_without_requeue",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1294,
+        1331
+      ],
+      "summary": "Kiểm thử execute recovery skips stale done state without requeue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_rolls_missing_audio_back_to_job_audio_chunk_scope",
+      "type": "function",
+      "name": "test_execute_recovery_rolls_missing_audio_back_to_job_audio_chunk_scope",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1335,
+        1388
+      ],
+      "summary": "Kiểm thử execute recovery rolls missing audio back to job audio chunk scope.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_removes_terminal_queued_item_without_failed_stage",
+      "type": "function",
+      "name": "test_scan_blackboard_removes_terminal_queued_item_without_failed_stage",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1392,
+        1415
+      ],
+      "summary": "Kiểm thử scan blackboard removes terminal queued item without failed stage.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_removes_terminal_item_from_queue",
+      "type": "function",
+      "name": "test_execute_recovery_removes_terminal_item_from_queue",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1419,
+        1452
+      ],
+      "summary": "Kiểm thử execute recovery removes terminal item from queue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_resets_rollback_target_stage_to_pending",
+      "type": "function",
+      "name": "test_execute_recovery_resets_rollback_target_stage_to_pending",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1456,
+        1496
+      ],
+      "summary": "Kiểm thử execute recovery resets rollback target stage to pending.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_marks_queue_gap_cooldown_on_requeue",
+      "type": "function",
+      "name": "test_execute_recovery_marks_queue_gap_cooldown_on_requeue",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1500,
+        1533
+      ],
+      "summary": "Kiểm thử execute recovery marks queue gap cooldown on requeue.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_increments_retry_count_on_scope_key",
+      "type": "function",
+      "name": "test_execute_recovery_increments_retry_count_on_scope_key",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1537,
+        1569
+      ],
+      "summary": "Kiểm thử execute recovery increments retry count on scope key.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_can_rollback_segment_failure_to_chunk_stage",
+      "type": "function",
+      "name": "test_execute_recovery_can_rollback_segment_failure_to_chunk_stage",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1573,
+        1618
+      ],
+      "summary": "Kiểm thử execute recovery can rollback segment failure to chunk stage.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_classifier_snapshot_rolls_tts_missing_text_back_to_translate",
+      "type": "function",
+      "name": "test_classifier_snapshot_rolls_tts_missing_text_back_to_translate",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1622,
+        1670
+      ],
+      "summary": "Kiểm thử classifier snapshot rolls tts missing text back to translate.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_updates_chunk_queue_state_on_scope_key",
+      "type": "function",
+      "name": "test_execute_recovery_updates_chunk_queue_state_on_scope_key",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1674,
+        1707
+      ],
+      "summary": "Kiểm thử execute recovery updates chunk queue state on scope key.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_defers_final_concat_until_fully_ready",
+      "type": "function",
+      "name": "test_execute_recovery_defers_final_concat_until_fully_ready",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1711,
+        1750
+      ],
+      "summary": "Kiểm thử execute recovery defers final concat until fully ready.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_enqueues_final_concat_when_ready",
+      "type": "function",
+      "name": "test_execute_recovery_enqueues_final_concat_when_ready",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1754,
+        1801
+      ],
+      "summary": "Kiểm thử execute recovery enqueues final concat when ready.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_redoes_done_missing_tts_artifact",
+      "type": "function",
+      "name": "test_execute_recovery_redoes_done_missing_tts_artifact",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1805,
+        1842
+      ],
+      "summary": "Kiểm thử execute recovery redoes done missing tts artifact.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_resets_done_audio_chunk_for_job_level_resume",
+      "type": "function",
+      "name": "test_execute_recovery_resets_done_audio_chunk_for_job_level_resume",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1846,
+        1886
+      ],
+      "summary": "Kiểm thử execute recovery resets done audio chunk for job level resume.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_chunk_scope_recovery_does_not_rollback_to_segment_stage",
+      "type": "function",
+      "name": "test_chunk_scope_recovery_does_not_rollback_to_segment_stage",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1889,
+        1907
+      ],
+      "summary": "Kiểm thử chunk scope recovery does not rollback to segment stage.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_publish_order_wait_retries_publish_without_rollback",
+      "type": "function",
+      "name": "test_publish_order_wait_retries_publish_without_rollback",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1910,
+        1929
+      ],
+      "summary": "Kiểm thử publish order wait retries publish without rollback.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_existing_final_video_retries_publish_without_rebuilding_temp_segments",
+      "type": "function",
+      "name": "test_existing_final_video_retries_publish_without_rebuilding_temp_segments",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1932,
+        1951
+      ],
+      "summary": "Kiểm thử existing final video retries publish without rebuilding temp segments.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_tts_empty_translated_text_rolls_back_to_translate",
+      "type": "function",
+      "name": "test_tts_empty_translated_text_rolls_back_to_translate",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1955,
+        1974
+      ],
+      "summary": "Kiểm thử tts empty translated text rolls back to translate.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_audio_chunk_missing_source_video_rolls_back_to_download",
+      "type": "function",
+      "name": "test_audio_chunk_missing_source_video_rolls_back_to_download",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1977,
+        1996
+      ],
+      "summary": "Kiểm thử audio chunk missing source video rolls back to download.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_stt_missing_audio_artifact_rolls_back_to_audio_chunk",
+      "type": "function",
+      "name": "test_stt_missing_audio_artifact_rolls_back_to_audio_chunk",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        1999,
+        2018
+      ],
+      "summary": "Kiểm thử stt missing audio artifact rolls back to audio chunk.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_stt_runtime_failure_retries_same_stage_within_budget",
+      "type": "function",
+      "name": "test_stt_runtime_failure_retries_same_stage_within_budget",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2021,
+        2040
+      ],
+      "summary": "Kiểm thử stt runtime failure retries same stage within budget.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_translate_runtime_failure_rolls_back_after_same_stage_budget",
+      "type": "function",
+      "name": "test_translate_runtime_failure_rolls_back_after_same_stage_budget",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2043,
+        2061
+      ],
+      "summary": "Kiểm thử translate runtime failure rolls back after same stage budget.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_stt_runtime_failure_terminals_after_same_stage_budget",
+      "type": "function",
+      "name": "test_stt_runtime_failure_terminals_after_same_stage_budget",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2064,
+        2082
+      ],
+      "summary": "Kiểm thử stt runtime failure terminals after same stage budget.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_updates_segment_queue_state_on_scope_key",
+      "type": "function",
+      "name": "test_execute_recovery_updates_segment_queue_state_on_scope_key",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2086,
+        2119
+      ],
+      "summary": "Kiểm thử execute recovery updates segment queue state on scope key.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_updates_job_queue_state_on_scope_key",
+      "type": "function",
+      "name": "test_execute_recovery_updates_job_queue_state_on_scope_key",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2123,
+        2151
+      ],
+      "summary": "Kiểm thử execute recovery updates job queue state on scope key.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_promote_from_dependency_clears_waiting_and_requeues_publish",
+      "type": "function",
+      "name": "test_promote_from_dependency_clears_waiting_and_requeues_publish",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2154,
+        2212
+      ],
+      "summary": "Kiểm thử promote from dependency clears waiting and requeues publish.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_promote_from_dependency_skips_when_state_diverged",
+      "type": "function",
+      "name": "test_promote_from_dependency_skips_when_state_diverged",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2215,
+        2260
+      ],
+      "summary": "Kiểm thử promote from dependency skips when state diverged.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:_seed_corrupt_done_upload_job",
+      "type": "function",
+      "name": "_seed_corrupt_done_upload_job",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2268,
+        2291
+      ],
+      "summary": "Helper function _seed_corrupt_done_upload_job dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_job_is_terminal_heals_corrupt_done_status_to_ready_for_upload",
+      "type": "function",
+      "name": "test_job_is_terminal_heals_corrupt_done_status_to_ready_for_upload",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2295,
+        2314
+      ],
+      "summary": "Kiểm thử job is terminal heals corrupt done status to ready for upload.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_does_not_requeue_corrupt_done_upload_job",
+      "type": "function",
+      "name": "test_scan_blackboard_does_not_requeue_corrupt_done_upload_job",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2318,
+        2331
+      ],
+      "summary": "Kiểm thử scan blackboard does not requeue corrupt done upload job.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_job_is_terminal_heals_unrecoverable_corrupt_status_to_failed",
+      "type": "function",
+      "name": "test_job_is_terminal_heals_unrecoverable_corrupt_status_to_failed",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2335,
+        2358
+      ],
+      "summary": "Kiểm thử job is terminal heals unrecoverable corrupt status to failed.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_recovery_runtime.py:test_job_is_terminal_leaves_valid_nonterminal_status_untouched",
+      "type": "function",
+      "name": "test_job_is_terminal_leaves_valid_nonterminal_status_untouched",
+      "filePath": "sever/tests/test_recovery_runtime.py",
+      "lineRange": [
+        2362,
+        2376
+      ],
+      "summary": "Kiểm thử job is terminal leaves valid nonterminal status untouched.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_1_state_values_always_valid_enum",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_1_state_values_always_valid_enum",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_2_stage_transition_matrix_enforcement",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_2_stage_transition_matrix_enforcement",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_2_job_transition_matrix_enforcement",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_2_job_transition_matrix_enforcement",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_3_stage_failure_not_immediate_job_failure",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_3_stage_failure_not_immediate_job_failure",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_4_stage_worker_post_conditions",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_4_stage_worker_post_conditions",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_6_event_payload_consistency",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_6_event_payload_consistency",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_7_error_protocol_completeness",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_7_error_protocol_completeness",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_12_audit_trail_completeness",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_12_audit_trail_completeness",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_10_recovery_deduplication",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_10_recovery_deduplication",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_11_retry_policy_correctness",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_11_retry_policy_correctness",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_8_stale_item_detection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_8_stale_item_detection",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_9_observer_non_interference",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "function:sever/tests/test_properties_full.py:test_property_9_observer_non_interference",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:_input",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:_input",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_terminal_job_skip",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_terminal_job_skip",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_recovery_terminal_cleanup",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_recovery_terminal_cleanup",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_artifact_missing_rolls_back_to_same_owner_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_artifact_missing_rolls_back_to_same_owner_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_stage_with_existing_artifact_requeues_for_verification",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_stage_with_existing_artifact_requeues_for_verification",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_tts_missing_translated_rolls_back_to_translate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_tts_missing_translated_rolls_back_to_translate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_tts_missing_translated_rolls_back_before_requeue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_tts_missing_translated_rolls_back_before_requeue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_overlay_chunk_missing_audio_rolls_back_to_translate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_overlay_chunk_missing_audio_rolls_back_to_translate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_overlay_chunk_missing_video_rolls_back_to_audio_chunk",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_overlay_chunk_missing_video_rolls_back_to_audio_chunk",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_stt_missing_audio_chunk_rolls_back_to_audio_chunk",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_stt_missing_audio_chunk_rolls_back_to_audio_chunk",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_running_with_valid_inflight_skip",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_running_with_valid_inflight_skip",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_running_without_inflight_requeue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_running_without_inflight_requeue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_with_queue_item_skip",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_with_queue_item_skip",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_missing_from_queue_requeue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_missing_from_queue_requeue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_missing_from_queue_respects_retry_budget",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_missing_from_queue_respects_retry_budget",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_queued_with_queue_item_skip",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_queued_with_queue_item_skip",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_queued_missing_from_queue_cleanup",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_queued_missing_from_queue_cleanup",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_deferred_ready_requeue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_deferred_ready_requeue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_deferred_not_ready_defer",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_deferred_not_ready_defer",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_terminal_dependency_takes_priority_over_defer",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_terminal_dependency_takes_priority_over_defer",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_ready_within_budget_requeue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_ready_within_budget_requeue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_not_ready_defer",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_failed_not_ready_defer",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_overlay_chunk_missing_tts_prerequisite_rolls_back_to_chunk_scope_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_overlay_chunk_missing_tts_prerequisite_rolls_back_to_chunk_scope_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_job_retry_count_over_escalation_limit_terminal_fails",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_job_retry_count_over_escalation_limit_terminal_fails",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_pending_ready_queue_gap_requeue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_pending_ready_queue_gap_requeue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_pending_not_ready_skip",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_pending_not_ready_skip",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_pending_not_ready_with_deferred_marker_defer",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_pending_not_ready_with_deferred_marker_defer",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_budget_exhausted_rolls_back_to_upstream",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_budget_exhausted_rolls_back_to_upstream",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_output_owner_stage_exhausted_with_ready_inputs_rolls_back",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_output_owner_stage_exhausted_with_ready_inputs_rolls_back",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_budget_strict_boundary",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_budget_strict_boundary",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_budget_exhausted_at_floor_requeues",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_budget_exhausted_at_floor_requeues",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_download_budget_exhausted_requeues",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_download_budget_exhausted_requeues",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_rollback_target_basic",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_rollback_target_basic",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_exhausted_overlay_chunk_rolls_back_to_chunk_scope_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_exhausted_overlay_chunk_rolls_back_to_chunk_scope_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_rollback_target_at_floor_returns_none",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_rollback_target_at_floor_returns_none",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_all_stages_have_budgets",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_all_stages_have_budgets",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_budgets_match_spec",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_budgets_match_spec",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_running_stale_with_queued_state_requeue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_running_stale_with_queued_state_requeue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_takes_priority_over_queued",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_retry_scheduled_takes_priority_over_queued",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_chunk_scope_classification",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_chunk_scope_classification",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_segment_scope_classification",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_segment_scope_classification",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_unclassified_state_skip",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_unclassified_state_skip",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_uploaded_promotes",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_uploaded_promotes",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_ready_for_upload_promotes",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_ready_for_upload_promotes",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_running_skips",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_running_skips",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_failed_cascades_terminal",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_failed_cascades_terminal",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_unknown_status_keeps_waiting",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_target_unknown_status_keeps_waiting",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_wait_skipped_when_job_status_is_terminal",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_wait_skipped_when_job_status_is_terminal",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_wait_does_not_fire_for_non_publish_stages",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "function:sever/tests/test_recovery_classifier.py:test_dependency_wait_does_not_fire_for_non_publish_stages",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "class:sever/tests/test_recovery_runtime.py:_MediaProbe",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "class:sever/tests/test_recovery_runtime.py:_MediaProbe",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:_register_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:_register_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:_worker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:_worker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_orphan_candidates",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_orphan_candidates",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_active_job_in_jobs_all",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_active_job_in_jobs_all",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_nonterminal_jobs_all_job_missing_from_active",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_nonterminal_jobs_all_job_missing_from_active",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_promotes_segment_missing_translation_to_job_translate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_promotes_segment_missing_translation_to_job_translate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_includes_job_scope_candidate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_includes_job_scope_candidate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_job_scope_candidate_with_live_inflight",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_job_scope_candidate_with_live_inflight",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_includes_chunk_scope_candidate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_includes_chunk_scope_candidate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_includes_segment_scope_candidate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_includes_segment_scope_candidate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_redoes_done_tts_when_audio_file_missing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_redoes_done_tts_when_audio_file_missing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_suppresses_downstream_artifacts_when_download_missing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_suppresses_downstream_artifacts_when_download_missing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_redoes_final_concat_when_done_final_file_missing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_redoes_final_concat_when_done_final_file_missing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_redoes_final_concat_when_done_final_has_no_video_stream",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_redoes_final_concat_when_done_final_has_no_video_stream",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_requeues_failed_final_concat_when_final_file_exists",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_requeues_failed_final_concat_when_final_file_exists",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_failed_download_with_existing_video_targets_audio_chunk",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_failed_download_with_existing_video_targets_audio_chunk",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_failed_download_missing_video_keeps_download_target",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_failed_download_missing_video_keeps_download_target",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_final_concat_retries_same_stage_first",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_final_concat_retries_same_stage_first",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_final_concat_rolls_back_after_retry_budget",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_final_concat_rolls_back_after_retry_budget",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_final_concat_existing_final_video_targets_publish",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_final_concat_existing_final_video_targets_publish",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_translate_retries_same_stage_before_rollback",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_translate_retries_same_stage_before_rollback",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_translate_rolls_back_after_same_stage_budget",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_translate_rolls_back_after_same_stage_budget",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_chunk_failure_with_existing_video_targets_audio_chunk",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_chunk_failure_with_existing_video_targets_audio_chunk",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_chunk_failure_missing_video_targets_download",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_chunk_failure_missing_video_targets_download",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_segment_same_stage_retry_keeps_target_with_existing_video",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_recovery_segment_same_stage_retry_keeps_target_with_existing_video",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_uses_declared_recovery_state_enums",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_uses_declared_recovery_state_enums",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_logs_and_skips_invalid_recovery_state_values",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_logs_and_skips_invalid_recovery_state_values",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_processing_item_with_live_inflight",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_processing_item_with_live_inflight",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_job_scope_running_stage_with_worker_inflight_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_job_scope_running_stage_with_worker_inflight_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_queued_item_missing_from_queue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_queued_item_missing_from_queue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_does_not_infer_segment_render_from_video_clip_only",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_does_not_infer_segment_render_from_video_clip_only",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_pending_ready_segment_missing_from_queue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_pending_ready_segment_missing_from_queue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_pending_queue_gap_retries_same_stage_despite_existing_retry_count",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_pending_queue_gap_retries_same_stage_despite_existing_retry_count",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_recent_pending_queue_gap_to_avoid_spam",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_recent_pending_queue_gap_to_avoid_spam",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_retry_scheduled_item_missing_from_queue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_retry_scheduled_item_missing_from_queue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_queued_item_still_in_queue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_queued_item_still_in_queue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_marks_interrupted_job_running_when_work_is_already_queued",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_marks_interrupted_job_running_when_work_is_already_queued",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_queued_stt_chunk_missing_audio_artifact",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_queued_stt_chunk_missing_audio_artifact",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_running_job_stage_without_runtime_state",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_recovers_running_job_stage_without_runtime_state",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_child_failures_for_upload_lifecycle_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_child_failures_for_upload_lifecycle_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_recovery_terminal_candidate_for_same_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_skips_recovery_terminal_candidate_for_same_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_terminal_failure_marks_candidate_non_recoverable",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_terminal_failure_marks_candidate_non_recoverable",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_clears_stale_queued_state_when_queue_item_missing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_clears_stale_queued_state_when_queue_item_missing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_requeues_retry_scheduled_item_missing_from_queue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_requeues_retry_scheduled_item_missing_from_queue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_enqueues_json_payload_matching_scope",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_enqueues_json_payload_matching_scope",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_marks_interrupted_job_running_when_requeued",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_marks_interrupted_job_running_when_requeued",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_promotes_missing_audio_artifact_to_audio_chunk",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_promotes_missing_audio_artifact_to_audio_chunk",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_refuses_profile_expired_without_replacement",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_refuses_profile_expired_without_replacement",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_skips_stale_done_state_without_requeue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_skips_stale_done_state_without_requeue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_rolls_missing_audio_back_to_job_audio_chunk_scope",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_rolls_missing_audio_back_to_job_audio_chunk_scope",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_removes_terminal_queued_item_without_failed_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_removes_terminal_queued_item_without_failed_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_removes_terminal_item_from_queue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_removes_terminal_item_from_queue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_resets_rollback_target_stage_to_pending",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_resets_rollback_target_stage_to_pending",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_marks_queue_gap_cooldown_on_requeue",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_marks_queue_gap_cooldown_on_requeue",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_increments_retry_count_on_scope_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_increments_retry_count_on_scope_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_can_rollback_segment_failure_to_chunk_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_can_rollback_segment_failure_to_chunk_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_classifier_snapshot_rolls_tts_missing_text_back_to_translate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_classifier_snapshot_rolls_tts_missing_text_back_to_translate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_updates_chunk_queue_state_on_scope_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_updates_chunk_queue_state_on_scope_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_defers_final_concat_until_fully_ready",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_defers_final_concat_until_fully_ready",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_enqueues_final_concat_when_ready",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_enqueues_final_concat_when_ready",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_redoes_done_missing_tts_artifact",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_redoes_done_missing_tts_artifact",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_resets_done_audio_chunk_for_job_level_resume",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_resets_done_audio_chunk_for_job_level_resume",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_chunk_scope_recovery_does_not_rollback_to_segment_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_chunk_scope_recovery_does_not_rollback_to_segment_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_publish_order_wait_retries_publish_without_rollback",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_publish_order_wait_retries_publish_without_rollback",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_existing_final_video_retries_publish_without_rebuilding_temp_segments",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_existing_final_video_retries_publish_without_rebuilding_temp_segments",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_tts_empty_translated_text_rolls_back_to_translate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_tts_empty_translated_text_rolls_back_to_translate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_audio_chunk_missing_source_video_rolls_back_to_download",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_audio_chunk_missing_source_video_rolls_back_to_download",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_stt_missing_audio_artifact_rolls_back_to_audio_chunk",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_stt_missing_audio_artifact_rolls_back_to_audio_chunk",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_stt_runtime_failure_retries_same_stage_within_budget",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_stt_runtime_failure_retries_same_stage_within_budget",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_translate_runtime_failure_rolls_back_after_same_stage_budget",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_translate_runtime_failure_rolls_back_after_same_stage_budget",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_stt_runtime_failure_terminals_after_same_stage_budget",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_stt_runtime_failure_terminals_after_same_stage_budget",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_updates_segment_queue_state_on_scope_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_updates_segment_queue_state_on_scope_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_updates_job_queue_state_on_scope_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_execute_recovery_updates_job_queue_state_on_scope_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_promote_from_dependency_clears_waiting_and_requeues_publish",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_promote_from_dependency_clears_waiting_and_requeues_publish",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_promote_from_dependency_skips_when_state_diverged",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_promote_from_dependency_skips_when_state_diverged",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:_seed_corrupt_done_upload_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:_seed_corrupt_done_upload_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_job_is_terminal_heals_corrupt_done_status_to_ready_for_upload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_job_is_terminal_heals_corrupt_done_status_to_ready_for_upload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_does_not_requeue_corrupt_done_upload_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_scan_blackboard_does_not_requeue_corrupt_done_upload_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_job_is_terminal_heals_unrecoverable_corrupt_status_to_failed",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_job_is_terminal_heals_unrecoverable_corrupt_status_to_failed",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_job_is_terminal_leaves_valid_nonterminal_status_untouched",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "function:sever/tests/test_recovery_runtime.py:test_job_is_terminal_leaves_valid_nonterminal_status_untouched",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "file:sever/core/events.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_properties_full.py",
+      "target": "file:sever/core/transitions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_recovery_classifier.py",
+      "target": "file:sever/recovery/classifier.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "file:sever/recovery/classifier.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "file:sever/recovery/models.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "file:sever/recovery/recovery_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_recovery_runtime.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    }
+  ]
+}

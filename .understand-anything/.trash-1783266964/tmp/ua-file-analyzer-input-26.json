@@ -1,0 +1,13 @@
+{
+  "projectRoot": "/media/reup/Data_sv4/SVRV/sever_v2",
+  "batchFiles": [
+    {"path": "Fontend/.env.example", "language": "dotenv", "sizeLines": 11, "fileCategory": "config"},
+    {"path": "Fontend/README.md", "language": "markdown", "sizeLines": 73, "fileCategory": "docs"},
+    {"path": "Fontend/index.html", "language": "html", "sizeLines": 13, "fileCategory": "markup"},
+    {"path": "Fontend/package.json", "language": "json", "sizeLines": 48, "fileCategory": "config"},
+    {"path": "Fontend/tsconfig.app.json", "language": "json", "sizeLines": 28, "fileCategory": "config"},
+    {"path": "Fontend/tsconfig.json", "language": "json", "sizeLines": 7, "fileCategory": "config"},
+    {"path": "Fontend/tsconfig.node.json", "language": "json", "sizeLines": 26, "fileCategory": "config"}
+  ],
+  "batchImportData": {}
+}

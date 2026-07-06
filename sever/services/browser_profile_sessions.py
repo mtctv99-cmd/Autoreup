@@ -113,6 +113,7 @@ def _read_tiktok_session_from_devtools(port: int) -> str | None:
     try:
         pages = requests.get(f"http://127.0.0.1:{port}/json", timeout=1).json()
     except Exception:
+        logger.debug("browser_profile_sessions: DevTools unavailable on port %s", port)
         return None
 
     page = next((item for item in pages if item.get("webSocketDebuggerUrl")), None)

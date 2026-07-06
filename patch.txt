@@ -1,0 +1,21 @@
+*** Begin Patch
+*** Update File: fontend_v3/src/lib/api.ts
+@@ -501,3 +501,3 @@
+  */
+-export function unwrapSettingsResponse(raw: any): any {
++function unwrapSettingsResponse(raw: any): any {
+   if (raw?.data?.settings) return raw.data.settings;
+*** Update File: fontend_v3/src/pages/Settings/SettingsPage.tsx
+@@ -159,7 +159,5 @@
+     try {
+       setError(null);
+-      const [w, up, s] = await Promise.all([
++      const [w, s] = await Promise.all([
+         getWorkers(),
+-        getUploadProfiles(),
+         getSettings(),
+       ]);
+       setWorkers(w as WorkerInfo[]);
+-      setUploadProfiles(up as any[]);
+       setSettings(s as any);
+*** End Patch

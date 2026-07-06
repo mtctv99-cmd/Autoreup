@@ -1,0 +1,1162 @@
+{
+  "nodes": [
+    {
+      "id": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "type": "file",
+      "name": "AddJobPage.tsx",
+      "filePath": "fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "summary": "Form tao pipeline job. URL, download type, render profile, voice, target channels.",
+      "tags": [
+        "page",
+        "job-creation",
+        "form",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "type": "file",
+      "name": "JobDetailPage.tsx",
+      "filePath": "fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "summary": "Chi tiet job pipeline: stage progress, audit trail timeline, job info, cancel/delete actions.",
+      "tags": [
+        "page",
+        "job-detail",
+        "pipeline",
+        "audit"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "type": "file",
+      "name": "JobListPage.tsx",
+      "filePath": "fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "summary": "Danh sach jobs: status filter, search, pagination, quick-add form, cancel/delete inline.",
+      "tags": [
+        "page",
+        "job-list",
+        "table",
+        "pagination"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "type": "file",
+      "name": "PlaylistsPage.tsx",
+      "filePath": "fontend_v3/src/pages/PlaylistsPage.tsx",
+      "summary": "Quan ly playlist: them/xoa/sua, video table, reorder, rescan, reup modal.",
+      "tags": [
+        "page",
+        "playlist",
+        "management",
+        "crud"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "type": "file",
+      "name": "SettingsPage.tsx",
+      "filePath": "fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "summary": "Trang cai dat: workers, AI tiers/providers, defaults, TTS voices, render studio tabs. Realtime settings push.",
+      "tags": [
+        "page",
+        "settings",
+        "configuration",
+        "admin"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "type": "file",
+      "name": "SettingsSections.tsx",
+      "filePath": "fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "summary": "Cac section cai dat: TTS voices, remote TTS form, render studio config, browser identities, defaults, AI providers.",
+      "tags": [
+        "page",
+        "settings",
+        "tts",
+        "render",
+        "section"
+      ],
+      "complexity": "complex",
+      "languageNotes": "2244 dong, 6 section component export: TTSSection, RemoteTTSForm, RenderStudioSection, BrowserIdentitiesSection, DefaultConfigSection, AIProvidersSection."
+    },
+    {
+      "id": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "type": "file",
+      "name": "UploadQueuePage.tsx",
+      "filePath": "fontend_v3/src/pages/UploadQueuePage.tsx",
+      "summary": "Quan ly upload queue: stats, filters, group by series, retry/upload-now/cancel/delete/requeue actions.",
+      "tags": [
+        "page",
+        "upload-queue",
+        "management",
+        "filters"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "type": "file",
+      "name": "BrowserIdentityListPage.tsx",
+      "filePath": "fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "summary": "Danh sach browser profiles: add/delete, health/cookies badges, open browser button.",
+      "tags": [
+        "page",
+        "browser-identity",
+        "list",
+        "crud"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "type": "file",
+      "name": "types.ts",
+      "filePath": "fontend_v3/src/pages/browser-identities/types.ts",
+      "summary": "Types cho browser-identities: BrowserProfile, ScheduleSettings, FacebookPage, helpers clone/updateSchedule/fetchBrowserProfiles.",
+      "tags": [
+        "type-definition",
+        "browser-profile",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/browser-identities/types.ts:clone",
+      "type": "function",
+      "name": "clone",
+      "filePath": "fontend_v3/src/pages/browser-identities/types.ts",
+      "lineRange": [
+        61,
+        63
+      ],
+      "summary": "Deep clone via JSON parse/stringify.",
+      "tags": [
+        "utility",
+        "clone"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/browser-identities/types.ts:updateSchedule",
+      "type": "function",
+      "name": "updateSchedule",
+      "filePath": "fontend_v3/src/pages/browser-identities/types.ts",
+      "lineRange": [
+        65,
+        74
+      ],
+      "summary": "Patch schedule settings, keep defaults.",
+      "tags": [
+        "utility",
+        "schedule"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/browser-identities/types.ts:fetchBrowserProfiles",
+      "type": "function",
+      "name": "fetchBrowserProfiles",
+      "filePath": "fontend_v3/src/pages/browser-identities/types.ts",
+      "lineRange": [
+        77,
+        89
+      ],
+      "summary": "Fetch /api/profiles/browser, return upload + system profiles.",
+      "tags": [
+        "api",
+        "browser-profile"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Jobs/AddJobPage.tsx:AddJobPage",
+      "type": "function",
+      "name": "AddJobPage",
+      "filePath": "fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "lineRange": [
+        110,
+        443
+      ],
+      "summary": "Job creation form: URL, download type, render/voice selectors, target channels grid.",
+      "tags": [
+        "page",
+        "form",
+        "job-creation"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Jobs/AddJobPage.tsx:TargetCard",
+      "type": "function",
+      "name": "TargetCard",
+      "filePath": "fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "lineRange": [
+        52,
+        107
+      ],
+      "summary": "Target channel card: platform icon, name, facebook role, fanpage status.",
+      "tags": [
+        "component",
+        "channel"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Jobs/JobDetailPage.tsx:JobDetailPage",
+      "type": "function",
+      "name": "JobDetailPage",
+      "filePath": "fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "lineRange": [
+        157,
+        441
+      ],
+      "summary": "Job detail: stage progress, audit trail timeline, info grid, cancel/delete.",
+      "tags": [
+        "page",
+        "job-detail",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Jobs/JobListPage.tsx:JobListPage",
+      "type": "function",
+      "name": "JobListPage",
+      "filePath": "fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "lineRange": [
+        70,
+        365
+      ],
+      "summary": "Job list: status filters, search, pagination, quick-add, inline cancel/delete.",
+      "tags": [
+        "page",
+        "job-list",
+        "crud"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/PlaylistsPage.tsx:PlaylistsPage",
+      "type": "function",
+      "name": "PlaylistsPage",
+      "filePath": "fontend_v3/src/pages/PlaylistsPage.tsx",
+      "lineRange": [
+        186,
+        890
+      ],
+      "summary": "Playlist manager: split layout, add/delete/rescan/reorder, videos table.",
+      "tags": [
+        "page",
+        "playlist",
+        "management"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/PlaylistsPage.tsx:ChannelGridModal",
+      "type": "function",
+      "name": "ChannelGridModal",
+      "filePath": "fontend_v3/src/pages/PlaylistsPage.tsx",
+      "lineRange": [
+        48,
+        146
+      ],
+      "summary": "Modal select channels for reup.",
+      "tags": [
+        "component",
+        "modal"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Settings/SettingsPage.tsx:SettingsPage",
+      "type": "function",
+      "name": "SettingsPage",
+      "filePath": "fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "lineRange": [
+        133,
+        771
+      ],
+      "summary": "Settings: 6 tabs (workers, tiers, providers, defaults, TTS, render), realtime push.",
+      "tags": [
+        "page",
+        "settings",
+        "admin"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:TTSSection",
+      "type": "function",
+      "name": "TTSSection",
+      "filePath": "fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "lineRange": [
+        157,
+        468
+      ],
+      "summary": "TTS voices section: add/edit/delete voices, test, remote TTS form.",
+      "tags": [
+        "section",
+        "tts",
+        "voices"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:RemoteTTSForm",
+      "type": "function",
+      "name": "RemoteTTSForm",
+      "filePath": "fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "lineRange": [
+        474,
+        625
+      ],
+      "summary": "Remote TTS provider config form.",
+      "tags": [
+        "component",
+        "form",
+        "tts"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:RenderStudioSection",
+      "type": "function",
+      "name": "RenderStudioSection",
+      "filePath": "fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "lineRange": [
+        704,
+        1576
+      ],
+      "summary": "Render studio config: video (crop/zoom/orientation), subtitle (font/color/position), logo overlay.",
+      "tags": [
+        "section",
+        "render",
+        "configuration"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:BrowserIdentitiesSection",
+      "type": "function",
+      "name": "BrowserIdentitiesSection",
+      "filePath": "fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "lineRange": [
+        1600,
+        1815
+      ],
+      "summary": "Browser identities section: profile list, health/cookies status.",
+      "tags": [
+        "section",
+        "browser-identity"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:DefaultConfigSection",
+      "type": "function",
+      "name": "DefaultConfigSection",
+      "filePath": "fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "lineRange": [
+        1835,
+        1983
+      ],
+      "summary": "Default config: default render profile, voice, targets.",
+      "tags": [
+        "section",
+        "defaults",
+        "configuration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:AIProvidersSection",
+      "type": "function",
+      "name": "AIProvidersSection",
+      "filePath": "fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "lineRange": [
+        2007,
+        2242
+      ],
+      "summary": "AI providers config: add/edit provider, API key, base URL, models.",
+      "tags": [
+        "section",
+        "ai",
+        "providers"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/UploadQueuePage.tsx:UploadQueuePage",
+      "type": "function",
+      "name": "UploadQueuePage",
+      "filePath": "fontend_v3/src/pages/UploadQueuePage.tsx",
+      "lineRange": [
+        82,
+        907
+      ],
+      "summary": "Upload queue: stats, filters, group by series, retry/upload-now/cancel/delete/requeue.",
+      "tags": [
+        "page",
+        "upload-queue",
+        "management"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx:BrowserIdentityListPage",
+      "type": "function",
+      "name": "BrowserIdentityListPage",
+      "filePath": "fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "lineRange": [
+        64,
+        301
+      ],
+      "summary": "Browser profile list: add form, delete confirm, health badges.",
+      "tags": [
+        "page",
+        "browser-identity",
+        "list",
+        "crud"
+      ],
+      "complexity": "complex"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "file:fontend_v3/src/components/ui/index.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "file:fontend_v3/src/components/ui/index.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "file:fontend_v3/src/lib/url-safety.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "target": "file:fontend_v3/src/components/ui/index.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "target": "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "target": "file:fontend_v3/src/components/ui/index.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/components/ui/index.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/lib/realtime.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "file:fontend_v3/src/components/BilibiliLoginCard.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "file:fontend_v3/src/components/Toast.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "file:fontend_v3/src/components/ui/index.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "file:fontend_v3/src/components/ui/index.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "file:fontend_v3/src/lib/url-safety.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "file:fontend_v3/src/components/ui/index.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "target": "function:fontend_v3/src/pages/browser-identities/types.ts:clone",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "target": "function:fontend_v3/src/pages/browser-identities/types.ts:updateSchedule",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "target": "function:fontend_v3/src/pages/browser-identities/types.ts:fetchBrowserProfiles",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "function:fontend_v3/src/pages/Jobs/AddJobPage.tsx:AddJobPage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "function:fontend_v3/src/pages/Jobs/AddJobPage.tsx:TargetCard",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "function:fontend_v3/src/pages/Jobs/JobDetailPage.tsx:JobDetailPage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "target": "function:fontend_v3/src/pages/Jobs/JobListPage.tsx:JobListPage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "target": "function:fontend_v3/src/pages/PlaylistsPage.tsx:PlaylistsPage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "target": "function:fontend_v3/src/pages/PlaylistsPage.tsx:ChannelGridModal",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsPage.tsx:SettingsPage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:TTSSection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:RemoteTTSForm",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:RenderStudioSection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:BrowserIdentitiesSection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:DefaultConfigSection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:AIProvidersSection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "function:fontend_v3/src/pages/UploadQueuePage.tsx:UploadQueuePage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "function:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx:BrowserIdentityListPage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "target": "function:fontend_v3/src/pages/browser-identities/types.ts:clone",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "target": "function:fontend_v3/src/pages/browser-identities/types.ts:updateSchedule",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "target": "function:fontend_v3/src/pages/browser-identities/types.ts:fetchBrowserProfiles",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "function:fontend_v3/src/pages/Jobs/AddJobPage.tsx:AddJobPage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "function:fontend_v3/src/pages/Jobs/JobDetailPage.tsx:JobDetailPage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "target": "function:fontend_v3/src/pages/Jobs/JobListPage.tsx:JobListPage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "target": "function:fontend_v3/src/pages/PlaylistsPage.tsx:PlaylistsPage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsPage.tsx:SettingsPage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:TTSSection",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:RenderStudioSection",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:BrowserIdentitiesSection",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:DefaultConfigSection",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "function:fontend_v3/src/pages/Settings/SettingsSections.tsx:AIProvidersSection",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "function:fontend_v3/src/pages/UploadQueuePage.tsx:UploadQueuePage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "function:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx:BrowserIdentityListPage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "file:fontend_v3/src/lib/types.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/lib/icons.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "target": "file:fontend_v3/src/lib/url-safety.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "target": "file:fontend_v3/src/lib/url-safety.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "target": "file:fontend_v3/src/lib/realtime.ts",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "target": "file:fontend_v3/src/pages/browser-identities/types.ts",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    }
+  ]
+}

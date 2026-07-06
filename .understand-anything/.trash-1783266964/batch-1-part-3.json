@@ -1,0 +1,2256 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/tests/test_integration.py",
+      "type": "file",
+      "name": "test_integration.py",
+      "filePath": "sever/tests/test_integration.py",
+      "summary": "Integration tests cho full pipeline: job init, metadata, download, STT, translate, TTS, audio chunk, publish, failure injection, reload matrix.",
+      "tags": [
+        "test",
+        "integration",
+        "pipeline",
+        "end-to-end"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:_DummyOutput",
+      "type": "class",
+      "name": "_DummyOutput",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        76,
+        77
+      ],
+      "summary": "Test double _DummyOutput mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:_DummyStageWorker",
+      "type": "class",
+      "name": "_DummyStageWorker",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        80,
+        135
+      ],
+      "summary": "Test double _DummyStageWorker mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:_RecordingStageWorker",
+      "type": "class",
+      "name": "_RecordingStageWorker",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        138,
+        151
+      ],
+      "summary": "Test double _RecordingStageWorker mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:_RuntimeStageWorker",
+      "type": "class",
+      "name": "_RuntimeStageWorker",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        154,
+        156
+      ],
+      "summary": "Test double _RuntimeStageWorker mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:_RecordingMetadataAdapter",
+      "type": "class",
+      "name": "_RecordingMetadataAdapter",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        252,
+        265
+      ],
+      "summary": "Test double _RecordingMetadataAdapter mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:_FakeDownloadFFmpeg",
+      "type": "class",
+      "name": "_FakeDownloadFFmpeg",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        379,
+        388
+      ],
+      "summary": "Test double _FakeDownloadFFmpeg mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:_RecordingDownloadAdapter",
+      "type": "class",
+      "name": "_RecordingDownloadAdapter",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        391,
+        402
+      ],
+      "summary": "Test double _RecordingDownloadAdapter mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:_FakeAudioQCService",
+      "type": "class",
+      "name": "_FakeAudioQCService",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        580,
+        585
+      ],
+      "summary": "Test double _FakeAudioQCService mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:_RecordingTTSAdapter",
+      "type": "class",
+      "name": "_RecordingTTSAdapter",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        588,
+        599
+      ],
+      "summary": "Test double _RecordingTTSAdapter mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:_RecordingAudioChunkAdapter",
+      "type": "class",
+      "name": "_RecordingAudioChunkAdapter",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        692,
+        703
+      ],
+      "summary": "Test double _RecordingAudioChunkAdapter mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:TestHappyPath",
+      "type": "class",
+      "name": "TestHappyPath",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        923,
+        961
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng happypath.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:TestFailInjection",
+      "type": "class",
+      "name": "TestFailInjection",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        969,
+        1032
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng failinjection.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:TestReloadMatrix",
+      "type": "class",
+      "name": "TestReloadMatrix",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        1048,
+        1204
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng reloadmatrix.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:TestDeduplication",
+      "type": "class",
+      "name": "TestDeduplication",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        1212,
+        1253
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng deduplication.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:TestFullPipelineSimulation",
+      "type": "class",
+      "name": "TestFullPipelineSimulation",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        1261,
+        1279
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng fullpipelinesimulation.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:TestFailInjectionDetailed",
+      "type": "class",
+      "name": "TestFailInjectionDetailed",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        1282,
+        1304
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng failinjectiondetailed.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_integration.py:TestConcurrentWorkersDetailed",
+      "type": "class",
+      "name": "TestConcurrentWorkersDetailed",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        1307,
+        1330
+      ],
+      "summary": "Test class chứa kiểm thử cho chức năng concurrentworkersdetailed.",
+      "tags": [
+        "test",
+        "test-class",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:_make_candidate",
+      "type": "function",
+      "name": "_make_candidate",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        55,
+        72
+      ],
+      "summary": "Helper function _make_candidate dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:_worker_without_init",
+      "type": "function",
+      "name": "_worker_without_init",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        159,
+        165
+      ],
+      "summary": "Helper function _worker_without_init dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_job_init_worker_load_input_uses_job_reader",
+      "type": "function",
+      "name": "test_job_init_worker_load_input_uses_job_reader",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        168,
+        188
+      ],
+      "summary": "Kiểm thử job init worker load input uses job reader.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_job_init_worker_persist_done_uses_declared_stage_transition",
+      "type": "function",
+      "name": "test_job_init_worker_persist_done_uses_declared_stage_transition",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        191,
+        208
+      ],
+      "summary": "Kiểm thử job init worker persist done uses declared stage transition.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_job_init_worker_supported_download_types_are_explicit",
+      "type": "function",
+      "name": "test_job_init_worker_supported_download_types_are_explicit",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        211,
+        212
+      ],
+      "summary": "Kiểm thử job init worker supported download types are explicit.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_job_init_worker_rejects_declared_terminal_job_status",
+      "type": "function",
+      "name": "test_job_init_worker_rejects_declared_terminal_job_status",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        216,
+        223
+      ],
+      "summary": "Kiểm thử job init worker rejects declared terminal job status.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_job_init_worker_preserves_legacy_blocked_status_behavior",
+      "type": "function",
+      "name": "test_job_init_worker_preserves_legacy_blocked_status_behavior",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        227,
+        234
+      ],
+      "summary": "Kiểm thử job init worker preserves legacy blocked status behavior.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_job_init_worker_execute_stage_uses_declared_job_status_transition",
+      "type": "function",
+      "name": "test_job_init_worker_execute_stage_uses_declared_job_status_transition",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        238,
+        249
+      ],
+      "summary": "Kiểm thử job init worker execute stage uses declared job status transition.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_metadata_worker_load_input_uses_job_reader",
+      "type": "function",
+      "name": "test_metadata_worker_load_input_uses_job_reader",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        268,
+        296
+      ],
+      "summary": "Kiểm thử metadata worker load input uses job reader.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_metadata_worker_execute_stage_delegates_to_adapter",
+      "type": "function",
+      "name": "test_metadata_worker_execute_stage_delegates_to_adapter",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        299,
+        327
+      ],
+      "summary": "Kiểm thử metadata worker execute stage delegates to adapter.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_metadata_worker_persists_done_via_blackboard_job_fields",
+      "type": "function",
+      "name": "test_metadata_worker_persists_done_via_blackboard_job_fields",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        330,
+        360
+      ],
+      "summary": "Kiểm thử metadata worker persists done via blackboard job fields.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_download_worker_persist_done_via_blackboard_job_fields",
+      "type": "function",
+      "name": "test_download_worker_persist_done_via_blackboard_job_fields",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        363,
+        376
+      ],
+      "summary": "Kiểm thử download worker persist done via blackboard job fields.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_download_worker_load_input_uses_job_reader_and_resolves_cookie",
+      "type": "function",
+      "name": "test_download_worker_load_input_uses_job_reader_and_resolves_cookie",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        405,
+        442
+      ],
+      "summary": "Kiểm thử download worker load input uses job reader and resolves cookie.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_download_worker_execute_stage_delegates_to_adapter",
+      "type": "function",
+      "name": "test_download_worker_execute_stage_delegates_to_adapter",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        445,
+        476
+      ],
+      "summary": "Kiểm thử download worker execute stage delegates to adapter.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_stt_worker_load_input_uses_chunk_and_job_readers",
+      "type": "function",
+      "name": "test_stt_worker_load_input_uses_chunk_and_job_readers",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        479,
+        499
+      ],
+      "summary": "Kiểm thử stt worker load input uses chunk and job readers.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_stt_worker_persists_done_via_blackboard_chunk_fields",
+      "type": "function",
+      "name": "test_stt_worker_persists_done_via_blackboard_chunk_fields",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        502,
+        521
+      ],
+      "summary": "Kiểm thử stt worker persists done via blackboard chunk fields.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_translate_worker_load_input_uses_chunk_and_job_readers",
+      "type": "function",
+      "name": "test_translate_worker_load_input_uses_chunk_and_job_readers",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        524,
+        549
+      ],
+      "summary": "Kiểm thử translate worker load input uses chunk and job readers.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_translate_worker_persists_done_via_blackboard_scope_fields",
+      "type": "function",
+      "name": "test_translate_worker_persists_done_via_blackboard_scope_fields",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        552,
+        577
+      ],
+      "summary": "Kiểm thử translate worker persists done via blackboard scope fields.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_tts_worker_load_input_uses_segment_and_job_readers",
+      "type": "function",
+      "name": "test_tts_worker_load_input_uses_segment_and_job_readers",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        602,
+        633
+      ],
+      "summary": "Kiểm thử tts worker load input uses segment and job readers.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_tts_worker_execute_stage_delegates_to_adapter",
+      "type": "function",
+      "name": "test_tts_worker_execute_stage_delegates_to_adapter",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        636,
+        668
+      ],
+      "summary": "Kiểm thử tts worker execute stage delegates to adapter.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_tts_worker_persists_done_via_blackboard_segment_fields",
+      "type": "function",
+      "name": "test_tts_worker_persists_done_via_blackboard_segment_fields",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        671,
+        689
+      ],
+      "summary": "Kiểm thử tts worker persists done via blackboard segment fields.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_audio_chunk_worker_load_input_uses_job_reader",
+      "type": "function",
+      "name": "test_audio_chunk_worker_load_input_uses_job_reader",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        706,
+        730
+      ],
+      "summary": "Kiểm thử audio chunk worker load input uses job reader.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_audio_chunk_worker_execute_stage_delegates_to_adapter",
+      "type": "function",
+      "name": "test_audio_chunk_worker_execute_stage_delegates_to_adapter",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        733,
+        754
+      ],
+      "summary": "Kiểm thử audio chunk worker execute stage delegates to adapter.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_audio_chunk_worker_persists_done_via_blackboard_job_and_chunk_fields",
+      "type": "function",
+      "name": "test_audio_chunk_worker_persists_done_via_blackboard_job_and_chunk_fields",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        757,
+        783
+      ],
+      "summary": "Kiểm thử audio chunk worker persists done via blackboard job and chunk fields.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_publish_worker_load_input_uses_job_reader",
+      "type": "function",
+      "name": "test_publish_worker_load_input_uses_job_reader",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        786,
+        827
+      ],
+      "summary": "Kiểm thử publish worker load input uses job reader.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_publish_worker_persists_done_via_blackboard_job_fields",
+      "type": "function",
+      "name": "test_publish_worker_persists_done_via_blackboard_job_fields",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        830,
+        850
+      ],
+      "summary": "Kiểm thử publish worker persists done via blackboard job fields.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_stage_worker_base_marks_running_and_done_during_process",
+      "type": "function",
+      "name": "test_stage_worker_base_marks_running_and_done_during_process",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        858,
+        866
+      ],
+      "summary": "Kiểm thử stage worker base marks running and done during process.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_stage_worker_base_writes_chunk_scope_stage_state",
+      "type": "function",
+      "name": "test_stage_worker_base_writes_chunk_scope_stage_state",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        869,
+        888
+      ],
+      "summary": "Kiểm thử stage worker base writes chunk scope stage state.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_integration.py:test_stage_worker_base_writes_chunk_scope_failure_fields",
+      "type": "function",
+      "name": "test_stage_worker_base_writes_chunk_scope_failure_fields",
+      "filePath": "sever/tests/test_integration.py",
+      "lineRange": [
+        891,
+        915
+      ],
+      "summary": "Kiểm thử stage worker base writes chunk scope failure fields.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_job_init_worker.py",
+      "type": "file",
+      "name": "test_job_init_worker.py",
+      "filePath": "sever/tests/test_job_init_worker.py",
+      "summary": "Kiểm thử JobInitWorker: supported download types, playlist execution, bilibili profile handling.",
+      "tags": [
+        "test",
+        "pipeline",
+        "job-init"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_job_init_worker.py:_QueueConsumer",
+      "type": "class",
+      "name": "_QueueConsumer",
+      "filePath": "sever/tests/test_job_init_worker.py",
+      "lineRange": [
+        16,
+        22
+      ],
+      "summary": "Test double _QueueConsumer mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_job_init_worker.py:_worker_without_init",
+      "type": "function",
+      "name": "_worker_without_init",
+      "filePath": "sever/tests/test_job_init_worker.py",
+      "lineRange": [
+        25,
+        32
+      ],
+      "summary": "Helper function _worker_without_init dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_job_init_worker.py:test_job_init_worker_supported_download_types_are_explicit",
+      "type": "function",
+      "name": "test_job_init_worker_supported_download_types_are_explicit",
+      "filePath": "sever/tests/test_job_init_worker.py",
+      "lineRange": [
+        35,
+        36
+      ],
+      "summary": "Kiểm thử job init worker supported download types are explicit.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_job_init_worker.py:test_job_init_worker_playlist_execution_leaves_stage_running_for_lifecycle_done",
+      "type": "function",
+      "name": "test_job_init_worker_playlist_execution_leaves_stage_running_for_lifecycle_done",
+      "filePath": "sever/tests/test_job_init_worker.py",
+      "lineRange": [
+        40,
+        71
+      ],
+      "summary": "Kiểm thử job init worker playlist execution leaves stage running for lifecycle done.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_job_init_worker.py:test_job_init_worker_video_without_bilibili_account_does_not_write_none_profile_id",
+      "type": "function",
+      "name": "test_job_init_worker_video_without_bilibili_account_does_not_write_none_profile_id",
+      "filePath": "sever/tests/test_job_init_worker.py",
+      "lineRange": [
+        76,
+        113
+      ],
+      "summary": "Kiểm thử job init worker video without bilibili account does not write none profile id.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "type": "file",
+      "name": "test_metadata_series_title_reuse.py",
+      "filePath": "sever/tests/test_metadata_series_title_reuse.py",
+      "summary": "Kiểm thử MetadataWorker series title reuse caching và move output dir idempotency.",
+      "tags": [
+        "test",
+        "metadata",
+        "series-title",
+        "caching"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_metadata_series_title_reuse.py:_MetadataAdapter",
+      "type": "class",
+      "name": "_MetadataAdapter",
+      "filePath": "sever/tests/test_metadata_series_title_reuse.py",
+      "lineRange": [
+        12,
+        21
+      ],
+      "summary": "Test double _MetadataAdapter mô phỏng dependency trong test.",
+      "tags": [
+        "test",
+        "test-double",
+        "mock"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_metadata_series_title_reuse.py:_worker",
+      "type": "function",
+      "name": "_worker",
+      "filePath": "sever/tests/test_metadata_series_title_reuse.py",
+      "lineRange": [
+        24,
+        28
+      ],
+      "summary": "Helper function _worker dùng trong test.",
+      "tags": [
+        "test",
+        "helper",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_metadata_series_title_reuse.py:test_metadata_worker_reuses_cached_series_title_when_enabled",
+      "type": "function",
+      "name": "test_metadata_worker_reuses_cached_series_title_when_enabled",
+      "filePath": "sever/tests/test_metadata_series_title_reuse.py",
+      "lineRange": [
+        31,
+        52
+      ],
+      "summary": "Kiểm thử metadata worker reuses cached series title when enabled.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_metadata_series_title_reuse.py:test_metadata_worker_caches_first_series_title_when_enabled",
+      "type": "function",
+      "name": "test_metadata_worker_caches_first_series_title_when_enabled",
+      "filePath": "sever/tests/test_metadata_series_title_reuse.py",
+      "lineRange": [
+        55,
+        74
+      ],
+      "summary": "Kiểm thử metadata worker caches first series title when enabled.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_metadata_series_title_reuse.py:test_move_output_dir_keeps_job_id_prefix_to_prevent_collisions",
+      "type": "function",
+      "name": "test_move_output_dir_keeps_job_id_prefix_to_prevent_collisions",
+      "filePath": "sever/tests/test_metadata_series_title_reuse.py",
+      "lineRange": [
+        77,
+        106
+      ],
+      "summary": "Kiểm thử move output dir keeps job id prefix to prevent collisions.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_metadata_series_title_reuse.py:test_move_output_dir_is_idempotent_when_prefix_already_present",
+      "type": "function",
+      "name": "test_move_output_dir_is_idempotent_when_prefix_already_present",
+      "filePath": "sever/tests/test_metadata_series_title_reuse.py",
+      "lineRange": [
+        109,
+        123
+      ],
+      "summary": "Kiểm thử move output dir is idempotent when prefix already present.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_metrics_and_workers.py",
+      "type": "file",
+      "name": "test_metrics_and_workers.py",
+      "filePath": "sever/tests/test_metrics_and_workers.py",
+      "summary": "Kiểm thử metrics endpoint: queue depth, worker health, invalid heartbeat, STT worker emit.",
+      "tags": [
+        "test",
+        "metrics",
+        "worker-health"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_metrics_and_workers.py:test_metrics_reports_queue_depth_and_worker_health",
+      "type": "function",
+      "name": "test_metrics_reports_queue_depth_and_worker_health",
+      "filePath": "sever/tests/test_metrics_and_workers.py",
+      "lineRange": [
+        14,
+        41
+      ],
+      "summary": "Kiểm thử metrics reports queue depth and worker health.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_metrics_and_workers.py:test_metrics_handles_invalid_heartbeat_timestamp",
+      "type": "function",
+      "name": "test_metrics_handles_invalid_heartbeat_timestamp",
+      "filePath": "sever/tests/test_metrics_and_workers.py",
+      "lineRange": [
+        45,
+        56
+      ],
+      "summary": "Kiểm thử metrics handles invalid heartbeat timestamp.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_metrics_and_workers.py:test_stt_worker_emits_translate",
+      "type": "function",
+      "name": "test_stt_worker_emits_translate",
+      "filePath": "sever/tests/test_metrics_and_workers.py",
+      "lineRange": [
+        62,
+        81
+      ],
+      "summary": "Kiểm thử stt worker emits translate.",
+      "tags": [
+        "test",
+        "test-function",
+        "unit-test"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_DummyOutput",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_DummyOutput",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_DummyStageWorker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_DummyStageWorker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RecordingStageWorker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RecordingStageWorker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RuntimeStageWorker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RuntimeStageWorker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RecordingMetadataAdapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RecordingMetadataAdapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_FakeDownloadFFmpeg",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_FakeDownloadFFmpeg",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RecordingDownloadAdapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RecordingDownloadAdapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_FakeAudioQCService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_FakeAudioQCService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RecordingTTSAdapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RecordingTTSAdapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RecordingAudioChunkAdapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:_RecordingAudioChunkAdapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestHappyPath",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestHappyPath",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestFailInjection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestFailInjection",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestReloadMatrix",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestReloadMatrix",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestDeduplication",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestDeduplication",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestFullPipelineSimulation",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestFullPipelineSimulation",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestFailInjectionDetailed",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestFailInjectionDetailed",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestConcurrentWorkersDetailed",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "class:sever/tests/test_integration.py:TestConcurrentWorkersDetailed",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:_make_candidate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:_make_candidate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:_worker_without_init",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:_worker_without_init",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_load_input_uses_job_reader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_load_input_uses_job_reader",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_persist_done_uses_declared_stage_transition",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_persist_done_uses_declared_stage_transition",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_supported_download_types_are_explicit",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_supported_download_types_are_explicit",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_rejects_declared_terminal_job_status",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_rejects_declared_terminal_job_status",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_preserves_legacy_blocked_status_behavior",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_preserves_legacy_blocked_status_behavior",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_execute_stage_uses_declared_job_status_transition",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_job_init_worker_execute_stage_uses_declared_job_status_transition",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_metadata_worker_load_input_uses_job_reader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_metadata_worker_load_input_uses_job_reader",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_metadata_worker_execute_stage_delegates_to_adapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_metadata_worker_execute_stage_delegates_to_adapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_metadata_worker_persists_done_via_blackboard_job_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_metadata_worker_persists_done_via_blackboard_job_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_download_worker_persist_done_via_blackboard_job_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_download_worker_persist_done_via_blackboard_job_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_download_worker_load_input_uses_job_reader_and_resolves_cookie",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_download_worker_load_input_uses_job_reader_and_resolves_cookie",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_download_worker_execute_stage_delegates_to_adapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_download_worker_execute_stage_delegates_to_adapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_stt_worker_load_input_uses_chunk_and_job_readers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_stt_worker_load_input_uses_chunk_and_job_readers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_stt_worker_persists_done_via_blackboard_chunk_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_stt_worker_persists_done_via_blackboard_chunk_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_translate_worker_load_input_uses_chunk_and_job_readers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_translate_worker_load_input_uses_chunk_and_job_readers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_translate_worker_persists_done_via_blackboard_scope_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_translate_worker_persists_done_via_blackboard_scope_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_tts_worker_load_input_uses_segment_and_job_readers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_tts_worker_load_input_uses_segment_and_job_readers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_tts_worker_execute_stage_delegates_to_adapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_tts_worker_execute_stage_delegates_to_adapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_tts_worker_persists_done_via_blackboard_segment_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_tts_worker_persists_done_via_blackboard_segment_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_audio_chunk_worker_load_input_uses_job_reader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_audio_chunk_worker_load_input_uses_job_reader",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_audio_chunk_worker_execute_stage_delegates_to_adapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_audio_chunk_worker_execute_stage_delegates_to_adapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_audio_chunk_worker_persists_done_via_blackboard_job_and_chunk_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_audio_chunk_worker_persists_done_via_blackboard_job_and_chunk_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_publish_worker_load_input_uses_job_reader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_publish_worker_load_input_uses_job_reader",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_publish_worker_persists_done_via_blackboard_job_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_publish_worker_persists_done_via_blackboard_job_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_stage_worker_base_marks_running_and_done_during_process",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_stage_worker_base_marks_running_and_done_during_process",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_stage_worker_base_writes_chunk_scope_stage_state",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_stage_worker_base_writes_chunk_scope_stage_state",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_stage_worker_base_writes_chunk_scope_failure_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "function:sever/tests/test_integration.py:test_stage_worker_base_writes_chunk_scope_failure_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "class:sever/tests/test_job_init_worker.py:_QueueConsumer",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "class:sever/tests/test_job_init_worker.py:_QueueConsumer",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "function:sever/tests/test_job_init_worker.py:_worker_without_init",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "function:sever/tests/test_job_init_worker.py:_worker_without_init",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "function:sever/tests/test_job_init_worker.py:test_job_init_worker_supported_download_types_are_explicit",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "function:sever/tests/test_job_init_worker.py:test_job_init_worker_supported_download_types_are_explicit",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "function:sever/tests/test_job_init_worker.py:test_job_init_worker_playlist_execution_leaves_stage_running_for_lifecycle_done",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "function:sever/tests/test_job_init_worker.py:test_job_init_worker_playlist_execution_leaves_stage_running_for_lifecycle_done",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "function:sever/tests/test_job_init_worker.py:test_job_init_worker_video_without_bilibili_account_does_not_write_none_profile_id",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "function:sever/tests/test_job_init_worker.py:test_job_init_worker_video_without_bilibili_account_does_not_write_none_profile_id",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "class:sever/tests/test_metadata_series_title_reuse.py:_MetadataAdapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "class:sever/tests/test_metadata_series_title_reuse.py:_MetadataAdapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "function:sever/tests/test_metadata_series_title_reuse.py:_worker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "function:sever/tests/test_metadata_series_title_reuse.py:_worker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "function:sever/tests/test_metadata_series_title_reuse.py:test_metadata_worker_reuses_cached_series_title_when_enabled",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "function:sever/tests/test_metadata_series_title_reuse.py:test_metadata_worker_reuses_cached_series_title_when_enabled",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "function:sever/tests/test_metadata_series_title_reuse.py:test_metadata_worker_caches_first_series_title_when_enabled",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "function:sever/tests/test_metadata_series_title_reuse.py:test_metadata_worker_caches_first_series_title_when_enabled",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "function:sever/tests/test_metadata_series_title_reuse.py:test_move_output_dir_keeps_job_id_prefix_to_prevent_collisions",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "function:sever/tests/test_metadata_series_title_reuse.py:test_move_output_dir_keeps_job_id_prefix_to_prevent_collisions",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "function:sever/tests/test_metadata_series_title_reuse.py:test_move_output_dir_is_idempotent_when_prefix_already_present",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "function:sever/tests/test_metadata_series_title_reuse.py:test_move_output_dir_is_idempotent_when_prefix_already_present",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "function:sever/tests/test_metrics_and_workers.py:test_metrics_reports_queue_depth_and_worker_health",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "function:sever/tests/test_metrics_and_workers.py:test_metrics_reports_queue_depth_and_worker_health",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "function:sever/tests/test_metrics_and_workers.py:test_metrics_handles_invalid_heartbeat_timestamp",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "function:sever/tests/test_metrics_and_workers.py:test_metrics_handles_invalid_heartbeat_timestamp",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "function:sever/tests/test_metrics_and_workers.py:test_stt_worker_emits_translate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "function:sever/tests/test_metrics_and_workers.py:test_stt_worker_emits_translate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/adapters.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/core/events.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/core/stage_worker_base.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/core/transitions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/recovery/models.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/recovery/recovery_executor.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/recovery/recovery_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/audio_chunk_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/download_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/job_init_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/metadata_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/publish_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/stt_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/translate_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/tts_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "file:sever/core/url_utils.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "file:sever/workers/job_init_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "file:sever/adapters_metadata.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "file:sever/workers/metadata_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "file:sever/api/routes/metrics.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "file:sever/workers/stt_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/audio_chunk_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/download_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/job_init_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/metadata_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/publish_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/stt_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/translate_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_integration.py",
+      "target": "file:sever/workers/tts_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_job_init_worker.py",
+      "target": "file:sever/workers/job_init_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_metadata_series_title_reuse.py",
+      "target": "file:sever/workers/metadata_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:sever/tests/test_metrics_and_workers.py",
+      "target": "file:sever/workers/stt_worker.py",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    }
+  ]
+}

@@ -53,7 +53,11 @@ async def test_recovery_snapshot_collects_segment_queue_inflight_readiness_and_a
         job_key("job-1"),
         mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path)},
     )
-    await redis.hset(chunk_key("job-1", 0), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(job_key("job-1"), mapping={"translate_state": StageState.DONE.value})
+    await redis.hset(
+        chunk_key("job-1", 0),
+        mapping={"total_segments": "2"},
+    )
     await redis.hset(
         segment_key("job-1", 0, 1),
         mapping={

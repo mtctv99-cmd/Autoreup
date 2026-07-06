@@ -43,7 +43,8 @@ async def get_video_duration(video_path: str) -> float:
         stdout, _ = await asyncio.wait_for(process.communicate(), timeout=10)
         return float(stdout.decode().strip())
     except Exception:
-        return 0.0  # Duration probe failed
+        logger.debug("downloader: duration probe failed for %s", video_path, exc_info=True)
+        return 0.0
 
 
 async def normalize_video_to_cfr(video_path: str, target_fps: int = 30) -> str:
@@ -111,7 +112,7 @@ async def normalize_video_to_cfr(video_path: str, target_fps: int = 30) -> str:
                 try:
                     os.remove(output_path)
                 except Exception:
-                    pass
+                    logger.debug("downloader: failed to cleanup temp file %s", output_path)
             return video_path
 
     except Exception as e:

@@ -298,9 +298,11 @@ def _now_iso() -> str:
 
 
 @router.get("/health")
-async def health():
+async def health() -> dict[str, str]:
     return {"status": "ok"}
 
+
+# === /api/v2/jobs ============================
 
 @router.post("/jobs", response_model=ApiResponse[JobSummary], status_code=status.HTTP_201_CREATED)
 async def create_job(
@@ -439,7 +441,7 @@ async def prune_orphan_job(
     job_id: str,
     dry_run: bool = Query(default=True),
     redis: aioredis.Redis = Depends(_get_redis),
-) -> ApiResponse[dict[str, Any]]:
+) -> ApiResponse[dict[str, object]]:
     return ok(await prune_orphan_job_payload(redis, job_id, dry_run=dry_run))
 
 
@@ -452,6 +454,8 @@ async def update_job(
     payload = await update_job_payload(redis, job_id, body.model_dump(exclude_unset=True))
     return ok(job_detail_response_from_payload(payload, JobDetail))
 
+
+# === /api/v2/workers =========================
 
 @router.get("/workers", response_model=ApiResponse[WorkersList])
 async def list_workers(
@@ -516,6 +520,8 @@ async def scale_worker(
     return ok(worker_detail_response_from_payload(payload, WorkerDetail))
 
 
+# === /api/v2/metrics =========================
+
 @router.get("/metrics", response_model=ApiResponse[MetricsSnapshot])
 async def get_metrics(
     redis: aioredis.Redis = Depends(_get_redis),
@@ -540,6 +546,8 @@ async def get_worker_metrics(
     return ok(worker_metrics_snapshot_response_from_payload(payload, WorkerMetricsSnapshot))
 
 
+# === /api/v2/settings ========================
+
 @router.get("/settings", response_model=ApiResponse[SettingsPayload])
 async def get_settings(
 ) -> ApiResponse[SettingsPayload]:
@@ -548,14 +556,14 @@ async def get_settings(
 
 @router.get("/settings/schema", response_model=ApiResponse[dict[str, Any]])
 async def get_settings_schema(
-) -> ApiResponse[dict[str, Any]]:
+) -> ApiResponse[dict[str, object]]:
     return ok(build_settings_schema_payload())
 
 
 @router.post("/settings/validate", response_model=ApiResponse[dict[str, Any]])
 async def validate_settings(
     body: SettingsPayloadRequest,
-) -> ApiResponse[dict[str, Any]]:
+) -> ApiResponse[dict[str, object]]:
     try:
         return ok(validate_settings_payload(body.settings))
     except ValueError as exc:
@@ -576,7 +584,7 @@ async def activate_settings(
 @router.get("/settings/history", response_model=ApiResponse[dict[str, Any]])
 async def get_settings_history(
     limit: int = Query(default=10, ge=1, le=100),
-) -> ApiResponse[dict[str, Any]]:
+) -> ApiResponse[dict[str, object]]:
     return ok(build_settings_history_payload(limit=limit))
 
 
@@ -586,6 +594,8 @@ async def rollback_settings(
 ) -> ApiResponse[SettingsPayload]:
     return ok(settings_payload_response_from_payload(SettingsPayload, rollback_settings_payload(body.target_version_id)))
 
+
+# === /api/v2/system ==========================
 
 @router.get("/system/status", response_model=ApiResponse[SystemStatus])
 async def get_system_status(
@@ -616,11 +626,13 @@ async def control_system(
 async def tts_preview(
     body: TTSPreviewRequest,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> Response:
     service = get_tts_service(redis=redis)
     audio_bytes = await service.generate_preview(body.text, body.voice_config)
     return Response(content=audio_bytes, media_type="audio/mpeg")
 
+
+# === /api/v2/playlists =======================
 
 # ---------------------------------------------------------------------------
 # Watcher & Playlists
@@ -630,7 +642,7 @@ async def tts_preview(
 @router.get("/playlists", response_model=ApiResponse)
 async def get_playlists(
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Lấy danh sách các playlists đang được theo dõi."""
     service = WatcherService(redis)
     playlists = await service.list_playlists()
@@ -642,7 +654,7 @@ async def get_playlist_videos(
     playlist_id: str,
     limit: int = Query(100, ge=1, le=1000),
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Lấy danh sách video đang chờ trong queue của một playlist."""
     service = WatcherService(redis)
     videos = await service.get_playlist_videos(playlist_id, limit=limit)
@@ -653,7 +665,7 @@ async def get_playlist_videos(
 async def create_playlist(
     request: PlaylistCreateRequest,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Thêm một playlist mới vào hệ thống theo dõi."""
     if str(request.source_type or "").strip().lower() == "short_film":
         result = await create_short_film_source(
@@ -687,7 +699,7 @@ async def create_playlist(
 async def delete_playlist(
     playlist_id: str,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Xóa một playlist khỏi hệ thống theo dõi."""
     service = WatcherService(redis)
     success = await service.delete_playlist(playlist_id)
@@ -701,7 +713,7 @@ async def update_playlist(
     playlist_id: str,
     body: PlaylistUpdateRequest,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Cập nhật thông tin cấu hình của một playlist."""
     service = WatcherService(redis)
     result = await service.update_playlist(playlist_id, body.model_dump(exclude_unset=True))
@@ -714,7 +726,7 @@ async def update_playlist(
 async def rescan_playlist(
     playlist_id: str,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Yêu cầu Watcher quét lại playlist ngay lập tức."""
     service = WatcherService(redis)
     await service.send_command("SCAN", args=playlist_id)
@@ -727,7 +739,7 @@ async def update_playlist_video_config(
     video_id: str,
     body: PlaylistVideoConfigUpdateRequest,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Cập nhật cấu hình reup cho một video cụ thể trong queue."""
     service = WatcherService(redis)
     success = await service.update_video_config(playlist_id, video_id, body.model_dump(exclude_unset=True))
@@ -741,7 +753,7 @@ async def reorder_playlist_videos(
     playlist_id: str,
     body: PlaylistReorderRequest,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Sắp xếp lại thứ tự ưu tiên của các video trong queue."""
     service = WatcherService(redis)
     await service.reorder_videos(playlist_id, body.video_ids)
@@ -753,7 +765,7 @@ async def remove_video_from_playlist(
     playlist_id: str,
     video_id: str,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Xóa một video khỏi queue của playlist (không xóa job record)."""
     service = WatcherService(redis)
     await service.remove_video_from_queue(playlist_id, video_id)
@@ -766,7 +778,7 @@ async def activate_reup_job(
     video_id: str,
     body: PlaylistReupRequest,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Kích hoạt một video từ hàng đợi playlist vào pipeline xử lý (reup)."""
     target_channels = body.target_channels or []
     service = WatcherService(redis)
@@ -788,12 +800,14 @@ async def activate_reup_job(
 async def send_watcher_command(
     request: WatcherCommandRequest,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     """Gửi lệnh trực tiếp đến WatcherWorker."""
     service = WatcherService(redis)
     await service.send_command(request.command, args=request.args, payload=request.payload)
     return ok({"message": f"Command {request.command} sent"})
 
+
+# === /api/v2/profiles ========================
 
 # ---------------------------------------------------------------------------
 # Profiles & Identities
@@ -803,17 +817,17 @@ async def send_watcher_command(
 async def get_browser_profiles(
     type: Optional[str] = Query(None),
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     service = ProfileService(redis)
     profiles = await service.list_browser_profiles(type_filter=type)
-    payload: dict[str, Any] = {"profiles": profiles}
+    payload: dict[str, object] = {"profiles": profiles}
     if type == "upload":
         payload["upload_profiles"] = profiles
     return ok(payload)
 
 
 @router.get("/profiles/languages", response_model=ApiResponse)
-async def get_languages():
+async def get_languages() -> ApiResponse[dict[str, str]]:
     return ok({code: info["name"] for code, info in LANGUAGE_RULES.items()})
 
 @router.get("/profiles/voices", response_model=ApiResponse)
@@ -821,7 +835,7 @@ async def get_voices(
     engine: Optional[str] = Query(None),
     language: Optional[str] = Query(None),
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[list[dict[str, object]]]:
     service = ProfileService(redis)
     voices = await service.list_voices()
     if engine:
@@ -840,7 +854,7 @@ async def create_voice(
     engine: str = Form("f5"),
     language: Optional[str] = Form(None),
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     service = ProfileService(redis)
     audio_data = await audio.read()
     result = await service.create_voice(name, audio_data, text=text, engine=engine, language=language)
@@ -851,7 +865,7 @@ async def create_voice(
 async def delete_voice(
     voice_id: str,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, str]]:
     service = ProfileService(redis)
     await service.delete_voice(voice_id)
     return ok({"deleted": voice_id})
@@ -868,7 +882,7 @@ class VoiceTestRequest(BaseModel):
 async def test_voice(
     body: VoiceTestRequest,
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> Response:
 
     tmp = tempfile.NamedTemporaryFile(suffix=".mp3", delete=False)
     tmp.close()
@@ -901,7 +915,7 @@ async def get_system_logs(
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> ApiResponse[dict[str, object]]:
     service = LogService(redis)
     logs = await service.get_logs(limit=limit, offset=offset)
     return ok({"logs": logs})
@@ -914,7 +928,7 @@ async def get_system_logs(
 @router.get("/jobs/{job_id}/artifacts", response_model=ApiResponse)
 async def get_job_artifacts(
     job_id: str,
-):
+) -> ApiResponse[dict[str, object]]:
     """Lấy danh sách các file kết quả của một job."""
     service = ArtifactService()
     artifacts = service.list_job_artifacts(job_id)
@@ -926,7 +940,7 @@ async def download_artifact(
     job_id: str = Query(...),
     path: str = Query(...),
     redis: aioredis.Redis = Depends(_get_redis),
-):
+) -> FileResponse:
     """Tải xuống hoặc xem một file artifact."""
     # Verify job exists
     job_key = f"sv2:job:{job_id}"

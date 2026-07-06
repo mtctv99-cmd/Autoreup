@@ -61,6 +61,7 @@ def _to_cookie_header(cookie_path: str) -> str:
         with open(cookie_path, "r", encoding="utf-8") as f:
             raw = f.read().strip()
     except Exception:
+        logger.debug("bbdown: failed to read cookie file")
         return ""
 
     if not raw:
@@ -231,10 +232,10 @@ class BBDownStrategy(BaseDownloadStrategy):
                 if os.path.exists(temp_dir):
                     shutil.rmtree(temp_dir)
             except Exception:
-                pass  # Cleanup failed, non-critical
+                logger.debug("bbdown: temp dir cleanup failed")
             # Cleanup cookie temp file
             if cookie_file_name:
                 try:
                     os.unlink(cookie_file_name)
                 except Exception:
-                    pass
+                    logger.debug("bbdown: cookie temp file unlink failed")

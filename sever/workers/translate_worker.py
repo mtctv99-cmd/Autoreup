@@ -241,6 +241,13 @@ class TranslateWorker(StageWorkerBase):
                     state_field: StageState.DONE.value,
                 },
             )
+        # Set job-level translate_state DONE so stage_readiness checks (which read
+        # job hash) can verify translate is complete before allowing tts/overlay_chunk.
+        if languages_done:
+            await self._blackboard.set_job_fields(
+                output.job_id,
+                {"translate_state": StageState.DONE.value},
+            )
         logger.info("translate_worker: persist_done for job %s languages=%s", output.job_id, sorted(languages_done))
 
     async def emit_next(self, output: TranslateOutput) -> None:

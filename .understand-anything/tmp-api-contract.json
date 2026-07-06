@@ -1,0 +1,853 @@
+{
+  "_meta": {
+    "description": "Full API contract for sever backend. Generated from routes, services, core contracts.",
+    "generated_at": "2026-07-06",
+    "v2_prefix": "/api/v2",
+    "legacy_prefix": "/api",
+    "response_envelope_v2": "ApiResponse[T] = { success: bool, data: T, message: str? }",
+    "response_envelope_legacy": "{ success: bool, data: object?, message: str, detail: object? }"
+  },
+  "pipeline_stages": [
+    "job_init", "metadata", "download", "watermark", "audio_chunk",
+    "stt", "translate", "tts", "overlay_chunk", "final_concat", "publish"
+  ],
+  "job_stages": ["job_init", "metadata", "download", "watermark", "audio_chunk", "translate", "final_concat", "publish"],
+  "chunk_stages": ["stt", "overlay_chunk"],
+  "segment_stages": ["tts"],
+  "endpoints": [
+    {
+      "endpoint": "GET /api/v2/health",
+      "request_params": {},
+      "response_fields": { "status": "string" },
+      "backend_service": "sever.api.routes.api (inline)"
+    },
+    {
+      "endpoint": "POST /api/v2/jobs",
+      "request_params": {
+        "source_url": "string (required, must start http/https)",
+        "title": "string?",
+        "download_type": "string? (normal|short_film|playlist)",
+        "render_profile_id": "string?",
+        "voice_id": "string?",
+        "target_channels": "string[]?",
+        "upload_immediately": "bool?",
+        "series_title_reuse": "bool?",
+        "remove_vocals": "bool? (default false)"
+      },
+      "response_fields": {
+        "job_id": "string", "status": "string", "created_at": "string (ISO8601)", "title": "string?"
+      },
+      "backend_service": "sever.api.services.jobs.create_job_payload"
+    },
+    {
+      "endpoint": "GET /api/v2/jobs",
+      "request_params": {
+        "status": "string[]? (query param, repeated)",
+        "limit": "int? (default 100, max 500, query)",
+        "offset": "int? (default 0, query)"
+      },
+      "response_fields": {
+        "items": [{ "job_id": "string", "status": "string", "created_at": "string", "title": "string?" }],
+        "total": "int", "offset": "int", "limit": "int"
+      },
+      "backend_service": "sever.api.services.jobs.build_job_list_payload"
+    },
+    {
+      "endpoint": "GET /api/v2/jobs/{job_id}",
+      "request_params": {},
+      "response_fields": {
+        "job_id": "string", "status": "string", "source_url": "string", "title": "string?",
+        "created_at": "string", "updated_at": "string",
+        "job_stage_states": "dict<string, string>",
+        "chunk_stage_scopes": "string[]", "segment_stage_scopes": "string[]",
+        "pipeline_meta": {
+          "render_total_segments": "string", "render_done_segments": "string",
+          "render_missing_count": "string", "render_progress": "string",
+          "stt_state": "string", "translate_state": "string", "tts_state": "string",
+          "overlay_chunk_state": "string", "final_concat_state": "string",
+          "render_first_missing": "string", "final_video_path": "string",
+          "queued_for_upload": "string", "published_dirs": "string[]"
+        },
+        "recovery": {
+          "active": "string", "terminal": "bool", "terminal_stage": "string?",
+          "terminal_reason": "string?", "deferred": "bool",
+          "deferred_stage": "string?", "deferred_reason": "string?",
+          "retry_count": "int"
+        },
+        "capabilities": { "retry": "bool", "cancel": "bool", "view_artifacts": "bool" }
+      },
+      "backend_service": "sever.api.services.jobs.read_job_detail_payload_or_error"
+    },
+    {
+      "endpoint": "GET /api/v2/jobs/{job_id}/audit",
+      "request_params": {},
+      "response_fields": [{
+        "job_id": "string", "stage": "string", "attempt": "int",
+        "decision": "string", "reason": "string", "actor": "string",
+        "ts": "string", "chunk_index": "int?", "segment_index": "int?"
+      }],
+      "backend_service": "sever.api.services.jobs.read_job_audit_response_payloads"
+    },
+    {
+      "endpoint": "POST /api/v2/jobs/{job_id}/retry",
+      "request_params": {
+        "stage": "string (required)",
+        "item_id": "string (required)",
+        "chunk_index": "int?",
+        "segment_index": "int?",
+        "reason": "string? (default 'manual retry')"
+      },
+      "response_fields": { "status": "string", "job_id": "string", "stage": "string" },
+      "backend_service": "sever.api.services.actions.enqueue_manual_retry"
+    },
+    {
+      "endpoint": "POST /api/v2/jobs/{job_id}/cancel",
+      "request_params": {},
+      "response_fields": { "job_id": "string", "status": "string" },
+      "backend_service": "sever.api.services.actions.cancel_job (via cancel_job_or_error)"
+    },
+    {
+      "endpoint": "DELETE /api/v2/jobs/{job_id}",
+      "request_params": {},
+      "response_fields": { "job_id": "string", "status": "string (='deleted')" },
+      "backend_service": "sever.api.services.jobs.delete_job_payload"
+    },
+    {
+      "endpoint": "POST /api/v2/jobs/{job_id}/prune-orphan",
+      "request_params": {
+        "dry_run": "bool? (default true, query)"
+      },
+      "response_fields": {
+        "job_id": "string", "dry_run": "bool", "blocked": "bool",
+        "keys": "string[]", "key_count": "int",
+        "queue_payloads": "dict<string, int>", "queue_payload_count": "int",
+        "deleted_key_count": "int (only when dry_run=false)",
+        "removed_queue_payloads": "dict<string, int> (only when dry_run=false)",
+        "removed_queue_payload_count": "int (only when dry_run=false)",
+        "removed_sets": "dict<string, int> (only when dry_run=false)"
+      },
+      "backend_service": "sever.api.services.jobs.prune_orphan_job_payload"
+    },
+    {
+      "endpoint": "PATCH /api/v2/jobs/{job_id}",
+      "request_params": {
+        "title": "string?",
+        "target_channels": "string[]?",
+        "voice_id": "string?",
+        "render_profile_id": "string?"
+      },
+      "response_fields": "(same as GET /api/v2/jobs/{job_id})",
+      "backend_service": "sever.api.services.jobs.update_job_payload"
+    },
+    {
+      "endpoint": "GET /api/v2/workers",
+      "request_params": {},
+      "response_fields": {
+        "items": [{
+          "name": "string",
+          "instances": [{
+            "worker_key": "string", "runtime_status": "string",
+            "last_heartbeat_at": "string?", "queue": "string?",
+            "current_job": "string?"
+          }],
+          "actual_scale": "int", "desired_scale": "int?",
+          "desired_state": "string",
+          "capabilities": { "start": "bool", "stop": "bool", "scale": "bool" }
+        }]
+      },
+      "backend_service": "sever.api.services.workers.list_worker_summaries"
+    },
+    {
+      "endpoint": "GET /api/v2/workers/{worker_name}",
+      "request_params": {},
+      "response_fields": {
+        "name": "string",
+        "instances": [{
+          "worker_key": "string", "runtime_status": "string",
+          "last_heartbeat_at": "string?", "queue": "string?",
+          "current_job": "string?"
+        }],
+        "actual_scale": "int", "desired_scale": "int",
+        "desired_state": "string",
+        "capabilities": { "start": "bool", "stop": "bool", "scale": "bool" }
+      },
+      "backend_service": "sever.api.services.system.get_worker_detail_payload_or_error"
+    },
+    {
+      "endpoint": "POST /api/v2/workers/{worker_name}/start",
+      "request_params": {},
+      "response_fields": "(same as worker detail)",
+      "backend_service": "sever.api.services.system.build_worker_start_detail_payload_or_error"
+    },
+    {
+      "endpoint": "POST /api/v2/workers/{worker_name}/stop",
+      "request_params": {},
+      "response_fields": "(same as worker detail)",
+      "backend_service": "sever.api.services.system.build_worker_stop_detail_payload_or_error"
+    },
+    {
+      "endpoint": "POST /api/v2/workers/{worker_name}/scale",
+      "request_params": {
+        "desired_scale": "int (>= 0)"
+      },
+      "response_fields": "(same as worker detail)",
+      "backend_service": "sever.api.services.system.build_worker_scale_detail_payload_or_error"
+    },
+    {
+      "endpoint": "GET /api/v2/metrics",
+      "request_params": {},
+      "response_fields": {
+        "stages": [{ "stage": "string", "queue_depth": "int", "metrics": { "latency_p50": "string", "latency_p95": "string", "latency_p99": "string", "...": "string" } }],
+        "workers": [{ "worker_key": "string", "runtime_status": "string", "last_heartbeat_at": "string?", "heartbeat_age_seconds": "float?", "healthy": "bool" }]
+      },
+      "backend_service": "sever.api.services.metrics.build_metrics_snapshot"
+    },
+    {
+      "endpoint": "GET /api/v2/metrics/queues",
+      "request_params": {},
+      "response_fields": {
+        "stages": [{ "stage": "string", "queue_depth": "int", "metrics": { "...": "string" } }]
+      },
+      "backend_service": "sever.api.services.metrics.build_queue_metrics_snapshot"
+    },
+    {
+      "endpoint": "GET /api/v2/metrics/workers",
+      "request_params": {},
+      "response_fields": {
+        "workers": [{ "worker_key": "string", "runtime_status": "string", "last_heartbeat_at": "string?", "heartbeat_age_seconds": "float?", "healthy": "bool" }]
+      },
+      "backend_service": "sever.api.services.metrics.build_worker_metrics_snapshot"
+    },
+    {
+      "endpoint": "GET /api/v2/settings",
+      "request_params": {},
+      "response_fields": {
+        "settings": {
+          "workers": { "...": "any" },
+          "shared_tier_configs": "array",
+          "metadata_tier_configs": "array",
+          "translate_tier_configs": "array",
+          "ai_providers": "array",
+          "watcher_bilibili_profile": "string",
+          "metadata_bilibili_profile": "string",
+          "downloader_bilibili_profile": "string",
+          "keep_job_output_artifacts": "bool",
+          "render_profiles": "dict<string, {name: string, enabled: bool, config: object}>",
+          "publish": { "channels": "object" },
+          "...": "any (remaining business settings)"
+        },
+        "version": { "version_id": "string", "activated_at": "string", "config_class": "string", "source": "string", "schema_version": "string", "checksum": "string", "actor": "string", "reason": "string" }
+      },
+      "backend_service": "sever.api.services.settings.build_current_settings_payload"
+    },
+    {
+      "endpoint": "GET /api/v2/settings/schema",
+      "request_params": {},
+      "response_fields": {
+        "schema_version": "int",
+        "sections": "string[]",
+        "editable_sections": "string[]",
+        "secret_mask": "string"
+      },
+      "backend_service": "sever.api.services.settings.build_settings_schema_payload"
+    },
+    {
+      "endpoint": "POST /api/v2/settings/validate",
+      "request_params": { "settings": "object (required)" },
+      "response_fields": { "valid": "bool", "errors": "array" },
+      "backend_service": "sever.api.services.settings.validate_settings_payload"
+    },
+    {
+      "endpoint": "POST /api/v2/settings/activate",
+      "request_params": {
+        "settings": "object (required)",
+        "actor": "string? (default 'api')",
+        "reason": "string? (default 'settings activation')"
+      },
+      "response_fields": "(same as GET /api/v2/settings)",
+      "backend_service": "sever.api.services.settings.activate_settings_payload"
+    },
+    {
+      "endpoint": "GET /api/v2/settings/history",
+      "request_params": {
+        "limit": "int? (default 10, max 100, query)"
+      },
+      "response_fields": {
+        "items": [{ "version_id": "string", "activated_at": "string", "config_class": "string", "source": "string", "schema_version": "string", "checksum": "string", "actor": "string", "reason": "string", "settings": "object" }],
+        "limit": "int"
+      },
+      "backend_service": "sever.api.services.settings.build_settings_history_payload"
+    },
+    {
+      "endpoint": "POST /api/v2/settings/rollback",
+      "request_params": { "target_version_id": "string?" },
+      "response_fields": "(same as GET /api/v2/settings)",
+      "backend_service": "sever.api.services.settings.rollback_settings_payload"
+    },
+    {
+      "endpoint": "GET /api/v2/system/status",
+      "request_params": {},
+      "response_fields": {
+        "service": "string", "api_version": "string",
+        "redis_connected": "bool", "capabilities": "dict<string, bool>"
+      },
+      "backend_service": "sever.api.services.system.build_system_status_payload"
+    },
+    {
+      "endpoint": "GET /api/v2/system/capabilities",
+      "request_params": {},
+      "response_fields": {
+        "jobs": "bool", "workers": "bool", "metrics": "bool",
+        "settings": "bool", "profiles": "bool", "logs": "bool",
+        "worker_scale": "bool", "worker_runtime_reconcile": "bool",
+        "job_cancel": "bool", "job_retry": "bool", "system_control": "bool"
+      },
+      "backend_service": "sever.api.services.system.build_system_capabilities_payload"
+    },
+    {
+      "endpoint": "POST /api/v2/system/control/{action}",
+      "request_params": {
+        "action": "string (path: start|stop|restart)"
+      },
+      "response_fields": { "action": "string", "status": "string (='accepted')", "message": "string" },
+      "backend_service": "sever.api.services.system.build_system_control_response_payload_or_error"
+    },
+    {
+      "endpoint": "POST /api/v2/tts/preview",
+      "request_params": {
+        "text": "string (required)",
+        "voice_config": "object (required)"
+      },
+      "response_fields": "binary audio/mpeg",
+      "backend_service": "sever.services.tts_service (via get_tts_service)"
+    },
+    {
+      "endpoint": "GET /api/v2/playlists",
+      "request_params": {},
+      "response_fields": { "playlists": "array" },
+      "backend_service": "sever.api.services.watcher.WatcherService.list_playlists"
+    },
+    {
+      "endpoint": "GET /api/v2/playlists/{playlist_id}/videos",
+      "request_params": {
+        "limit": "int? (default 100, max 1000, query)"
+      },
+      "response_fields": { "videos": "array" },
+      "backend_service": "sever.api.services.watcher.WatcherService.get_playlist_videos"
+    },
+    {
+      "endpoint": "POST /api/v2/playlists",
+      "request_params": {
+        "url": "string (required)",
+        "name": "string?",
+        "profile_id": "string?",
+        "target_channels": "string[]?",
+        "active": "bool?",
+        "source_type": "string?"
+      },
+      "response_fields": "object (playlist creation result)",
+      "backend_service": "sever.api.services.watcher.WatcherService.add_playlist"
+    },
+    {
+      "endpoint": "DELETE /api/v2/playlists/{playlist_id}",
+      "request_params": {},
+      "response_fields": { "message": "string" },
+      "backend_service": "sever.api.services.watcher.WatcherService.delete_playlist"
+    },
+    {
+      "endpoint": "PATCH /api/v2/playlists/{playlist_id}",
+      "request_params": {
+        "name": "string?",
+        "url": "string?",
+        "profile_id": "string?",
+        "target_channels": "string[]?",
+        "active": "bool?"
+      },
+      "response_fields": "object (updated playlist)",
+      "backend_service": "sever.api.services.watcher.WatcherService.update_playlist"
+    },
+    {
+      "endpoint": "POST /api/v2/playlists/{playlist_id}/rescan",
+      "request_params": {},
+      "response_fields": { "message": "string" },
+      "backend_service": "sever.api.services.watcher.WatcherService.send_command('SCAN')"
+    },
+    {
+      "endpoint": "PATCH /api/v2/playlists/{playlist_id}/videos/{video_id}",
+      "request_params": {
+        "render_profile_id": "string?",
+        "voice_id": "string?",
+        "target_channels": "string[]?",
+        "title": "string?"
+      },
+      "response_fields": { "message": "string" },
+      "backend_service": "sever.api.services.watcher.WatcherService.update_video_config"
+    },
+    {
+      "endpoint": "POST /api/v2/playlists/{playlist_id}/reorder",
+      "request_params": { "video_ids": "string[] (required)" },
+      "response_fields": { "message": "string" },
+      "backend_service": "sever.api.services.watcher.WatcherService.reorder_videos"
+    },
+    {
+      "endpoint": "DELETE /api/v2/playlists/{playlist_id}/videos/{video_id}",
+      "request_params": {},
+      "response_fields": { "message": "string" },
+      "backend_service": "sever.api.services.watcher.WatcherService.remove_video_from_queue"
+    },
+    {
+      "endpoint": "POST /api/v2/playlists/{playlist_id}/videos/{video_id}/reup",
+      "request_params": {
+        "target_channels": "string[]?"
+      },
+      "response_fields": { "message": "string" },
+      "backend_service": "sever.api.services.watcher.WatcherService.create_reup_job"
+    },
+    {
+      "endpoint": "POST /api/v2/watcher/command",
+      "request_params": {
+        "command": "string (required)",
+        "args": "string?",
+        "payload": "object?"
+      },
+      "response_fields": { "message": "string" },
+      "backend_service": "sever.api.services.watcher.WatcherService.send_command"
+    },
+    {
+      "endpoint": "GET /api/v2/profiles/browser",
+      "request_params": {
+        "type": "string? (upload|system, query)"
+      },
+      "response_fields": {
+        "profiles": "array",
+        "upload_profiles": "array (only when type=upload)"
+      },
+      "backend_service": "sever.api.services.profiles.ProfileService.list_browser_profiles"
+    },
+    {
+      "endpoint": "GET /api/v2/profiles/languages",
+      "request_params": {},
+      "response_fields": "dict<string, string> (code -> name)",
+      "backend_service": "sever.services.translation_service.LANGUAGE_RULES (inline)"
+    },
+    {
+      "endpoint": "GET /api/v2/profiles/voices",
+      "request_params": {
+        "engine": "string? (query)",
+        "language": "string? (query)"
+      },
+      "response_fields": "array of {voice_id, name, provider, language, ...}",
+      "backend_service": "sever.api.services.profiles.ProfileService.list_voices"
+    },
+    {
+      "endpoint": "POST /api/v2/voices/create",
+      "request_params": {
+        "name": "string (form)",
+        "audio": "file (form, upload)",
+        "text": "string? (form)",
+        "engine": "string? (form, default 'f5')",
+        "language": "string? (form)"
+      },
+      "response_fields": { "voice_id": "string", "name": "string", "provider": "string", "language": "string" },
+      "backend_service": "sever.api.services.profiles.ProfileService.create_voice"
+    },
+    {
+      "endpoint": "DELETE /api/v2/voices/{voice_id}",
+      "request_params": {},
+      "response_fields": { "deleted": "string" },
+      "backend_service": "sever.api.services.profiles.ProfileService.delete_voice"
+    },
+    {
+      "endpoint": "POST /api/v2/voices/test",
+      "request_params": {
+        "voice_id": "string (required)",
+        "text": "string (required)",
+        "engine": "string? (default 'f5')",
+        "language": "string?"
+      },
+      "response_fields": "binary audio/mpeg",
+      "backend_service": "sever.adapters_tts.TTSAdapter.generate_audio"
+    },
+    {
+      "endpoint": "GET /api/v2/system/logs",
+      "request_params": {
+        "limit": "int? (default 100, max 1000, query)",
+        "offset": "int? (default 0, query)"
+      },
+      "response_fields": { "logs": "[{ts: string, level: string, actor: string, message: string}]" },
+      "backend_service": "sever.api.services.logs.LogService.get_logs"
+    },
+    {
+      "endpoint": "GET /api/v2/jobs/{job_id}/artifacts",
+      "request_params": {},
+      "response_fields": {
+        "artifacts": "[{name: string, path: string, size: int, mtime: float, type: string}]"
+      },
+      "backend_service": "sever.api.services.artifacts.ArtifactService.list_job_artifacts"
+    },
+    {
+      "endpoint": "GET /api/v2/artifacts/download",
+      "request_params": {
+        "job_id": "string (query)",
+        "path": "string (query)"
+      },
+      "response_fields": "binary FileResponse",
+      "backend_service": "sever.api.services.artifacts.ArtifactService.get_artifact_path"
+    },
+    {
+      "endpoint": "POST /api/v2/short-films",
+      "request_params": {
+        "url": "string (required, valid URL)",
+        "name": "string?",
+        "render_profile_id": "string?",
+        "profile_id": "string? (alias for render_profile_id)",
+        "voice_id": "string?",
+        "target_channels": "string[]? (default [])"
+      },
+      "response_fields": { "id": "string", "message": "string" },
+      "backend_service": "sever.api.routes.short_films.create_short_film_source"
+    },
+    {
+      "endpoint": "GET /api/v2/short-films",
+      "request_params": {},
+      "response_fields": "[{id, url, name, render_profile_id, voice_id, target_channels, status, full_series_video_path, created_at, updated_at, jobs, progress}]",
+      "backend_service": "sever.api.routes.short_films (inline Redis+SQLite query)"
+    },
+    {
+      "endpoint": "GET /api/v2/short-films/{source_id}/jobs",
+      "request_params": {},
+      "response_fields": { "source_id": "string", "jobs": "array", "progress": "{total, running, failed, interrupted, final, queued_for_upload, uploaded}" },
+      "backend_service": "sever.api.routes.short_films._short_film_jobs"
+    },
+    {
+      "endpoint": "DELETE /api/v2/short-films/{source_id}",
+      "request_params": {},
+      "response_fields": { "id": "string", "deleted": true },
+      "backend_service": "sever.api.routes.short_films (inline SQLite delete)"
+    },
+    {
+      "endpoint": "GET /api/settings/",
+      "request_params": {},
+      "response_fields": "envelope(data=all SQLite settings)",
+      "backend_service": "sever.data.db.SettingsDB.get_all"
+    },
+    {
+      "endpoint": "POST /api/settings/",
+      "request_params": { "settings": "object" },
+      "response_fields": "envelope(message='Settings saved and synchronized successfully')",
+      "backend_service": "sever.api.services.settings.activate_settings_payload"
+    },
+    {
+      "endpoint": "POST /api/settings/test-tier",
+      "request_params": {
+        "tier": { "provider": "string", "model": "string", "base_url": "string?", "api_key": "string?" }
+      },
+      "response_fields": "envelope(data={provider, model, test_kind, output})",
+      "backend_service": "sever.api.routes.crud.test_tier (inline httpx)"
+    },
+    {
+      "endpoint": "GET /api/providers/",
+      "request_params": {},
+      "response_fields": "envelope(data=array of providers)",
+      "backend_service": "sever.data.db.ProvidersDB.list"
+    },
+    {
+      "endpoint": "POST /api/providers/",
+      "request_params": {
+        "name": "string (required)",
+        "provider_type": "string? (default 'openai_compatible')",
+        "base_url": "string?",
+        "api_key": "string?"
+      },
+      "response_fields": "envelope(data={id: int})",
+      "backend_service": "sever.data.db.ProvidersDB.create"
+    },
+    {
+      "endpoint": "POST /api/providers/{provider_id}/connect",
+      "request_params": {},
+      "response_fields": "envelope(data={models: string[], count: int})",
+      "backend_service": "sever.api.routes.crud.connect_provider (inline httpx)"
+    },
+    {
+      "endpoint": "DELETE /api/providers/{provider_id}",
+      "request_params": {},
+      "response_fields": "envelope(message='Provider deleted')",
+      "backend_service": "sever.data.db.ProvidersDB.delete"
+    },
+    {
+      "endpoint": "GET /api/render-profiles/",
+      "request_params": {},
+      "response_fields": "envelope(data={render_profiles: array, profiles: array})",
+      "backend_service": "sever.services.admin_config.AdminConfigService.list_render_profiles"
+    },
+    {
+      "endpoint": "POST /api/render-profiles/",
+      "request_params": {
+        "id": "string?",
+        "name": "string? (default 'New Profile')",
+        "config/settings": "object?",
+        "enabled": "bool? (default true)"
+      },
+      "response_fields": "envelope(data={id: string})",
+      "backend_service": "sever.services.admin_config.AdminConfigService.save_render_profile"
+    },
+    {
+      "endpoint": "GET /api/render-profiles/{profile_id}",
+      "request_params": {},
+      "response_fields": "envelope(data={id, name, config, enabled})",
+      "backend_service": "sever.services.admin_config.AdminConfigService.get_render_profile_record"
+    },
+    {
+      "endpoint": "PATCH /api/render-profiles/{profile_id}",
+      "request_params": {
+        "name": "string?",
+        "config/settings": "object?",
+        "enabled": "bool?"
+      },
+      "response_fields": "envelope(message='Profile updated')",
+      "backend_service": "sever.services.admin_config.AdminConfigService.save_render_profile"
+    },
+    {
+      "endpoint": "DELETE /api/render-profiles/{profile_id}",
+      "request_params": {},
+      "response_fields": "envelope(message='Profile deleted')",
+      "backend_service": "sever.services.admin_config.AdminConfigService.delete_render_profile"
+    },
+    {
+      "endpoint": "GET /api/profiles/browser",
+      "request_params": {
+        "type": "string? (query, upload|system)"
+      },
+      "response_fields": "envelope(data={upload_profiles: array, system_profiles: array})",
+      "backend_service": "sever.services.admin_config.AdminConfigService.list_browser_profiles"
+    },
+    {
+      "endpoint": "POST /api/profiles/browser",
+      "request_params": {
+        "id": "string?",
+        "name/channel_name": "string?",
+        "platform": "string?",
+        "type": "string? (default 'upload')",
+        "sessionid/session_id": "string?",
+        "...": "any BROWSER_PROFILE_CONFIG_FIELDS"
+      },
+      "response_fields": "envelope(data={id: string})",
+      "backend_service": "sever.api.routes.crud.create_browser_profile"
+    },
+    {
+      "endpoint": "PUT /api/profiles/browser/{profile_id}",
+      "request_params": {
+        "name": "string?",
+        "platform": "string?",
+        "type": "string?",
+        "...": "any BROWSER_PROFILE_CONFIG_FIELDS"
+      },
+      "response_fields": "envelope(message='Browser profile updated')",
+      "backend_service": "sever.services.admin_config.AdminConfigService.save_browser_profile"
+    },
+    {
+      "endpoint": "DELETE /api/profiles/browser/{profile_id}",
+      "request_params": {},
+      "response_fields": "envelope(message='Browser profile deleted')",
+      "backend_service": "sever.services.admin_config.AdminConfigService.delete_browser_profile"
+    },
+    {
+      "endpoint": "POST /api/profiles/browser/{profile_id}/open",
+      "request_params": {},
+      "response_fields": "envelope(data={profile_id, profile_path, tiktok_session_synced, browser_controller_requested})",
+      "backend_service": "sever.api.routes.crud (enqueue_browser_controller_command)"
+    },
+    {
+      "endpoint": "POST /api/profiles/browser/{profile_id}/facebook-readiness",
+      "request_params": {},
+      "response_fields": "envelope(data={status, logged_in, page_target_configured, page_ready, message, ...})",
+      "backend_service": "sever.api.routes.crud.check_facebook_profile_readiness"
+    },
+    {
+      "endpoint": "POST /api/profiles/browser/{profile_id}/facebook-pages/scan",
+      "request_params": {},
+      "response_fields": "envelope(data={status, message, pages: [{page_id, page_name, page_url, page_target}]})",
+      "backend_service": "sever.api.routes.crud.scan_facebook_pages_from_browser"
+    },
+    {
+      "endpoint": "GET /api/profiles/voices",
+      "request_params": {
+        "provider": "string? (query)"
+      },
+      "response_fields": "envelope(data={voices: array})",
+      "backend_service": "sever.data.db.TTSVoicesDB.list"
+    },
+    {
+      "endpoint": "GET /api/profiles/languages",
+      "request_params": {},
+      "response_fields": "envelope(data=dict<string, string>)",
+      "backend_service": "sever.services.translation_service.LANGUAGE_RULES"
+    },
+    {
+      "endpoint": "GET /api/bilibili/accounts",
+      "request_params": {},
+      "response_fields": "envelope(data=array of accounts, data field masked)",
+      "backend_service": "sever.data.db.BilibiliAccountDB.list"
+    },
+    {
+      "endpoint": "GET /api/bilibili/status",
+      "request_params": {},
+      "response_fields": "envelope(data={logged_in: bool, account_name: string?, status: string?})",
+      "backend_service": "sever.data.db.BilibiliAccountDB.list (first account)"
+    },
+    {
+      "endpoint": "POST /api/bilibili/qr-generate",
+      "request_params": {},
+      "response_fields": "501 Not Implemented",
+      "backend_service": "(stub)"
+    },
+    {
+      "endpoint": "GET /api/bilibili/qr-poll",
+      "request_params": { "qr_key": "string (query)" },
+      "response_fields": "501 Not Implemented",
+      "backend_service": "(stub)"
+    },
+    {
+      "endpoint": "POST /api/bilibili/refresh",
+      "request_params": {},
+      "response_fields": "envelope(message='Cookies refreshed')",
+      "backend_service": "(stub)"
+    },
+    {
+      "endpoint": "POST /api/bilibili/import-cookies",
+      "request_params": {
+        "name": "string? (default 'Default Account')",
+        "cookies": "object?",
+        "tier": "string? (default 'guest')"
+      },
+      "response_fields": "envelope(message='Cookies imported')",
+      "backend_service": "sever.data.db.BilibiliAccountDB.add"
+    },
+    {
+      "endpoint": "GET /api/playlists",
+      "request_params": {},
+      "response_fields": "envelope(data={playlists: array})",
+      "backend_service": "sever.data.db.PlaylistsDB.list"
+    },
+    {
+      "endpoint": "POST /api/playlists",
+      "request_params": { "id": "string?", "name": "string? (default 'New Playlist')" },
+      "response_fields": "envelope(data={id: string})",
+      "backend_service": "sever.data.db.PlaylistsDB.create"
+    },
+    {
+      "endpoint": "PATCH /api/playlists/{playlist_id}",
+      "request_params": { "enabled": "bool?" },
+      "response_fields": "envelope(message='Playlist updated')",
+      "backend_service": "sever.data.db.PlaylistsDB.update"
+    },
+    {
+      "endpoint": "POST /api/playlists/{playlist_id}/rescan",
+      "request_params": {},
+      "response_fields": "envelope(message='Playlist rescanned')",
+      "backend_service": "(stub)"
+    },
+    {
+      "endpoint": "DELETE /api/playlists/{playlist_id}",
+      "request_params": {},
+      "response_fields": "envelope(message='Playlist deleted')",
+      "backend_service": "sever.data.db.PlaylistsDB.delete"
+    },
+    {
+      "endpoint": "GET /api/playlists/{playlist_id}/videos",
+      "request_params": {},
+      "response_fields": "envelope(data={videos: array})",
+      "backend_service": "sever.data.db.PlaylistsDB.list_videos"
+    },
+    {
+      "endpoint": "PATCH /api/playlists/{playlist_id}/videos/{video_id}",
+      "request_params": { "video_title": "string?", "config": "object?" },
+      "response_fields": "envelope(message='Video updated')",
+      "backend_service": "sever.data.db.PlaylistsDB.update_video"
+    },
+    {
+      "endpoint": "POST /api/playlists/{playlist_id}/reorder",
+      "request_params": { "video_ids": "string[]" },
+      "response_fields": "envelope(message='Videos reordered')",
+      "backend_service": "sever.data.db.PlaylistsDB.reorder_videos"
+    },
+    {
+      "endpoint": "DELETE /api/playlists/{playlist_id}/videos/{video_id}",
+      "request_params": {},
+      "response_fields": "envelope(message='Video removed')",
+      "backend_service": "sever.data.db.PlaylistsDB.remove_video"
+    },
+    {
+      "endpoint": "POST /api/playlists/{playlist_id}/videos/{video_id}/reup",
+      "request_params": {},
+      "response_fields": "envelope(message='Video reupped')",
+      "backend_service": "(stub)"
+    },
+    {
+      "endpoint": "GET /api/upload-queue/stats",
+      "request_params": {},
+      "response_fields": "envelope(data={totals: {pending: int, uploading: int, done: int, failed: int, cancelled: int}, total: int, ...})",
+      "backend_service": "sever.api.services.upload_queue.read_upload_queue_stats"
+    },
+    {
+      "endpoint": "GET /api/upload-queue/entries",
+      "request_params": {
+        "status": "string? (comma-separated, query)",
+        "platform": "string? (comma-separated, query)",
+        "channel": "string? (comma-separated, query)",
+        "series": "string? (query)",
+        "search": "string? (query)"
+      },
+      "response_fields": "envelope(data={entries: array of {queue_status, queue_dir, uploaded_video_url, channel_url, channel_name, ...manifest_fields}})",
+      "backend_service": "sever.api.services.upload_queue.read_upload_queue_entries"
+    },
+    {
+      "endpoint": "GET /api/upload-queue/open/{channel}/{job}",
+      "request_params": {},
+      "response_fields": "binary FileResponse (video file)",
+      "backend_service": "sever.api.services.upload_queue.find_upload_queue_entry"
+    },
+    {
+      "endpoint": "GET /api/upload-queue/thumb/{channel}/{job}",
+      "request_params": {},
+      "response_fields": "binary FileResponse (thumbnail image)",
+      "backend_service": "sever.api.services.upload_queue.find_upload_queue_entry"
+    },
+    {
+      "endpoint": "POST /api/upload-queue/retry/{channel}/{job}",
+      "request_params": {},
+      "response_fields": "envelope(data=entry)",
+      "backend_service": "sever.api.services.upload_queue.move_upload_queue_entry(target='pending')"
+    },
+    {
+      "endpoint": "POST /api/upload-queue/upload-now/{channel}/{job}",
+      "request_params": {},
+      "response_fields": "envelope(data=entry)",
+      "backend_service": "sever.api.routes.crud (manifest flock + move_upload_queue_entry)"
+    },
+    {
+      "endpoint": "DELETE /api/upload-queue/cancel/{channel}/{job}",
+      "request_params": {},
+      "response_fields": "envelope(data=entry)",
+      "backend_service": "sever.api.services.upload_queue.move_upload_queue_entry(target='cancelled')"
+    },
+    {
+      "endpoint": "DELETE /api/upload-queue/delete/{channel}/{job}",
+      "request_params": {},
+      "response_fields": "envelope(data=entry)",
+      "backend_service": "sever.api.services.upload_queue.delete_upload_queue_entry"
+    },
+    {
+      "endpoint": "POST /api/upload-queue/requeue",
+      "request_params": { "job_id": "string?", "channel_ids": "string[]?" },
+      "response_fields": "envelope(data={entries: array})",
+      "backend_service": "sever.api.services.upload_queue.move_upload_queue_entry"
+    },
+    {
+      "endpoint": "POST /api/short-films",
+      "request_params": {},
+      "response_fields": "envelope(success=false, message='Use POST /api/v2/jobs with download_type=short_film')",
+      "backend_service": "(deprecation stub)"
+    }
+  ]
+}

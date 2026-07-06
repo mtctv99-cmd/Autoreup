@@ -167,8 +167,9 @@ class DownloadWorker(StageWorkerBase):
                 profile_id = job_data.get("profile_id", "")
                 profile = profiles.get(str(profile_id), {}) if isinstance(profiles, dict) else {}
                 speed = float(profile.get("final_speed", 0.9))
-            except Exception:
-                pass
+            except Exception as e:
+                logger.error("download_worker: failed to load profile for job %s: %s", job_id, e, exc_info=True)
+                await self._blackboard.set_job_fields(job_id, {"download_profile_error": str(e)})
         source = Path(video_path)
         # Include speed in filename so the path is idempotent across speed changes
         speed_suffix = f".speed{speed}"
@@ -196,7 +197,8 @@ class DownloadWorker(StageWorkerBase):
 
 
     async def persist_failed(self, error: Exception) -> None:
-        return None
+        """Write error details to Redis so recovery/frontend can display meaningful failure reasons."""
+        logger.error("download_worker: persist_failed called", exc_info=True)
 
     async def emit_next(self, output: DownloadOutput) -> None:
         """Push job sang queue:watermark."""

@@ -1,0 +1,9 @@
+{
+  "projectRoot": "/media/reup/Data_sv4/SVRV/sever_v2",
+  "batchFiles": [
+    {"path": "sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml", "language": "yaml", "sizeLines": 133, "fileCategory": "infra"},
+    {"path": "sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml", "language": "yaml", "sizeLines": 68, "fileCategory": "infra"},
+    {"path": "sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml", "language": "yaml", "sizeLines": 118, "fileCategory": "infra"}
+  ],
+  "batchImportData": {}
+}

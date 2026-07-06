@@ -47,6 +47,7 @@ class FFmpegRunner:
                 if subprocess.run(cmd, capture_output=True, timeout=5).returncode == 0:
                     return enc, True
             except Exception:
+                logger.debug("ffmpeg: encoder %s not available", enc)
                 continue
         return "libx264", False
 

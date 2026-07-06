@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Card,
   CardTitle,
@@ -31,9 +32,15 @@ import {
   getRenderProfiles,
   getSettings,
   saveSettings,
+  unwrapSettingsResponse,
 } from "../../lib/api";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import { BilibiliLoginCard } from "../../components/BilibiliLoginCard";
+import { showToast } from "../../components/Toast";
+
+// TODO: Section line ranges — TTSSection (153-617), RenderStudioSection (699-1575),
+// BrowserIdentitiesSection (1597-1810), DefaultConfigSection (1828-1977),
+// AIProvidersSection (1999-2233)
 
 /* ───────────────────────────────────────────
    Types
@@ -43,12 +50,6 @@ interface Voice {
   voice_id: string;
   name: string;
   language?: string;
-  provider: string;
-}
-
-interface CreateVoiceResponse {
-  voice_id: string;
-  name: string;
   provider: string;
 }
 
@@ -123,11 +124,6 @@ interface RenderProfileConfig {
     mode: "tts_dubbed" | "subtitle_only";
   };
   final_speed: number;
-  translation: {
-    target_lang: string;
-    tiers: unknown;
-    tier_configs: unknown;
-  };
 }
 
 interface RenderProfile {
@@ -145,6 +141,8 @@ interface BrowserProfile {
   status: string;
 }
 
+// ===== TTSSection =====================================
+
 /* ───────────────────────────────────────────
    TTSSection
    ─────────────────────────────────────────── */
@@ -157,6 +155,7 @@ const ENGINE_OPTIONS = [
 ] as const;
 
 function TTSSection() {
+  const mountedRef = useRef(true);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -167,16 +166,35 @@ function TTSSection() {
   const [transcript, setTranscript] = useState("");
   const [previewing, setPreviewing] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-
+  const blobUrlRef = useRef<string | null>(null);
+  const audioTestRef = useRef<HTMLAudioElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const fetchVoices = () => {
-    setLoading(true);
-    getVoices()
-      .then(r => setVoices(r as Voice[]))
-      .catch((err) => { console.error("Failed to fetch voices:", err); })
-      .finally(() => setLoading(false));
-  };
+  // Cleanup audio on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+      if (audioTestRef.current) { audioTestRef.current.pause(); audioTestRef.current = null; }
+      if (blobUrlRef.current) { URL.revokeObjectURL(blobUrlRef.current); }
+    };
+  }, []);
+
+  const fetchVoices = useCallback(() => {
+    if (voices.length > 0) {
+      // Refresh silently — keep existing data visible
+      getVoices()
+        .then(r => setVoices(r as Voice[]))
+        .catch((err) => { console.error("Failed to fetch voices:", err); showToast("error", "Failed to fetch voices"); });
+    } else {
+      setLoading(true);
+      getVoices()
+        .then(r => setVoices(r as Voice[]))
+        .catch((err) => { console.error("Failed to fetch voices:", err); showToast("error", "Failed to fetch voices"); })
+        .finally(() => setLoading(false));
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     fetchVoices();
@@ -184,7 +202,7 @@ function TTSSection() {
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim()) { showToast("error", "Voice name is required"); return; }
     setSaving(true);
     const fd = new FormData();
     fd.append("name", name.trim());
@@ -194,7 +212,7 @@ function TTSSection() {
     if (transcript.trim()) fd.append("text", transcript.trim());
 
     try {
-      await apiRequest<CreateVoiceResponse>("/api/v2/voices/create", {
+      await apiRequest("/api/v2/voices/create", {
         method: "POST",
         body: fd,
         headers: {},
@@ -206,8 +224,9 @@ function TTSSection() {
       setTranscript("");
       if (fileRef.current) fileRef.current.value = "";
       await fetchVoices();
-    } catch {
-      /* keep form as-is */
+    } catch (e) {
+      console.error("Voice creation failed:", e);
+      showToast("error", "Failed to create voice clone");
     } finally {
       setSaving(false);
     }
@@ -215,10 +234,11 @@ function TTSSection() {
 
   const handleDelete = async (voiceId: string) => {
     try {
-      await apiRequest<void>(`/api/v2/voices/${voiceId}`, { method: "DELETE" });
+      await apiRequest(`/api/v2/voices/${voiceId}`, { method: "DELETE" });
       setVoices((prev) => prev.filter((v) => v.voice_id !== voiceId));
-    } catch {
-      /* ignore */
+    } catch (e) {
+      console.error("Voice deletion failed:", e);
+      showToast("error", "Failed to delete voice");
     }
   };
 
@@ -228,16 +248,25 @@ function TTSSection() {
     if (testingVoiceId) return; // already testing something
     setTestingVoiceId(voiceId);
     try {
-      const res = await apiRequest<{ url: string }>("/api/v2/voices/test", {
+      const res = await apiRequest("/api/v2/voices/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ voice_id: voiceId }),
-      });
+      }) as { url: string };
+      // Cleanup previous audio
+      if (audioTestRef.current) {
+        audioTestRef.current.pause();
+        audioTestRef.current.src = "";
+      }
       const audio = new Audio(res.url);
-      audio.addEventListener("ended", () => setTestingVoiceId(null));
-      audio.addEventListener("error", () => setTestingVoiceId(null));
+      audioTestRef.current = audio;
+      const cleanup = () => setTestingVoiceId(null);
+      audio.addEventListener("ended", cleanup);
+      audio.addEventListener("error", cleanup);
       await audio.play();
-    } catch {
+    } catch (e) {
+      console.error("Voice test failed:", e);
+      showToast("error", "Failed to test voice");
       setTestingVoiceId(null);
     }
   };
@@ -255,24 +284,26 @@ function TTSSection() {
           voice_config: { engine }
         }),
       });
-      
+
       if (!response.ok) throw new Error("TTS failed");
       const blob = await response.blob();
+
+      // Revoke previous blob URL to avoid leak
+      if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
       const url = URL.createObjectURL(blob);
-      
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.src = url;
-        audioRef.current.play();
-      } else {
-        const audio = new Audio(url);
-        audioRef.current = audio;
-        audio.play();
-      }
-      
+      blobUrlRef.current = url;
+
+      // Clean up old event listeners by replacing the audio element
+      const oldAudio = audioRef.current;
+      if (oldAudio) { oldAudio.pause(); oldAudio.src = ""; }
+
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      const unsetPreview = () => { if (mountedRef.current) setPreviewing(null); };
+      audio.addEventListener("ended", unsetPreview, { once: true });
+      audio.addEventListener("error", unsetPreview, { once: true });
+      await audio.play();
       setPreviewing("playing");
-      audioRef.current?.addEventListener("ended", () => setPreviewing(null));
-      audioRef.current?.addEventListener("error", () => setPreviewing(null));
     } catch (e) {
       console.error(e);
       setPreviewing(null);
@@ -313,7 +344,7 @@ function TTSSection() {
             <tbody>
               {voices.map((v) => (
                 <tr key={v.voice_id} className="border-b border-border/50">
-                  <td className="py-2 pr-4 font-mono text-xs text-content-subtle">
+                  <td className="py-2 pr-4 font-mono text-xs text-content-subtle" title={v.voice_id}>
                     {v.voice_id.length > 12 ? `${v.voice_id.slice(0, 12)}...` : v.voice_id}
                   </td>
                   <td className="py-2 pr-4 font-medium text-content">
@@ -323,7 +354,9 @@ function TTSSection() {
                     {v.language ?? "-"}
                   </td>
                   <td className="py-2 pr-4">
-                    <Badge status={v.provider} />
+                    <span className="inline-flex items-center rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-content border border-border">
+                      {v.provider}
+                    </span>
                   </td>
                   <td className="py-2 text-right flex items-center justify-end gap-2">
                     <Button
@@ -422,7 +455,7 @@ function TTSSection() {
                 ) : (
                   <Play size={14} />
                 )}
-                {previewing === "loading" ? "Generating..." : "Nghe thử"}
+                {previewing === "loading" ? "Generating..." : "Preview"}
               </Button>
             </div>
           </div>
@@ -478,10 +511,10 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
   const [message, setMessage] = useState<string | null>(null);
 
   const fetchProviders = () => {
-    apiRequest<unknown>("/api/providers/")
+    apiRequest("/api/providers/")
       .then(r => {
         const data = r as any;
-        const list = Array.isArray(data) ? data : data?.data ?? data?.providers ?? [];
+        const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : Array.isArray(data?.providers) ? data.providers : [];
         setProviders(list.filter((p: any) => p.provider_type === "remote_tts"));
       })
       .catch((err) => { console.error("Failed to fetch voices:", err); });
@@ -505,7 +538,7 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
         fetchProviders();
         onVoicesChanged();
       } catch (e) {
-        // ignore if already exists or other error
+        console.warn("Remote TTS default provider setup: already exists or error:", e);
       }
     };
     checkAndAddDefault();
@@ -543,7 +576,7 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
     setError(null);
     setMessage(null);
     try {
-      const res = await apiRequest<{ message?: string }>(`/api/providers/${id}/connect`, { method: "POST" });
+      const res = await apiRequest(`/api/providers/${id}/connect`, { method: "POST" }) as { message?: string };
       setMessage(res?.message ?? "Connected — voices imported");
       onVoicesChanged();
       fetchProviders();
@@ -590,7 +623,7 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
                 <Button size="sm" variant="secondary" onClick={() => handleConnect(p.id)} disabled={connectId === p.id}>
                   {connectId === p.id ? "Connecting..." : "Sync voices"}
                 </Button>
-                <Button size="sm" variant="danger" onClick={() => handleDelete(p.id)}>
+                <Button size="sm" variant="danger" onClick={() => handleDelete(p.id)} aria-label="Delete provider">
                   <Trash2 size={14} />
                 </Button>
               </div>
@@ -619,6 +652,8 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
     </div>
   );
 }
+
+// ===== RenderStudioSection ============================
 
 /* ───────────────────────────────────────────
    RenderStudioSection — nested config
@@ -692,11 +727,6 @@ function defaultConfig(): RenderProfileConfig {
       mode: "tts_dubbed",
     },
     final_speed: 1,
-    translation: {
-      target_lang: "vi",
-      tiers: null,
-      tier_configs: null,
-    },
   };
 }
 
@@ -704,6 +734,7 @@ function RenderStudioSection() {
   const [profiles, setProfiles] = useState<RenderProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [cloneSaving, setCloneSaving] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [profileName, setProfileName] = useState("");
@@ -790,17 +821,17 @@ function RenderStudioSection() {
       enabled: p.enabled,
       config: p.config,
     };
-    setSaving(true);
+    setCloneSaving(true);
     try {
-      await apiRequest<{ id?: string }>("/api/render-profiles/", {
+      await apiRequest("/api/render-profiles/", {
         method: "POST",
         body: JSON.stringify(body),
-      });
+      }) as { id?: string };
       fetchProfiles();
-    } catch {
-      /* ignore */
+    } catch (e) {
+      console.error("Render profile clone failed:", e);
     } finally {
-      setSaving(false);
+      setCloneSaving(false);
     }
   };
 
@@ -813,20 +844,21 @@ function RenderStudioSection() {
 
     try {
       if (editingId) {
-        await apiRequest<void>(`/api/render-profiles/${editingId}`, {
+        await apiRequest(`/api/render-profiles/${editingId}`, {
           method: "PATCH",
           body: JSON.stringify(body),
         });
       } else {
-        await apiRequest<RenderProfile>("/api/render-profiles", {
+        await apiRequest("/api/render-profiles", {
           method: "POST",
           body: JSON.stringify(body),
         });
       }
       resetForm();
       await fetchProfiles();
-    } catch {
-      /* keep form */
+    } catch (e) {
+      console.error("Render profile save failed:", e);
+      showToast("error", "Failed to save render profile");
     } finally {
       setSaving(false);
     }
@@ -834,11 +866,11 @@ function RenderStudioSection() {
 
   const handleDelete = async (id: string) => {
     try {
-      await apiRequest<void>(`/api/render-profiles/${id}`, { method: "DELETE" });
+      await apiRequest(`/api/render-profiles/${id}`, { method: "DELETE" });
       setProfiles((prev) => prev.filter((p) => p.id !== id));
       setDeleteConfirm(null);
-    } catch {
-      /* ignore */
+    } catch (e) {
+      console.error("Render profile deletion failed:", e);
     }
   };
 
@@ -1086,6 +1118,7 @@ function RenderStudioSection() {
                     variant="danger"
                     size="sm"
                     onClick={() => removeBlurRegion(i)}
+                    aria-label="Remove blur region"
                   >
                     <Trash2 size={12} />
                   </Button>
@@ -1127,11 +1160,10 @@ function RenderStudioSection() {
                 />
               </Field>
               <Field label="Font color">
-                <input
-                  className={inputClass}
-                  value={config.subtitle.font_color}
-                  onChange={(e) => setSubtitle({ font_color: e.target.value })}
-                />
+                <div className="flex items-center gap-2">
+                  <input type="color" value={config.subtitle.font_color} onChange={(e) => setSubtitle({ font_color: e.target.value })} className="h-8 w-8 rounded border border-border cursor-pointer" />
+                  <input className={inputClass} value={config.subtitle.font_color} onChange={(e) => setSubtitle({ font_color: e.target.value })} placeholder="#ffffff" />
+                </div>
               </Field>
               <Field label="Outline width">
                 <input
@@ -1144,11 +1176,10 @@ function RenderStudioSection() {
                 />
               </Field>
               <Field label="Outline color">
-                <input
-                  className={inputClass}
-                  value={config.subtitle.outline_color}
-                  onChange={(e) => setSubtitle({ outline_color: e.target.value })}
-                />
+                <div className="flex items-center gap-2">
+                  <input type="color" value={config.subtitle.outline_color} onChange={(e) => setSubtitle({ outline_color: e.target.value })} className="h-8 w-8 rounded border border-border cursor-pointer" />
+                  <input className={inputClass} value={config.subtitle.outline_color} onChange={(e) => setSubtitle({ outline_color: e.target.value })} placeholder="#000000" />
+                </div>
               </Field>
               <Field label="Shadow">
                 <input
@@ -1379,27 +1410,21 @@ function RenderStudioSection() {
               TTS &amp; Voice
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="TTS Engine">
-                <select
-                  className={inputClass}
-                  value={config.tts.engine || 'tiktok'}
-                  onChange={(e) => setTts({ engine: e.target.value })}
-                >
-                  <option value="tiktok">TikTok</option>
-                  <option value="gtts">gTTS</option>
-                  <option value="remote_tts">Remote TTS</option>
-                </select>
-              </Field>
               <Field label="TTS Voice">
                 <select
                   className={inputClass}
                   value={config.tts.voice_id}
-                  onChange={(e) => setTts({ voice_id: e.target.value })}
+                  onChange={(e) => {
+                    const voiceId = e.target.value;
+                    // Auto-derive engine from selected voice
+                    const picked = voices.find((vv) => vv.voice_id === voiceId);
+                    setTts({ voice_id: voiceId, engine: picked?.provider || "tiktok" });
+                  }}
                 >
                   <option value="">Auto</option>
-                  {voices.map((v) => (
-                    <option key={v.voice_id} value={v.voice_id}>
-                      {v.name} ({v.provider})
+                  {voices.map((vv) => (
+                    <option key={vv.voice_id} value={vv.voice_id}>
+                      {vv.name} ({vv.provider})
                     </option>
                   ))}
                 </select>
@@ -1461,7 +1486,7 @@ function RenderStudioSection() {
             <Button
               type="submit"
               size="sm"
-              disabled={saving || !profileName.trim()}
+              disabled={saving || cloneSaving || !profileName.trim()}
             >
               {saving ? (
                 <>
@@ -1503,8 +1528,7 @@ function RenderStudioSection() {
           {profiles.map((p) => (
             <div
               key={p.id}
-              className="rounded-card border border-border bg-surface p-4 space-y-3 cursor-pointer transition-all duration-150 hover:border-primary/40 hover:shadow-sm"
-              onClick={() => openEdit(p)}
+              className="rounded-card border border-border bg-surface p-4 space-y-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -1537,7 +1561,11 @@ function RenderStudioSection() {
                 <span>Speed: {p.config.final_speed}x</span>
               </div>
               <div className="flex gap-2 pt-1">
-                <Button variant="ghost" size="sm" onClick={() => handleClone(p)}>
+                <Button variant="ghost" size="sm" onClick={() => openEdit(p)}>
+                  <Settings2 size={14} />
+                  Edit
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => handleClone(p)} disabled={cloneSaving}>
                   <Plus size={14} />
                   Clone
                 </Button>
@@ -1577,6 +1605,8 @@ function RenderStudioSection() {
   );
 }
 
+// ===== BrowserIdentitiesSection ========================
+
 /* ───────────────────────────────────────────
    BrowserIdentitiesSection
    ─────────────────────────────────────────── */
@@ -1600,6 +1630,7 @@ interface BrowserIdentitiesSectionProps {
 function BrowserIdentitiesSection({
   initialProfileId,
 }: BrowserIdentitiesSectionProps) {
+  const navigate = useNavigate();
   const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -1624,7 +1655,7 @@ function BrowserIdentitiesSection({
     if (initialProfileId && profiles.length > 0) {
       const target = profiles.find((p) => p.id === initialProfileId);
       if (target) {
-        openBrowserProfile(target.id).catch(() => {});
+        openBrowserProfile(target.id).catch((err) => console.warn("Failed to open initial browser profile:", err));
       }
     }
   }, [initialProfileId, profiles]);
@@ -1634,7 +1665,7 @@ function BrowserIdentitiesSection({
     if (!name.trim()) return;
     setSaving(true);
     try {
-      await apiRequest<BrowserProfile>("/api/profiles/browser", {
+      await apiRequest("/api/profiles/browser", {
         method: "POST",
         body: JSON.stringify({
           name: name.trim(),
@@ -1646,27 +1677,29 @@ function BrowserIdentitiesSection({
       setPlatform("youtube");
       setType("upload");
       await fetchProfiles();
-    } catch {
-      /* keep form */
+    } catch (e) {
+      console.error("Browser identity creation failed:", e);
+      showToast("error", "Failed to create browser identity");
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (id: string) => {
+    if (!window.confirm('Delete this browser identity? This cannot be undone.')) return;
     try {
-      await apiRequest<void>(`/api/profiles/browser/${id}`, { method: "DELETE" });
+      await apiRequest(`/api/profiles/browser/${id}`, { method: "DELETE" });
       setProfiles((prev) => prev.filter((p) => p.id !== id));
-    } catch {
-      /* ignore */
+    } catch (e) {
+      console.error("Browser identity deletion failed:", e);
     }
   };
 
   const handleOpen = async (id: string) => {
     try {
       await openBrowserProfile(id);
-    } catch {
-      /* ignore */
+    } catch (e) {
+      console.warn("Browser profile open failed:", e);
     }
   };
 
@@ -1773,7 +1806,7 @@ function BrowserIdentitiesSection({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => window.location.href = `/browser-identities/${p.id}`}
+                    onClick={() => navigate(`/browser-identities/${p.id}`)}
                   >
                     <Settings2 size={14} />
                     Edit
@@ -1810,6 +1843,8 @@ function BrowserIdentitiesSection({
     </Card>
   );
 }
+
+// ===== DefaultConfigSection ============================
 
 /* ───────────────────────────────────────────
    DefaultConfigSection — defaults tab
@@ -1848,8 +1883,7 @@ function DefaultConfigSection() {
       setVoices(v as Voice[]);
 
       // Extract defaults from settings response
-      const sRaw = s as any;
-      const sData = sRaw?.data?.settings ?? sRaw?.settings ?? sRaw;
+      const sData = unwrapSettingsResponse(s);
       const raw = sData?.defaults ?? {};
       setDefaults({
         render_profile_id: (raw.render_profile_id ?? "") as string,
@@ -1978,6 +2012,8 @@ function DefaultConfigSection() {
   );
 }
 
+// ===== AIProvidersSection ==============================
+
 /* ───────────────────────────────────────────
    AIProvidersSection
    ─────────────────────────────────────────── */
@@ -2014,7 +2050,7 @@ function AIProvidersSection() {
   const fetchProviders = useCallback(() => {
     setLoading(true);
     setError(null);
-    apiRequest<unknown>("/api/providers/")
+    apiRequest("/api/providers/")
       .then((r) => {
         const arr = Array.isArray(r) ? r : (r as any).providers ?? (r as any).items ?? [];
         setProviders(arr as AIProvider[]);
@@ -2033,7 +2069,7 @@ function AIProvidersSection() {
     setSaving(true);
     setError(null);
     try {
-      await apiRequest<AIProvider>("/api/providers/", {
+      await apiRequest("/api/providers/", {
         method: "POST",
         body: JSON.stringify({
           name: name.trim(),
@@ -2060,10 +2096,11 @@ function AIProvidersSection() {
     setTestingId(id);
     setError(null);
     try {
-      await apiRequest<{ success?: boolean; message?: string }>(
+      await apiRequest(
         `/api/providers/${id}/connect`,
         { method: "POST" },
       );
+      showToast("success", "Connection successful");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Connection test failed");
     } finally {
@@ -2073,9 +2110,10 @@ function AIProvidersSection() {
 
   /* ── Delete provider ── */
   const handleDelete = async (id: number) => {
+    if (!window.confirm('Delete this AI provider? This cannot be undone.')) return;
     setError(null);
     try {
-      await apiRequest<void>(`/api/providers/${id}`, { method: "DELETE" });
+      await apiRequest(`/api/providers/${id}`, { method: "DELETE" });
       setProviders((prev) => prev.filter((p) => p.id !== id));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete provider");

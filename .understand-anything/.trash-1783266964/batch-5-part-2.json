@@ -1,0 +1,792 @@
+{
+  "nodes": [
+    {
+      "id": "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "type": "file",
+      "name": "ThemeProvider.tsx",
+      "filePath": "fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "summary": "Theme provider quản lý dark/light/system mode, persist vào localStorage và lắng nghe system preference changes.",
+      "tags": [
+        "theme",
+        "context",
+        "provider",
+        "react-component"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/Badge.tsx",
+      "type": "file",
+      "name": "Badge.tsx",
+      "filePath": "fontend_v3/src/components/ui/Badge.tsx",
+      "summary": "Badge component hiển thị status text với màu sắc từ statusClassName API.",
+      "tags": [
+        "badge",
+        "status",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/Button.tsx",
+      "type": "file",
+      "name": "Button.tsx",
+      "filePath": "fontend_v3/src/components/ui/Button.tsx",
+      "summary": "Button đa năng với variants (primary/secondary/ghost/danger), sizes và forwardRef support.",
+      "tags": [
+        "button",
+        "ui-component",
+        "form"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/Card.tsx",
+      "type": "file",
+      "name": "Card.tsx",
+      "filePath": "fontend_v3/src/components/ui/Card.tsx",
+      "summary": "Card component với sub-components CardHeader, CardTitle và inset support.",
+      "tags": [
+        "card",
+        "ui-component",
+        "layout"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/ChannelAvatar.tsx",
+      "type": "file",
+      "name": "ChannelAvatar.tsx",
+      "filePath": "fontend_v3/src/components/ui/ChannelAvatar.tsx",
+      "summary": "Hiển thị avatar kênh với PlatformIcon và thông tin name/meta, hỗ trợ sizes sm/md.",
+      "tags": [
+        "avatar",
+        "channel",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/EmptyState.tsx",
+      "type": "file",
+      "name": "EmptyState.tsx",
+      "filePath": "fontend_v3/src/components/ui/EmptyState.tsx",
+      "summary": "Empty state placeholder với icon, title, description và action button.",
+      "tags": [
+        "empty-state",
+        "placeholder",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/Field.tsx",
+      "type": "file",
+      "name": "Field.tsx",
+      "filePath": "fontend_v3/src/components/ui/Field.tsx",
+      "summary": "Form field wrapper với label, helper text, error message và Input sub-component forwardRef.",
+      "tags": [
+        "form",
+        "field",
+        "input",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "type": "file",
+      "name": "PlatformIcon.tsx",
+      "filePath": "fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "summary": "Icon badge cho platform social (Facebook, TikTok, YouTube, Bilibili) với abbreviation và label.",
+      "tags": [
+        "icon",
+        "platform",
+        "social-media",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "type": "file",
+      "name": "Skeleton.tsx",
+      "filePath": "fontend_v3/src/components/ui/Skeleton.tsx",
+      "summary": "Bộ skeleton loading components dạng text, table, cards và panel với hiệu ứng shimmer.",
+      "tags": [
+        "skeleton",
+        "loading",
+        "ui-component",
+        "placeholder"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/StatusIndicator.tsx",
+      "type": "file",
+      "name": "StatusIndicator.tsx",
+      "filePath": "fontend_v3/src/components/ui/StatusIndicator.tsx",
+      "summary": "Chấm trạng thái với màu sắc theo tone (live/error/idle/warning), tùy chọn pulse animation.",
+      "tags": [
+        "status",
+        "indicator",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/index.ts",
+      "type": "file",
+      "name": "index.ts",
+      "filePath": "fontend_v3/src/components/ui/index.ts",
+      "summary": "Barrel file re-export tất cả UI components và motion tokens cho import tiện lợi.",
+      "tags": [
+        "barrel",
+        "re-export",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:fontend_v3/src/components/ui/motion-tokens.ts",
+      "type": "file",
+      "name": "motion-tokens.ts",
+      "filePath": "fontend_v3/src/components/ui/motion-tokens.ts",
+      "summary": "Animation tokens cho framer-motion: spring transitions, fade/slide variants và stagger parent config.",
+      "tags": [
+        "animation",
+        "motion",
+        "framer-motion",
+        "configuration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/theme/ThemeProvider.tsx:ThemeProvider",
+      "type": "function",
+      "name": "ThemeProvider",
+      "filePath": "fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "lineRange": [
+        56,
+        99
+      ],
+      "summary": "Provider quản lý theme mode (dark/light/system), persist localStorage, lắng nghe system preference.",
+      "tags": [
+        "theme",
+        "provider",
+        "react-component"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:fontend_v3/src/components/theme/ThemeProvider.tsx:useTheme",
+      "type": "function",
+      "name": "useTheme",
+      "filePath": "fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "lineRange": [
+        101,
+        105
+      ],
+      "summary": "Hook truy cập theme context, throw error nếu dùng ngoài provider.",
+      "tags": [
+        "theme",
+        "hook",
+        "react"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/theme/ThemeProvider.tsx:useOptionalTheme",
+      "type": "function",
+      "name": "useOptionalTheme",
+      "filePath": "fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "lineRange": [
+        107,
+        109
+      ],
+      "summary": "Hook truy cập theme context không throw, trả về null nếu không có provider.",
+      "tags": [
+        "theme",
+        "hook",
+        "react"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Badge.tsx:Badge",
+      "type": "function",
+      "name": "Badge",
+      "filePath": "fontend_v3/src/components/ui/Badge.tsx",
+      "lineRange": [
+        10,
+        25
+      ],
+      "summary": "Badge hiển thị status text với màu từ statusClassName API helper.",
+      "tags": [
+        "badge",
+        "status",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Button.tsx:Button",
+      "type": "function",
+      "name": "Button",
+      "filePath": "fontend_v3/src/components/ui/Button.tsx",
+      "lineRange": [
+        24,
+        50
+      ],
+      "summary": "Button component forwardRef với variants, sizes và active scale animation.",
+      "tags": [
+        "button",
+        "ui-component",
+        "form"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Card.tsx:Card",
+      "type": "function",
+      "name": "Card",
+      "filePath": "fontend_v3/src/components/ui/Card.tsx",
+      "lineRange": [
+        10,
+        29
+      ],
+      "summary": "Card container với border, shadow, inset padding và polymorphic as prop.",
+      "tags": [
+        "card",
+        "container",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Card.tsx:CardHeader",
+      "type": "function",
+      "name": "CardHeader",
+      "filePath": "fontend_v3/src/components/ui/Card.tsx",
+      "lineRange": [
+        35,
+        44
+      ],
+      "summary": "Card header với flex layout cho title và actions.",
+      "tags": [
+        "card",
+        "header",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Card.tsx:CardTitle",
+      "type": "function",
+      "name": "CardTitle",
+      "filePath": "fontend_v3/src/components/ui/Card.tsx",
+      "lineRange": [
+        50,
+        62
+      ],
+      "summary": "Card title heading với tracking-tight styling.",
+      "tags": [
+        "card",
+        "title",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/ChannelAvatar.tsx:ChannelAvatar",
+      "type": "function",
+      "name": "ChannelAvatar",
+      "filePath": "fontend_v3/src/components/ui/ChannelAvatar.tsx",
+      "lineRange": [
+        23,
+        41
+      ],
+      "summary": "Hiển thị avatar kênh với PlatformIcon và thông tin name/meta text.",
+      "tags": [
+        "avatar",
+        "channel",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/EmptyState.tsx:EmptyState",
+      "type": "function",
+      "name": "EmptyState",
+      "filePath": "fontend_v3/src/components/ui/EmptyState.tsx",
+      "lineRange": [
+        12,
+        38
+      ],
+      "summary": "Empty state với icon, title, description và action slot.",
+      "tags": [
+        "empty-state",
+        "placeholder",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Field.tsx:Field",
+      "type": "function",
+      "name": "Field",
+      "filePath": "fontend_v3/src/components/ui/Field.tsx",
+      "lineRange": [
+        31,
+        56
+      ],
+      "summary": "Form field wrapper với label, required indicator, helper text và error message.",
+      "tags": [
+        "form",
+        "field",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/PlatformIcon.tsx:PlatformIcon",
+      "type": "function",
+      "name": "PlatformIcon",
+      "filePath": "fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "lineRange": [
+        61,
+        89
+      ],
+      "summary": "Icon badge cho platform social với abbreviation và optional label.",
+      "tags": [
+        "icon",
+        "platform",
+        "social-media",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Skeleton.tsx:Skeleton",
+      "type": "function",
+      "name": "Skeleton",
+      "filePath": "fontend_v3/src/components/ui/Skeleton.tsx",
+      "lineRange": [
+        3,
+        13
+      ],
+      "summary": "Base skeleton div với shimmer animation.",
+      "tags": [
+        "skeleton",
+        "loading",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonText",
+      "type": "function",
+      "name": "SkeletonText",
+      "filePath": "fontend_v3/src/components/ui/Skeleton.tsx",
+      "lineRange": [
+        15,
+        26
+      ],
+      "summary": "Skeleton text block với số dòng tùy chỉnh.",
+      "tags": [
+        "skeleton",
+        "loading",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonTable",
+      "type": "function",
+      "name": "SkeletonTable",
+      "filePath": "fontend_v3/src/components/ui/Skeleton.tsx",
+      "lineRange": [
+        28,
+        61
+      ],
+      "summary": "Skeleton table với số hàng và cột tùy chỉnh.",
+      "tags": [
+        "skeleton",
+        "loading",
+        "table",
+        "ui-component"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonCards",
+      "type": "function",
+      "name": "SkeletonCards",
+      "filePath": "fontend_v3/src/components/ui/Skeleton.tsx",
+      "lineRange": [
+        63,
+        88
+      ],
+      "summary": "Skeleton card grid với responsive columns.",
+      "tags": [
+        "skeleton",
+        "loading",
+        "cards",
+        "ui-component"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonPanel",
+      "type": "function",
+      "name": "SkeletonPanel",
+      "filePath": "fontend_v3/src/components/ui/Skeleton.tsx",
+      "lineRange": [
+        90,
+        103
+      ],
+      "summary": "Skeleton panel với title và text lines.",
+      "tags": [
+        "skeleton",
+        "loading",
+        "panel",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:fontend_v3/src/components/ui/StatusIndicator.tsx:StatusIndicator",
+      "type": "function",
+      "name": "StatusIndicator",
+      "filePath": "fontend_v3/src/components/ui/StatusIndicator.tsx",
+      "lineRange": [
+        19,
+        52
+      ],
+      "summary": "Chấm trạng thái với tone màu và pulse animation option.",
+      "tags": [
+        "status",
+        "indicator",
+        "ui-component"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:fontend_v3/src/components/ui/Badge.tsx",
+      "target": "file:fontend_v3/src/lib/api.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Badge.tsx",
+      "target": "file:fontend_v3/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Button.tsx",
+      "target": "file:fontend_v3/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Card.tsx",
+      "target": "file:fontend_v3/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/ChannelAvatar.tsx",
+      "target": "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/EmptyState.tsx",
+      "target": "file:fontend_v3/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Field.tsx",
+      "target": "file:fontend_v3/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "file:fontend_v3/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/StatusIndicator.tsx",
+      "target": "file:fontend_v3/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "target": "function:fontend_v3/src/components/theme/ThemeProvider.tsx:ThemeProvider",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "target": "function:fontend_v3/src/components/theme/ThemeProvider.tsx:useTheme",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "target": "function:fontend_v3/src/components/theme/ThemeProvider.tsx:useOptionalTheme",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Badge.tsx",
+      "target": "function:fontend_v3/src/components/ui/Badge.tsx:Badge",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Button.tsx",
+      "target": "function:fontend_v3/src/components/ui/Button.tsx:Button",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Card.tsx",
+      "target": "function:fontend_v3/src/components/ui/Card.tsx:Card",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Card.tsx",
+      "target": "function:fontend_v3/src/components/ui/Card.tsx:CardHeader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Card.tsx",
+      "target": "function:fontend_v3/src/components/ui/Card.tsx:CardTitle",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/ChannelAvatar.tsx",
+      "target": "function:fontend_v3/src/components/ui/ChannelAvatar.tsx:ChannelAvatar",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/EmptyState.tsx",
+      "target": "function:fontend_v3/src/components/ui/EmptyState.tsx:EmptyState",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Field.tsx",
+      "target": "function:fontend_v3/src/components/ui/Field.tsx:Field",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "target": "function:fontend_v3/src/components/ui/PlatformIcon.tsx:PlatformIcon",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "function:fontend_v3/src/components/ui/Skeleton.tsx:Skeleton",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonText",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonTable",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonCards",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonPanel",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/StatusIndicator.tsx",
+      "target": "function:fontend_v3/src/components/ui/StatusIndicator.tsx:StatusIndicator",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "target": "function:fontend_v3/src/components/theme/ThemeProvider.tsx:ThemeProvider",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "target": "function:fontend_v3/src/components/theme/ThemeProvider.tsx:useTheme",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "target": "function:fontend_v3/src/components/theme/ThemeProvider.tsx:useOptionalTheme",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Badge.tsx",
+      "target": "function:fontend_v3/src/components/ui/Badge.tsx:Badge",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Button.tsx",
+      "target": "function:fontend_v3/src/components/ui/Button.tsx:Button",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Card.tsx",
+      "target": "function:fontend_v3/src/components/ui/Card.tsx:Card",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Card.tsx",
+      "target": "function:fontend_v3/src/components/ui/Card.tsx:CardHeader",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Card.tsx",
+      "target": "function:fontend_v3/src/components/ui/Card.tsx:CardTitle",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/ChannelAvatar.tsx",
+      "target": "function:fontend_v3/src/components/ui/ChannelAvatar.tsx:ChannelAvatar",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/EmptyState.tsx",
+      "target": "function:fontend_v3/src/components/ui/EmptyState.tsx:EmptyState",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Field.tsx",
+      "target": "function:fontend_v3/src/components/ui/Field.tsx:Field",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "target": "function:fontend_v3/src/components/ui/PlatformIcon.tsx:PlatformIcon",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "function:fontend_v3/src/components/ui/Skeleton.tsx:Skeleton",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonText",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonTable",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonCards",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/Skeleton.tsx",
+      "target": "function:fontend_v3/src/components/ui/Skeleton.tsx:SkeletonPanel",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:fontend_v3/src/components/ui/StatusIndicator.tsx",
+      "target": "function:fontend_v3/src/components/ui/StatusIndicator.tsx:StatusIndicator",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    }
+  ]
+}

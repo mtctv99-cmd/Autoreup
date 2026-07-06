@@ -70,7 +70,7 @@ export interface ShortFilmItem {
   updated_at?: string;
 }
 
-/* BrowserProfile — 3 definitions exist: here, browser-identities/types.ts (leanest), and pages/BrowserIdentitiesPage.tsx (inline). Keep in sync. */
+/* BrowserProfile — canonical definition. Sync with pages/browser-identities/types.ts if changing. */
 export interface BrowserProfile {
   id: string;
   name?: string;
@@ -161,6 +161,7 @@ export interface JobDetailResponse extends Job {
   pipeline_meta?: { stages: PipelineStage[] };
   recovery_attempts?: number;
   recovery_state?: string;
+  view_artifacts?: boolean;
 }
 
 export interface WorkerInfo {
@@ -180,6 +181,15 @@ export interface SystemStats {
   running_jobs?: number;
   completed_jobs?: number;
   failed_jobs?: number;
+}
+
+export interface QueueStats {
+  pending?: number;
+  uploading?: number;
+  done?: number;
+  failed?: number;
+  cancelled?: number;
+  [key: string]: number | undefined;
 }
 
 export interface UploadProfile {
@@ -205,7 +215,8 @@ export interface RenderProfile {
 }
 
 export interface VoiceItem {
-  id?: string;
+  /** Backend sometimes returns `id`, sometimes `voice_id` — normalize to `voice_id` at read-site. */
+  id: string;
   voice_id?: string;
   name?: string;
   language?: string;

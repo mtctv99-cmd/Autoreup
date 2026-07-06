@@ -1,0 +1,343 @@
+{
+  "projectRoot": "/media/reup/Data_sv4/SVRV/sever_v2",
+  "batchFiles": [
+    {
+      "path": "sever/adapters_tts.py",
+      "language": "python",
+      "sizeLines": 479,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/app.py",
+      "language": "python",
+      "sizeLines": 117,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/__init__.py",
+      "language": "python",
+      "sizeLines": 0,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/api.py",
+      "language": "python",
+      "sizeLines": 231,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/crud.py",
+      "language": "python",
+      "sizeLines": 212,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/jobs.py",
+      "language": "python",
+      "sizeLines": 54,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/metrics.py",
+      "language": "python",
+      "sizeLines": 9,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/short_films.py",
+      "language": "python",
+      "sizeLines": 9,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/workers.py",
+      "language": "python",
+      "sizeLines": 9,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/schemas.py",
+      "language": "python",
+      "sizeLines": 16,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/__init__.py",
+      "language": "python",
+      "sizeLines": 0,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/actions.py",
+      "language": "python",
+      "sizeLines": 171,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/artifacts.py",
+      "language": "python",
+      "sizeLines": 259,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/jobs.py",
+      "language": "python",
+      "sizeLines": 397,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/logs.py",
+      "language": "python",
+      "sizeLines": 42,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/metrics.py",
+      "language": "python",
+      "sizeLines": 22,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/profiles.py",
+      "language": "python",
+      "sizeLines": 68,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/settings.py",
+      "language": "python",
+      "sizeLines": 202,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/system.py",
+      "language": "python",
+      "sizeLines": 39,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/upload_queue.py",
+      "language": "python",
+      "sizeLines": 194,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/watcher.py",
+      "language": "python",
+      "sizeLines": 64,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/workers.py",
+      "language": "python",
+      "sizeLines": 76,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/__init__.py",
+      "language": "python",
+      "sizeLines": 0,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/activation.py",
+      "language": "python",
+      "sizeLines": 479,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/dynamic.py",
+      "language": "python",
+      "sizeLines": 60,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/runtime_settings.py",
+      "language": "python",
+      "sizeLines": 159,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/schemas.py",
+      "language": "python",
+      "sizeLines": 48,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/static.py",
+      "language": "python",
+      "sizeLines": 155,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/control/process_manager.py",
+      "language": "python",
+      "sizeLines": 67,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/control/reconciler.py",
+      "language": "python",
+      "sizeLines": 159,
+      "fileCategory": "code"
+    }
+  ],
+  "batchImportData": {
+    "sever/adapters_tts.py": [
+      "sever/services/tts_service.py"
+    ],
+    "sever/api/app.py": [
+      "sever/api/routes/__init__.py",
+      "sever/api/routes/api.py",
+      "sever/api/routes/crud.py",
+      "sever/api/routes/jobs.py",
+      "sever/api/routes/metrics.py",
+      "sever/api/routes/short_films.py",
+      "sever/api/routes/workers.py",
+      "sever/api/services/profiles.py",
+      "sever/config/activation.py",
+      "sever/config/runtime_settings.py",
+      "sever/config/static.py",
+      "sever/control/process_manager.py",
+      "sever/control/runtime.py",
+      "sever/core/blackboard.py",
+      "sever/services/admin_config.py",
+      "sever/startup/resume.py",
+      "sever/startup/sanitize.py"
+    ],
+    "sever/api/routes/__init__.py": [],
+    "sever/api/routes/api.py": [
+      "sever/adapters_tts.py",
+      "sever/api/routes/short_films.py",
+      "sever/api/schemas.py",
+      "sever/api/services/actions.py",
+      "sever/api/services/artifacts.py",
+      "sever/api/services/jobs.py",
+      "sever/api/services/logs.py",
+      "sever/api/services/metrics.py",
+      "sever/api/services/profiles.py",
+      "sever/api/services/settings.py",
+      "sever/api/services/system.py",
+      "sever/api/services/watcher.py",
+      "sever/api/services/workers.py",
+      "sever/control/runtime.py",
+      "sever/services/translation_service.py",
+      "sever/services/tts_service.py",
+      "sever/telemetry/client.py"
+    ],
+    "sever/api/routes/crud.py": [
+      "sever/adapters_tts.py",
+      "sever/api/services/profiles.py",
+      "sever/api/services/upload_queue.py",
+      "sever/config/activation.py",
+      "sever/config/runtime_settings.py",
+      "sever/core/keys.py",
+      "sever/data/db.py",
+      "sever/services/admin_config.py",
+      "sever/services/browser_profile_sessions.py",
+      "sever/services/translation_service.py",
+      "sever/services/upload_schedule.py"
+    ],
+    "sever/api/routes/jobs.py": [
+      "sever/api/services/jobs.py"
+    ],
+    "sever/api/routes/metrics.py": [
+      "sever/api/services/metrics.py"
+    ],
+    "sever/api/routes/short_films.py": [
+      "sever/api/schemas.py",
+      "sever/core/keys.py",
+      "sever/core/watcher_state.py",
+      "sever/data/db.py"
+    ],
+    "sever/api/routes/workers.py": [
+      "sever/api/services/actions.py",
+      "sever/api/services/workers.py"
+    ],
+    "sever/api/schemas.py": [],
+    "sever/api/services/__init__.py": [],
+    "sever/api/services/actions.py": [
+      "sever/api/services/system.py",
+      "sever/control/reconciler.py",
+      "sever/control/registry.py",
+      "sever/control/runtime.py",
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/core/events.py",
+      "sever/core/keys.py",
+      "sever/core/stage_readiness.py"
+    ],
+    "sever/api/services/artifacts.py": [
+      "sever/config/static.py"
+    ],
+    "sever/api/services/jobs.py": [
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/core/events.py",
+      "sever/core/keys.py",
+      "sever/workers/publish_bridge.py"
+    ],
+    "sever/api/services/logs.py": [
+      "sever/core/keys.py"
+    ],
+    "sever/api/services/metrics.py": [
+      "sever/api/services/workers.py",
+      "sever/core/contracts.py",
+      "sever/core/keys.py",
+      "sever/core/metrics.py"
+    ],
+    "sever/api/services/profiles.py": [
+      "sever/config/runtime_settings.py",
+      "sever/core/keys.py",
+      "sever/data/db.py",
+      "sever/services/upload_schedule.py"
+    ],
+    "sever/api/services/settings.py": [
+      "sever/config/activation.py",
+      "sever/config/runtime_settings.py",
+      "sever/config/schemas.py",
+      "sever/data/db.py"
+    ],
+    "sever/api/services/system.py": [
+      "sever/api/services/workers.py",
+      "sever/control/registry.py"
+    ],
+    "sever/api/services/upload_queue.py": [],
+    "sever/api/services/watcher.py": [
+      "sever/services/watcher.py"
+    ],
+    "sever/api/services/workers.py": [
+      "sever/control/reconciler.py",
+      "sever/control/registry.py",
+      "sever/control/runtime.py"
+    ],
+    "sever/config/__init__.py": [
+      "sever/config/dynamic.py",
+      "sever/config/runtime_settings.py",
+      "sever/config/static.py"
+    ],
+    "sever/config/activation.py": [
+      "sever/config/runtime_settings.py"
+    ],
+    "sever/config/dynamic.py": [
+      "sever/config/runtime_settings.py",
+      "sever/config/static.py"
+    ],
+    "sever/config/runtime_settings.py": [
+      "sever/config/schemas.py"
+    ],
+    "sever/config/schemas.py": [],
+    "sever/config/static.py": [
+      "sever/core/exceptions.py"
+    ],
+    "sever/control/process_manager.py": [
+      "sever/control/registry.py"
+    ],
+    "sever/control/reconciler.py": [
+      "sever/control/registry.py",
+      "sever/core/keys.py"
+    ]
+  }
+}

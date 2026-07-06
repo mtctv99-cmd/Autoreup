@@ -52,8 +52,8 @@ Pipeline có 3 scope cho stage state, phản ánh đơn vị xử lý:
 
 | Scope | Ý nghĩa | Stage thuộc scope |
 |-------|---------|-------------------|
-| **Job-level** | State tồn tại cho toàn bộ job | `job_init`, `metadata`, `download`, `audio_chunk`, `final_concat`, `publish` |
-| **Chunk-level** | State tồn tại cho mỗi chunk riêng lẻ | `stt`, `translate`, `overlay_chunk` |
+| **Job-level** | State tồn tại cho toàn bộ job | `job_init`, `metadata`, `download`, `watermark`, `audio_chunk`, `translate`, `final_concat`, `publish` |
+| **Chunk-level** | State tồn tại cho mỗi chunk riêng lẻ | `stt`, `overlay_chunk` |
 | **Segment-level** | State tồn tại cho mỗi segment | `tts` |
 
 **Quy tắc:** Mỗi stage chỉ thuộc một scope. Scope quyết định cách stage được resume/recover và cách queue items được tạo ra.

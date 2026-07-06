@@ -1,0 +1,104 @@
+{
+  "nodes": [
+    {
+      "id": "config:Fontend/.env.example",
+      "type": "config",
+      "name": ".env.example",
+      "filePath": "Fontend/.env.example",
+      "summary": "Mẫu cấu hình môi trường frontend với VITE_API_BASE_URL, VITE_API_KEY và Amplitude settings dùng cho phát triển local.",
+      "tags": ["configuration", "environment", "frontend", "api"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:Fontend/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": "Fontend/README.md",
+      "summary": "Hướng dẫn thiết lập dự án React + TypeScript + Vite, bao gồm cấu hình React Compiler và ESLint.",
+      "tags": ["documentation", "react", "vite", "typescript"],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/index.html",
+      "type": "file",
+      "name": "index.html",
+      "filePath": "Fontend/index.html",
+      "summary": "Entry point HTML của frontend Antigravity Studio, mount React app vào #root và load main.tsx.",
+      "tags": ["html", "entry-point", "frontend", "vite"],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:Fontend/package.json",
+      "type": "config",
+      "name": "package.json",
+      "filePath": "Fontend/package.json",
+      "summary": "Cấu hình npm package cho frontend với dependencies React 19, framer-motion, react-router-dom, tailwindcss và dev dependencies Vite, Vitest, ESLint, TypeScript.",
+      "tags": ["configuration", "npm", "dependencies", "frontend", "scripts"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "config:Fontend/tsconfig.app.json",
+      "type": "config",
+      "name": "tsconfig.app.json",
+      "filePath": "Fontend/tsconfig.app.json",
+      "summary": "TypeScript config cho application code với strict mode, path alias @/ và JSX react-jsx.",
+      "tags": ["configuration", "typescript", "compiler", "frontend"],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:Fontend/tsconfig.json",
+      "type": "config",
+      "name": "tsconfig.json",
+      "filePath": "Fontend/tsconfig.json",
+      "summary": "TypeScript config gốc references tsconfig.app.json và tsconfig.node.json cho project references.",
+      "tags": ["configuration", "typescript", "project-reference"],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:Fontend/tsconfig.node.json",
+      "type": "config",
+      "name": "tsconfig.node.json",
+      "filePath": "Fontend/tsconfig.node.json",
+      "summary": "TypeScript config cho Vite/Node environment với ESNext module và bundler moduleResolution.",
+      "tags": ["configuration", "typescript", "node", "vite"],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "config:Fontend/tsconfig.json",
+      "target": "config:Fontend/tsconfig.app.json",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:Fontend/tsconfig.json",
+      "target": "config:Fontend/tsconfig.node.json",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:Fontend/package.json",
+      "target": "file:Fontend/index.html",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:Fontend/tsconfig.app.json",
+      "target": "file:Fontend/index.html",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "document:Fontend/README.md",
+      "target": "config:Fontend/package.json",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "nodes": [
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+      "type": "service",
+      "name": "page-2026-04-25T00-18-35-084Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+      "summary": "B\u1ea3n ghi snapshot giao di\u1ec7n Studio v3.0.0 dashboard \u2014 navigation, job creation form, worker status. Ch\u1ee5p t\u1eeb Playwright MCP.",
+      "tags": [
+        "playwright",
+        "snapshot",
+        "ui-state",
+        "infrastructure"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T15-55-22-924Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml",
+      "summary": "B\u1ea3n ghi snapshot giao di\u1ec7n Settings \u2014 worker runtime controls, tiers, tabs. Ch\u1ee5p t\u1eeb Playwright MCP.",
+      "tags": [
+        "playwright",
+        "snapshot",
+        "ui-state",
+        "infrastructure"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml",
+      "type": "service",
+      "name": "page-2026-04-27T16-10-19-777Z.yml",
+      "filePath": "sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml",
+      "summary": "B\u1ea3n ghi snapshot giao di\u1ec7n Jobs \u2014 job list, system readiness checks, create job form. Ch\u1ee5p t\u1eeb Playwright MCP.",
+      "tags": [
+        "playwright",
+        "snapshot",
+        "ui-state",
+        "infrastructure"
+      ],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": [
+    {
+      "source": "service:sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+      "target": "service:sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "service:sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+      "target": "service:sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

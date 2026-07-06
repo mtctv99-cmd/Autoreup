@@ -1,0 +1,11 @@
+{
+  "projectRoot": "/media/reup/Data_sv4/SVRV/sever_v2",
+  "batchFiles": [
+    {"path": ".agents/teamwork_preview_explorer_core_3/BRIEFING.md", "language": "markdown", "sizeLines": 32, "fileCategory": "docs"},
+    {"path": ".agents/teamwork_preview_explorer_core_3/handoff.md", "language": "markdown", "sizeLines": 225, "fileCategory": "docs"},
+    {"path": ".agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md", "language": "markdown", "sizeLines": 11, "fileCategory": "docs"},
+    {"path": ".agents/teamwork_preview_explorer_core_3/progress.md", "language": "markdown", "sizeLines": 11, "fileCategory": "docs"},
+    {"path": ".agents/teamwork_preview_explorer_core_3/README.md", "language": "markdown", "sizeLines": 2, "fileCategory": "docs"}
+  ],
+  "batchImportData": {}
+}

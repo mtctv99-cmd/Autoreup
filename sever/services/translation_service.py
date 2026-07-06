@@ -260,6 +260,10 @@ class TranslationService:
                             if on_partial_success:
                                 await on_partial_success(res)
                         else:
+                            logger.warning(
+                                "translation_service: tier [%s] returned empty result on attempt %d/%d",
+                                tier_name, attempt + 1, self.max_retries,
+                            )
                             tier_successful = False
                         break
                     except Exception as exc:
@@ -377,7 +381,8 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
                         await self._start_tier_cooldown(tier_name, duration=120)
                         return None
                     if resp.status >= 400:
-                        logger.warning("translation_service: tier [%s] error %d", tier_name, resp.status)
+                        response_text = await resp.text()
+                        logger.warning("translation_service: tier [%s] error HTTP %d: %s", tier_name, resp.status, response_text[:200])
                         await self._start_tier_cooldown(tier_name, duration=300 if resp.status in (401, 403) else 60)
                         return None
                     content = await resp.text()
@@ -425,7 +430,9 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
                     decoder = json.JSONDecoder()
                     _obj, end = decoder.raw_decode(clean[start:])
                     return clean[start:start+end]
-                except: continue
+                except json.JSONDecodeError:
+                    logger.debug("translation_service: JSON not starting with %s, trying next", start_char)
+                    continue
         return clean
 
 

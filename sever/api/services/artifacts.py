@@ -42,7 +42,7 @@ class ArtifactService:
                         "type": self._guess_type(file)
                     })
         except Exception:
-            pass
+            logger.warning("artifacts: failed to list job %s artifacts", job_id, exc_info=True)
         return sorted(artifacts, key=lambda x: x["mtime"], reverse=True)
 
     def _guess_type(self, filename: str) -> str:

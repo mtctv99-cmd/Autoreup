@@ -93,7 +93,7 @@ function JobListPage() {
   const [addSuccess, setAddSuccess] = useState<string | null>(null);
 
   const loadAddFormData = useCallback(async () => {
-    const [rp, v, up] = await Promise.all([getRenderProfiles(), getVoices(), getUploadProfiles()]).catch(() => [[], [], []]);
+    const [rp, v, up] = await Promise.all([getRenderProfiles(), getVoices(), getUploadProfiles()]).catch((err) => { console.warn("Failed to load add form data:", err); return [[], [], []]; });
     setRenderProfiles(rp as RenderProfile[]);
     setVoices(v as VoiceItem[]);
     setUploadProfiles(up as UploadProfile[]);
@@ -103,7 +103,10 @@ function JobListPage() {
     try {
       setError(null);
       if (reset) setLoading(true);
-      const result = await getJobs({ status: activeFilter || undefined, page: reset ? 1 : page, page_size: pageSize } as any);
+      // Always read current state inside callback to avoid stale closure.
+      // reset=true → page=1; otherwise use the latest page.
+      const currentPage = reset ? 1 : page;
+      const result = await getJobs({ status: activeFilter || undefined, page: currentPage, page_size: pageSize } as any);
       const data = result as Job[];
       if (reset) { setJobs(data); } else { setJobs((prev) => [...prev, ...data]); }
       setHasMore(data.length >= pageSize);
@@ -114,9 +117,15 @@ function JobListPage() {
     }
   }, [activeFilter, page]);
 
-  useEffect(() => { setPage(1); setHasMore(true); fetchJobs(true); }, [activeFilter]);
+  useEffect(() => {
+    setPage(1);
+    setHasMore(true);
+    // Use a timeout to let setPage(1) flush before fetchJobs resolves page=1
+    const id = setTimeout(() => fetchJobs(true), 0);
+    return () => clearTimeout(id);
+  }, [activeFilter, fetchJobs]);
 
-  useEffect(() => { if (page > 1) fetchJobs(false); }, [page]);
+  useEffect(() => { if (page > 1) fetchJobs(false); }, [page, fetchJobs]);
 
   const toggleTarget = useCallback((id: string) => {
     setAddTargets((prev) => prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]);
@@ -331,7 +340,7 @@ function JobListPage() {
                       <div className="flex items-center gap-1.5">
                         {["pending", "queued", "running"].includes(job.status) && (
                           <Button variant="ghost" size="sm" onClick={() => handleCancel(job.job_id)} title="Cancel">Cancel</Button>)}
-                        <Button variant="ghost" size="sm" onClick={() => handleDelete(job.job_id)} className="text-rose-500 hover:text-rose-600" title="Delete">
+                        <Button variant="ghost" size="sm" onClick={() => handleDelete(job.job_id)} className="text-rose-500 hover:text-rose-600" aria-label="Delete job">
                           <Trash2 weight="bold" className="h-3.5 w-3.5" /></Button>
                       </div>
                     </td>

@@ -167,26 +167,10 @@ class TTSAdapter:
         self._service: Any | None = None
 
     def _tts_service(self) -> Any:
-        """Return a per-adapter TTSService, reused across calls.
-
-        ``get_tts_service(redis=...)`` builds a fresh service (and thus fresh
-        engine instances) on every call. For GPU engines (omnivoice/f5) the
-        model is cached on the engine instance, so creating a new service per
-        segment reloads the multi-GB model every time and exhausts VRAM. The
-        adapter lives for the worker's lifetime, so caching the service here
-        keeps the engine model cache effective.
-        """
+        """Return a per-adapter TTSService, reused across calls."""
         if self._service is None:
             self._service = get_tts_service(redis=self._redis)
         return self._service
-
-    async def warmup_gpu(self) -> None:
-        """Pre-load GPU TTS model into memory.
-
-        Called once at worker startup so the model is ready on GPU
-        before the first segment arrives.  Non-GPU workers simply skip.
-        """
-        pass
 
     async def generate_audio(self, *, text: str, voice_id: str, output_path: str, engine: str, language: str | None = None) -> bool:
         generator, resolved_voice = self._resolve_generator(engine, voice_id)

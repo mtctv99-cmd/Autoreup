@@ -1,0 +1,538 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/services/admin_config.py",
+      "type": "file",
+      "name": "admin_config.py",
+      "filePath": "sever/services/admin_config.py",
+      "summary": "Dich vu quan ly cau hinh admin. Project render/browser profiles tu SQLite len Redis, quan ly settings activation, backfill du lieu.",
+      "tags": [
+        "admin",
+        "configuration",
+        "profile-management",
+        "redis",
+        "sqlite"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/services/admin_config.py:backfill_sqlite_from_active_settings",
+      "type": "function",
+      "name": "backfill_sqlite_from_active_settings",
+      "filePath": "sever/services/admin_config.py",
+      "lineRange": [
+        136,
+        157
+      ],
+      "summary": "H\u00e0m backfill_sqlite_from_active_settings trong admin_config.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/services/admin_config.py:AdminConfigService",
+      "type": "class",
+      "name": "AdminConfigService",
+      "filePath": "sever/services/admin_config.py",
+      "lineRange": [
+        24,
+        133
+      ],
+      "summary": "Lop AdminConfigService trong admin_config.py (14 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/services/bilibili_profile_service.py",
+      "type": "file",
+      "name": "bilibili_profile_service.py",
+      "filePath": "sever/services/bilibili_profile_service.py",
+      "summary": "Dich vu quan ly profile Bilibili. Lay profile tot nhat, danh dau het han/block, xac thuc tai khoan, lay cookies file.",
+      "tags": [
+        "bilibili",
+        "profile",
+        "authentication",
+        "cookies"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/services/bilibili_profile_service.py:BilibiliProfileService",
+      "type": "class",
+      "name": "BilibiliProfileService",
+      "filePath": "sever/services/bilibili_profile_service.py",
+      "lineRange": [
+        13,
+        122
+      ],
+      "summary": "Lop BilibiliProfileService trong bilibili_profile_service.py (5 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/services/browser_profile_sessions.py",
+      "type": "file",
+      "name": "browser_profile_sessions.py",
+      "filePath": "sever/services/browser_profile_sessions.py",
+      "summary": "Doc session TikTok tu browser profile cookies. Ho tro Chrome cookie decrypt (v11), devtools protocol, va kiem tra session con hieu luc.",
+      "tags": [
+        "tiktok",
+        "browser-profile",
+        "cookies",
+        "session",
+        "devtools"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/services/browser_profile_sessions.py:tiktok_browser_profile_has_session",
+      "type": "function",
+      "name": "tiktok_browser_profile_has_session",
+      "filePath": "sever/services/browser_profile_sessions.py",
+      "lineRange": [
+        18,
+        66
+      ],
+      "summary": "H\u00e0m tiktok_browser_profile_has_session trong browser_profile_sessions.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/services/browser_profile_sessions.py:read_tiktok_session_from_browser_profile",
+      "type": "function",
+      "name": "read_tiktok_session_from_browser_profile",
+      "filePath": "sever/services/browser_profile_sessions.py",
+      "lineRange": [
+        70,
+        103
+      ],
+      "summary": "H\u00e0m read_tiktok_session_from_browser_profile trong browser_profile_sessions.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/services/browser_profile_sessions.py:_read_tiktok_session_from_devtools",
+      "type": "function",
+      "name": "_read_tiktok_session_from_devtools",
+      "filePath": "sever/services/browser_profile_sessions.py",
+      "lineRange": [
+        106,
+        142
+      ],
+      "summary": "H\u00e0m _read_tiktok_session_from_devtools trong browser_profile_sessions.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/services/browser_profile_sessions.py:_decrypt_chrome_cookie",
+      "type": "function",
+      "name": "_decrypt_chrome_cookie",
+      "filePath": "sever/services/browser_profile_sessions.py",
+      "lineRange": [
+        145,
+        170
+      ],
+      "summary": "H\u00e0m _decrypt_chrome_cookie trong browser_profile_sessions.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/services/qc_service.py",
+      "type": "file",
+      "name": "qc_service.py",
+      "filePath": "sever/services/qc_service.py",
+      "summary": "Dich vu kiem tra chat luong audio. Validate audio file, detect/tim silence bang FFmpeg.",
+      "tags": [
+        "quality-control",
+        "audio",
+        "ffmpeg",
+        "validation"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/services/qc_service.py:QCService",
+      "type": "class",
+      "name": "QCService",
+      "filePath": "sever/services/qc_service.py",
+      "lineRange": [
+        19,
+        147
+      ],
+      "summary": "Lop QCService trong qc_service.py (6 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/services/render_profiles.py",
+      "type": "file",
+      "name": "render_profiles.py",
+      "filePath": "sever/services/render_profiles.py",
+      "summary": "Re-export render profiles config. File 3 dong, alias cho runtime_settings.",
+      "tags": [
+        "configuration",
+        "render-profiles",
+        "re-export"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/services/tts_service.py",
+      "type": "file",
+      "name": "tts_service.py",
+      "filePath": "sever/services/tts_service.py",
+      "summary": "Dich vu Text-to-Speech da engine (TikTok, gTTS, F5). Quan ly session pool TikTok, rate limiting, engine resolution tu voice registry.",
+      "tags": [
+        "tts",
+        "text-to-speech",
+        "tiktok",
+        "gtts",
+        "audio"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/services/tts_service.py:TikTokSessionPool",
+      "type": "class",
+      "name": "TikTokSessionPool",
+      "filePath": "sever/services/tts_service.py",
+      "lineRange": [
+        41,
+        144
+      ],
+      "summary": "Lop TikTokSessionPool trong tts_service.py (11 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/services/tts_service.py:TikTokTTSEngine",
+      "type": "class",
+      "name": "TikTokTTSEngine",
+      "filePath": "sever/services/tts_service.py",
+      "lineRange": [
+        153,
+        349
+      ],
+      "summary": "Lop TikTokTTSEngine trong tts_service.py (10 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/services/tts_service.py:GTTSEngine",
+      "type": "class",
+      "name": "GTTSEngine",
+      "filePath": "sever/services/tts_service.py",
+      "lineRange": [
+        353,
+        371
+      ],
+      "summary": "Lop GTTSEngine trong tts_service.py (3 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/services/tts_service.py:TTSService",
+      "type": "class",
+      "name": "TTSService",
+      "filePath": "sever/services/tts_service.py",
+      "lineRange": [
+        376,
+        418
+      ],
+      "summary": "Lop TTSService trong tts_service.py (4 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/services/admin_config.py",
+      "target": "function:sever/services/admin_config.py:backfill_sqlite_from_active_settings",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/admin_config.py",
+      "target": "function:sever/services/admin_config.py:backfill_sqlite_from_active_settings",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/admin_config.py",
+      "target": "class:sever/services/admin_config.py:AdminConfigService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/admin_config.py",
+      "target": "class:sever/services/admin_config.py:AdminConfigService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/admin_config.py",
+      "target": "file:sever/api/services/profiles.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/admin_config.py",
+      "target": "file:sever/data/db.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/admin_config.py",
+      "target": "file:sever/services/upload_schedule.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/bilibili_profile_service.py",
+      "target": "class:sever/services/bilibili_profile_service.py:BilibiliProfileService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/bilibili_profile_service.py",
+      "target": "class:sever/services/bilibili_profile_service.py:BilibiliProfileService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/bilibili_profile_service.py",
+      "target": "file:sever/data/db.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/browser_profile_sessions.py",
+      "target": "function:sever/services/browser_profile_sessions.py:tiktok_browser_profile_has_session",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/browser_profile_sessions.py",
+      "target": "function:sever/services/browser_profile_sessions.py:tiktok_browser_profile_has_session",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/browser_profile_sessions.py",
+      "target": "function:sever/services/browser_profile_sessions.py:read_tiktok_session_from_browser_profile",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/browser_profile_sessions.py",
+      "target": "function:sever/services/browser_profile_sessions.py:read_tiktok_session_from_browser_profile",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/browser_profile_sessions.py",
+      "target": "function:sever/services/browser_profile_sessions.py:_read_tiktok_session_from_devtools",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/browser_profile_sessions.py",
+      "target": "function:sever/services/browser_profile_sessions.py:_read_tiktok_session_from_devtools",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/browser_profile_sessions.py",
+      "target": "function:sever/services/browser_profile_sessions.py:_decrypt_chrome_cookie",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/browser_profile_sessions.py",
+      "target": "function:sever/services/browser_profile_sessions.py:_decrypt_chrome_cookie",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/qc_service.py",
+      "target": "class:sever/services/qc_service.py:QCService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/qc_service.py",
+      "target": "class:sever/services/qc_service.py:QCService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/qc_service.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/render_profiles.py",
+      "target": "file:sever/config/runtime_settings.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "class:sever/services/tts_service.py:TikTokSessionPool",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "class:sever/services/tts_service.py:TikTokSessionPool",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "class:sever/services/tts_service.py:TikTokTTSEngine",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "class:sever/services/tts_service.py:TikTokTTSEngine",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "class:sever/services/tts_service.py:GTTSEngine",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "class:sever/services/tts_service.py:GTTSEngine",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "class:sever/services/tts_service.py:TTSService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "class:sever/services/tts_service.py:TTSService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "file:sever/data/db.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "file:sever/services/browser_profile_sessions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/admin_config.py",
+      "target": "file:sever/tests/test_admin_config_service.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/browser_profile_sessions.py",
+      "target": "file:sever/tests/test_browser_profile_sessions.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/browser_profile_sessions.py",
+      "target": "file:sever/tests/test_tts_service.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "file:sever/tests/test_tts_service.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/tts_service.py",
+      "target": "file:sever/tests/test_tts_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

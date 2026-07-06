@@ -542,10 +542,10 @@ def test_translate_worker_load_input_uses_chunk_and_job_readers() -> None:
 
     assert stage_input == TranslateInput(
         job_id="job-1",
-        target_language="vi",
-        target_language_name="Vietnamese",
-        all_chunks_segments={0: [{"text": "hello", "start": 0.0, "end": 1.0}]},
+        chunks=[{"chunk_index": 0, "segments": [{"text": "hello", "start": 0.0, "end": 1.0}]}],
         context="Title: ",
+        target_languages=["vi"],
+        source_language="zh",
     )
 
 
@@ -561,20 +561,20 @@ def test_translate_worker_persists_done_via_blackboard_scope_fields() -> None:
         worker.persist_done(
             TranslateOutput(
                 job_id="job-1",
-                language="vi",
-                translated_segments_by_chunk={
-                    0: [{"index": 0, "text": "xin chao", "translated": "hello", "start": 0.0, "end": 1.0}]
-                },
-
+                chunks=[{
+                    "chunk_index": 0,
+                    "segments": [{"index": 0, "text": "xin chao", "translated": "hello", "start": 0.0, "end": 1.0, "language": "vi"}],
+                    "language": "vi",
+                }],
+                languages=["vi"],
             )
         )
     )
 
-    segment = asyncio.run(redis.hgetall("job:job-1:chunk:0:segment:0"))
     chunk = asyncio.run(redis.hgetall("job:job-1:chunk:0"))
-    assert segment[b"tts_state:vi"] == b"pending"
-    assert segment[b"translated:vi"] == b"hello"
-    assert chunk[b"translate_state:vi"] == b"done"
+    assert chunk[b"translated_segments"] is not None
+    assert chunk[b"translated_segments_count"] == b"1"
+    assert chunk[b"translate_state"] == b"done"
 
 
 class _FakeAudioQCService:
@@ -882,9 +882,9 @@ def test_stage_worker_base_writes_chunk_scope_stage_state() -> None:
     worker._blackboard.cas_stage_state_for_item.assert_any_await(
         item, "stt", StageState.PENDING, StageState.RUNNING
     )
-    # _mark_stage_done writes through the scope-routed setter.
-    worker._blackboard.set_chunk_stage_state.assert_any_await(
-        "job-1", 0, "stt", StageState.RUNNING, StageState.DONE
+    # _mark_stage_done uses CAS via the item-scope helper.
+    worker._blackboard.cas_stage_state_for_item.assert_any_await(
+        item, "stt", StageState.RUNNING, StageState.DONE
     )
 
 

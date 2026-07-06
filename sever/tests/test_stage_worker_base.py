@@ -106,7 +106,7 @@ async def test_download_stage_uses_long_inflight_ttl(mock_deps):
 @pytest.mark.asyncio
 async def test_process_item_success(worker, mock_deps):
     """Test full successful item processing lifecycle."""
-    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0}
+    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "language": '["vi"]'}
     mock_deps["inflight"].claim.return_value = True
 
     # Mock internal helpers
@@ -136,7 +136,7 @@ async def test_process_item_success(worker, mock_deps):
 
 @pytest.mark.asyncio
 async def test_process_item_updates_heartbeat_observability(worker, mock_deps):
-    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 2, "segment_index": 3}
+    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 2, "segment_index": 3, "language": '["vi"]'}
     mock_deps["inflight"].claim.return_value = True
     worker._mark_stage_running = AsyncMock(return_value=True)
     worker._mark_stage_done = AsyncMock()
@@ -158,7 +158,7 @@ async def test_process_item_updates_heartbeat_observability(worker, mock_deps):
 
 @pytest.mark.asyncio
 async def test_process_item_success_clears_stale_chunk_error(worker, mock_deps):
-    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0}
+    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "language": '["vi"]'}
     mock_deps["inflight"].claim.return_value = True
 
     worker._mark_stage_running = AsyncMock()
@@ -207,7 +207,7 @@ async def test_clear_queue_state_uses_chunk_scope(worker, mock_deps):
 async def test_process_item_clears_queue_state_after_dequeue(worker, mock_deps):
     """When item is already claimed by another worker, queue_state is NOT
     cleared (it belongs to the other worker's item scope)."""
-    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0}
+    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "language": '["vi"]'}
     mock_deps["inflight"].claim.return_value = True
     worker._mark_stage_running = AsyncMock(return_value=False)
 
@@ -220,7 +220,7 @@ async def test_process_item_clears_queue_state_after_dequeue(worker, mock_deps):
 @pytest.mark.asyncio
 async def test_process_item_claim_fails(worker, mock_deps):
     """Test that item is skipped if inflight claim fails."""
-    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0}
+    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "language": '["vi"]'}
     mock_deps["inflight"].claim.return_value = False
 
     worker._mark_stage_running = AsyncMock()
@@ -234,7 +234,7 @@ async def test_process_item_claim_fails(worker, mock_deps):
 
 @pytest.mark.asyncio
 async def test_process_item_skips_terminal_job(worker, mock_deps):
-    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0}
+    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "language": '["vi"]'}
     mock_deps["blackboard"].get_job_fields.return_value = {"status": "ready_for_upload"}
     mock_deps["inflight"].claim.return_value = True
 
@@ -251,7 +251,7 @@ async def test_process_item_skips_terminal_job(worker, mock_deps):
 
 @pytest.mark.asyncio
 async def test_process_item_skips_stale_queue_item_for_done_stage(worker, mock_deps):
-    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0}
+    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "language": '["vi"]'}
     # Both CAS attempts (PENDING, RETRY_SCHEDULED) miss because the stage is
     # already DONE — _mark_stage_running must return False and skip.
     mock_deps["blackboard"].cas_stage_state_for_item.return_value = False
@@ -268,7 +268,7 @@ async def test_process_item_skips_stale_queue_item_for_done_stage(worker, mock_d
 
 @pytest.mark.asyncio
 async def test_process_item_skips_stale_queue_item_for_running_stage(worker, mock_deps):
-    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0}
+    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "language": '["vi"]'}
     mock_deps["blackboard"].cas_stage_state_for_item.return_value = False
     mock_deps["blackboard"].get_stage_state.return_value = StageState.RUNNING
     mock_deps["inflight"].claim.return_value = True
@@ -284,8 +284,7 @@ async def test_process_item_skips_stale_queue_item_for_running_stage(worker, moc
 @pytest.mark.asyncio
 async def test_process_item_precondition_failure(worker, mock_deps):
     """Test error handling when validate_preconditions fails."""
-    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "fail_precondition": True}
-    mock_deps["blackboard"].get_stage_state.return_value = StageState.PENDING
+    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "language": '["vi"]', "fail_precondition": True}
     mock_deps["inflight"].claim.return_value = True
 
     # We want to test handle_controlled_error is called
@@ -303,8 +302,7 @@ async def test_process_item_precondition_failure(worker, mock_deps):
 @pytest.mark.asyncio
 async def test_process_item_execution_failure(worker, mock_deps):
     """Test error handling when execute_stage fails."""
-    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "fail_execution": True}
-    mock_deps["blackboard"].get_stage_state.return_value = StageState.PENDING
+    item = {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "language": '["vi"]', "fail_execution": True}
     mock_deps["inflight"].claim.return_value = True
 
     worker.handle_controlled_error = AsyncMock()
@@ -336,24 +334,24 @@ async def test_handle_controlled_error_steps(worker, mock_deps):
 
     await worker.handle_controlled_error(item, error)
 
-    # Step 1: Release inflight
-    mock_deps["inflight"].release.assert_called_with("translate", "item-1")
-    
-    # Step 2: Mark retry_scheduled
+    # Step 1: Mark retry_scheduled (CAS before inflight release)
     worker._mark_stage_retry_scheduled.assert_called_once_with(item)
-    
+
+    # Step 2: Release inflight
+    mock_deps["inflight"].release.assert_called_with("translate", "item-1")
+
     # Step 3: Write error fields
     worker._write_error_fields.assert_called_once_with(item, error)
-    
+
     # Step 4: Increment retry_count
     worker._increment_retry_count.assert_called_once_with("job-1", chunk_index=None, segment_index=None)
-    
+
     # Step 5: Re-enqueue
     worker._queue_consumer.enqueue.assert_awaited_once()
-    
+
     # Step 6: Emit event
     worker._emit_event.assert_called_once()
-    
+
     # Step 7: Metrics recorded
     mock_deps["metrics"].record_stage_error.assert_called_once_with("translate", "ValueError")
 
@@ -362,7 +360,7 @@ async def test_handle_controlled_error_steps(worker, mock_deps):
 async def test_worker_run_loop_termination(worker, mock_deps):
     """Test that the worker loop terminates when _running is False."""
     mock_deps["queue_consumer"].dequeue.side_effect = [
-        {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0},
+        {"item_id": "item-1", "job_id": "job-1", "chunk_index": 0, "language": '["vi"]'},
         None
     ]
     
@@ -410,18 +408,18 @@ async def test_mark_stage_helpers(worker, mock_deps):
         item_job, "translate", StageState.PENDING, StageState.RUNNING
     )
 
-    # Chunk scope (mark_done remains scope-routed but is non-CAS for now).
+    # Chunk scope — _mark_stage_done uses cas_stage_state_for_item, not set_chunk_stage_state.
     item_chunk = {"job_id": "job-1", "chunk_index": "2"}
     await worker._mark_stage_done(item_chunk)
-    mock_deps["blackboard"].set_chunk_stage_state.assert_called_with(
-        "job-1", 2, "translate", StageState.RUNNING, StageState.DONE
+    mock_deps["blackboard"].cas_stage_state_for_item.assert_called_with(
+        item_chunk, "translate", StageState.RUNNING, StageState.DONE
     )
 
-    # Segment scope.
+    # Segment scope — _mark_stage_failed uses cas_stage_state_for_item, not set_segment_stage_state.
     item_segment = {"job_id": "job-1", "chunk_index": "2", "segment_index": "3"}
     await worker._mark_stage_failed(item_segment)
-    mock_deps["blackboard"].set_segment_stage_state.assert_called_with(
-        "job-1", 2, 3, "translate", StageState.RUNNING, StageState.FAILED
+    mock_deps["blackboard"].cas_stage_state_for_item.assert_called_with(
+        item_segment, "translate", StageState.RUNNING, StageState.FAILED
     )
 
 

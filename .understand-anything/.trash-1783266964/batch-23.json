@@ -1,0 +1,65 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "summary": "Nhiệm vụ đánh giá worker runtime, lock scope, STT và các vấn đề đa ngôn ngữ trong workers và adapters.",
+      "tags": ["briefing", "exploration", "workers", "agent"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "summary": "Báo cáo đánh giá chi tiết với 10 phát hiện: critical lock scope leak gây crash CUDA STT, nhầm lẫn profile ID, vi phạm đa ngôn ngữ, non-atomic file write, UnboundLocalError, Redis CPU spike, disk leak, race condition QC, supervisor loop dư thừa và overhead event loop.",
+      "tags": ["handoff", "audit", "workers", "bugs", "critical"],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu gốc cho tác vụ đánh giá workers, adapters và runtime.",
+      "tags": ["request", "original", "exploration"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_2/progress.md",
+      "summary": "Theo dõi tiến độ khám phá workers module đợt 2.",
+      "tags": ["progress", "tracking"],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_2/README.md",
+      "summary": "Định danh workspace của agent Explorer Workers 2 dùng để đánh giá workers và adapters đợt 2.",
+      "tags": ["readme", "workspace", "explorer"],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

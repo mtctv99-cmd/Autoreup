@@ -1,0 +1,731 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/control/registry.py",
+      "type": "file",
+      "name": "registry.py",
+      "filePath": "sever/control/registry.py",
+      "summary": "Dinh nghia cac loai worker (pipeline/control-plane) va quy tac singleton. Cung cap WorkerTypeDefinition dataclass va ham kiem tra/enforce singleton scale.",
+      "tags": [
+        "worker-registry",
+        "pipeline",
+        "singleton",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/control/runtime.py",
+      "type": "file",
+      "name": "runtime.py",
+      "filePath": "sever/control/runtime.py",
+      "summary": "Quan ly vong doi worker process trong backend. WorkerRuntimeManager dieu phien start/stop/reconcile cac worker thong qua ProcessWorkerManager.",
+      "tags": [
+        "process-management",
+        "worker-runtime",
+        "orchestration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/control/runtime.py:WorkerRuntimeManager",
+      "type": "class",
+      "name": "WorkerRuntimeManager",
+      "filePath": "sever/control/runtime.py",
+      "lineRange": [
+        26,
+        70
+      ],
+      "summary": "Lop WorkerRuntimeManager trong runtime.py (9 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/core/watcher_state.py",
+      "type": "file",
+      "name": "watcher_state.py",
+      "filePath": "sever/core/watcher_state.py",
+      "summary": "Client Redis cho watcher state. Quan ly nguon quet (source), hang doi phat hien video, theo doi video da thay qua seen set, va gui command den watcher worker.",
+      "tags": [
+        "watcher",
+        "redis-client",
+        "state-management",
+        "source-tracking"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/core/watcher_state.py:WatcherStateClient",
+      "type": "class",
+      "name": "WatcherStateClient",
+      "filePath": "sever/core/watcher_state.py",
+      "lineRange": [
+        33,
+        271
+      ],
+      "summary": "Lop WatcherStateClient trong watcher_state.py (19 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/data/db.py",
+      "type": "file",
+      "name": "db.py",
+      "filePath": "sever/data/db.py",
+      "summary": "Lop truy xuat SQLite cho toan bo ung dung. Dinh nghia SettingsDB, ProvidersDB, RenderProfilesDB, BrowserProfilesDB, TTSVoicesDB, BilibiliAccountDB, TikTokAccountDB, PlaylistsDB.",
+      "tags": [
+        "database",
+        "sqlite",
+        "data-access",
+        "persistence"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/data/db.py:_get_connection",
+      "type": "function",
+      "name": "_get_connection",
+      "filePath": "sever/data/db.py",
+      "lineRange": [
+        133,
+        159
+      ],
+      "summary": "H\u00e0m _get_connection trong db.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/data/db.py:_seed_default_tts_voices",
+      "type": "function",
+      "name": "_seed_default_tts_voices",
+      "filePath": "sever/data/db.py",
+      "lineRange": [
+        162,
+        174
+      ],
+      "summary": "H\u00e0m _seed_default_tts_voices trong db.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/data/db.py:SettingsDB",
+      "type": "class",
+      "name": "SettingsDB",
+      "filePath": "sever/data/db.py",
+      "lineRange": [
+        210,
+        264
+      ],
+      "summary": "Lop SettingsDB trong db.py (5 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/data/db.py:ProvidersDB",
+      "type": "class",
+      "name": "ProvidersDB",
+      "filePath": "sever/data/db.py",
+      "lineRange": [
+        267,
+        361
+      ],
+      "summary": "Lop ProvidersDB trong db.py (5 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/data/db.py:RenderProfilesDB",
+      "type": "class",
+      "name": "RenderProfilesDB",
+      "filePath": "sever/data/db.py",
+      "lineRange": [
+        364,
+        446
+      ],
+      "summary": "Lop RenderProfilesDB trong db.py (6 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/data/db.py:BrowserProfilesDB",
+      "type": "class",
+      "name": "BrowserProfilesDB",
+      "filePath": "sever/data/db.py",
+      "lineRange": [
+        449,
+        549
+      ],
+      "summary": "Lop BrowserProfilesDB trong db.py (6 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/data/db.py:TTSVoicesDB",
+      "type": "class",
+      "name": "TTSVoicesDB",
+      "filePath": "sever/data/db.py",
+      "lineRange": [
+        552,
+        609
+      ],
+      "summary": "Lop TTSVoicesDB trong db.py (3 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/data/db.py:BilibiliAccountDB",
+      "type": "class",
+      "name": "BilibiliAccountDB",
+      "filePath": "sever/data/db.py",
+      "lineRange": [
+        612,
+        670
+      ],
+      "summary": "Lop BilibiliAccountDB trong db.py (5 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/data/db.py:TikTokAccountDB",
+      "type": "class",
+      "name": "TikTokAccountDB",
+      "filePath": "sever/data/db.py",
+      "lineRange": [
+        673,
+        743
+      ],
+      "summary": "Lop TikTokAccountDB trong db.py (6 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/data/db.py:PlaylistsDB",
+      "type": "class",
+      "name": "PlaylistsDB",
+      "filePath": "sever/data/db.py",
+      "lineRange": [
+        746,
+        915
+      ],
+      "summary": "Lop PlaylistsDB trong db.py (10 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/runtime.py",
+      "type": "file",
+      "name": "runtime.py",
+      "filePath": "sever/runtime.py",
+      "summary": "Entrypoint chinh cua backend. Ho tro cac mode: api, supervisor, stack, worker. SupervisorLoop chay reconcile dinh ky.",
+      "tags": [
+        "entry-point",
+        "runtime",
+        "cli",
+        "orchestration"
+      ],
+      "complexity": "complex",
+      "languageNotes": "Python argparse dispatch. SupervisorLoop chay reconcile dinh ky."
+    },
+    {
+      "id": "function:sever/runtime.py:run_supervisor",
+      "type": "function",
+      "name": "run_supervisor",
+      "filePath": "sever/runtime.py",
+      "lineRange": [
+        66,
+        91
+      ],
+      "summary": "H\u00e0m run_supervisor trong runtime.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/runtime.py:build_api_server",
+      "type": "function",
+      "name": "build_api_server",
+      "filePath": "sever/runtime.py",
+      "lineRange": [
+        94,
+        103
+      ],
+      "summary": "H\u00e0m build_api_server trong runtime.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/runtime.py:run_worker",
+      "type": "function",
+      "name": "run_worker",
+      "filePath": "sever/runtime.py",
+      "lineRange": [
+        111,
+        131
+      ],
+      "summary": "H\u00e0m run_worker trong runtime.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/runtime.py:run_stack",
+      "type": "function",
+      "name": "run_stack",
+      "filePath": "sever/runtime.py",
+      "lineRange": [
+        134,
+        166
+      ],
+      "summary": "H\u00e0m run_stack trong runtime.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/runtime.py:_setup_logging",
+      "type": "function",
+      "name": "_setup_logging",
+      "filePath": "sever/runtime.py",
+      "lineRange": [
+        169,
+        193
+      ],
+      "summary": "H\u00e0m _setup_logging trong runtime.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/runtime.py:main",
+      "type": "function",
+      "name": "main",
+      "filePath": "sever/runtime.py",
+      "lineRange": [
+        196,
+        218
+      ],
+      "summary": "H\u00e0m main trong runtime.py",
+      "tags": [
+        "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/runtime.py:SupervisorLoop",
+      "type": "class",
+      "name": "SupervisorLoop",
+      "filePath": "sever/runtime.py",
+      "lineRange": [
+        33,
+        48
+      ],
+      "summary": "Lop SupervisorLoop trong runtime.py (3 phuong thuc)",
+      "tags": [
+        "class"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/services/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "sever/services/__init__.py",
+      "summary": "Barrel init cho services package. Import runtime_settings va render_profiles de dam bao side-effects khoi tao.",
+      "tags": [
+        "barrel",
+        "init",
+        "imports"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/control/runtime.py",
+      "target": "class:sever/control/runtime.py:WorkerRuntimeManager",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/runtime.py",
+      "target": "class:sever/control/runtime.py:WorkerRuntimeManager",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/runtime.py",
+      "target": "file:sever/control/process_manager.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/watcher_state.py",
+      "target": "class:sever/core/watcher_state.py:WatcherStateClient",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/watcher_state.py",
+      "target": "class:sever/core/watcher_state.py:WatcherStateClient",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/watcher_state.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "function:sever/data/db.py:_get_connection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "function:sever/data/db.py:_get_connection",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "function:sever/data/db.py:_seed_default_tts_voices",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "function:sever/data/db.py:_seed_default_tts_voices",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:SettingsDB",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:SettingsDB",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:ProvidersDB",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:ProvidersDB",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:RenderProfilesDB",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:RenderProfilesDB",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:BrowserProfilesDB",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:BrowserProfilesDB",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:TTSVoicesDB",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:TTSVoicesDB",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:BilibiliAccountDB",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:BilibiliAccountDB",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:TikTokAccountDB",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:TikTokAccountDB",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:PlaylistsDB",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "class:sever/data/db.py:PlaylistsDB",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:run_supervisor",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:run_supervisor",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:build_api_server",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:build_api_server",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:run_worker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:run_worker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:run_stack",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:run_stack",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:_setup_logging",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:_setup_logging",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:main",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "function:sever/runtime.py:main",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "class:sever/runtime.py:SupervisorLoop",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "class:sever/runtime.py:SupervisorLoop",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "file:sever/api/app.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "file:sever/control/factory.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "file:sever/control/reconciler.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/__init__.py",
+      "target": "file:sever/config/runtime_settings.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/__init__.py",
+      "target": "file:sever/services/render_profiles.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "file:sever/tests/test_admin_config_service.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/control/runtime.py",
+      "target": "file:sever/tests/test_api_routes.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/runtime.py",
+      "target": "file:sever/tests/test_runtime_entrypoint.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/control/registry.py",
+      "target": "file:sever/tests/test_singleton_workers.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/data/db.py",
+      "target": "file:sever/tests/test_tts_voice_seed.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

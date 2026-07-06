@@ -1,0 +1,4124 @@
+{
+  "name": "sever_v2",
+  "description": "sever_v2 là pipeline xử lý media tự động dành cho content creators, nhận video gốc và URL đầu vào, thực hiện STT (Speech-to-Text), dịch thuật, TTS (Text-to-Speech), ghép overlay và đăng tải lên đa nền tảng. Gồm backend Python FastAPI với Redis-backed pipeline và frontend React chạy Vite. Note: dự án này có hơn 100 tệp mã nguồn; cân nhắc thu hẹp phạm vi phân tích vào một thư mục con để có kết quả nhanh hơn.",
+  "languages": [
+    "css",
+    "dockerfile",
+    "html",
+    "javascript",
+    "json",
+    "markdown",
+    "python",
+    "shell",
+    "typescript",
+    "yaml"
+  ],
+  "frameworks": [
+    "Docker",
+    "Docker Compose",
+    "React",
+    "Tailwind CSS",
+    "Vite",
+    "Vitest"
+  ],
+  "files": [
+    {
+      "path": ".agents/orchestrator/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 85,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/orchestrator/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 9,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/orchestrator/plan.md",
+      "language": "markdown",
+      "sizeLines": 28,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/orchestrator/progress.md",
+      "language": "markdown",
+      "sizeLines": 17,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/orchestrator/PROJECT.md",
+      "language": "markdown",
+      "sizeLines": 27,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/orchestrator/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 33,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/sentinel/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 31,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/sentinel/handoff.md",
+      "language": "markdown",
+      "sizeLines": 21,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 33,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/handoff.md",
+      "language": "markdown",
+      "sizeLines": 287,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 11,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/progress.md",
+      "language": "markdown",
+      "sizeLines": 12,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 34,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/handoff.md",
+      "language": "markdown",
+      "sizeLines": 205,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 11,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/progress.md",
+      "language": "markdown",
+      "sizeLines": 9,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 33,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/handoff.md",
+      "language": "markdown",
+      "sizeLines": 234,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 11,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/progress.md",
+      "language": "markdown",
+      "sizeLines": 9,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_1/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 32,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 11,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_1/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/briefing.md",
+      "language": "markdown",
+      "sizeLines": 33,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/original_request.md",
+      "language": "markdown",
+      "sizeLines": 12,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/progress.md",
+      "language": "markdown",
+      "sizeLines": 5,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_3/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 33,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_3/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 12,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_3/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 32,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/handoff.md",
+      "language": "markdown",
+      "sizeLines": 176,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 11,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/progress.md",
+      "language": "markdown",
+      "sizeLines": 10,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_2/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 39,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_2/handoff.md",
+      "language": "markdown",
+      "sizeLines": 245,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_2/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 11,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_2/progress.md",
+      "language": "markdown",
+      "sizeLines": 4,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_2/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_3/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 32,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_3/handoff.md",
+      "language": "markdown",
+      "sizeLines": 225,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 11,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_3/progress.md",
+      "language": "markdown",
+      "sizeLines": 11,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_3/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_1/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 33,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_1/handoff.md",
+      "language": "markdown",
+      "sizeLines": 196,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 15,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_1/progress.md",
+      "language": "markdown",
+      "sizeLines": 11,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_1/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 58,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "language": "markdown",
+      "sizeLines": 225,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 15,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_2/progress.md",
+      "language": "markdown",
+      "sizeLines": 9,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_2/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 32,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "language": "markdown",
+      "sizeLines": 143,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 15,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_3/progress.md",
+      "language": "markdown",
+      "sizeLines": 9,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_3/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".env.example",
+      "language": "config",
+      "sizeLines": 8,
+      "fileCategory": "config"
+    },
+    {
+      "path": ".mimocode/plans/1781711221477-kind-squid.md",
+      "language": "markdown",
+      "sizeLines": 330,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".understand-anything/.understandignore",
+      "language": "unknown",
+      "sizeLines": 105,
+      "fileCategory": "code"
+    },
+    {
+      "path": ".understand-anything/config.json",
+      "language": "json",
+      "sizeLines": 0,
+      "fileCategory": "config"
+    },
+    {
+      "path": "AGENTS.md",
+      "language": "markdown",
+      "sizeLines": 50,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "ARCHITECTURE.md",
+      "language": "markdown",
+      "sizeLines": 376,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "audit_jobs.py",
+      "language": "python",
+      "sizeLines": 39,
+      "fileCategory": "code"
+    },
+    {
+      "path": "audit_redis.py",
+      "language": "python",
+      "sizeLines": 49,
+      "fileCategory": "code"
+    },
+    {
+      "path": "c.txt",
+      "language": "txt",
+      "sizeLines": 0,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "CLAUDE.md",
+      "language": "markdown",
+      "sizeLines": 122,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "DEPENDENCY_MAP.md",
+      "language": "markdown",
+      "sizeLines": 1068,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "dev_workers_terminal.sh",
+      "language": "shell",
+      "sizeLines": 139,
+      "fileCategory": "script"
+    },
+    {
+      "path": "docker-compose.yml",
+      "language": "yaml",
+      "sizeLines": 13,
+      "fileCategory": "infra"
+    },
+    {
+      "path": "fontend_v3/.gitkeep",
+      "language": "unknown",
+      "sizeLines": 0,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/Dockerfile",
+      "language": "dockerfile",
+      "sizeLines": 23,
+      "fileCategory": "infra"
+    },
+    {
+      "path": "fontend_v3/fix-frontend.mjs",
+      "language": "javascript",
+      "sizeLines": 60,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/index.html",
+      "language": "html",
+      "sizeLines": 13,
+      "fileCategory": "markup"
+    },
+    {
+      "path": "fontend_v3/nginx.conf",
+      "language": "conf",
+      "sizeLines": 48,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/package.json",
+      "language": "json",
+      "sizeLines": 35,
+      "fileCategory": "config"
+    },
+    {
+      "path": "fontend_v3/postcss.config.js",
+      "language": "javascript",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/App.tsx",
+      "language": "typescript",
+      "sizeLines": 50,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/BilibiliLoginCard.tsx",
+      "language": "typescript",
+      "sizeLines": 567,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ConfirmDialog.tsx",
+      "language": "typescript",
+      "sizeLines": 113,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/dashboard/StatTiles.tsx",
+      "language": "typescript",
+      "sizeLines": 67,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ErrorBoundary.tsx",
+      "language": "typescript",
+      "sizeLines": 76,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/layout/AppLayout.tsx",
+      "language": "typescript",
+      "sizeLines": 40,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/layout/Sidebar.tsx",
+      "language": "typescript",
+      "sizeLines": 169,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/layout/ThemeToggle.tsx",
+      "language": "typescript",
+      "sizeLines": 49,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/LogViewer.tsx",
+      "language": "typescript",
+      "sizeLines": 126,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ProviderManager.tsx",
+      "language": "typescript",
+      "sizeLines": 263,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "language": "typescript",
+      "sizeLines": 113,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/Toast.tsx",
+      "language": "typescript",
+      "sizeLines": 149,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/Badge.tsx",
+      "language": "typescript",
+      "sizeLines": 28,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/Button.tsx",
+      "language": "typescript",
+      "sizeLines": 55,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/Card.tsx",
+      "language": "typescript",
+      "sizeLines": 65,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/ChannelAvatar.tsx",
+      "language": "typescript",
+      "sizeLines": 44,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/EmptyState.tsx",
+      "language": "typescript",
+      "sizeLines": 41,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/Field.tsx",
+      "language": "typescript",
+      "sizeLines": 59,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/index.ts",
+      "language": "typescript",
+      "sizeLines": 42,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/motion-tokens.ts",
+      "language": "typescript",
+      "sizeLines": 19,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/motion.tsx",
+      "language": "typescript",
+      "sizeLines": 34,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "language": "typescript",
+      "sizeLines": 92,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/Skeleton.tsx",
+      "language": "typescript",
+      "sizeLines": 105,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/ui/StatusIndicator.tsx",
+      "language": "typescript",
+      "sizeLines": 55,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/components/WorkerProgress.tsx",
+      "language": "typescript",
+      "sizeLines": 96,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/hooks/usePageTracking.ts",
+      "language": "typescript",
+      "sizeLines": 6,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/index.css",
+      "language": "css",
+      "sizeLines": 270,
+      "fileCategory": "markup"
+    },
+    {
+      "path": "fontend_v3/src/lib/api.ts",
+      "language": "typescript",
+      "sizeLines": 570,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/lib/extractVideoFrame.ts",
+      "language": "typescript",
+      "sizeLines": 86,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/lib/icons.ts",
+      "language": "typescript",
+      "sizeLines": 103,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/lib/realtime.ts",
+      "language": "typescript",
+      "sizeLines": 92,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/lib/renderStudio.ts",
+      "language": "typescript",
+      "sizeLines": 328,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/lib/subtitleStrokePresets.ts",
+      "language": "typescript",
+      "sizeLines": 41,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/lib/types.ts",
+      "language": "typescript",
+      "sizeLines": 287,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/lib/url-safety.ts",
+      "language": "typescript",
+      "sizeLines": 15,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/lib/utils.ts",
+      "language": "typescript",
+      "sizeLines": 24,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/main.tsx",
+      "language": "typescript",
+      "sizeLines": 6,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/AnalyticsPage.tsx",
+      "language": "typescript",
+      "sizeLines": 265,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "language": "typescript",
+      "sizeLines": 463,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/browser-identities/types.ts",
+      "language": "typescript",
+      "sizeLines": 89,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/BrowserIdentitiesPage.tsx",
+      "language": "typescript",
+      "sizeLines": 739,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/Dashboard/MonitorPage.tsx",
+      "language": "typescript",
+      "sizeLines": 275,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/Jobs/AddJobPage.tsx",
+      "language": "typescript",
+      "sizeLines": 445,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "language": "typescript",
+      "sizeLines": 441,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "language": "typescript",
+      "sizeLines": 367,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/LogsPage.tsx",
+      "language": "typescript",
+      "sizeLines": 123,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/PlaylistsPage.tsx",
+      "language": "typescript",
+      "sizeLines": 892,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "language": "typescript",
+      "sizeLines": 773,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "language": "typescript",
+      "sizeLines": 2244,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/SettingsHistoryPage.tsx",
+      "language": "typescript",
+      "sizeLines": 108,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/ShortFilmsPage.tsx",
+      "language": "typescript",
+      "sizeLines": 256,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/pages/UploadQueuePage.tsx",
+      "language": "typescript",
+      "sizeLines": 941,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/src/styles/fonts.css",
+      "language": "css",
+      "sizeLines": 15,
+      "fileCategory": "markup"
+    },
+    {
+      "path": "fontend_v3/src/vite-env.d.ts",
+      "language": "typescript",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/tailwind.config.js",
+      "language": "javascript",
+      "sizeLines": 35,
+      "fileCategory": "code"
+    },
+    {
+      "path": "fontend_v3/tsconfig.app.json",
+      "language": "json",
+      "sizeLines": 22,
+      "fileCategory": "config"
+    },
+    {
+      "path": "fontend_v3/tsconfig.json",
+      "language": "json",
+      "sizeLines": 1,
+      "fileCategory": "config"
+    },
+    {
+      "path": "fontend_v3/tsconfig.node.json",
+      "language": "json",
+      "sizeLines": 20,
+      "fileCategory": "config"
+    },
+    {
+      "path": "fontend_v3/vite.config.ts",
+      "language": "typescript",
+      "sizeLines": 27,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/.env.example",
+      "language": "config",
+      "sizeLines": 11,
+      "fileCategory": "config"
+    },
+    {
+      "path": "Fontend/eslint.config.js",
+      "language": "javascript",
+      "sizeLines": 23,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/index.html",
+      "language": "html",
+      "sizeLines": 13,
+      "fileCategory": "markup"
+    },
+    {
+      "path": "Fontend/package.json",
+      "language": "json",
+      "sizeLines": 48,
+      "fileCategory": "config"
+    },
+    {
+      "path": "Fontend/postcss.config.js",
+      "language": "javascript",
+      "sizeLines": 6,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/README.md",
+      "language": "markdown",
+      "sizeLines": 73,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "Fontend/refactorSettings.py",
+      "language": "python",
+      "sizeLines": 87,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/__tests__/api.test.ts",
+      "language": "typescript",
+      "sizeLines": 338,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/__tests__/dashboard.test.ts",
+      "language": "typescript",
+      "sizeLines": 66,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/__tests__/subtitle-stroke-preset.test.ts",
+      "language": "typescript",
+      "sizeLines": 71,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/__tests__/ux-copy.test.tsx",
+      "language": "typescript",
+      "sizeLines": 1034,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/App.tsx",
+      "language": "typescript",
+      "sizeLines": 83,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/BilibiliLoginCard.tsx",
+      "language": "typescript",
+      "sizeLines": 565,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ConfirmDialog.tsx",
+      "language": "typescript",
+      "sizeLines": 77,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/dashboard/StatTiles.tsx",
+      "language": "typescript",
+      "sizeLines": 84,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ErrorBoundary.tsx",
+      "language": "typescript",
+      "sizeLines": 49,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/icons.tsx",
+      "language": "typescript",
+      "sizeLines": 117,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/layout/AppLayout.tsx",
+      "language": "typescript",
+      "sizeLines": 29,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/layout/Sidebar.tsx",
+      "language": "typescript",
+      "sizeLines": 140,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/layout/ThemeToggle.tsx",
+      "language": "typescript",
+      "sizeLines": 36,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/LogViewer.tsx",
+      "language": "typescript",
+      "sizeLines": 369,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ProviderManager.tsx",
+      "language": "typescript",
+      "sizeLines": 337,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/theme/ThemeProvider.tsx",
+      "language": "typescript",
+      "sizeLines": 83,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/Button.tsx",
+      "language": "typescript",
+      "sizeLines": 46,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/Card.tsx",
+      "language": "typescript",
+      "sizeLines": 33,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/EmptyState.tsx",
+      "language": "typescript",
+      "sizeLines": 34,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/Field.tsx",
+      "language": "typescript",
+      "sizeLines": 47,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/index.ts",
+      "language": "typescript",
+      "sizeLines": 8,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/motion-tokens.ts",
+      "language": "typescript",
+      "sizeLines": 18,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/motion.tsx",
+      "language": "typescript",
+      "sizeLines": 18,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/Skeleton.tsx",
+      "language": "typescript",
+      "sizeLines": 81,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/ui/StatusDot.tsx",
+      "language": "typescript",
+      "sizeLines": 26,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/components/WorkerProgress.tsx",
+      "language": "typescript",
+      "sizeLines": 129,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/hooks/usePageTracking.ts",
+      "language": "typescript",
+      "sizeLines": 26,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/index.css",
+      "language": "css",
+      "sizeLines": 77,
+      "fileCategory": "markup"
+    },
+    {
+      "path": "Fontend/src/lib/analytics.ts",
+      "language": "typescript",
+      "sizeLines": 74,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/lib/api.ts",
+      "language": "typescript",
+      "sizeLines": 499,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/lib/dashboardPayload.ts",
+      "language": "typescript",
+      "sizeLines": 31,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/lib/extractVideoFrame.ts",
+      "language": "typescript",
+      "sizeLines": 89,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/lib/query.tsx",
+      "language": "typescript",
+      "sizeLines": 246,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/lib/realtime.ts",
+      "language": "typescript",
+      "sizeLines": 104,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/lib/renderStudio.ts",
+      "language": "typescript",
+      "sizeLines": 329,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/lib/subtitleStrokePresets.ts",
+      "language": "typescript",
+      "sizeLines": 43,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/lib/utils.ts",
+      "language": "typescript",
+      "sizeLines": 6,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/main.tsx",
+      "language": "typescript",
+      "sizeLines": 21,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "language": "typescript",
+      "sizeLines": 277,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/browser-identities/types.ts",
+      "language": "typescript",
+      "sizeLines": 97,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/BrowserIdentitiesPage.tsx",
+      "language": "typescript",
+      "sizeLines": 788,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/DashboardPage.tsx",
+      "language": "typescript",
+      "sizeLines": 612,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/JobDetailPage.tsx",
+      "language": "typescript",
+      "sizeLines": 351,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/LogsPage.tsx",
+      "language": "typescript",
+      "sizeLines": 140,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/PlaylistsPage.tsx",
+      "language": "typescript",
+      "sizeLines": 833,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/render-studio/useRenderCropEditor.ts",
+      "language": "typescript",
+      "sizeLines": 293,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/RenderStudioPage.tsx",
+      "language": "typescript",
+      "sizeLines": 1023,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/settings/SettingsSections.tsx",
+      "language": "typescript",
+      "sizeLines": 567,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/SettingsHistoryPage.tsx",
+      "language": "typescript",
+      "sizeLines": 159,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/SettingsPage.tsx",
+      "language": "typescript",
+      "sizeLines": 1145,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/ShortFilmsPage.tsx",
+      "language": "typescript",
+      "sizeLines": 315,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/pages/UploadQueuePage.tsx",
+      "language": "typescript",
+      "sizeLines": 804,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/src/styles/fonts.css",
+      "language": "css",
+      "sizeLines": 17,
+      "fileCategory": "markup"
+    },
+    {
+      "path": "Fontend/tailwind.config.js",
+      "language": "javascript",
+      "sizeLines": 65,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/tsconfig.app.json",
+      "language": "json",
+      "sizeLines": 28,
+      "fileCategory": "config"
+    },
+    {
+      "path": "Fontend/tsconfig.json",
+      "language": "json",
+      "sizeLines": 7,
+      "fileCategory": "config"
+    },
+    {
+      "path": "Fontend/tsconfig.node.json",
+      "language": "json",
+      "sizeLines": 26,
+      "fileCategory": "config"
+    },
+    {
+      "path": "Fontend/vite.config.ts",
+      "language": "typescript",
+      "sizeLines": 47,
+      "fileCategory": "code"
+    },
+    {
+      "path": "Fontend/vitest.config.ts",
+      "language": "typescript",
+      "sizeLines": 12,
+      "fileCategory": "code"
+    },
+    {
+      "path": "patch.txt",
+      "language": "txt",
+      "sizeLines": 21,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "run.sh",
+      "language": "shell",
+      "sizeLines": 276,
+      "fileCategory": "script"
+    },
+    {
+      "path": "sever-deep-audit-report.md",
+      "language": "markdown",
+      "sizeLines": 159,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "sever/__init__.py",
+      "language": "python",
+      "sizeLines": 7,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml",
+      "language": "yaml",
+      "sizeLines": 133,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-25T00-19-06-652Z.yml",
+      "language": "yaml",
+      "sizeLines": 132,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T12-59-18-557Z.yml",
+      "language": "yaml",
+      "sizeLines": 101,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T12-59-58-284Z.yml",
+      "language": "yaml",
+      "sizeLines": 100,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T13-00-20-939Z.yml",
+      "language": "yaml",
+      "sizeLines": 100,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T13-16-57-496Z.yml",
+      "language": "yaml",
+      "sizeLines": 94,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T13-17-07-935Z.yml",
+      "language": "yaml",
+      "sizeLines": 101,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T13-17-24-054Z.yml",
+      "language": "yaml",
+      "sizeLines": 66,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-35-02-523Z.yml",
+      "language": "yaml",
+      "sizeLines": 118,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-35-34-513Z.yml",
+      "language": "yaml",
+      "sizeLines": 118,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-45-27-343Z.yml",
+      "language": "yaml",
+      "sizeLines": 118,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-46-08-653Z.yml",
+      "language": "yaml",
+      "sizeLines": 114,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-46-11-536Z.yml",
+      "language": "yaml",
+      "sizeLines": 68,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-46-22-946Z.yml",
+      "language": "yaml",
+      "sizeLines": 133,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-46-26-137Z.yml",
+      "language": "yaml",
+      "sizeLines": 60,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-46-37-195Z.yml",
+      "language": "yaml",
+      "sizeLines": 64,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-50-26-376Z.yml",
+      "language": "yaml",
+      "sizeLines": 133,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-51-27-121Z.yml",
+      "language": "yaml",
+      "sizeLines": 68,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-52-03-382Z.yml",
+      "language": "yaml",
+      "sizeLines": 68,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml",
+      "language": "yaml",
+      "sizeLines": 68,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T16-01-28-250Z.yml",
+      "language": "yaml",
+      "sizeLines": 68,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T16-09-45-204Z.yml",
+      "language": "yaml",
+      "sizeLines": 0,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml",
+      "language": "yaml",
+      "sizeLines": 118,
+      "fileCategory": "config"
+    },
+    {
+      "path": "sever/adapters_audio_chunk.py",
+      "language": "python",
+      "sizeLines": 34,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/adapters_download.py",
+      "language": "python",
+      "sizeLines": 580,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/adapters_metadata.py",
+      "language": "python",
+      "sizeLines": 91,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/adapters_stt.py",
+      "language": "python",
+      "sizeLines": 826,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/adapters_translate.py",
+      "language": "python",
+      "sizeLines": 63,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/adapters_tts.py",
+      "language": "python",
+      "sizeLines": 289,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/adapters.py",
+      "language": "python",
+      "sizeLines": 60,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/app.py",
+      "language": "python",
+      "sizeLines": 318,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/api.py",
+      "language": "python",
+      "sizeLines": 959,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/crud.py",
+      "language": "python",
+      "sizeLines": 1445,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/jobs.py",
+      "language": "python",
+      "sizeLines": 133,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/metrics.py",
+      "language": "python",
+      "sizeLines": 66,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/short_films.py",
+      "language": "python",
+      "sizeLines": 236,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/routes/workers.py",
+      "language": "python",
+      "sizeLines": 87,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/schemas.py",
+      "language": "python",
+      "sizeLines": 34,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/__init__.py",
+      "language": "python",
+      "sizeLines": 0,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/actions.py",
+      "language": "python",
+      "sizeLines": 192,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/artifacts.py",
+      "language": "python",
+      "sizeLines": 71,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/jobs.py",
+      "language": "python",
+      "sizeLines": 767,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/logs.py",
+      "language": "python",
+      "sizeLines": 59,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/metrics.py",
+      "language": "python",
+      "sizeLines": 90,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/profiles.py",
+      "language": "python",
+      "sizeLines": 238,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/settings.py",
+      "language": "python",
+      "sizeLines": 279,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/system.py",
+      "language": "python",
+      "sizeLines": 279,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/upload_queue.py",
+      "language": "python",
+      "sizeLines": 155,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/watcher.py",
+      "language": "python",
+      "sizeLines": 3,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/api/services/workers.py",
+      "language": "python",
+      "sizeLines": 208,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/browser_controller/__init__.py",
+      "language": "python",
+      "sizeLines": 0,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/browser_controller/worker.py",
+      "language": "python",
+      "sizeLines": 280,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/CLAUDE.md",
+      "language": "markdown",
+      "sizeLines": 113,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "sever/config/__init__.py",
+      "language": "python",
+      "sizeLines": 25,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/activation.py",
+      "language": "python",
+      "sizeLines": 341,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/dynamic.py",
+      "language": "python",
+      "sizeLines": 112,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/runtime_settings.py",
+      "language": "python",
+      "sizeLines": 477,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/schemas.py",
+      "language": "python",
+      "sizeLines": 398,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/config/static.py",
+      "language": "python",
+      "sizeLines": 295,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/control/factory.py",
+      "language": "python",
+      "sizeLines": 150,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/control/process_manager.py",
+      "language": "python",
+      "sizeLines": 488,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/control/reconciler.py",
+      "language": "python",
+      "sizeLines": 207,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/control/registry.py",
+      "language": "python",
+      "sizeLines": 77,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/control/runtime.py",
+      "language": "python",
+      "sizeLines": 69,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/blackboard.py",
+      "language": "python",
+      "sizeLines": 1087,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/contracts.py",
+      "language": "python",
+      "sizeLines": 104,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/enums.py",
+      "language": "python",
+      "sizeLines": 115,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/event_emitter.py",
+      "language": "python",
+      "sizeLines": 131,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/events.py",
+      "language": "python",
+      "sizeLines": 127,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/exceptions.py",
+      "language": "python",
+      "sizeLines": 56,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/ffmpeg.py",
+      "language": "python",
+      "sizeLines": 326,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/heartbeat.py",
+      "language": "python",
+      "sizeLines": 217,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/inflight.py",
+      "language": "python",
+      "sizeLines": 154,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/keys.py",
+      "language": "python",
+      "sizeLines": 255,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/lua_scripts.py",
+      "language": "python",
+      "sizeLines": 65,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/metrics.py",
+      "language": "python",
+      "sizeLines": 165,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/queue_consumer.py",
+      "language": "python",
+      "sizeLines": 179,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/redis_utils.py",
+      "language": "python",
+      "sizeLines": 18,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/stage_readiness.py",
+      "language": "python",
+      "sizeLines": 431,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/stage_worker_base.py",
+      "language": "python",
+      "sizeLines": 767,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/transitions.py",
+      "language": "python",
+      "sizeLines": 108,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/url_utils.py",
+      "language": "python",
+      "sizeLines": 39,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/watcher_state.py",
+      "language": "python",
+      "sizeLines": 271,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/core/worker_runtime.py",
+      "language": "python",
+      "sizeLines": 117,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/data/db.py",
+      "language": "python",
+      "sizeLines": 914,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/data/sever.db",
+      "language": "db",
+      "sizeLines": 12214,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/data/sever.db.backup-before-bilibili-cookie-20260428-205559",
+      "language": "backup-before-bilibili-cookie-20260428-205559",
+      "sizeLines": 94,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/data/sever.db.backup-before-tiktok-link-20260428-163509",
+      "language": "backup-before-tiktok-link-20260428-163509",
+      "sizeLines": 94,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/data/sever.db.backup-before-video-job-cleanup-20260505-160430",
+      "language": "backup-before-video-job-cleanup-20260505-160430",
+      "sizeLines": 93,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/observer/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/observer/observer_worker.py",
+      "language": "python",
+      "sizeLines": 514,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/recovery/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/recovery/audit.py",
+      "language": "python",
+      "sizeLines": 58,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/recovery/candidate_builder.py",
+      "language": "python",
+      "sizeLines": 751,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/recovery/classifier.py",
+      "language": "python",
+      "sizeLines": 540,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/recovery/models.py",
+      "language": "python",
+      "sizeLines": 77,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/recovery/recovery_executor.py",
+      "language": "python",
+      "sizeLines": 1472,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/recovery/recovery_worker.py",
+      "language": "python",
+      "sizeLines": 413,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/recovery/snapshot.py",
+      "language": "python",
+      "sizeLines": 342,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/runtime.py",
+      "language": "python",
+      "sizeLines": 222,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/__init__.py",
+      "language": "python",
+      "sizeLines": 15,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/admin_config.py",
+      "language": "python",
+      "sizeLines": 157,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/audio_chunk_service.py",
+      "language": "python",
+      "sizeLines": 249,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/bilibili_profile_service.py",
+      "language": "python",
+      "sizeLines": 122,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/bilibili_scraper_service.py",
+      "language": "python",
+      "sizeLines": 146,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/bilibili_service.py",
+      "language": "python",
+      "sizeLines": 133,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/bilibili_source_service.py",
+      "language": "python",
+      "sizeLines": 302,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/browser_profile_sessions.py",
+      "language": "python",
+      "sizeLines": 170,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/metadata_service.py",
+      "language": "python",
+      "sizeLines": 270,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/overlay_render_service.py",
+      "language": "python",
+      "sizeLines": 1319,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/publish_service.py",
+      "language": "python",
+      "sizeLines": 179,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/qc_service.py",
+      "language": "python",
+      "sizeLines": 147,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/render_profiles.py",
+      "language": "python",
+      "sizeLines": 3,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/render_service.py",
+      "language": "python",
+      "sizeLines": 558,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/stt_service.py",
+      "language": "python",
+      "sizeLines": 69,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/thumbnail_service.py",
+      "language": "python",
+      "sizeLines": 492,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/thumbnail_vision_service.py",
+      "language": "python",
+      "sizeLines": 183,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/translation_service.py",
+      "language": "python",
+      "sizeLines": 456,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/tts_service.py",
+      "language": "python",
+      "sizeLines": 432,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/upload_schedule.py",
+      "language": "python",
+      "sizeLines": 118,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/watcher.py",
+      "language": "python",
+      "sizeLines": 456,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/watermark_vision_service.py",
+      "language": "python",
+      "sizeLines": 350,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/startup/__init__.py",
+      "language": "python",
+      "sizeLines": 50,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/startup/resume.py",
+      "language": "python",
+      "sizeLines": 811,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/startup/sanitize.py",
+      "language": "python",
+      "sizeLines": 106,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/telemetry/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/telemetry/client.py",
+      "language": "python",
+      "sizeLines": 117,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/telemetry/delivery_worker.py",
+      "language": "python",
+      "sizeLines": 117,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_adapters.py",
+      "language": "python",
+      "sizeLines": 567,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_admin_config_service.py",
+      "language": "python",
+      "sizeLines": 244,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_api_architecture.py",
+      "language": "python",
+      "sizeLines": 1087,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_api_jobs_service.py",
+      "language": "python",
+      "sizeLines": 60,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_api_routes.py",
+      "language": "python",
+      "sizeLines": 2311,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_audio_chunk_worker.py",
+      "language": "python",
+      "sizeLines": 164,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_bilibili_source_service.py",
+      "language": "python",
+      "sizeLines": 65,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_blackboard_cas.py",
+      "language": "python",
+      "sizeLines": 242,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_blackboard.py",
+      "language": "python",
+      "sizeLines": 1125,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_browser_controller.py",
+      "language": "python",
+      "sizeLines": 504,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_browser_profile_sessions.py",
+      "language": "python",
+      "sizeLines": 159,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_config_architecture.py",
+      "language": "python",
+      "sizeLines": 1608,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_contracts.py",
+      "language": "python",
+      "sizeLines": 96,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_control_worker_runtime.py",
+      "language": "python",
+      "sizeLines": 70,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_events.py",
+      "language": "python",
+      "sizeLines": 160,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_ffmpeg_runner.py",
+      "language": "python",
+      "sizeLines": 65,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_final_concat_worker.py",
+      "language": "python",
+      "sizeLines": 58,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_frontend_alignment.py",
+      "language": "python",
+      "sizeLines": 325,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_integration.py",
+      "language": "python",
+      "sizeLines": 1330,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_job_init_worker.py",
+      "language": "python",
+      "sizeLines": 113,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_metadata_download_bilibili.py",
+      "language": "python",
+      "sizeLines": 362,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_metadata_series_title_reuse.py",
+      "language": "python",
+      "sizeLines": 123,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_metadata_service.py",
+      "language": "python",
+      "sizeLines": 58,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_metrics_and_workers.py",
+      "language": "python",
+      "sizeLines": 82,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_observer_architecture.py",
+      "language": "python",
+      "sizeLines": 228,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_observer_worker.py",
+      "language": "python",
+      "sizeLines": 39,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_orphan_job_janitor.py",
+      "language": "python",
+      "sizeLines": 72,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_overlay_chunk_worker.py",
+      "language": "python",
+      "sizeLines": 59,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_properties_full.py",
+      "language": "python",
+      "sizeLines": 550,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_properties.py",
+      "language": "python",
+      "sizeLines": 339,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_publish_worker.py",
+      "language": "python",
+      "sizeLines": 931,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_recovery_architecture.py",
+      "language": "python",
+      "sizeLines": 290,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_recovery_classifier.py",
+      "language": "python",
+      "sizeLines": 694,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_recovery_runtime.py",
+      "language": "python",
+      "sizeLines": 2377,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_recovery_snapshot.py",
+      "language": "python",
+      "sizeLines": 143,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_render_service.py",
+      "language": "python",
+      "sizeLines": 1233,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_resume_recovery_runtime.py",
+      "language": "python",
+      "sizeLines": 408,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_run_script.py",
+      "language": "python",
+      "sizeLines": 56,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_runtime_entrypoint.py",
+      "language": "python",
+      "sizeLines": 327,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_runtime_settings.py",
+      "language": "python",
+      "sizeLines": 1056,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_singleton_workers.py",
+      "language": "python",
+      "sizeLines": 265,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_stage_readiness_workflow.py",
+      "language": "python",
+      "sizeLines": 56,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_stage_readiness.py",
+      "language": "python",
+      "sizeLines": 57,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_stage_worker_base.py",
+      "language": "python",
+      "sizeLines": 448,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_state_authority_architecture.py",
+      "language": "python",
+      "sizeLines": 207,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_stt_token_timestamps.py",
+      "language": "python",
+      "sizeLines": 424,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_stt_worker.py",
+      "language": "python",
+      "sizeLines": 475,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_telemetry.py",
+      "language": "python",
+      "sizeLines": 105,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_thumbnail_service.py",
+      "language": "python",
+      "sizeLines": 241,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_transitions.py",
+      "language": "python",
+      "sizeLines": 201,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_translate_worker.py",
+      "language": "python",
+      "sizeLines": 760,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_tts_service.py",
+      "language": "python",
+      "sizeLines": 336,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_tts_video_alignment.py",
+      "language": "python",
+      "sizeLines": 811,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_tts_voice_seed.py",
+      "language": "python",
+      "sizeLines": 41,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_tts_worker.py",
+      "language": "python",
+      "sizeLines": 461,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_upload_queue_worker.py",
+      "language": "python",
+      "sizeLines": 1771,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_upload_schedule.py",
+      "language": "python",
+      "sizeLines": 137,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_watcher_worker.py",
+      "language": "python",
+      "sizeLines": 1084,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_watermark_vision_service.py",
+      "language": "python",
+      "sizeLines": 157,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_watermark_worker.py",
+      "language": "python",
+      "sizeLines": 94,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_worker_architecture.py",
+      "language": "python",
+      "sizeLines": 361,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_worker_grouping.py",
+      "language": "python",
+      "sizeLines": 80,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/upload_queue/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/upload_queue/facebook_upload_helpers.py",
+      "language": "python",
+      "sizeLines": 368,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/upload_queue/facebook_uploader.py",
+      "language": "python",
+      "sizeLines": 681,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/upload_queue/tiktok_uploader.py",
+      "language": "python",
+      "sizeLines": 351,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/upload_queue/worker.py",
+      "language": "python",
+      "sizeLines": 890,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/upload_queue/youtube_upload_helpers.py",
+      "language": "python",
+      "sizeLines": 312,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/upload_queue/youtube_uploader.py",
+      "language": "python",
+      "sizeLines": 616,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/audio_chunk_worker.py",
+      "language": "python",
+      "sizeLines": 99,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/download_worker.py",
+      "language": "python",
+      "sizeLines": 208,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/__init__.py",
+      "language": "python",
+      "sizeLines": 0,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/monitor.py",
+      "language": "python",
+      "sizeLines": 120,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/strategies/__init__.py",
+      "language": "python",
+      "sizeLines": 0,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/strategies/base.py",
+      "language": "python",
+      "sizeLines": 48,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/strategies/bbdown.py",
+      "language": "python",
+      "sizeLines": 241,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/strategies/browser.py",
+      "language": "python",
+      "sizeLines": 598,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/utils.py",
+      "language": "python",
+      "sizeLines": 237,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/final_concat_worker.py",
+      "language": "python",
+      "sizeLines": 251,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/job_init_worker.py",
+      "language": "python",
+      "sizeLines": 283,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/metadata_worker.py",
+      "language": "python",
+      "sizeLines": 245,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/overlay_chunk_worker.py",
+      "language": "python",
+      "sizeLines": 208,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/publish_bridge.py",
+      "language": "python",
+      "sizeLines": 165,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/publish_worker.py",
+      "language": "python",
+      "sizeLines": 488,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/stt_worker.py",
+      "language": "python",
+      "sizeLines": 132,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/translate_worker.py",
+      "language": "python",
+      "sizeLines": 379,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/tts_worker.py",
+      "language": "python",
+      "sizeLines": 426,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/watcher_command_handler.py",
+      "language": "python",
+      "sizeLines": 166,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/watcher_worker.py",
+      "language": "python",
+      "sizeLines": 712,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/watermark_worker.py",
+      "language": "python",
+      "sizeLines": 155,
+      "fileCategory": "code"
+    }
+  ],
+  "totalFiles": 436,
+  "filteredByIgnore": 25,
+  "estimatedComplexity": "large",
+  "importMap": {
+    ".agents/orchestrator/BRIEFING.md": [],
+    ".agents/orchestrator/ORIGINAL_REQUEST.md": [],
+    ".agents/orchestrator/plan.md": [],
+    ".agents/orchestrator/progress.md": [],
+    ".agents/orchestrator/PROJECT.md": [],
+    ".agents/orchestrator/README.md": [],
+    ".agents/ORIGINAL_REQUEST.md": [],
+    ".agents/sentinel/BRIEFING.md": [],
+    ".agents/sentinel/handoff.md": [],
+    ".agents/teamwork_preview_explorer_api_1/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_api_1/handoff.md": [],
+    ".agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_api_1/progress.md": [],
+    ".agents/teamwork_preview_explorer_api_1/README.md": [],
+    ".agents/teamwork_preview_explorer_api_2/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_api_2/handoff.md": [],
+    ".agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_api_2/progress.md": [],
+    ".agents/teamwork_preview_explorer_api_2/README.md": [],
+    ".agents/teamwork_preview_explorer_api_3/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_api_3/handoff.md": [],
+    ".agents/teamwork_preview_explorer_api_3/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_api_3/progress.md": [],
+    ".agents/teamwork_preview_explorer_api_3/README.md": [],
+    ".agents/teamwork_preview_explorer_control_1/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_control_1/README.md": [],
+    ".agents/teamwork_preview_explorer_control_2/briefing.md": [],
+    ".agents/teamwork_preview_explorer_control_2/original_request.md": [],
+    ".agents/teamwork_preview_explorer_control_2/progress.md": [],
+    ".agents/teamwork_preview_explorer_control_2/README.md": [],
+    ".agents/teamwork_preview_explorer_control_3/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_control_3/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_control_3/README.md": [],
+    ".agents/teamwork_preview_explorer_core_1/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_core_1/handoff.md": [],
+    ".agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_core_1/progress.md": [],
+    ".agents/teamwork_preview_explorer_core_1/README.md": [],
+    ".agents/teamwork_preview_explorer_core_2/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_core_2/handoff.md": [],
+    ".agents/teamwork_preview_explorer_core_2/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_core_2/progress.md": [],
+    ".agents/teamwork_preview_explorer_core_2/README.md": [],
+    ".agents/teamwork_preview_explorer_core_3/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_core_3/handoff.md": [],
+    ".agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_core_3/progress.md": [],
+    ".agents/teamwork_preview_explorer_core_3/README.md": [],
+    ".agents/teamwork_preview_explorer_workers_1/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_workers_1/handoff.md": [],
+    ".agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_workers_1/progress.md": [],
+    ".agents/teamwork_preview_explorer_workers_1/README.md": [],
+    ".agents/teamwork_preview_explorer_workers_2/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_workers_2/handoff.md": [],
+    ".agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_workers_2/progress.md": [],
+    ".agents/teamwork_preview_explorer_workers_2/README.md": [],
+    ".agents/teamwork_preview_explorer_workers_3/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_workers_3/handoff.md": [],
+    ".agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_workers_3/progress.md": [],
+    ".agents/teamwork_preview_explorer_workers_3/README.md": [],
+    ".env.example": [],
+    ".mimocode/plans/1781711221477-kind-squid.md": [],
+    ".understand-anything/.understandignore": [],
+    ".understand-anything/config.json": [],
+    "AGENTS.md": [],
+    "ARCHITECTURE.md": [],
+    "audit_jobs.py": [],
+    "audit_redis.py": [],
+    "c.txt": [],
+    "CLAUDE.md": [],
+    "DEPENDENCY_MAP.md": [],
+    "dev_workers_terminal.sh": [],
+    "docker-compose.yml": [],
+    "fontend_v3/.gitkeep": [],
+    "fontend_v3/Dockerfile": [],
+    "fontend_v3/fix-frontend.mjs": [],
+    "fontend_v3/index.html": [],
+    "fontend_v3/nginx.conf": [],
+    "fontend_v3/package.json": [],
+    "fontend_v3/postcss.config.js": [],
+    "fontend_v3/src/App.tsx": [
+      "fontend_v3/src/components/ErrorBoundary.tsx",
+      "fontend_v3/src/components/layout/AppLayout.tsx",
+      "fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "fontend_v3/src/components/Toast.tsx",
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/hooks/usePageTracking.ts"
+    ],
+    "fontend_v3/src/components/BilibiliLoginCard.tsx": [
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ConfirmDialog.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/dashboard/StatTiles.tsx": [
+      "fontend_v3/src/components/ui/motion-tokens.ts",
+      "fontend_v3/src/components/ui/StatusIndicator.tsx"
+    ],
+    "fontend_v3/src/components/ErrorBoundary.tsx": [],
+    "fontend_v3/src/components/layout/AppLayout.tsx": [
+      "fontend_v3/src/components/layout/Sidebar.tsx",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/layout/Sidebar.tsx": [
+      "fontend_v3/src/components/layout/ThemeToggle.tsx",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/layout/ThemeToggle.tsx": [
+      "fontend_v3/src/components/theme/ThemeProvider.tsx",
+      "fontend_v3/src/components/ui/motion-tokens.ts",
+      "fontend_v3/src/lib/icons.ts"
+    ],
+    "fontend_v3/src/components/LogViewer.tsx": [
+      "fontend_v3/src/components/ui/EmptyState.tsx",
+      "fontend_v3/src/components/ui/Skeleton.tsx",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ProviderManager.tsx": [
+      "fontend_v3/src/components/ui/Button.tsx",
+      "fontend_v3/src/components/ui/Card.tsx",
+      "fontend_v3/src/components/ui/EmptyState.tsx",
+      "fontend_v3/src/components/ui/Field.tsx",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/theme/ThemeProvider.tsx": [],
+    "fontend_v3/src/components/Toast.tsx": [
+      "fontend_v3/src/lib/icons.ts"
+    ],
+    "fontend_v3/src/components/ui/Badge.tsx": [
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/Button.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/Card.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/ChannelAvatar.tsx": [
+      "fontend_v3/src/components/ui/PlatformIcon.tsx"
+    ],
+    "fontend_v3/src/components/ui/EmptyState.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/Field.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/index.ts": [],
+    "fontend_v3/src/components/ui/motion-tokens.ts": [],
+    "fontend_v3/src/components/ui/motion.tsx": [
+      "fontend_v3/src/components/ui/motion-tokens.ts"
+    ],
+    "fontend_v3/src/components/ui/PlatformIcon.tsx": [],
+    "fontend_v3/src/components/ui/Skeleton.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/ui/StatusIndicator.tsx": [
+      "fontend_v3/src/lib/utils.ts"
+    ],
+    "fontend_v3/src/components/WorkerProgress.tsx": [
+      "fontend_v3/src/components/ui/StatusIndicator.tsx"
+    ],
+    "fontend_v3/src/hooks/usePageTracking.ts": [],
+    "fontend_v3/src/index.css": [],
+    "fontend_v3/src/lib/api.ts": [
+      "fontend_v3/src/lib/types.ts"
+    ],
+    "fontend_v3/src/lib/extractVideoFrame.ts": [],
+    "fontend_v3/src/lib/icons.ts": [],
+    "fontend_v3/src/lib/realtime.ts": [],
+    "fontend_v3/src/lib/renderStudio.ts": [],
+    "fontend_v3/src/lib/subtitleStrokePresets.ts": [],
+    "fontend_v3/src/lib/types.ts": [],
+    "fontend_v3/src/lib/url-safety.ts": [],
+    "fontend_v3/src/lib/utils.ts": [],
+    "fontend_v3/src/main.tsx": [
+      "fontend_v3/src/App.tsx",
+      "fontend_v3/src/components/ErrorBoundary.tsx",
+      "fontend_v3/src/index.css"
+    ],
+    "fontend_v3/src/pages/AnalyticsPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts"
+    ],
+    "fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts",
+      "fontend_v3/src/pages/browser-identities/types.ts"
+    ],
+    "fontend_v3/src/pages/browser-identities/types.ts": [
+      "fontend_v3/src/lib/api.ts"
+    ],
+    "fontend_v3/src/pages/BrowserIdentitiesPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "fontend_v3/src/pages/browser-identities/types.ts"
+    ],
+    "fontend_v3/src/pages/Dashboard/MonitorPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/components/ui/motion-tokens.ts",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts"
+    ],
+    "fontend_v3/src/pages/Jobs/AddJobPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts"
+    ],
+    "fontend_v3/src/pages/Jobs/JobDetailPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts",
+      "fontend_v3/src/lib/url-safety.ts"
+    ],
+    "fontend_v3/src/pages/Jobs/JobListPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts"
+    ],
+    "fontend_v3/src/pages/LogsPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts"
+    ],
+    "fontend_v3/src/pages/PlaylistsPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts"
+    ],
+    "fontend_v3/src/pages/Settings/SettingsPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/realtime.ts",
+      "fontend_v3/src/lib/types.ts",
+      "fontend_v3/src/pages/Settings/SettingsSections.tsx"
+    ],
+    "fontend_v3/src/pages/Settings/SettingsSections.tsx": [
+      "fontend_v3/src/components/BilibiliLoginCard.tsx",
+      "fontend_v3/src/components/Toast.tsx",
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts"
+    ],
+    "fontend_v3/src/pages/SettingsHistoryPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts"
+    ],
+    "fontend_v3/src/pages/ShortFilmsPage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/url-safety.ts"
+    ],
+    "fontend_v3/src/pages/UploadQueuePage.tsx": [
+      "fontend_v3/src/components/ui/index.ts",
+      "fontend_v3/src/components/ui/PlatformIcon.tsx",
+      "fontend_v3/src/lib/api.ts",
+      "fontend_v3/src/lib/icons.ts",
+      "fontend_v3/src/lib/types.ts",
+      "fontend_v3/src/lib/url-safety.ts"
+    ],
+    "fontend_v3/src/styles/fonts.css": [],
+    "fontend_v3/src/vite-env.d.ts": [],
+    "fontend_v3/tailwind.config.js": [],
+    "fontend_v3/tsconfig.app.json": [],
+    "fontend_v3/tsconfig.json": [],
+    "fontend_v3/tsconfig.node.json": [],
+    "fontend_v3/vite.config.ts": [],
+    "Fontend/.env.example": [],
+    "Fontend/eslint.config.js": [],
+    "Fontend/index.html": [],
+    "Fontend/package.json": [],
+    "Fontend/postcss.config.js": [],
+    "Fontend/README.md": [],
+    "Fontend/refactorSettings.py": [],
+    "Fontend/src/__tests__/api.test.ts": [
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/renderStudio.ts"
+    ],
+    "Fontend/src/__tests__/dashboard.test.ts": [
+      "Fontend/src/lib/dashboardPayload.ts"
+    ],
+    "Fontend/src/__tests__/subtitle-stroke-preset.test.ts": [
+      "Fontend/src/lib/subtitleStrokePresets.ts"
+    ],
+    "Fontend/src/__tests__/ux-copy.test.tsx": [
+      "Fontend/src/App.tsx",
+      "Fontend/src/components/layout/AppLayout.tsx",
+      "Fontend/src/components/layout/Sidebar.tsx",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/query.tsx",
+      "Fontend/src/lib/renderStudio.ts",
+      "Fontend/src/pages/BrowserIdentitiesPage.tsx",
+      "Fontend/src/pages/DashboardPage.tsx",
+      "Fontend/src/pages/LogsPage.tsx",
+      "Fontend/src/pages/PlaylistsPage.tsx",
+      "Fontend/src/pages/RenderStudioPage.tsx",
+      "Fontend/src/pages/SettingsPage.tsx",
+      "Fontend/src/pages/UploadQueuePage.tsx"
+    ],
+    "Fontend/src/App.tsx": [
+      "Fontend/src/components/ErrorBoundary.tsx",
+      "Fontend/src/components/layout/AppLayout.tsx",
+      "Fontend/src/components/theme/ThemeProvider.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/hooks/usePageTracking.ts"
+    ],
+    "Fontend/src/components/BilibiliLoginCard.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ConfirmDialog.tsx": [
+      "Fontend/src/components/ui/motion-tokens.ts"
+    ],
+    "Fontend/src/components/dashboard/StatTiles.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/motion-tokens.ts",
+      "Fontend/src/components/ui/StatusDot.tsx",
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ErrorBoundary.tsx": [],
+    "Fontend/src/components/icons.tsx": [],
+    "Fontend/src/components/layout/AppLayout.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/layout/Sidebar.tsx"
+    ],
+    "Fontend/src/components/layout/Sidebar.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/layout/ThemeToggle.tsx",
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/layout/ThemeToggle.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/theme/ThemeProvider.tsx",
+      "Fontend/src/components/ui/motion-tokens.ts"
+    ],
+    "Fontend/src/components/LogViewer.tsx": [
+      "Fontend/src/components/ConfirmDialog.tsx",
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/realtime.ts"
+    ],
+    "Fontend/src/components/ProviderManager.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/renderStudio.ts"
+    ],
+    "Fontend/src/components/theme/ThemeProvider.tsx": [],
+    "Fontend/src/components/ui/Button.tsx": [
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/Card.tsx": [
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/EmptyState.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/Field.tsx": [
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/index.ts": [],
+    "Fontend/src/components/ui/motion-tokens.ts": [],
+    "Fontend/src/components/ui/motion.tsx": [
+      "Fontend/src/components/ui/motion-tokens.ts"
+    ],
+    "Fontend/src/components/ui/Skeleton.tsx": [
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/ui/StatusDot.tsx": [
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/components/WorkerProgress.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/StatusDot.tsx",
+      "Fontend/src/lib/utils.ts"
+    ],
+    "Fontend/src/hooks/usePageTracking.ts": [
+      "Fontend/src/lib/analytics.ts"
+    ],
+    "Fontend/src/index.css": [],
+    "Fontend/src/lib/analytics.ts": [],
+    "Fontend/src/lib/api.ts": [],
+    "Fontend/src/lib/dashboardPayload.ts": [],
+    "Fontend/src/lib/extractVideoFrame.ts": [],
+    "Fontend/src/lib/query.tsx": [],
+    "Fontend/src/lib/realtime.ts": [
+      "Fontend/src/lib/api.ts"
+    ],
+    "Fontend/src/lib/renderStudio.ts": [],
+    "Fontend/src/lib/subtitleStrokePresets.ts": [],
+    "Fontend/src/lib/utils.ts": [],
+    "Fontend/src/main.tsx": [
+      "Fontend/src/App.tsx",
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/index.css",
+      "Fontend/src/lib/analytics.ts",
+      "Fontend/src/lib/query.tsx"
+    ],
+    "Fontend/src/pages/browser-identities/BrowserIdentityListPage.tsx": [
+      "Fontend/src/components/BilibiliLoginCard.tsx",
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/pages/browser-identities/types.ts"
+    ],
+    "Fontend/src/pages/browser-identities/types.ts": [
+      "Fontend/src/lib/api.ts"
+    ],
+    "Fontend/src/pages/BrowserIdentitiesPage.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "Fontend/src/pages/browser-identities/types.ts"
+    ],
+    "Fontend/src/pages/DashboardPage.tsx": [
+      "Fontend/src/components/dashboard/StatTiles.tsx",
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/components/WorkerProgress.tsx",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/dashboardPayload.ts",
+      "Fontend/src/lib/query.tsx"
+    ],
+    "Fontend/src/pages/JobDetailPage.tsx": [
+      "Fontend/src/components/ConfirmDialog.tsx",
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/query.tsx"
+    ],
+    "Fontend/src/pages/LogsPage.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/query.tsx"
+    ],
+    "Fontend/src/pages/PlaylistsPage.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/lib/api.ts"
+    ],
+    "Fontend/src/pages/render-studio/useRenderCropEditor.ts": [
+      "Fontend/src/lib/renderStudio.ts"
+    ],
+    "Fontend/src/pages/RenderStudioPage.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/extractVideoFrame.ts",
+      "Fontend/src/lib/renderStudio.ts",
+      "Fontend/src/lib/subtitleStrokePresets.ts",
+      "Fontend/src/pages/render-studio/useRenderCropEditor.ts"
+    ],
+    "Fontend/src/pages/settings/SettingsSections.tsx": [
+      "Fontend/src/components/ConfirmDialog.tsx",
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "Fontend/src/pages/BrowserIdentitiesPage.tsx",
+      "Fontend/src/pages/RenderStudioPage.tsx"
+    ],
+    "Fontend/src/pages/SettingsHistoryPage.tsx": [
+      "Fontend/src/components/ConfirmDialog.tsx",
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/query.tsx"
+    ],
+    "Fontend/src/pages/SettingsPage.tsx": [
+      "Fontend/src/components/ConfirmDialog.tsx",
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ProviderManager.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/realtime.ts",
+      "Fontend/src/lib/renderStudio.ts",
+      "Fontend/src/pages/settings/SettingsSections.tsx"
+    ],
+    "Fontend/src/pages/ShortFilmsPage.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/lib/api.ts"
+    ],
+    "Fontend/src/pages/UploadQueuePage.tsx": [
+      "Fontend/src/components/icons.tsx",
+      "Fontend/src/components/ui/index.ts",
+      "Fontend/src/lib/api.ts",
+      "Fontend/src/lib/query.tsx"
+    ],
+    "Fontend/src/styles/fonts.css": [],
+    "Fontend/tailwind.config.js": [],
+    "Fontend/tsconfig.app.json": [],
+    "Fontend/tsconfig.json": [],
+    "Fontend/tsconfig.node.json": [],
+    "Fontend/vite.config.ts": [],
+    "Fontend/vitest.config.ts": [],
+    "patch.txt": [],
+    "run.sh": [],
+    "sever-deep-audit-report.md": [],
+    "sever/__init__.py": [],
+    "sever/.playwright-mcp/page-2026-04-25T00-18-35-084Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-25T00-19-06-652Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T12-59-18-557Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T12-59-58-284Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T13-00-20-939Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T13-16-57-496Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T13-17-07-935Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T13-17-24-054Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-35-02-523Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-35-34-513Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-45-27-343Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-46-08-653Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-46-11-536Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-46-22-946Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-46-26-137Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-46-37-195Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-50-26-376Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-51-27-121Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-52-03-382Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T15-55-22-924Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T16-01-28-250Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T16-09-45-204Z.yml": [],
+    "sever/.playwright-mcp/page-2026-04-27T16-10-19-777Z.yml": [],
+    "sever/adapters_audio_chunk.py": [],
+    "sever/adapters_download.py": [],
+    "sever/adapters_metadata.py": [],
+    "sever/adapters_stt.py": [
+      "sever/config/static.py"
+    ],
+    "sever/adapters_translate.py": [
+      "sever/services/translation_service.py"
+    ],
+    "sever/adapters_tts.py": [
+      "sever/services/tts_service.py"
+    ],
+    "sever/adapters.py": [
+      "sever/adapters_audio_chunk.py",
+      "sever/adapters_download.py",
+      "sever/adapters_metadata.py",
+      "sever/adapters_stt.py",
+      "sever/adapters_translate.py",
+      "sever/adapters_tts.py",
+      "sever/config/dynamic.py"
+    ],
+    "sever/api/__init__.py": [],
+    "sever/api/app.py": [
+      "sever/api/routes/__init__.py",
+      "sever/api/routes/api.py",
+      "sever/api/routes/crud.py",
+      "sever/api/routes/jobs.py",
+      "sever/api/routes/metrics.py",
+      "sever/api/routes/short_films.py",
+      "sever/api/routes/workers.py",
+      "sever/api/services/profiles.py",
+      "sever/config/activation.py",
+      "sever/config/runtime_settings.py",
+      "sever/config/static.py",
+      "sever/control/process_manager.py",
+      "sever/control/runtime.py",
+      "sever/core/blackboard.py",
+      "sever/services/admin_config.py",
+      "sever/startup/resume.py",
+      "sever/startup/sanitize.py"
+    ],
+    "sever/api/routes/__init__.py": [],
+    "sever/api/routes/api.py": [
+      "sever/adapters_tts.py",
+      "sever/api/routes/short_films.py",
+      "sever/api/schemas.py",
+      "sever/api/services/actions.py",
+      "sever/api/services/artifacts.py",
+      "sever/api/services/jobs.py",
+      "sever/api/services/logs.py",
+      "sever/api/services/metrics.py",
+      "sever/api/services/profiles.py",
+      "sever/api/services/settings.py",
+      "sever/api/services/system.py",
+      "sever/api/services/watcher.py",
+      "sever/api/services/workers.py",
+      "sever/control/runtime.py",
+      "sever/services/translation_service.py",
+      "sever/services/tts_service.py",
+      "sever/telemetry/client.py"
+    ],
+    "sever/api/routes/crud.py": [
+      "sever/adapters_tts.py",
+      "sever/api/services/profiles.py",
+      "sever/api/services/upload_queue.py",
+      "sever/config/activation.py",
+      "sever/config/runtime_settings.py",
+      "sever/core/keys.py",
+      "sever/data/db.py",
+      "sever/services/admin_config.py",
+      "sever/services/browser_profile_sessions.py",
+      "sever/services/translation_service.py",
+      "sever/services/upload_schedule.py"
+    ],
+    "sever/api/routes/jobs.py": [
+      "sever/api/services/jobs.py"
+    ],
+    "sever/api/routes/metrics.py": [
+      "sever/api/services/metrics.py"
+    ],
+    "sever/api/routes/short_films.py": [
+      "sever/api/schemas.py",
+      "sever/core/keys.py",
+      "sever/core/watcher_state.py",
+      "sever/data/db.py"
+    ],
+    "sever/api/routes/workers.py": [
+      "sever/api/services/actions.py",
+      "sever/api/services/workers.py"
+    ],
+    "sever/api/schemas.py": [],
+    "sever/api/services/__init__.py": [],
+    "sever/api/services/actions.py": [
+      "sever/api/services/system.py",
+      "sever/control/reconciler.py",
+      "sever/control/registry.py",
+      "sever/control/runtime.py",
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/core/events.py",
+      "sever/core/keys.py",
+      "sever/core/stage_readiness.py"
+    ],
+    "sever/api/services/artifacts.py": [
+      "sever/config/static.py"
+    ],
+    "sever/api/services/jobs.py": [
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/core/events.py",
+      "sever/core/keys.py",
+      "sever/workers/publish_bridge.py"
+    ],
+    "sever/api/services/logs.py": [
+      "sever/core/keys.py"
+    ],
+    "sever/api/services/metrics.py": [
+      "sever/api/services/workers.py",
+      "sever/core/contracts.py",
+      "sever/core/keys.py",
+      "sever/core/metrics.py"
+    ],
+    "sever/api/services/profiles.py": [
+      "sever/config/runtime_settings.py",
+      "sever/core/keys.py",
+      "sever/data/db.py",
+      "sever/services/upload_schedule.py"
+    ],
+    "sever/api/services/settings.py": [
+      "sever/config/activation.py",
+      "sever/config/runtime_settings.py",
+      "sever/config/schemas.py",
+      "sever/data/db.py"
+    ],
+    "sever/api/services/system.py": [
+      "sever/api/services/workers.py",
+      "sever/control/registry.py"
+    ],
+    "sever/api/services/upload_queue.py": [],
+    "sever/api/services/watcher.py": [
+      "sever/services/watcher.py"
+    ],
+    "sever/api/services/workers.py": [
+      "sever/control/reconciler.py",
+      "sever/control/registry.py",
+      "sever/control/runtime.py"
+    ],
+    "sever/browser_controller/__init__.py": [],
+    "sever/browser_controller/worker.py": [
+      "sever/core/keys.py",
+      "sever/core/worker_runtime.py",
+      "sever/data/db.py",
+      "sever/services/browser_profile_sessions.py"
+    ],
+    "sever/CLAUDE.md": [],
+    "sever/config/__init__.py": [
+      "sever/config/dynamic.py",
+      "sever/config/runtime_settings.py",
+      "sever/config/static.py"
+    ],
+    "sever/config/activation.py": [
+      "sever/config/runtime_settings.py"
+    ],
+    "sever/config/dynamic.py": [
+      "sever/config/runtime_settings.py",
+      "sever/config/static.py"
+    ],
+    "sever/config/runtime_settings.py": [
+      "sever/config/schemas.py"
+    ],
+    "sever/config/schemas.py": [],
+    "sever/config/static.py": [
+      "sever/core/exceptions.py"
+    ],
+    "sever/control/factory.py": [
+      "sever/browser_controller/worker.py",
+      "sever/control/registry.py",
+      "sever/core/blackboard.py",
+      "sever/core/event_emitter.py",
+      "sever/core/heartbeat.py",
+      "sever/core/inflight.py",
+      "sever/core/metrics.py",
+      "sever/core/queue_consumer.py",
+      "sever/core/worker_runtime.py",
+      "sever/observer/observer_worker.py",
+      "sever/recovery/recovery_worker.py",
+      "sever/telemetry/delivery_worker.py",
+      "sever/upload_queue/worker.py",
+      "sever/workers/audio_chunk_worker.py",
+      "sever/workers/download_worker.py",
+      "sever/workers/final_concat_worker.py",
+      "sever/workers/job_init_worker.py",
+      "sever/workers/metadata_worker.py",
+      "sever/workers/overlay_chunk_worker.py",
+      "sever/workers/publish_worker.py",
+      "sever/workers/stt_worker.py",
+      "sever/workers/translate_worker.py",
+      "sever/workers/tts_worker.py",
+      "sever/workers/watcher_worker.py",
+      "sever/workers/watermark_worker.py"
+    ],
+    "sever/control/process_manager.py": [
+      "sever/control/registry.py"
+    ],
+    "sever/control/reconciler.py": [
+      "sever/control/registry.py",
+      "sever/core/keys.py"
+    ],
+    "sever/control/registry.py": [],
+    "sever/control/runtime.py": [
+      "sever/control/process_manager.py"
+    ],
+    "sever/core/__init__.py": [],
+    "sever/core/blackboard.py": [
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/core/events.py",
+      "sever/core/keys.py",
+      "sever/core/lua_scripts.py",
+      "sever/core/transitions.py"
+    ],
+    "sever/core/contracts.py": [
+      "sever/core/enums.py"
+    ],
+    "sever/core/enums.py": [],
+    "sever/core/event_emitter.py": [
+      "sever/core/events.py"
+    ],
+    "sever/core/events.py": [],
+    "sever/core/exceptions.py": [],
+    "sever/core/ffmpeg.py": [
+      "sever/core/exceptions.py"
+    ],
+    "sever/core/heartbeat.py": [
+      "sever/core/enums.py",
+      "sever/core/keys.py"
+    ],
+    "sever/core/inflight.py": [
+      "sever/core/blackboard.py"
+    ],
+    "sever/core/keys.py": [],
+    "sever/core/lua_scripts.py": [],
+    "sever/core/metrics.py": [
+      "sever/core/keys.py"
+    ],
+    "sever/core/queue_consumer.py": [
+      "sever/core/contracts.py"
+    ],
+    "sever/core/redis_utils.py": [],
+    "sever/core/stage_readiness.py": [
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py"
+    ],
+    "sever/core/stage_worker_base.py": [
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/core/event_emitter.py",
+      "sever/core/events.py",
+      "sever/core/heartbeat.py",
+      "sever/core/inflight.py",
+      "sever/core/metrics.py",
+      "sever/core/queue_consumer.py",
+      "sever/core/worker_runtime.py"
+    ],
+    "sever/core/transitions.py": [
+      "sever/core/enums.py"
+    ],
+    "sever/core/url_utils.py": [],
+    "sever/core/watcher_state.py": [
+      "sever/core/keys.py"
+    ],
+    "sever/core/worker_runtime.py": [
+      "sever/config/static.py"
+    ],
+    "sever/data/db.py": [],
+    "sever/data/sever.db": [],
+    "sever/data/sever.db.backup-before-bilibili-cookie-20260428-205559": [],
+    "sever/data/sever.db.backup-before-tiktok-link-20260428-163509": [],
+    "sever/data/sever.db.backup-before-video-job-cleanup-20260505-160430": [],
+    "sever/observer/__init__.py": [],
+    "sever/observer/observer_worker.py": [
+      "sever/core/event_emitter.py",
+      "sever/core/events.py",
+      "sever/core/keys.py",
+      "sever/core/worker_runtime.py"
+    ],
+    "sever/recovery/__init__.py": [],
+    "sever/recovery/audit.py": [
+      "sever/core/blackboard.py",
+      "sever/core/events.py",
+      "sever/recovery/models.py"
+    ],
+    "sever/recovery/candidate_builder.py": [
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/core/ffmpeg.py",
+      "sever/core/keys.py",
+      "sever/core/stage_readiness.py",
+      "sever/recovery/models.py"
+    ],
+    "sever/recovery/classifier.py": [
+      "sever/core/contracts.py",
+      "sever/core/enums.py"
+    ],
+    "sever/recovery/models.py": [],
+    "sever/recovery/recovery_executor.py": [
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/core/event_emitter.py",
+      "sever/core/keys.py",
+      "sever/core/stage_readiness.py",
+      "sever/recovery/audit.py",
+      "sever/recovery/candidate_builder.py",
+      "sever/recovery/classifier.py",
+      "sever/recovery/models.py",
+      "sever/telemetry/client.py"
+    ],
+    "sever/recovery/recovery_worker.py": [
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/event_emitter.py",
+      "sever/core/ffmpeg.py",
+      "sever/core/worker_runtime.py",
+      "sever/recovery/__init__.py",
+      "sever/recovery/candidate_builder.py",
+      "sever/recovery/classifier.py",
+      "sever/recovery/models.py",
+      "sever/recovery/recovery_executor.py",
+      "sever/recovery/snapshot.py"
+    ],
+    "sever/recovery/snapshot.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/core/stage_readiness.py",
+      "sever/recovery/classifier.py",
+      "sever/recovery/models.py"
+    ],
+    "sever/runtime.py": [
+      "sever/api/app.py",
+      "sever/config/static.py",
+      "sever/control/factory.py",
+      "sever/control/reconciler.py"
+    ],
+    "sever/services/__init__.py": [
+      "sever/config/runtime_settings.py",
+      "sever/services/render_profiles.py"
+    ],
+    "sever/services/admin_config.py": [
+      "sever/api/services/profiles.py",
+      "sever/data/db.py",
+      "sever/services/upload_schedule.py"
+    ],
+    "sever/services/audio_chunk_service.py": [
+      "sever/config/static.py",
+      "sever/core/blackboard.py",
+      "sever/core/enums.py"
+    ],
+    "sever/services/bilibili_profile_service.py": [
+      "sever/data/db.py"
+    ],
+    "sever/services/bilibili_scraper_service.py": [],
+    "sever/services/bilibili_service.py": [
+      "sever/data/db.py"
+    ],
+    "sever/services/bilibili_source_service.py": [
+      "sever/config/runtime_settings.py",
+      "sever/services/bilibili_scraper_service.py",
+      "sever/services/bilibili_service.py"
+    ],
+    "sever/services/browser_profile_sessions.py": [],
+    "sever/services/metadata_service.py": [],
+    "sever/services/overlay_render_service.py": [
+      "sever/core/ffmpeg.py"
+    ],
+    "sever/services/publish_service.py": [],
+    "sever/services/qc_service.py": [
+      "sever/config/static.py"
+    ],
+    "sever/services/render_profiles.py": [
+      "sever/config/runtime_settings.py"
+    ],
+    "sever/services/render_service.py": [
+      "sever/core/ffmpeg.py"
+    ],
+    "sever/services/stt_service.py": [],
+    "sever/services/thumbnail_service.py": [],
+    "sever/services/thumbnail_vision_service.py": [
+      "sever/config/dynamic.py",
+      "sever/services/thumbnail_service.py"
+    ],
+    "sever/services/translation_service.py": [],
+    "sever/services/tts_service.py": [
+      "sever/config/static.py",
+      "sever/data/db.py",
+      "sever/services/browser_profile_sessions.py"
+    ],
+    "sever/services/upload_schedule.py": [],
+    "sever/services/watcher.py": [
+      "sever/api/services/profiles.py",
+      "sever/config/runtime_settings.py",
+      "sever/core/blackboard.py",
+      "sever/core/keys.py",
+      "sever/core/watcher_state.py",
+      "sever/data/db.py",
+      "sever/workers/watcher_worker.py"
+    ],
+    "sever/services/watermark_vision_service.py": [
+      "sever/core/ffmpeg.py"
+    ],
+    "sever/startup/__init__.py": [
+      "sever/core/event_emitter.py",
+      "sever/startup/resume.py",
+      "sever/startup/sanitize.py"
+    ],
+    "sever/startup/resume.py": [
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/core/event_emitter.py",
+      "sever/core/events.py",
+      "sever/core/keys.py",
+      "sever/core/stage_readiness.py",
+      "sever/core/transitions.py",
+      "sever/recovery/classifier.py",
+      "sever/recovery/models.py",
+      "sever/recovery/snapshot.py"
+    ],
+    "sever/startup/sanitize.py": [
+      "sever/core/contracts.py",
+      "sever/core/keys.py",
+      "sever/core/stage_worker_base.py"
+    ],
+    "sever/telemetry/__init__.py": [],
+    "sever/telemetry/client.py": [],
+    "sever/telemetry/delivery_worker.py": [
+      "sever/core/event_emitter.py",
+      "sever/core/events.py",
+      "sever/telemetry/client.py"
+    ],
+    "sever/tests/__init__.py": [],
+    "sever/tests/test_adapters.py": [
+      "sever/adapters.py",
+      "sever/workers/publish_bridge.py"
+    ],
+    "sever/tests/test_admin_config_service.py": [
+      "sever/api/services/__init__.py",
+      "sever/data/db.py",
+      "sever/services/admin_config.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_api_architecture.py": [],
+    "sever/tests/test_api_jobs_service.py": [
+      "sever/api/services/jobs.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_api_routes.py": [
+      "sever/adapters.py",
+      "sever/api/app.py",
+      "sever/api/routes/__init__.py",
+      "sever/api/routes/api.py",
+      "sever/api/routes/crud.py",
+      "sever/api/services/artifacts.py",
+      "sever/api/services/jobs.py",
+      "sever/api/services/profiles.py",
+      "sever/api/services/system.py",
+      "sever/config/runtime_settings.py",
+      "sever/control/reconciler.py",
+      "sever/control/runtime.py",
+      "sever/core/enums.py",
+      "sever/core/events.py",
+      "sever/core/keys.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_audio_chunk_worker.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/services/audio_chunk_service.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/audio_chunk_worker.py"
+    ],
+    "sever/tests/test_bilibili_source_service.py": [
+      "sever/services/bilibili_source_service.py"
+    ],
+    "sever/tests/test_blackboard_cas.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/core/transitions.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_blackboard.py": [
+      "sever/api/services/actions.py",
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/events.py",
+      "sever/core/keys.py",
+      "sever/core/transitions.py"
+    ],
+    "sever/tests/test_browser_controller.py": [
+      "sever/core/keys.py",
+      "sever/services/browser_profile_sessions.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_browser_profile_sessions.py": [
+      "sever/services/browser_profile_sessions.py"
+    ],
+    "sever/tests/test_config_architecture.py": [],
+    "sever/tests/test_contracts.py": [
+      "sever/core/contracts.py",
+      "sever/core/queue_consumer.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_control_worker_runtime.py": [
+      "sever/control/factory.py",
+      "sever/core/heartbeat.py",
+      "sever/core/worker_runtime.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_events.py": [
+      "sever/core/event_emitter.py",
+      "sever/core/events.py"
+    ],
+    "sever/tests/test_ffmpeg_runner.py": [
+      "sever/core/ffmpeg.py"
+    ],
+    "sever/tests/test_final_concat_worker.py": [
+      "sever/core/blackboard.py",
+      "sever/core/keys.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/final_concat_worker.py"
+    ],
+    "sever/tests/test_frontend_alignment.py": [
+      "sever/api/services/jobs.py",
+      "sever/api/services/profiles.py",
+      "sever/api/services/upload_queue.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_integration.py": [
+      "sever/adapters.py",
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/events.py",
+      "sever/core/keys.py",
+      "sever/core/stage_worker_base.py",
+      "sever/core/transitions.py",
+      "sever/recovery/models.py",
+      "sever/recovery/recovery_executor.py",
+      "sever/recovery/recovery_worker.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/audio_chunk_worker.py",
+      "sever/workers/download_worker.py",
+      "sever/workers/job_init_worker.py",
+      "sever/workers/metadata_worker.py",
+      "sever/workers/publish_worker.py",
+      "sever/workers/stt_worker.py",
+      "sever/workers/translate_worker.py",
+      "sever/workers/tts_worker.py"
+    ],
+    "sever/tests/test_job_init_worker.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/core/url_utils.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/job_init_worker.py"
+    ],
+    "sever/tests/test_metadata_download_bilibili.py": [
+      "sever/adapters_download.py",
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/services/bilibili_service.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/download_worker.py",
+      "sever/workers/downloader/strategies/bbdown.py",
+      "sever/workers/metadata_worker.py"
+    ],
+    "sever/tests/test_metadata_series_title_reuse.py": [
+      "sever/adapters_metadata.py",
+      "sever/core/blackboard.py",
+      "sever/core/keys.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/metadata_worker.py"
+    ],
+    "sever/tests/test_metadata_service.py": [
+      "sever/services/metadata_service.py"
+    ],
+    "sever/tests/test_metrics_and_workers.py": [
+      "sever/api/routes/metrics.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/stt_worker.py"
+    ],
+    "sever/tests/test_observer_architecture.py": [],
+    "sever/tests/test_observer_worker.py": [
+      "sever/observer/observer_worker.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_orphan_job_janitor.py": [
+      "sever/api/services/jobs.py",
+      "sever/core/keys.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_overlay_chunk_worker.py": [
+      "sever/workers/overlay_chunk_worker.py"
+    ],
+    "sever/tests/test_properties_full.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/events.py",
+      "sever/core/transitions.py"
+    ],
+    "sever/tests/test_properties.py": [
+      "sever/core/enums.py",
+      "sever/core/events.py",
+      "sever/core/transitions.py"
+    ],
+    "sever/tests/test_publish_worker.py": [
+      "sever/core/blackboard.py",
+      "sever/core/keys.py",
+      "sever/services/publish_service.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/publish_worker.py"
+    ],
+    "sever/tests/test_recovery_architecture.py": [],
+    "sever/tests/test_recovery_classifier.py": [
+      "sever/recovery/classifier.py"
+    ],
+    "sever/tests/test_recovery_runtime.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/recovery/classifier.py",
+      "sever/recovery/models.py",
+      "sever/recovery/recovery_worker.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_recovery_snapshot.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/recovery/models.py",
+      "sever/recovery/snapshot.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_render_service.py": [
+      "sever/services/overlay_render_service.py",
+      "sever/services/render_service.py"
+    ],
+    "sever/tests/test_resume_recovery_runtime.py": [
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/recovery/models.py",
+      "sever/startup/resume.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_run_script.py": [],
+    "sever/tests/test_runtime_entrypoint.py": [
+      "sever/config/static.py",
+      "sever/control/reconciler.py",
+      "sever/runtime.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_runtime_settings.py": [
+      "sever/config/runtime_settings.py",
+      "sever/config/static.py"
+    ],
+    "sever/tests/test_singleton_workers.py": [
+      "sever/control/reconciler.py",
+      "sever/control/registry.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_stage_readiness_workflow.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/core/stage_readiness.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_stage_readiness.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/core/stage_readiness.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/tests/test_stage_worker_base.py": [
+      "sever/core/enums.py",
+      "sever/core/stage_worker_base.py"
+    ],
+    "sever/tests/test_state_authority_architecture.py": [],
+    "sever/tests/test_stt_token_timestamps.py": [
+      "sever/adapters_stt.py"
+    ],
+    "sever/tests/test_stt_worker.py": [
+      "sever/adapters_stt.py",
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/stt_worker.py"
+    ],
+    "sever/tests/test_telemetry.py": [
+      "sever/telemetry/client.py"
+    ],
+    "sever/tests/test_thumbnail_service.py": [
+      "sever/services/thumbnail_service.py"
+    ],
+    "sever/tests/test_transitions.py": [
+      "sever/core/enums.py",
+      "sever/core/transitions.py"
+    ],
+    "sever/tests/test_translate_worker.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/services/translation_service.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/translate_worker.py"
+    ],
+    "sever/tests/test_tts_service.py": [
+      "sever/services/browser_profile_sessions.py",
+      "sever/services/tts_service.py"
+    ],
+    "sever/tests/test_tts_video_alignment.py": [],
+    "sever/tests/test_tts_voice_seed.py": [
+      "sever/data/db.py"
+    ],
+    "sever/tests/test_tts_worker.py": [
+      "sever/config/activation.py",
+      "sever/config/runtime_settings.py",
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/services/__init__.py",
+      "sever/services/tts_service.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/tts_worker.py"
+    ],
+    "sever/tests/test_upload_queue_worker.py": [
+      "sever/control/factory.py",
+      "sever/control/registry.py",
+      "sever/core/keys.py",
+      "sever/tests/test_blackboard.py",
+      "sever/upload_queue/facebook_uploader.py",
+      "sever/upload_queue/tiktok_uploader.py",
+      "sever/upload_queue/worker.py",
+      "sever/upload_queue/youtube_uploader.py"
+    ],
+    "sever/tests/test_upload_schedule.py": [
+      "sever/services/upload_schedule.py"
+    ],
+    "sever/tests/test_watcher_worker.py": [
+      "sever/core/contracts.py",
+      "sever/core/enums.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/watcher_worker.py"
+    ],
+    "sever/tests/test_watermark_vision_service.py": [
+      "sever/services/watermark_vision_service.py"
+    ],
+    "sever/tests/test_watermark_worker.py": [
+      "sever/core/blackboard.py",
+      "sever/core/keys.py",
+      "sever/tests/test_blackboard.py",
+      "sever/workers/watermark_worker.py"
+    ],
+    "sever/tests/test_worker_architecture.py": [],
+    "sever/tests/test_worker_grouping.py": [
+      "sever/api/services/workers.py",
+      "sever/control/reconciler.py",
+      "sever/tests/test_blackboard.py"
+    ],
+    "sever/upload_queue/__init__.py": [],
+    "sever/upload_queue/facebook_upload_helpers.py": [],
+    "sever/upload_queue/facebook_uploader.py": [
+      "sever/upload_queue/facebook_upload_helpers.py"
+    ],
+    "sever/upload_queue/tiktok_uploader.py": [],
+    "sever/upload_queue/worker.py": [
+      "sever/core/blackboard.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/core/worker_runtime.py",
+      "sever/services/browser_profile_sessions.py",
+      "sever/services/upload_schedule.py",
+      "sever/telemetry/client.py",
+      "sever/upload_queue/facebook_uploader.py",
+      "sever/upload_queue/tiktok_uploader.py",
+      "sever/upload_queue/youtube_uploader.py"
+    ],
+    "sever/upload_queue/youtube_upload_helpers.py": [],
+    "sever/upload_queue/youtube_uploader.py": [
+      "sever/config/static.py",
+      "sever/upload_queue/youtube_upload_helpers.py"
+    ],
+    "sever/workers/__init__.py": [],
+    "sever/workers/audio_chunk_worker.py": [
+      "sever/adapters.py",
+      "sever/core/stage_worker_base.py"
+    ],
+    "sever/workers/download_worker.py": [
+      "sever/adapters.py",
+      "sever/config/dynamic.py",
+      "sever/config/runtime_settings.py",
+      "sever/core/ffmpeg.py",
+      "sever/core/stage_worker_base.py",
+      "sever/data/db.py",
+      "sever/services/bilibili_service.py"
+    ],
+    "sever/workers/downloader/__init__.py": [],
+    "sever/workers/downloader/monitor.py": [],
+    "sever/workers/downloader/strategies/__init__.py": [],
+    "sever/workers/downloader/strategies/base.py": [],
+    "sever/workers/downloader/strategies/bbdown.py": [
+      "sever/workers/downloader/strategies/base.py",
+      "sever/workers/downloader/utils.py"
+    ],
+    "sever/workers/downloader/strategies/browser.py": [
+      "sever/workers/downloader/strategies/base.py",
+      "sever/workers/downloader/utils.py"
+    ],
+    "sever/workers/downloader/utils.py": [
+      "sever/workers/downloader/monitor.py"
+    ],
+    "sever/workers/final_concat_worker.py": [
+      "sever/config/dynamic.py",
+      "sever/core/ffmpeg.py",
+      "sever/core/keys.py",
+      "sever/core/stage_worker_base.py",
+      "sever/data/db.py"
+    ],
+    "sever/workers/job_init_worker.py": [
+      "sever/core/enums.py",
+      "sever/core/stage_worker_base.py",
+      "sever/core/url_utils.py",
+      "sever/services/bilibili_service.py",
+      "sever/services/bilibili_source_service.py",
+      "sever/telemetry/client.py"
+    ],
+    "sever/workers/metadata_worker.py": [
+      "sever/adapters.py",
+      "sever/config/dynamic.py",
+      "sever/config/runtime_settings.py",
+      "sever/core/stage_worker_base.py",
+      "sever/services/bilibili_service.py",
+      "sever/services/translation_service.py"
+    ],
+    "sever/workers/overlay_chunk_worker.py": [
+      "sever/config/runtime_settings.py",
+      "sever/core/stage_readiness.py",
+      "sever/core/stage_worker_base.py",
+      "sever/services/overlay_render_service.py"
+    ],
+    "sever/workers/publish_bridge.py": [
+      "sever/api/services/profiles.py",
+      "sever/config/runtime_settings.py",
+      "sever/data/db.py"
+    ],
+    "sever/workers/publish_worker.py": [
+      "sever/core/enums.py",
+      "sever/core/ffmpeg.py",
+      "sever/core/keys.py",
+      "sever/core/stage_worker_base.py",
+      "sever/core/transitions.py",
+      "sever/data/db.py",
+      "sever/services/publish_service.py",
+      "sever/services/thumbnail_service.py",
+      "sever/services/thumbnail_vision_service.py",
+      "sever/telemetry/client.py",
+      "sever/workers/publish_bridge.py"
+    ],
+    "sever/workers/stt_worker.py": [
+      "sever/adapters_stt.py",
+      "sever/core/stage_worker_base.py",
+      "sever/services/stt_service.py"
+    ],
+    "sever/workers/translate_worker.py": [
+      "sever/adapters_translate.py",
+      "sever/config/runtime_settings.py",
+      "sever/core/enums.py",
+      "sever/core/keys.py",
+      "sever/core/stage_worker_base.py"
+    ],
+    "sever/workers/tts_worker.py": [
+      "sever/adapters_tts.py",
+      "sever/config/runtime_settings.py",
+      "sever/config/static.py",
+      "sever/core/stage_readiness.py",
+      "sever/core/stage_worker_base.py",
+      "sever/data/db.py",
+      "sever/services/qc_service.py"
+    ],
+    "sever/workers/watcher_command_handler.py": [
+      "sever/core/keys.py"
+    ],
+    "sever/workers/watcher_worker.py": [
+      "sever/core/blackboard.py",
+      "sever/core/contracts.py",
+      "sever/core/keys.py",
+      "sever/core/watcher_state.py",
+      "sever/core/worker_runtime.py",
+      "sever/data/db.py",
+      "sever/services/bilibili_source_service.py",
+      "sever/workers/watcher_command_handler.py"
+    ],
+    "sever/workers/watermark_worker.py": [
+      "sever/core/stage_worker_base.py",
+      "sever/services/render_profiles.py",
+      "sever/services/watermark_vision_service.py"
+    ]
+  }
+}

@@ -110,49 +110,79 @@ def _validate_profile(profile: dict[str, Any], *, source: str, profile_id: str) 
 
 
 def _validate_render_profile(profile: dict[str, Any], *, source: str, profile_id: str) -> None:
-    _expect_optional_number(profile, "font_size", f"render_profiles.{profile_id}.font_size", source=source)
-    _expect_optional_number(profile, "outline_width", f"render_profiles.{profile_id}.outline_width", source=source)
-    _expect_optional_number(profile, "output_scale", f"render_profiles.{profile_id}.output_scale", source=source)
-    _expect_optional_number(profile, "zoom", f"render_profiles.{profile_id}.zoom", source=source)
-    _expect_optional_bool(profile, "flip", f"render_profiles.{profile_id}.flip", source=source)
-    _expect_optional_str(profile, "font_color", f"render_profiles.{profile_id}.font_color", source=source)
-    _expect_optional_str(profile, "outline_color", f"render_profiles.{profile_id}.outline_color", source=source)
-    _expect_optional_str(profile, "orientation", f"render_profiles.{profile_id}.orientation", source=source)
+    """Validate a render profile — accepts both legacy flat format and new nested format."""
+    prefix = f"render_profiles.{profile_id}"
 
+    # Detect nested format: has "video" or "subtitle" sub-dict
+    is_nested = isinstance(profile.get("video"), dict) or isinstance(profile.get("subtitle"), dict)
+
+    if is_nested:
+        # --- Nested format (frontend UI sends this) ---
+        video_config = _expect_optional_mapping(
+            profile.get("video"), source=source, section=f"{prefix}.video",
+        )
+        if video_config is not None:
+            _expect_optional_number(video_config, "output_scale", f"{prefix}.video.output_scale", source=source)
+            _expect_optional_str(video_config, "orientation", f"{prefix}.video.orientation", source=source)
+            _expect_optional_number(video_config, "zoom", f"{prefix}.video.zoom", source=source)
+            _expect_optional_bool(video_config, "flip", f"{prefix}.video.flip", source=source)
+
+        subtitle_config = _expect_optional_mapping(
+            profile.get("subtitle"), source=source, section=f"{prefix}.subtitle",
+        )
+        if subtitle_config is not None:
+            _expect_optional_number(subtitle_config, "font_size", f"{prefix}.subtitle.font_size", source=source)
+            _expect_optional_number(subtitle_config, "outline_width", f"{prefix}.subtitle.outline_width", source=source)
+            _expect_optional_str(subtitle_config, "font_color", f"{prefix}.subtitle.font_color", source=source)
+            _expect_optional_str(subtitle_config, "outline_color", f"{prefix}.subtitle.outline_color", source=source)
+
+        _expect_optional_number(profile, "final_speed", f"{prefix}.final_speed", source=source)
+    else:
+        # --- Legacy flat format (backward compat) ---
+        _expect_optional_number(profile, "font_size", f"{prefix}.font_size", source=source)
+        _expect_optional_number(profile, "outline_width", f"{prefix}.outline_width", source=source)
+        _expect_optional_number(profile, "output_scale", f"{prefix}.output_scale", source=source)
+        _expect_optional_number(profile, "zoom", f"{prefix}.zoom", source=source)
+        _expect_optional_bool(profile, "flip", f"{prefix}.flip", source=source)
+        _expect_optional_str(profile, "font_color", f"{prefix}.font_color", source=source)
+        _expect_optional_str(profile, "outline_color", f"{prefix}.outline_color", source=source)
+        _expect_optional_str(profile, "orientation", f"{prefix}.orientation", source=source)
+
+    # Common fields for both formats
     sync_config = _expect_optional_mapping(
         profile.get("sync"),
         source=source,
-        section=f"render_profiles.{profile_id}.sync",
+        section=f"{prefix}.sync",
     )
     if sync_config is not None:
         _expect_optional_mapping(
             sync_config.get("timing"),
             source=source,
-            section=f"render_profiles.{profile_id}.sync.timing",
+            section=f"{prefix}.sync.timing",
         )
 
     logo_config = _expect_optional_mapping(
         profile.get("logo"),
         source=source,
-        section=f"render_profiles.{profile_id}.logo",
+        section=f"{prefix}.logo",
     )
     if logo_config is not None:
         _expect_optional_mapping(
             logo_config.get("position"),
             source=source,
-            section=f"render_profiles.{profile_id}.logo.position",
+            section=f"{prefix}.logo.position",
         )
 
     lip_sync_config = _expect_optional_mapping(
         profile.get("lip_sync"),
         source=source,
-        section=f"render_profiles.{profile_id}.lip_sync",
+        section=f"{prefix}.lip_sync",
     )
     if lip_sync_config is not None:
         _expect_optional_mapping(
             lip_sync_config.get("model"),
             source=source,
-            section=f"render_profiles.{profile_id}.lip_sync.model",
+            section=f"{prefix}.lip_sync.model",
         )
 
 

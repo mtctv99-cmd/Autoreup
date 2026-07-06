@@ -91,6 +91,11 @@ def test_backfill_sqlite_from_active_settings(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(
         RenderProfilesDB,
+        "get",
+        staticmethod(lambda profile_id: None),
+    )
+    monkeypatch.setattr(
+        RenderProfilesDB,
         "upsert",
         staticmethod(lambda profile_id, name, config, enabled=True: render_upserts.append((profile_id, name, config, enabled))),
     )

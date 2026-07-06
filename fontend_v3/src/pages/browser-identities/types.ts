@@ -78,7 +78,7 @@ export async function fetchBrowserProfiles(): Promise<{
   upload_profiles: BrowserProfile[];
   system_profiles: BrowserProfile[];
 }> {
-  const raw = await apiRequest<unknown>('/api/profiles/browser');
+  const raw = await apiRequest('/api/profiles/browser');
   const data = (raw && typeof raw === 'object' && 'data' in (raw as Record<string, unknown>))
     ? (raw as Record<string, unknown>).data as Record<string, unknown>
     : raw as Record<string, unknown>;

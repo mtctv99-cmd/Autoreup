@@ -21,7 +21,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from urllib.request import urlopen
 
@@ -184,7 +184,7 @@ def _try_decrypt_cookie_value(encrypted_value: bytes) -> str | None:
             key = hashlib.pbkdf2_hmac("sha1", secret, b"saltysalt", 1, dklen=16)
             candidates.append(key)
     except Exception:
-        pass
+        logger.debug("crud: Chrome keychain read failed, using fallback key")
     candidates.append(hashlib.pbkdf2_hmac("sha1", b"peanuts", b"saltysalt", 1, dklen=16))
     for key in candidates:
         try:
@@ -192,7 +192,7 @@ def _try_decrypt_cookie_value(encrypted_value: bytes) -> str | None:
             plain = cipher.decrypt_and_verify(ciphertext_with_tag[:-16], ciphertext_with_tag[-16:])
             return plain.decode("utf-8", errors="replace")
         except Exception:
-            continue
+            continue  # Expected: key mismatch on decryption, try next candidate
     return None
 
 
@@ -339,7 +339,7 @@ def _clean_facebook_page_url(url: str) -> tuple[str, str] | None:
     return page_target, f"https://www.facebook.com/{quote(page_target, safe='')}"
 
 
-def normalize_facebook_page_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, str]]:
+def normalize_facebook_page_candidates(candidates: list[dict[str, object]]) -> list[dict[str, str]]:
     normalized: list[dict[str, str]] = []
     seen_targets: set[str] = set()
     for candidate in candidates:
@@ -412,7 +412,7 @@ def scan_facebook_pages_from_browser(profile: dict) -> list[dict[str, str]]:
         return []
 
 
-def check_facebook_profile_readiness(profile: dict) -> dict[str, Any]:
+def check_facebook_profile_readiness(profile: dict[str, object]) -> dict[str, object]:
     profile_id = str(profile.get("id") or "")
     platform = str(profile.get("platform") or "").lower()
     profile_path = str(profile.get("profile_path") or profile.get("path") or _default_browser_profile_path(profile_id))
@@ -503,7 +503,7 @@ def sync_tiktok_session_from_browser_profile(profile: dict) -> bool:
     return True
 
 
-async def enqueue_browser_controller_command(command: dict[str, Any]) -> None:
+async def enqueue_browser_controller_command(command: dict[str, object]) -> None:
     redis = getattr(router, "redis", None)
     if redis is None:
         from sever.api.app import get_redis
@@ -512,7 +512,7 @@ async def enqueue_browser_controller_command(command: dict[str, Any]) -> None:
     await redis.rpush(browser_controller_commands_key(), json.dumps(command, ensure_ascii=False))
 
 
-def _envelope(data: Any = None, success: bool = True, message: str = "", detail: Any = None) -> dict:
+def _envelope(data: object = None, success: bool = True, message: str = "", detail: object = None) -> dict[str, object]:
     return {
         "success": success,
         "data": data,
@@ -666,6 +666,7 @@ def _fetch_voices_openai(base_url: str, headers: dict) -> list[dict]:
             if voice_list and isinstance(voice_list, list):
                 return _normalize_voice_list(voice_list)
         except Exception:
+            logger.warning("crud: voice fetch failed for %s", ep, exc_info=True)
             continue
     return [{"voice_id": "alloy", "name": "Alloy (default)"}]
 
@@ -684,7 +685,7 @@ def _fetch_voices_elevenlabs(base_url: str, headers: dict) -> list[dict]:
                 for v in voices if v.get("voice_id") or v.get("id")
             ]
     except Exception:
-        pass
+        logger.warning("crud: ElevenLabs voice fetch failed", exc_info=True)
     return []
 
 
@@ -832,7 +833,7 @@ def _admin_config_service() -> AdminConfigService:
     return AdminConfigService()
 
 
-def _render_profile_payload(profile_id: str, profile: dict[str, Any]) -> dict[str, Any]:
+def _render_profile_payload(profile_id: str, profile: dict[str, object]) -> dict[str, object]:
     config = profile.get("config") if isinstance(profile.get("config"), dict) else profile
     return {
         "id": profile_id,

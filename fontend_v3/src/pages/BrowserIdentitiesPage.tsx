@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Card, SkeletonPanel } from '../components/ui';
+import { Button, Card, SkeletonPanel } from '../components/ui';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -61,7 +61,7 @@ export const BrowserIdentityEditorPage: React.FC<{
 
   useEffect(() => {
     void loadProfiles();
-    getLanguages().then(setLanguages).catch(() => {});
+    getLanguages().then(setLanguages).catch((err) => console.warn("Failed to fetch languages:", err));
   }, [profileId]);
 
   const selectedProfile = useMemo(() => {
@@ -122,10 +122,10 @@ export const BrowserIdentityEditorPage: React.FC<{
 
   const openBrowserProfile = async (currentProfileId: string) => {
     try {
-      const res = await apiRequest<{ message?: string }>(
+      const res = await apiRequest(
         `/api/profiles/browser/${currentProfileId}/open`,
         { method: 'POST' },
-      );
+      ) as { message?: string };
       setMessage(res?.message ?? 'Browser opened. Close it when done -- cookies will auto-sync.');
     } catch (openError) {
       setError(openError instanceof Error ? openError.message : 'Failed to open browser');
@@ -134,13 +134,15 @@ export const BrowserIdentityEditorPage: React.FC<{
 
   const checkBrowserHealth = async (currentProfileId: string) => {
     try {
-      const result = await apiRequest<{
+      const result = await apiRequest(
+        `/api/profiles/browser/${currentProfileId}/facebook-readiness`, { method: 'POST' },
+      ) as {
         status: string;
         logged_in: boolean;
         page_ready: boolean;
         page_target_configured: boolean;
         message: string;
-      }>(`/api/profiles/browser/${currentProfileId}/facebook-readiness`, { method: 'POST' });
+      };
       setMessage(
         `Status: ${result.status} | logged in: ${result.logged_in ? 'yes' : 'no'} | page target: ${result.page_target_configured ? 'configured' : 'missing'}`,
       );
@@ -152,10 +154,10 @@ export const BrowserIdentityEditorPage: React.FC<{
 
   const checkFacebookReadiness = async (currentProfileId: string) => {
     try {
-      const result = await apiRequest<FacebookReadinessResponse>(
+      const result = await apiRequest(
         `/api/profiles/browser/${currentProfileId}/facebook-readiness`,
         { method: 'POST' },
-      );
+      ) as FacebookReadinessResponse;
       setMessage(result.message || `Facebook Page status: ${result.status}`);
       await loadProfiles();
     } catch (readinessError) {
@@ -168,10 +170,10 @@ export const BrowserIdentityEditorPage: React.FC<{
     setMessage(null);
     setError(null);
     try {
-      const result = await apiRequest<FacebookPageScanResponse>(
+      const result = await apiRequest(
         `/api/profiles/browser/${currentProfileId}/facebook-pages/scan`,
         { method: 'POST' },
-      );
+      ) as FacebookPageScanResponse;
       setFacebookPageCandidates(result.pages || []);
       setMessage(result.message || `Facebook Page scan: ${result.status}`);
     } catch (scanError) {
@@ -259,53 +261,32 @@ export const BrowserIdentityEditorPage: React.FC<{
           </button>
           <h1 className="heading-1">{editingProfile.name || editingProfile.id}</h1>
           <p className="mt-1 text-sm text-content-subtle">
-            Individual profile settings with tab panel on the left and review on the right.
+            Configure name, schedule, publishing, and cookie health.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => void openBrowserProfile(editingProfile.id)}
-            className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
-          >
-            <ExternalLink size={14} className="mr-2 inline-block" />
+          <Button variant="secondary" size="sm" onClick={() => void openBrowserProfile(editingProfile.id)}>
+            <ExternalLink size={14} className="mr-1" />
             Open
-          </button>
-          <button
-            type="button"
-            onClick={() => void checkBrowserHealth(editingProfile.id)}
-            className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
-          >
-            <ShieldCheck size={14} className="mr-2 inline-block" />
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void checkBrowserHealth(editingProfile.id)}>
+            <ShieldCheck size={14} className="mr-1" />
             Health
-          </button>
+          </Button>
           {editingProfile.platform === 'facebook' ? (
-            <button
-              type="button"
-              onClick={() => void checkFacebookReadiness(editingProfile.id)}
-              className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
-            >
-              <CheckCircle2 size={14} className="mr-2 inline-block" />
+            <Button variant="secondary" size="sm" onClick={() => void checkFacebookReadiness(editingProfile.id)}>
+              <CheckCircle2 size={14} className="mr-1" />
               Check Page
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void saveBrowserProfile()}
-            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:bg-primary/90 disabled:opacity-70"
-          >
-            <Save size={14} className="mr-2 inline-block" />
+          <Button variant="primary" size="sm" disabled={saving} onClick={() => void saveBrowserProfile()}>
+            <Save size={14} className="mr-1" />
             Save
-          </button>
-          <button
-            type="button"
-            onClick={() => void deleteBrowserProfile(editingProfile.id)}
-            className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-600 dark:text-rose-300 transition-all hover:bg-rose-500/15"
-          >
-            <Trash2 size={14} className="mr-2 inline-block" />
+          </Button>
+          <Button variant="danger" size="sm" onClick={() => void deleteBrowserProfile(editingProfile.id)}>
+            <Trash2 size={14} className="mr-1" />
             Delete
-          </button>
+          </Button>
         </div>
       </div>
 

@@ -27,7 +27,9 @@ function getStoredMode(): ThemeMode {
     if (stored === 'light' || stored === 'dark' || stored === 'system') {
       return stored;
     }
-  } catch { /* localStorage unavailable */ }
+  } catch (e) {
+    console.warn('localStorage unavailable for theme read:', e);
+  }
   return 'dark';
 }
 
@@ -61,7 +63,9 @@ function ThemeProvider({ children }: ThemeProviderProps) {
     setModeState(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);
-    } catch { /* ignore */ }
+    } catch (e) {
+      console.warn('localStorage unavailable for theme write:', e);
+    }
   }, []);
 
   // Apply theme on mount and whenever resolved changes

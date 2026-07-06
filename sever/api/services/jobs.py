@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Callable
 from uuid import uuid4
 
 import redis.asyncio as aioredis
@@ -22,7 +22,7 @@ ORPHAN_PRUNE_SETS = ("jobs:active", "jobs:pending", "jobs:completed", "jobs:fail
 STAGES: list[str] = PIPELINE_STAGES
 
 
-def decode_hash(raw: dict[Any, Any]) -> dict[str, str]:
+def decode_hash(raw: dict[bytes | str, bytes | str]) -> dict[str, str]:
     return {
         (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
         for k, v in raw.items()
@@ -317,7 +317,7 @@ def normalize_status_filters(status_values: list[str] | None) -> list[str]:
 def normalize_pagination_limit(limit: int) -> int:
     if not isinstance(limit, int):
         return 100
-    return limit
+    return min(limit, 1000)
 
 
 def normalize_pagination_offset(offset: int) -> int:
@@ -457,12 +457,22 @@ async def build_job_list_payload(
     limit: int,
     offset: int,
 ) -> dict[str, object]:
-    # TODO: Add secondary index (e.g. sorted set by created_at) to avoid full SCAN on every listing.
+    # TODO: Replace full SCAN with secondary index (sorted set by created_at
+    # or job status sets) to avoid O(N) scan on every listing.  SCAN over
+    # job:* is unbounded — it touches every key even when only N matches are
+    # needed.  A secondary index would allow direct offset+limit retrieval.
     keys_and_hashes: list[tuple[str, dict[str, str]]] = []
     cursor = 0
+    # Hard cap: fetch at most 1000 raw rows to bound Redis round-trips.
+    # Sorting and pagination happen after filtering, so the cap applies to
+    # the unfiltered set.  This is a safety net — switch to an index for
+    # proper performance.
+    fetch_limit = max(limit + offset, 1000)
     while True:
         cursor, keys = await redis.scan(cursor=cursor, match="job:*", count=200)
         for raw_key in keys:
+            if len(keys_and_hashes) >= fetch_limit:
+                break
             key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
             if not is_job_root_key(key):
                 continue
@@ -470,7 +480,7 @@ async def build_job_list_payload(
             if not raw:
                 continue
             keys_and_hashes.append((key, decode_hash(raw)))
-        if cursor == 0:
+        if cursor == 0 or len(keys_and_hashes) >= fetch_limit:
             break
 
     items = list_job_summary_payloads(keys_and_hashes, build_status_filter(status or []))
@@ -559,7 +569,7 @@ def build_missing_job_error(job_id: str) -> HTTPException:
     return HTTPException(status_code=404, detail=build_missing_job_detail(job_id))
 
 
-def build_audit_record_payload(record: Any) -> dict[str, object]:
+def build_audit_record_payload(record: AuditTrailRecord) -> dict[str, object]:
     return {
         "job_id": record.job_id,
         "stage": record.stage,
@@ -615,7 +625,7 @@ def legacy_job_audit_response_from_payloads(payloads: list[dict[str, object]], r
 async def update_job_payload(
     redis: aioredis.Redis,
     job_id: str,
-    updates: dict[str, Any],
+    updates: dict[str, object],
 ) -> dict[str, object]:
     """Update job metadata (title, target_channels, etc.) in Redis."""
     blackboard = BlackboardClient(redis)
@@ -661,7 +671,7 @@ async def delete_job_payload(
     return {"job_id": job_id, "status": "deleted"}
 
 
-def _decode_text(value: Any) -> str:
+def _decode_text(value: bytes | str) -> str:
     return value.decode() if isinstance(value, bytes) else str(value)
 
 

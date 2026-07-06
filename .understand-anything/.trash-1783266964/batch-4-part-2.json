@@ -1,0 +1,987 @@
+{
+  "nodes": [
+    {
+      "id": "file:Fontend/src/components/layout/AppLayout.tsx",
+      "type": "file",
+      "name": "AppLayout.tsx",
+      "filePath": "Fontend/src/components/layout/AppLayout.tsx",
+      "summary": "Layout chính với sidebar và main content outlet. Mobile sidebar toggle với hamburger button.",
+      "tags": [
+        "layout",
+        "sidebar",
+        "responsive",
+        "react-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/layout/Sidebar.tsx",
+      "type": "file",
+      "name": "Sidebar.tsx",
+      "filePath": "Fontend/src/components/layout/Sidebar.tsx",
+      "summary": "Sidebar navigation với nav groups, active pill indicator, theme toggle, và responsive overlay.",
+      "tags": [
+        "component",
+        "navigation",
+        "sidebar",
+        "layout"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:Fontend/src/components/layout/ThemeToggle.tsx",
+      "type": "file",
+      "name": "ThemeToggle.tsx",
+      "filePath": "Fontend/src/components/layout/ThemeToggle.tsx",
+      "summary": "Nút toggle light/dark với animated thumb sử dụng framer-motion layoutId spring.",
+      "tags": [
+        "component",
+        "theme-toggle",
+        "dark-mode",
+        "ui"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "type": "file",
+      "name": "ThemeProvider.tsx",
+      "filePath": "Fontend/src/components/theme/ThemeProvider.tsx",
+      "summary": "Provider theme context. Quản lý light/dark/system mode, localStorage persistence, sync với prefers-color-scheme media query.",
+      "tags": [
+        "context",
+        "theme",
+        "provider",
+        "dark-mode"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:Fontend/src/components/ui/Button.tsx",
+      "type": "file",
+      "name": "Button.tsx",
+      "filePath": "Fontend/src/components/ui/Button.tsx",
+      "summary": "Button component với variant primary/secondary/ghost/danger, size sm/md, và spring scale feedback.",
+      "tags": [
+        "component",
+        "button",
+        "ui",
+        "form-element"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/ui/Card.tsx",
+      "type": "file",
+      "name": "Card.tsx",
+      "filePath": "Fontend/src/components/ui/Card.tsx",
+      "summary": "Card surface container với diffusion shadow, border, và hover elevation. Hỗ trợ as polymorphic.",
+      "tags": [
+        "component",
+        "card",
+        "ui",
+        "container"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/ui/EmptyState.tsx",
+      "type": "file",
+      "name": "EmptyState.tsx",
+      "filePath": "Fontend/src/components/ui/EmptyState.tsx",
+      "summary": "Empty state placeholder với icon, title, description, và action slot. Dùng border dashed.",
+      "tags": [
+        "component",
+        "empty-state",
+        "placeholder",
+        "ui"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/ui/Field.tsx",
+      "type": "file",
+      "name": "Field.tsx",
+      "filePath": "Fontend/src/components/ui/Field.tsx",
+      "summary": "Form field wrapper với label, helper text, error message, và accessibility attributes (aria-describedby).",
+      "tags": [
+        "component",
+        "form-field",
+        "input",
+        "accessibility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "type": "file",
+      "name": "Skeleton.tsx",
+      "filePath": "Fontend/src/components/ui/Skeleton.tsx",
+      "summary": "Bộ skeleton loader: Skeleton, SkeletonText, SkeletonTable, SkeletonCards, SkeletonPanel. Shimmer animation.",
+      "tags": [
+        "component",
+        "skeleton",
+        "loading",
+        "ui"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:Fontend/src/components/ui/StatusDot.tsx",
+      "type": "file",
+      "name": "StatusDot.tsx",
+      "filePath": "Fontend/src/components/ui/StatusDot.tsx",
+      "summary": "Breathing status indicator dot với tone live/busy/idle/error/muted và pulse hiệu ứng CSS.",
+      "tags": [
+        "component",
+        "status-indicator",
+        "ui",
+        "dot"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/ui/index.ts",
+      "type": "file",
+      "name": "index.ts",
+      "filePath": "Fontend/src/components/ui/index.ts",
+      "summary": "Barrel file re-export tất cả UI components (Skeleton, Card, Button, Field, StatusDot, EmptyState, motion components, tokens).",
+      "tags": [
+        "barrel",
+        "re-export",
+        "ui-library"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/ui/motion-tokens.ts",
+      "type": "file",
+      "name": "motion-tokens.ts",
+      "filePath": "Fontend/src/components/ui/motion-tokens.ts",
+      "summary": "Framer-motion animation tokens: springTransition config, staggerParent variants, fadeRise variants.",
+      "tags": [
+        "animation",
+        "framer-motion",
+        "tokens",
+        "spring"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:Fontend/src/components/ui/motion.tsx",
+      "type": "file",
+      "name": "motion.tsx",
+      "filePath": "Fontend/src/components/ui/motion.tsx",
+      "summary": "Motion wrapper components: StaggerGrid và StaggerItem dùng staggerParent/fadeRise variants.",
+      "tags": [
+        "component",
+        "animation",
+        "framer-motion",
+        "stagger"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/layout/ThemeToggle.tsx:ThemeToggle",
+      "type": "function",
+      "name": "ThemeToggle",
+      "filePath": "Fontend/src/components/layout/ThemeToggle.tsx",
+      "lineRange": [
+        10,
+        36
+      ],
+      "summary": "Toggle button chuyển light/dark với animated thumb dùng framer-motion layout và spring transition.",
+      "tags": [
+        "component",
+        "theme-toggle",
+        "dark-mode",
+        "animation"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/StatusDot.tsx:StatusDot",
+      "type": "function",
+      "name": "StatusDot",
+      "filePath": "Fontend/src/components/ui/StatusDot.tsx",
+      "lineRange": [
+        17,
+        26
+      ],
+      "summary": "Status dot với 5 tone màu, CSS breathe animation cho pulse, aria-hidden.",
+      "tags": [
+        "component",
+        "status-indicator",
+        "dot",
+        "ui"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/motion.tsx:StaggerGrid",
+      "type": "function",
+      "name": "StaggerGrid",
+      "filePath": "Fontend/src/components/ui/motion.tsx",
+      "lineRange": [
+        4,
+        10
+      ],
+      "summary": "Motion div wrapper dùng staggerParent variants cho staggered children reveal.",
+      "tags": [
+        "component",
+        "animation",
+        "stagger",
+        "grid"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/motion.tsx:StaggerItem",
+      "type": "function",
+      "name": "StaggerItem",
+      "filePath": "Fontend/src/components/ui/motion.tsx",
+      "lineRange": [
+        12,
+        18
+      ],
+      "summary": "Motion div wrapper dùng fadeRise variant cho từng item trong staggered grid.",
+      "tags": [
+        "component",
+        "animation",
+        "stagger",
+        "item"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/theme/ThemeProvider.tsx:ThemeProvider",
+      "type": "function",
+      "name": "ThemeProvider",
+      "filePath": "Fontend/src/components/theme/ThemeProvider.tsx",
+      "lineRange": [
+        27,
+        67
+      ],
+      "summary": "ThemeProvider context. Restore theme từ localStorage, sync prefers-color-scheme, set dataset attributes cho CSS variables.",
+      "tags": [
+        "context",
+        "theme",
+        "provider",
+        "dark-mode",
+        "local-storage"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:Fontend/src/components/theme/ThemeProvider.tsx:useTheme",
+      "type": "function",
+      "name": "useTheme",
+      "filePath": "Fontend/src/components/theme/ThemeProvider.tsx",
+      "lineRange": [
+        70,
+        76
+      ],
+      "summary": "Hook lấy theme context. Throw error nếu dùng ngoài ThemeProvider.",
+      "tags": [
+        "hook",
+        "context",
+        "theme",
+        "consumer"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/theme/ThemeProvider.tsx:useOptionalTheme",
+      "type": "function",
+      "name": "useOptionalTheme",
+      "filePath": "Fontend/src/components/theme/ThemeProvider.tsx",
+      "lineRange": [
+        81,
+        83
+      ],
+      "summary": "Hook lấy theme context không throw. Trả về null nếu không có provider - dùng cho leaf widgets.",
+      "tags": [
+        "hook",
+        "context",
+        "theme",
+        "optional"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/layout/Sidebar.tsx:Sidebar",
+      "type": "function",
+      "name": "Sidebar",
+      "filePath": "Fontend/src/components/layout/Sidebar.tsx",
+      "lineRange": [
+        41,
+        140
+      ],
+      "summary": "Sidebar navigation với 3 nav groups, active pill layoutId animation, backdrop overlay mobile, ThemeToggle ở footer.",
+      "tags": [
+        "component",
+        "navigation",
+        "sidebar",
+        "layout",
+        "nav-links"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Button.tsx:Button",
+      "type": "function",
+      "name": "Button",
+      "filePath": "Fontend/src/components/ui/Button.tsx",
+      "lineRange": [
+        32,
+        46
+      ],
+      "summary": "Button với variant primary/secondary/ghost/danger, size sm/md. Spring scale active feedback.",
+      "tags": [
+        "component",
+        "button",
+        "ui",
+        "form-element"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Card.tsx:Card",
+      "type": "function",
+      "name": "Card",
+      "filePath": "Fontend/src/components/ui/Card.tsx",
+      "lineRange": [
+        13,
+        25
+      ],
+      "summary": "Card surface container với diffusion shadow, border, hover elevation. Polymorphic as div/section/article.",
+      "tags": [
+        "component",
+        "card",
+        "container",
+        "surface"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Card.tsx:CardHeader",
+      "type": "function",
+      "name": "CardHeader",
+      "filePath": "Fontend/src/components/ui/Card.tsx",
+      "lineRange": [
+        27,
+        29
+      ],
+      "summary": "Card header flex row với gap giữa title và actions.",
+      "tags": [
+        "component",
+        "card",
+        "header",
+        "layout"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Card.tsx:CardTitle",
+      "type": "function",
+      "name": "CardTitle",
+      "filePath": "Fontend/src/components/ui/Card.tsx",
+      "lineRange": [
+        31,
+        33
+      ],
+      "summary": "Card title heading với tracking-tight và font-semibold.",
+      "tags": [
+        "component",
+        "card",
+        "title",
+        "typography"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/EmptyState.tsx:EmptyState",
+      "type": "function",
+      "name": "EmptyState",
+      "filePath": "Fontend/src/components/ui/EmptyState.tsx",
+      "lineRange": [
+        7,
+        34
+      ],
+      "summary": "Empty state composition với icon container, title mô tả, description text, action slot.",
+      "tags": [
+        "component",
+        "empty-state",
+        "placeholder",
+        "ui"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Skeleton.tsx:Skeleton",
+      "type": "function",
+      "name": "Skeleton",
+      "filePath": "Fontend/src/components/ui/Skeleton.tsx",
+      "lineRange": [
+        7,
+        19
+      ],
+      "summary": "Base skeleton block với shimmer animation CSS after pseudo-element và aria-hidden.",
+      "tags": [
+        "component",
+        "skeleton",
+        "loading",
+        "shimmer"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonText",
+      "type": "function",
+      "name": "SkeletonText",
+      "filePath": "Fontend/src/components/ui/Skeleton.tsx",
+      "lineRange": [
+        21,
+        32
+      ],
+      "summary": "Skeleton text lines với lines param, dòng cuối width 2/3.",
+      "tags": [
+        "component",
+        "skeleton",
+        "loading",
+        "text"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonTable",
+      "type": "function",
+      "name": "SkeletonTable",
+      "filePath": "Fontend/src/components/ui/Skeleton.tsx",
+      "lineRange": [
+        35,
+        54
+      ],
+      "summary": "Skeleton table với header row + body rows/cols.",
+      "tags": [
+        "component",
+        "skeleton",
+        "loading",
+        "table"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonCards",
+      "type": "function",
+      "name": "SkeletonCards",
+      "filePath": "Fontend/src/components/ui/Skeleton.tsx",
+      "lineRange": [
+        57,
+        71
+      ],
+      "summary": "Skeleton card grid với icon, title, text placeholder.",
+      "tags": [
+        "component",
+        "skeleton",
+        "loading",
+        "cards"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonPanel",
+      "type": "function",
+      "name": "SkeletonPanel",
+      "filePath": "Fontend/src/components/ui/Skeleton.tsx",
+      "lineRange": [
+        74,
+        81
+      ],
+      "summary": "Skeleton panel generic: title + stacked text lines trong card.",
+      "tags": [
+        "component",
+        "skeleton",
+        "loading",
+        "panel"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/layout/AppLayout.tsx:AppLayout",
+      "type": "function",
+      "name": "AppLayout",
+      "filePath": "Fontend/src/components/layout/AppLayout.tsx",
+      "lineRange": [
+        6,
+        29
+      ],
+      "summary": "Layout chính với Sidebar + Outlet. Mobile sidebar toggle, responsive padding, max-width container.",
+      "tags": [
+        "layout",
+        "sidebar",
+        "responsive",
+        "react-component"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Field.tsx:Field",
+      "type": "function",
+      "name": "Field",
+      "filePath": "Fontend/src/components/ui/Field.tsx",
+      "lineRange": [
+        17,
+        37
+      ],
+      "summary": "Form field wrapper với label, autoId, helper/error text, aria-describedby cho accessibility.",
+      "tags": [
+        "component",
+        "form-field",
+        "label",
+        "accessibility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:Fontend/src/components/ui/Field.tsx:Input",
+      "type": "function",
+      "name": "Input",
+      "filePath": "Fontend/src/components/ui/Field.tsx",
+      "lineRange": [
+        45,
+        47
+      ],
+      "summary": "Styled input element với className merge từ inputClass utility.",
+      "tags": [
+        "component",
+        "input",
+        "form-element",
+        "ui"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:Fontend/src/components/layout/AppLayout.tsx",
+      "target": "function:Fontend/src/components/layout/AppLayout.tsx:AppLayout",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/layout/Sidebar.tsx",
+      "target": "function:Fontend/src/components/layout/Sidebar.tsx:Sidebar",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/layout/ThemeToggle.tsx",
+      "target": "function:Fontend/src/components/layout/ThemeToggle.tsx:ThemeToggle",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "target": "function:Fontend/src/components/theme/ThemeProvider.tsx:ThemeProvider",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "target": "function:Fontend/src/components/theme/ThemeProvider.tsx:useTheme",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "target": "function:Fontend/src/components/theme/ThemeProvider.tsx:useOptionalTheme",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Button.tsx",
+      "target": "function:Fontend/src/components/ui/Button.tsx:Button",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Card.tsx",
+      "target": "function:Fontend/src/components/ui/Card.tsx:Card",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Card.tsx",
+      "target": "function:Fontend/src/components/ui/Card.tsx:CardHeader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Card.tsx",
+      "target": "function:Fontend/src/components/ui/Card.tsx:CardTitle",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/EmptyState.tsx",
+      "target": "function:Fontend/src/components/ui/EmptyState.tsx:EmptyState",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Field.tsx",
+      "target": "function:Fontend/src/components/ui/Field.tsx:Field",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Field.tsx",
+      "target": "function:Fontend/src/components/ui/Field.tsx:Input",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "function:Fontend/src/components/ui/Skeleton.tsx:Skeleton",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonText",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonTable",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonCards",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonPanel",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/StatusDot.tsx",
+      "target": "function:Fontend/src/components/ui/StatusDot.tsx:StatusDot",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/motion.tsx",
+      "target": "function:Fontend/src/components/ui/motion.tsx:StaggerGrid",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/ui/motion.tsx",
+      "target": "function:Fontend/src/components/ui/motion.tsx:StaggerItem",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:Fontend/src/components/layout/AppLayout.tsx",
+      "target": "file:Fontend/src/components/icons.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/layout/AppLayout.tsx",
+      "target": "file:Fontend/src/components/layout/Sidebar.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/layout/Sidebar.tsx",
+      "target": "file:Fontend/src/components/icons.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/layout/Sidebar.tsx",
+      "target": "file:Fontend/src/components/layout/ThemeToggle.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/layout/Sidebar.tsx",
+      "target": "file:Fontend/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/layout/ThemeToggle.tsx",
+      "target": "file:Fontend/src/components/icons.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/layout/ThemeToggle.tsx",
+      "target": "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/layout/ThemeToggle.tsx",
+      "target": "file:Fontend/src/components/ui/motion-tokens.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Button.tsx",
+      "target": "file:Fontend/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Card.tsx",
+      "target": "file:Fontend/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ui/EmptyState.tsx",
+      "target": "file:Fontend/src/components/icons.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ui/EmptyState.tsx",
+      "target": "file:Fontend/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Field.tsx",
+      "target": "file:Fontend/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "file:Fontend/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ui/StatusDot.tsx",
+      "target": "file:Fontend/src/lib/utils.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/ui/motion.tsx",
+      "target": "file:Fontend/src/components/ui/motion-tokens.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:Fontend/src/components/layout/AppLayout.tsx",
+      "target": "function:Fontend/src/components/layout/AppLayout.tsx:AppLayout",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/layout/Sidebar.tsx",
+      "target": "function:Fontend/src/components/layout/Sidebar.tsx:Sidebar",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/layout/ThemeToggle.tsx",
+      "target": "function:Fontend/src/components/layout/ThemeToggle.tsx:ThemeToggle",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "target": "function:Fontend/src/components/theme/ThemeProvider.tsx:ThemeProvider",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "target": "function:Fontend/src/components/theme/ThemeProvider.tsx:useTheme",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/theme/ThemeProvider.tsx",
+      "target": "function:Fontend/src/components/theme/ThemeProvider.tsx:useOptionalTheme",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Button.tsx",
+      "target": "function:Fontend/src/components/ui/Button.tsx:Button",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Card.tsx",
+      "target": "function:Fontend/src/components/ui/Card.tsx:Card",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Card.tsx",
+      "target": "function:Fontend/src/components/ui/Card.tsx:CardHeader",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Card.tsx",
+      "target": "function:Fontend/src/components/ui/Card.tsx:CardTitle",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/EmptyState.tsx",
+      "target": "function:Fontend/src/components/ui/EmptyState.tsx:EmptyState",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Field.tsx",
+      "target": "function:Fontend/src/components/ui/Field.tsx:Field",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Field.tsx",
+      "target": "function:Fontend/src/components/ui/Field.tsx:Input",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "function:Fontend/src/components/ui/Skeleton.tsx:Skeleton",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonText",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonTable",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonCards",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/Skeleton.tsx",
+      "target": "function:Fontend/src/components/ui/Skeleton.tsx:SkeletonPanel",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/StatusDot.tsx",
+      "target": "function:Fontend/src/components/ui/StatusDot.tsx:StatusDot",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/motion.tsx",
+      "target": "function:Fontend/src/components/ui/motion.tsx:StaggerGrid",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/ui/motion.tsx",
+      "target": "function:Fontend/src/components/ui/motion.tsx:StaggerItem",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:Fontend/src/components/layout/AppLayout.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:Fontend/src/components/layout/Sidebar.tsx",
+      "target": "file:Fontend/src/__tests__/ux-copy.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}
