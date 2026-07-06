@@ -182,7 +182,7 @@ function getLogs(params?: GetLogsParams): Promise<LogEntry[]> {
     const items = unwrapArray(r, 'data', 'logs', 'entries') as LogEntry[];
     return items.filter(item => {
       if (params?.level && item.level !== params.level) return false;
-      if (params?.worker && item.actor !== params.worker) return false;
+      if (params?.worker && (item as any).actor !== params.worker) return false;
       if (params?.job_id && item.message?.includes(params.job_id)) return false;
       return true;
     });

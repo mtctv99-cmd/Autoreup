@@ -181,16 +181,18 @@ function TTSSection() {
     };
   }, []);
 
+  const voicesLoadedRef = useRef(false);
+
   const fetchVoices = useCallback(() => {
-    if (voices.length > 0) {
-      // Refresh silently — keep existing data visible
+    if (voicesLoadedRef.current) {
+      // Refresh silently — keep existing data visible, no skeleton
       getVoices()
         .then(r => setVoices(r as Voice[]))
         .catch((err) => { console.error("Failed to fetch voices:", err); showToast("error", "Failed to fetch voices"); });
     } else {
       setLoading(true);
       getVoices()
-        .then(r => setVoices(r as Voice[]))
+        .then(r => { setVoices(r as Voice[]); voicesLoadedRef.current = true; })
         .catch((err) => { console.error("Failed to fetch voices:", err); showToast("error", "Failed to fetch voices"); })
         .finally(() => setLoading(false));
     }
@@ -501,6 +503,8 @@ function TTSSection() {
    ─────────────────────────────────────────── */
 
 function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
+  const onVoicesChangedRef = useRef(onVoicesChanged);
+  onVoicesChangedRef.current = onVoicesChanged;
   const [providers, setProviders] = useState<Array<{ id: number; name: string; provider_type: string; base_url: string }>>([]);
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState("Default Remote TTS");
@@ -536,13 +540,13 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
         setBaseUrl("http://0.0.0.0:8090");
         setApiKey(import.meta.env.VITE_DEFAULT_TTS_API_KEY ?? "");
         fetchProviders();
-        onVoicesChanged();
+        onVoicesChangedRef.current();
       } catch (e) {
         console.warn("Remote TTS default provider setup: already exists or error:", e);
       }
     };
     checkAndAddDefault();
-  }, [onVoicesChanged]);
+  }, []); // mount-only: onVoicesChanged accessed via ref
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -563,7 +567,7 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
       setBaseUrl("");
       setApiKey("");
       fetchProviders();
-      onVoicesChanged();
+      onVoicesChangedRef.current();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to add provider");
     } finally {
@@ -578,7 +582,7 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
     try {
       const res = await apiRequest(`/api/providers/${id}/connect`, { method: "POST" }) as { message?: string };
       setMessage(res?.message ?? "Connected — voices imported");
-      onVoicesChanged();
+      onVoicesChangedRef.current();
       fetchProviders();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Connection failed");
@@ -591,7 +595,7 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
     try {
       await apiRequest(`/api/providers/${id}`, { method: "DELETE" });
       fetchProviders();
-      onVoicesChanged();
+      onVoicesChangedRef.current();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Delete failed");
     }
