@@ -54,6 +54,17 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 18% 8%, rgb(var(--accent) / 0.12), transparent 28rem),
+      radial-gradient(circle at 84% 0%, rgb(var(--surface-elevated) / 0.9), transparent 30rem);
+  }
+
   ::selection {
     @apply bg-primary/20 text-content;
   }
@@ -62,7 +73,7 @@
 @layer components {
   /* ---- Card ---- */
   .card {
-    @apply bg-surface border border-border rounded-card p-5 shadow-diffuse;
+    @apply rounded-card border border-border/80 bg-surface/95 p-5 shadow-diffuse backdrop-blur;
   }
 
   .card-interactive {
@@ -72,7 +83,7 @@
 
   /* ---- Bento tile ---- */
   .bento-tile {
-    @apply bg-surface border border-border rounded-bento p-6 shadow-diffuse;
+    @apply rounded-bento border border-border/80 bg-surface/95 p-6 shadow-diffuse backdrop-blur;
   }
 
   .bento-tile-interactive {
@@ -118,7 +129,7 @@
 
   /* ---- Input ---- */
   .input {
-    @apply w-full rounded-xl border border-border bg-surface px-4 py-2.5
+    @apply w-full rounded-xl border border-border bg-surface/95 px-4 py-2.5
            text-sm text-content placeholder:text-content-subtle
            transition-colors duration-200 ease-spring
            focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/10;
@@ -233,8 +244,8 @@
 
   /* ---- Toast / notification ---- */
   .toast {
-    @apply flex items-start gap-3 rounded-card border border-border
-           bg-surface px-4 py-3 shadow-diffuse-lg;
+    @apply flex items-start gap-3 rounded-card border border-border/80
+           bg-surface/95 px-4 py-3 shadow-diffuse-lg backdrop-blur;
   }
 
   .toast-icon {
@@ -255,6 +266,14 @@
 }
 
 @layer utilities {
+  .bg-app-shell {
+    background-image:
+      linear-gradient(180deg, rgb(var(--surface-elevated) / 0.44), transparent 22rem),
+      linear-gradient(90deg, rgb(var(--border) / 0.28) 1px, transparent 1px),
+      linear-gradient(180deg, rgb(var(--border) / 0.22) 1px, transparent 1px);
+    background-size: auto, 56px 56px, 56px 56px;
+  }
+
   .text-balance {
     text-wrap: balance;
   }

@@ -31,32 +31,10 @@ export type BrowserProfile = {
   last_used?: string | null;
   tts_profile_id?: number | string | null;
   language?: string;
+  voice_id?: string;
 };
 
-export type FacebookReadinessResponse = {
-  status: string;
-  logged_in: boolean;
-  page_target_configured?: boolean;
-  page_ready: boolean;
-  message?: string;
-};
-
-export type FacebookPageCandidate = {
-  page_id: string;
-  page_name: string;
-  page_url: string;
-  page_target: string;
-};
-
-export type FacebookPageScanResponse = {
-  status: string;
-  message?: string;
-  pages: FacebookPageCandidate[];
-};
-
-export type IdentityEditorTab = 'general' | 'schedule' | 'publishing' | 'health';
-
-export const weekdayOptions = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export type IdentityEditorTab = 'general' | 'schedule';
 
 export function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;

@@ -145,18 +145,22 @@ def _base_segment_prompt(source_lang: str, target_lang: str) -> str:
     src_upper = source_lang.upper()
     tgt_upper = target_lang.upper()
     rules = LANGUAGE_RULES.get(target_lang, {})
-    extra = rules.get("segment_extra", "- Translate naturally into {tgt_upper}.")
-    return f"""Translate the following segments from {src_upper} to {tgt_upper}.
+    extra = rules.get("segment_extra", "").strip()
+    lang_notes = f"\n## {tgt_upper} GUIDELINES\n{extra}\n" if extra else ""
+    return f"""You are a professional translator converting Chinese web novel dialogue into natural {tgt_upper}.
 
-LANGUAGE-SPECIFIC RULES ({tgt_upper}):
-{extra}
+## CONTEXT
+- Source: Chinese web novel (修仙/玄幻/web novel)
+- Target: {tgt_upper} — conversational, natural, suitable for voiceover
+- Format: JSON array of segments
+- Each segment is a short utterance (1-3 sentences){lang_notes}
 
-GENERAL RULES:
-1. ACCURATE: Convey meaning naturally in {tgt_upper}. Preserve original intent, tone, and emotion.
-2. NAMES: Keep character names, place names, and unique terms as transliterated. Do NOT translate them by meaning.
-3. TTS-READY: Clean punctuation (. ? !). No quotation marks around dialogue lines. No special chars: *, #, @, ^, ~.
-4. CLEAN OUTPUT: Return ONLY valid JSON. No explanations. No notes. No {src_upper} characters in translated text.
-5. FORMAT: [{{"index": 0, "translated": "..."}}, {{"index": 1, "translated": "..."}}, ...]
+## REQUIREMENTS
+1. **Natural speech**: Translate as if a voice actor is speaking. No literal/word-for-word translation.
+2. **Names**: Keep character names and place names as transliterated (pinyin). Don't translate them by meaning.
+3. **Register**: Match speaker's tone — formal for authority figures, casual for friends, arrogant for villains.
+4. **Clean**: Output must be clean speech. No quotes around dialogue. No markdown. No notes or metadata.
+5. **Output format**: Return ONLY a valid JSON array: [{{"index": 0, "translated": "..."}}, {{"index": 1, "translated": "..."}}]
 """
 
 def _base_title_prompt(source_lang: str, target_lang: str) -> str:

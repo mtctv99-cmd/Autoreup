@@ -1,34 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Card, SkeletonPanel } from '../components/ui';
-import {
-  ArrowLeft,
-  CheckCircle2,
-  ExternalLink,
-  Info,
-  Save,
-  ShieldCheck,
-  Trash2,
-} from '../lib/icons';
+import { ArrowLeft, ExternalLink, Save, Trash2, Globe } from '../lib/icons';
 import { useNavigate, useParams } from 'react-router-dom';
-import { apiRequest, getLanguages, getVoices, statusClassName, toVietnamTime } from '../lib/api';
+import { apiRequest, getLanguages, getVoices, toVietnamTime } from '../lib/api';
 import { BrowserIdentityListPage } from './browser-identities/BrowserIdentityListPage';
 import {
-  clone,
-  fetchBrowserProfiles,
-  updateSchedule,
-  weekdayOptions,
-  type BrowserProfile,
-  type ScheduleSettings,
-  type FacebookPageCandidate,
-  type FacebookPageScanResponse,
-  type FacebookReadinessResponse,
-  type IdentityEditorTab,
+  clone, fetchBrowserProfiles, updateSchedule,
+  type BrowserProfile, type IdentityEditorTab,
 } from './browser-identities/types';
 
-export const BrowserIdentityEditorPage: React.FC<{
-  profileId?: string;
-  onBack?: () => void;
-}> = ({ profileId: propProfileId, onBack }) => {
+export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: () => void }> = ({ profileId: propProfileId, onBack }) => {
   const navigate = useNavigate();
   const { profileId: paramProfileId } = useParams<{ profileId: string }>();
   const profileId = propProfileId || paramProfileId;
@@ -40,58 +21,38 @@ export const BrowserIdentityEditorPage: React.FC<{
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [facebookPageCandidates, setFacebookPageCandidates] = useState<FacebookPageCandidate[]>([]);
-  const [scanningFacebookPages, setScanningFacebookPages] = useState(false);
-  const [creatingFacebookPageTarget, setCreatingFacebookPageTarget] = useState<string | null>(null);
   const [languages, setLanguages] = useState<Record<string, string>>({});
-  const [voices, setVoices] = useState<{voice_id: string; name: string; provider?: string}[]>([]);
+  const [voices, setVoices] = useState<{ voice_id: string; name: string; provider?: string }[]>([]);
 
   const loadProfiles = async () => {
-    setLoading(true);
-    setError(null);
+    setLoading(true); setError(null);
     try {
       const browserData = await fetchBrowserProfiles();
       setUploadProfiles(browserData.upload_profiles);
       setSystemProfiles(browserData.system_profiles);
     } catch (fetchError) {
       setError(fetchError instanceof Error ? fetchError.message : 'Failed to load browser identities');
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   };
 
   useEffect(() => {
-    void loadProfiles();
-    getLanguages().then(setLanguages).catch((err) => console.warn("Failed to fetch languages:", err));
-    getVoices().then(r => setVoices(r as any[])).catch((err) => console.warn("Failed to fetch voices:", err));
+    loadProfiles();
+    getLanguages().then(setLanguages).catch(() => {});
+    getVoices().then(r => setVoices(r as any[])).catch(() => {});
   }, [profileId]);
 
   const selectedProfile = useMemo(() => {
-    const allProfiles = [...uploadProfiles, ...systemProfiles];
-    return allProfiles.find((p) => p.id === profileId) || null;
+    return [...uploadProfiles, ...systemProfiles].find((p) => p.id === profileId) || null;
   }, [profileId, systemProfiles, uploadProfiles]);
 
-  const existingFacebookPageTargets = useMemo(
-    () => new Set(uploadProfiles
-      .filter((p) => p.platform === 'facebook' && p.facebook_role === 'page')
-      .map((p) => p.page_target)
-      .filter(Boolean)),
-    [uploadProfiles],
-  );
-
   useEffect(() => {
-    if (!selectedProfile) {
-      setEditingProfile(null);
-      return;
-    }
+    if (!selectedProfile) { setEditingProfile(null); return; }
     setEditingProfile(clone(selectedProfile));
   }, [selectedProfile]);
 
   const saveBrowserProfile = async () => {
     if (!editingProfile?.id) return;
-    setSaving(true);
-    setMessage(null);
-    setError(null);
+    setSaving(true); setMessage(null); setError(null);
     try {
       await apiRequest(`/api/profiles/browser/${editingProfile.id}`, {
         method: 'PUT',
@@ -104,658 +65,213 @@ export const BrowserIdentityEditorPage: React.FC<{
           voice_id: editingProfile.voice_id || null,
         }),
       });
-      setMessage('Browser identity updated successfully.');
+      setMessage('Saved successfully.');
       await loadProfiles();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Failed to update browser identity');
-    } finally {
-      setSaving(false);
-    }
+      setError(saveError instanceof Error ? saveError.message : 'Failed to update');
+    } finally { setSaving(false); }
   };
 
-  const deleteBrowserProfile = async (currentProfileId: string) => {
+  const deleteBrowserProfile = async (id: string) => {
     try {
-      await apiRequest(`/api/profiles/browser/${currentProfileId}`, { method: 'DELETE' });
-      if (onBack) onBack();
-      else navigate('/browser-identities');
+      await apiRequest(`/api/profiles/browser/${id}`, { method: 'DELETE' });
+      if (onBack) onBack(); else navigate('/browser-identities');
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : 'Failed to delete browser identity');
+      setError(deleteError instanceof Error ? deleteError.message : 'Failed to delete');
     }
   };
 
-  const openBrowserProfile = async (currentProfileId: string) => {
+  const openBrowserProfile = async (id: string) => {
     try {
-      const res = await apiRequest(
-        `/api/profiles/browser/${currentProfileId}/open`,
-        { method: 'POST' },
-      ) as { message?: string };
-      setMessage(res?.message ?? 'Browser opened. Close it when done -- cookies will auto-sync.');
+      const res = await apiRequest(`/api/profiles/browser/${id}/open`, { method: 'POST' }) as { message?: string };
+      setMessage(res?.message ?? 'Browser opened');
     } catch (openError) {
       setError(openError instanceof Error ? openError.message : 'Failed to open browser');
     }
   };
 
-  const checkBrowserHealth = async (currentProfileId: string) => {
-    try {
-      const result = await apiRequest(
-        `/api/profiles/browser/${currentProfileId}/facebook-readiness`, { method: 'POST' },
-      ) as {
-        status: string;
-        logged_in: boolean;
-        page_ready: boolean;
-        page_target_configured: boolean;
-        message: string;
-      };
-      setMessage(
-        `Status: ${result.status} | logged in: ${result.logged_in ? 'yes' : 'no'} | page target: ${result.page_target_configured ? 'configured' : 'missing'}`,
-      );
-      await loadProfiles();
-    } catch (healthError) {
-      setError(healthError instanceof Error ? healthError.message : 'Failed to check identity health');
-    }
-  };
+  const update = (patch: Partial<BrowserProfile>) =>
+    setEditingProfile((c) => (c ? { ...c, ...patch } : c));
 
-  const checkFacebookReadiness = async (currentProfileId: string) => {
-    try {
-      const result = await apiRequest(
-        `/api/profiles/browser/${currentProfileId}/facebook-readiness`,
-        { method: 'POST' },
-      ) as FacebookReadinessResponse;
-      setMessage(result.message || `Facebook Page status: ${result.status}`);
-      await loadProfiles();
-    } catch (readinessError) {
-      setError(readinessError instanceof Error ? readinessError.message : 'Failed to check Facebook Page readiness');
-    }
-  };
-
-  const scanFacebookPages = async (currentProfileId: string) => {
-    setScanningFacebookPages(true);
-    setMessage(null);
-    setError(null);
-    try {
-      const result = await apiRequest(
-        `/api/profiles/browser/${currentProfileId}/facebook-pages/scan`,
-        { method: 'POST' },
-      ) as FacebookPageScanResponse;
-      setFacebookPageCandidates(result.pages || []);
-      setMessage(result.message || `Facebook Page scan: ${result.status}`);
-    } catch (scanError) {
-      setFacebookPageCandidates([]);
-      setError(scanError instanceof Error ? scanError.message : 'Failed to scan Facebook Pages');
-    } finally {
-      setScanningFacebookPages(false);
-    }
-  };
-
-  const createFacebookPageTarget = async (candidate: FacebookPageCandidate) => {
-    if (!editingProfile?.id) return;
-    setCreatingFacebookPageTarget(candidate.page_target);
-    setMessage(null);
-    setError(null);
-    try {
-      await apiRequest('/api/profiles/browser', {
-        method: 'POST',
-        body: JSON.stringify({
-          platform: 'facebook',
-          type: 'upload',
-          name: candidate.page_name,
-          channel_name: candidate.page_name,
-          facebook_role: 'page',
-          parent_profile_id: editingProfile.id,
-          page_id: candidate.page_id,
-          page_name: candidate.page_name,
-          page_url: candidate.page_url,
-          page_target: candidate.page_target,
-        }),
-      });
-      setMessage(`Created Facebook Page upload target: ${candidate.page_name}`);
-      await loadProfiles();
-    } catch (createError) {
-      setError(createError instanceof Error ? createError.message : 'Failed to create Facebook Page target');
-    } finally {
-      setCreatingFacebookPageTarget(null);
-    }
-  };
-
-  const editorTabs: Array<{ key: IdentityEditorTab; label: string; description: string }> = [
-    { key: 'general', label: 'General', description: 'Name, profile type, platform, recent activity.' },
-    { key: 'schedule', label: 'Schedule', description: 'Time windows, running days, daily limit.' },
-    { key: 'publishing', label: 'Publishing', description: 'Channel name and page target for upload.' },
-    { key: 'health', label: 'Cookies & Health', description: 'Cookie status, fanpage, quick actions.' },
-  ];
+  const editorTabs: IdentityEditorTab[] = ['general', 'schedule'];
 
   if (loading) return <SkeletonPanel lines={6} />;
 
   if (!editingProfile) {
-    if (profileId) {
-      return (
-        <div className="space-y-6">
-          <button
-            type="button"
-            onClick={() => navigate('/browser-identities')}
-            className="mb-3 inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
-          >
-            <ArrowLeft size={16} />
-            Back to Browser Identities
-          </button>
-          <Card inset className="flex flex-col items-center gap-3 py-12 text-center">
-            <Info weight="bold" className="h-8 w-8 text-content-subtle" />
-            <p className="text-sm text-content-muted">
-              {error || 'Profile not found'}
-            </p>
-          </Card>
-        </div>
-      );
-    }
+    if (profileId) return (
+      <div className="space-y-4">
+        <button onClick={() => navigate('/browser-identities')} className="inline-flex items-center gap-2 text-sm text-content-muted hover:text-content">
+          <ArrowLeft size={16} /> Back
+        </button>
+        <Card inset className="flex flex-col items-center gap-3 py-12 text-center">
+          <Globe weight="bold" className="h-8 w-8 text-content-subtle" />
+          <p className="text-sm text-content-muted">{error || 'Profile not found'}</p>
+        </Card>
+      </div>
+    );
     return <BrowserIdentityListPage />;
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <button
-            type="button"
-            onClick={() => (onBack ? onBack() : navigate('/browser-identities'))}
-            className="mb-3 inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium text-content shadow-sm transition-all hover:bg-surface-muted"
-          >
-            <ArrowLeft size={16} />
-            Back to Browser Identities
+          <button onClick={() => (onBack ? onBack() : navigate('/browser-identities'))}
+            className="inline-flex items-center gap-1.5 text-xs text-content-muted hover:text-content mb-1">
+            <ArrowLeft size={14} /> Back
           </button>
-          <h1 className="heading-1">{editingProfile.name || editingProfile.id}</h1>
-          <p className="mt-1 text-sm text-content-subtle">
-            Configure name, schedule, publishing, and cookie health.
-          </p>
+          <h1 className="text-base font-semibold text-content">{editingProfile.name || editingProfile.id}</h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={() => void openBrowserProfile(editingProfile.id)}>
-            <ExternalLink size={14} className="mr-1" />
-            Open
+          <Button variant="secondary" size="sm" onClick={() => openBrowserProfile(editingProfile.id)}>
+            <ExternalLink size={14} /> Open
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => void checkBrowserHealth(editingProfile.id)}>
-            <ShieldCheck size={14} className="mr-1" />
-            Health
+          <Button variant="primary" size="sm" disabled={saving} onClick={saveBrowserProfile}>
+            <Save size={14} /> {saving ? 'Saving...' : 'Save'}
           </Button>
-          {editingProfile.platform === 'facebook' ? (
-            <Button variant="secondary" size="sm" onClick={() => void checkFacebookReadiness(editingProfile.id)}>
-              <CheckCircle2 size={14} className="mr-1" />
-              Check Page
-            </Button>
-          ) : null}
-          <Button variant="primary" size="sm" disabled={saving} onClick={() => void saveBrowserProfile()}>
-            <Save size={14} className="mr-1" />
-            Save
-          </Button>
-          <Button variant="danger" size="sm" onClick={() => void deleteBrowserProfile(editingProfile.id)}>
-            <Trash2 size={14} className="mr-1" />
-            Delete
+          <Button variant="danger" size="sm" onClick={() => deleteBrowserProfile(editingProfile.id)}>
+            <Trash2 size={14} /> Delete
           </Button>
         </div>
       </div>
 
-      {error ? (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600 dark:text-rose-300">
-          {error}
-        </div>
-      ) : null}
+      {error && <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300">{error}</div>}
+      {message && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">{message}</div>}
 
-      {message ? (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-300">
-          {message}
-        </div>
-      ) : null}
+      {/* Tab bar */}
+      <div className="flex gap-1 border-b border-border pb-px">
+        {editorTabs.map((tab) => (
+          <button key={tab} onClick={() => setActiveTab(tab)}
+            className={`rounded-t-lg px-4 py-2 text-xs font-medium transition-all ${
+              activeTab === tab ? 'bg-surface text-content shadow-sm ring-1 ring-border' : 'text-content-muted hover:text-content'
+            }`}>
+            {tab === 'general' ? 'General' : 'Schedule'}
+          </button>
+        ))}
+      </div>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
-        <div className="card space-y-3">
-          {editorTabs.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`w-full rounded-2xl border px-4 py-4 text-left transition-all ${
-                activeTab === tab.key
-                  ? 'border-primary/30 bg-primary/10 shadow-sm'
-                  : 'border-border bg-surface hover:bg-surface-muted'
-              }`}
-            >
-              <div className="text-sm font-semibold text-content">{tab.label}</div>
-              <div className="mt-1 text-xs leading-5 text-content-subtle">{tab.description}</div>
-            </button>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,1.05fr)_380px]">
-          <div className="card">
-            {activeTab === 'general' ? (
-              <div className="space-y-4">
-                <h2 className="text-sm font-semibold text-content">General</h2>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-content">Name</label>
-                    <input
-                      value={editingProfile.name || ''}
-                      onChange={(event) =>
-                        setEditingProfile((current) =>
-                          current ? { ...current, name: event.target.value } : current,
-                        )
-                      }
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-content">Channel Name</label>
-                    <input
-                      value={editingProfile.channel_name || ''}
-                      onChange={(event) =>
-                        setEditingProfile((current) =>
-                          current ? { ...current, channel_name: event.target.value } : current,
-                        )
-                      }
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Platform</p>
-                    <p className="mt-2 text-sm font-semibold text-content">{editingProfile.platform || '-'}</p>
-                  </div>
-                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Type</p>
-                    <p className="mt-2 text-sm font-semibold text-content">{editingProfile.type || '-'}</p>
-                  </div>
-                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Last Used</p>
-                    <p className="mt-2 text-sm font-semibold text-content">{toVietnamTime(editingProfile.last_used)}</p>
-                  </div>
-                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Language</p>
-                    <select
-                      value={editingProfile.language || 'vi'}
-                      onChange={(event) =>
-                        setEditingProfile((current) =>
-                          current ? { ...current, language: event.target.value } : current
-                        )
-                      }
-                      className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-sm shadow-sm"
-                    >
-                      {Object.entries(languages).length === 0 ? (
-                        <option value="vi">Vietnamese</option>
-                      ) : (
-                        Object.entries(languages).map(([code, name]) => (
-                          <option key={code} value={code}>{name}</option>
-                        ))
-                      )}
-                    </select>
-                  </div>
-                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Default Voice</p>
-                    <select
-                      value={editingProfile.voice_id || ''}
-                      onChange={(event) =>
-                        setEditingProfile((current) =>
-                          current ? { ...current, voice_id: event.target.value || undefined } : current
-                        )
-                      }
-                      className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-sm shadow-sm"
-                    >
-                      <option value="">Default (auto)</option>
-                      {voices.map((v) => (
-                        <option key={v.voice_id} value={v.voice_id}>
-                          {v.name}{v.provider ? ` (${v.provider})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {editingProfile.platform === 'tiktok' ? (
-                    <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">TTS Profile</p>
-                      <p className="mt-2 text-sm font-semibold text-content">
-                        {editingProfile.tts_profile_id ? `TTS #${editingProfile.tts_profile_id}` : 'not linked'}
-                      </p>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-
-            {activeTab === 'schedule' ? (
-              <div className="space-y-4">
-                <h2 className="text-sm font-semibold text-content">Schedule</h2>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-content">Mode</label>
-                    <select
-                      value={editingProfile.schedule?.mode || 'daily'}
-                      onChange={(event) =>
-                        setEditingProfile((current) =>
-                          current
-                            ? { ...current, schedule: updateSchedule(current.schedule, { mode: event.target.value as ScheduleSettings['mode'] }) }
-                            : current,
-                        )
-                      }
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
-                    >
-                      <option value="daily">Daily</option>
-                      <option value="weekly">Weekly</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-content">Max / day</label>
-                    <input
-                      type="number" min={1} max={10}
-                      value={editingProfile.schedule?.max_per_day || 2}
-                      onChange={(event) =>
-                        setEditingProfile((current) =>
-                          current
-                            ? { ...current, schedule: updateSchedule(current.schedule, { max_per_day: Number(event.target.value) || 1 }) }
-                            : current,
-                        )
-                      }
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-[13px] font-medium text-content">Times</label>
-                  <div className="space-y-2">
-                    {(editingProfile.schedule?.times || []).map((t, idx) => (
-                      <div key={idx} className="flex items-center gap-2">
-                        <input
-                          type="time"
-                          value={t}
-                          onChange={(event) => {
-                            const val = event.target.value;
-                            if (!val) return;
-                            setEditingProfile((current) => {
-                              if (!current) return current;
-                              const times = [...(current.schedule?.times || [])];
-                              times[idx] = val;
-                              return { ...current, schedule: updateSchedule(current.schedule, { times }) };
-                            });
-                          }}
-                          className="rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditingProfile((current) => {
-                              if (!current) return current;
-                              const times = (current.schedule?.times || []).filter((_, i) => i !== idx);
-                              return { ...current, schedule: updateSchedule(current.schedule, { times }) };
-                            })
-                          }
-                          className="rounded-lg border border-border px-2 py-1.5 text-xs text-content-subtle hover:bg-surface-muted"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingProfile((current) => {
-                          if (!current) return current;
-                          const times = [...(current.schedule?.times || []), '12:00'];
-                          return { ...current, schedule: updateSchedule(current.schedule, { times }) };
-                        })
-                      }
-                      className="rounded-lg border border-dashed border-border-strong px-3 py-1.5 text-xs font-medium text-content-muted hover:bg-surface-muted"
-                    >
-                      + Add time slot
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-[13px] font-medium text-content">Days</label>
-                  <div className="flex flex-wrap gap-2">
-                    {weekdayOptions.map((day) => {
-                      const selected = editingProfile.schedule?.days?.includes(day);
-                      return (
-                        <button
-                          key={day}
-                          type="button"
-                          onClick={() =>
-                            setEditingProfile((current) => {
-                              if (!current) return current;
-                              const days = current.schedule?.days || [];
-                              const nextDays = selected ? days.filter((d) => d !== day) : [...days, day];
-                              return { ...current, schedule: updateSchedule(current.schedule, { days: nextDays }) };
-                            })
-                          }
-                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
-                            selected
-                              ? 'border-primary bg-primary/10 text-primary'
-                              : 'border-border bg-surface text-content-muted'
-                          }`}
-                        >
-                          {day}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            {activeTab === 'publishing' ? (
-              <div className="space-y-4">
-                <h2 className="text-sm font-semibold text-content">Publishing</h2>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-content">Channel Name</label>
-                    <input
-                      value={editingProfile.channel_name || ''}
-                      onChange={(event) =>
-                        setEditingProfile((current) =>
-                          current ? { ...current, channel_name: event.target.value } : current,
-                        )
-                      }
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-[13px] font-medium text-content">Page Target</label>
-                    <input
-                      value={editingProfile.page_target || ''}
-                      onChange={(event) =>
-                        setEditingProfile((current) =>
-                          current ? { ...current, page_target: event.target.value } : current,
-                        )
-                      }
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
-                    />
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            {activeTab === 'health' ? (
-              <div className="space-y-4">
-                <h2 className="text-sm font-semibold text-content">Cookies & Health</h2>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Health</p>
-                    <p className="mt-2 text-sm font-semibold text-content">{editingProfile.health || 'unknown'}</p>
-                  </div>
-                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Cookies</p>
-                    <p className="mt-2 text-sm font-semibold text-content">
-                      {editingProfile.cookies_valid ? 'valid' : editingProfile.has_cookies ? 'present' : 'missing'}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Fanpage</p>
-                    <p className="mt-2 text-sm font-semibold text-content">
-                      {editingProfile.fanpage_ready ? 'ready' : 'not ready'}
-                    </p>
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-border bg-surface p-4">
-                  <div className="flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      onClick={() => void openBrowserProfile(editingProfile.id)}
-                      className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-content transition-colors hover:bg-surface-muted"
-                    >
-                      Open Browser
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void checkBrowserHealth(editingProfile.id)}
-                      className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-content transition-colors hover:bg-surface-muted"
-                    >
-                      Run Health Check
-                    </button>
-                    {editingProfile.platform === 'facebook' ? (
-                      <button
-                        type="button"
-                        onClick={() => void checkFacebookReadiness(editingProfile.id)}
-                        className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-content transition-colors hover:bg-surface-muted"
-                      >
-                        Check Facebook Page
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-                {editingProfile.platform === 'facebook' && editingProfile.facebook_role === 'login' ? (
-                  <div className="rounded-2xl border border-border bg-surface p-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <h3 className="text-sm font-semibold text-content">Facebook Pages</h3>
-                        <p className="mt-1 text-xs leading-5 text-content-subtle">
-                          Scan Pages from the open browser account, then create per-Page upload targets.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={scanningFacebookPages}
-                        onClick={() => void scanFacebookPages(editingProfile.id)}
-                        className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-content transition-colors hover:bg-surface-muted disabled:opacity-70"
-                      >
-                        {scanningFacebookPages ? 'Scanning...' : 'Scan Pages'}
-                      </button>
-                    </div>
-                    {facebookPageCandidates.length > 0 ? (
-                      <div className="mt-4 space-y-2">
-                        {facebookPageCandidates.map((candidate) => {
-                          const exists = existingFacebookPageTargets.has(candidate.page_target);
-                          return (
-                            <div key={candidate.page_target} className="flex flex-col gap-3 rounded-xl border border-border bg-surface-muted px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                              <div>
-                                <p className="text-sm font-semibold text-content">{candidate.page_name}</p>
-                                <p className="mt-1 text-xs text-content-subtle">{candidate.page_url}</p>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={exists || creatingFacebookPageTarget === candidate.page_target}
-                                onClick={() => void createFacebookPageTarget(candidate)}
-                                className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary disabled:opacity-60"
-                              >
-                                {exists ? 'Already added' : creatingFacebookPageTarget === candidate.page_target ? 'Creating...' : 'Create upload target'}
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <p className="mt-4 rounded-xl border border-dashed border-border px-4 py-3 text-xs text-content-subtle">
-                        No Page candidates. Open browser, go to Facebook Pages / switch profile area, then click Scan Pages.
-                      </p>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+      {/* General tab */}
+      {activeTab === 'general' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Name</label>
+              <input value={editingProfile.name || ''} onChange={(e) => update({ name: e.target.value })}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Channel Name</label>
+              <input value={editingProfile.channel_name || ''} onChange={(e) => update({ channel_name: e.target.value })}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Platform</label>
+              <p className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-sm text-content">{editingProfile.platform || '-'}</p>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Language</label>
+              <select value={editingProfile.language || 'vi'} onChange={(e) => update({ language: e.target.value })}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+                {Object.entries(languages).length === 0
+                  ? <option value="vi">Vietnamese</option>
+                  : Object.entries(languages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Default Voice</label>
+              <select value={editingProfile.voice_id || ''} onChange={(e) => update({ voice_id: e.target.value || undefined })}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+                <option value="">Default (auto)</option>
+                {voices.map((v) => (
+                  <option key={v.voice_id} value={v.voice_id}>{v.name}{v.provider ? ` (${v.provider})` : ''}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Page Target</label>
+              <input value={editingProfile.page_target || ''} onChange={(e) => update({ page_target: e.target.value })}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="e.g. channel URL or ID" />
+            </div>
           </div>
+          <div className="flex flex-wrap gap-4 text-xs text-content-muted">
+            <span>Type: {editingProfile.type || '-'}</span>
+            {editingProfile.last_used && <span>Last used: {toVietnamTime(editingProfile.last_used)}</span>}
+            <span>Health: {editingProfile.health || 'unknown'}</span>
+            <span>Cookies: {editingProfile.cookies_valid ? 'valid' : editingProfile.has_cookies ? 'present' : 'missing'}</span>
+          </div>
+        </div>
+      )}
 
-          <aside className="card bg-surface-elevated">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-semibold text-content">Review</h2>
-                <p className="mt-1 text-xs text-content-subtle">Quick profile status check before saving.</p>
-              </div>
-              <span
-                className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${statusClassName(
-                  editingProfile.health ?? '',
-                )}`}
-              >
-                {editingProfile.health || 'unknown'}
-              </span>
+      {/* Schedule tab */}
+      {activeTab === 'schedule' && (
+        <div className="space-y-4 max-w-lg">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Mode</label>
+              <select value={editingProfile.schedule?.mode || 'daily'} onChange={(e) =>
+                setEditingProfile((c) => c ? { ...c, schedule: updateSchedule(c.schedule, { mode: e.target.value as 'daily' | 'weekly' }) } : c)}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+              </select>
             </div>
-
-            <div className="mt-5 overflow-hidden rounded-[28px] border border-border bg-[radial-gradient(circle_at_top,_rgba(59,130,246,0.16),_transparent_42%),linear-gradient(180deg,_rgba(255,255,255,0.98),_rgba(241,245,249,0.98))] p-4">
-              <div className="rounded-[24px] border border-border bg-primary p-4 text-white">
-                <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.2em] text-content-subtle">
-                  <span>{editingProfile.platform || 'platform'}</span>
-                  <span>{editingProfile.type || 'profile'}</span>
-                </div>
-                <div className="mt-4 aspect-video rounded-[20px] border border-white/10 bg-[radial-gradient(circle_at_top,_rgba(244,63,94,0.18),_transparent_38%),linear-gradient(135deg,_#0f172a,_#020617)] p-5">
-                  <div className="flex h-full flex-col justify-between">
-                    <div className="rounded-full border border-white/10 bg-surface/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/80">
-                      {(editingProfile.name || editingProfile.id).slice(0, 32)}
-                    </div>
-                    <div className="space-y-2">
-                      <div className="rounded-2xl border border-white/10 bg-surface/10 px-4 py-3">
-                        <p className="text-[11px] uppercase tracking-[0.18em] text-white/60">Publishing</p>
-                        <p className="mt-2 text-sm font-semibold text-white">
-                          {editingProfile.channel_name || 'No channel name'}
-                        </p>
-                        <p className="mt-1 text-xs text-white/70">
-                          {editingProfile.page_target || 'No page target'}
-                        </p>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="rounded-2xl border border-white/10 bg-surface/10 px-3 py-3">
-                          <p className="text-[10px] uppercase tracking-[0.18em] text-white/60">Cookies</p>
-                          <p className="mt-2 text-sm font-semibold text-white">
-                            {editingProfile.cookies_valid ? 'Valid' : editingProfile.has_cookies ? 'Present' : 'Missing'}
-                          </p>
-                        </div>
-                        <div className="rounded-2xl border border-white/10 bg-surface/10 px-3 py-3">
-                          <p className="text-[10px] uppercase tracking-[0.18em] text-white/60">Schedule</p>
-                          <p className="mt-2 text-sm font-semibold text-white">
-                            {editingProfile.schedule?.times?.length || 0} slots
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Max / day</label>
+              <input type="number" min={1} max={10} value={editingProfile.schedule?.max_per_day ?? 2}
+                onChange={(e) => setEditingProfile((c) => c ? { ...c, schedule: updateSchedule(c.schedule, { max_per_day: Number(e.target.value) || 1 }) } : c)}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" />
             </div>
-
-            <div className="mt-5 space-y-3">
-              {[
-                ['Platform', editingProfile.platform || '-'],
-                ['Type', editingProfile.type || '-'],
-                ['Last used', toVietnamTime(editingProfile.last_used)],
-                ['Page target', editingProfile.page_target || 'not set'],
-              ].map(([label, value]) => (
-                <div
-                  key={label}
-                  className="flex items-center justify-between rounded-2xl border border-border bg-surface-muted px-4 py-3 text-sm"
-                >
-                  <span className="text-content-subtle">{label}</span>
-                  <span className="font-semibold text-content">{value}</span>
+          </div>
+          <div>
+            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Times</label>
+            <div className="space-y-2">
+              {(editingProfile.schedule?.times || []).map((t, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <input type="time" value={t} onChange={(e) => {
+                    if (!e.target.value) return;
+                    setEditingProfile((c) => {
+                      if (!c) return c;
+                      const times = [...(c.schedule?.times || [])]; times[idx] = e.target.value;
+                      return { ...c, schedule: updateSchedule(c.schedule, { times }) };
+                    });
+                  }} className="rounded-lg border border-border bg-surface px-3 py-2 text-sm" />
+                  <button onClick={() => setEditingProfile((c) => {
+                    if (!c) return c;
+                    const times = (c.schedule?.times || []).filter((_, i) => i !== idx);
+                    return { ...c, schedule: updateSchedule(c.schedule, { times }) };
+                  })} className="rounded-lg border border-border px-2 py-1.5 text-xs text-content-muted hover:bg-surface-muted">Remove</button>
                 </div>
               ))}
+              <button onClick={() => setEditingProfile((c) => {
+                if (!c) return c;
+                return { ...c, schedule: updateSchedule(c.schedule, { times: [...(c.schedule?.times || []), '12:00'] }) };
+              })} className="rounded-lg border border-dashed border-border-strong px-3 py-1.5 text-xs font-medium text-content-muted hover:bg-surface-muted">+ Add time</button>
             </div>
-          </aside>
+          </div>
+          <div>
+            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Days</label>
+            <div className="flex flex-wrap gap-2">
+              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => {
+                const selected = editingProfile.schedule?.days?.includes(day);
+                return (
+                  <button key={day} onClick={() => setEditingProfile((c) => {
+                    if (!c) return c;
+                    const days = c.schedule?.days || [];
+                    return { ...c, schedule: updateSchedule(c.schedule, { days: selected ? days.filter((d) => d !== day) : [...days, day] }) };
+                  })} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${selected ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-surface text-content-muted'}`}>
+                    {day}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
 
 export const BrowserIdentitiesPage: React.FC = () => {
   const { profileId } = useParams<{ profileId: string }>();
-
-  if (profileId) {
-    return <BrowserIdentityEditorPage />;
-  }
-
-  return <BrowserIdentityListPage />;
+  return profileId ? <BrowserIdentityEditorPage /> : <BrowserIdentityListPage />;
 };

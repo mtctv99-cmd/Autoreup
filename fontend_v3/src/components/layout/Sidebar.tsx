@@ -77,27 +77,25 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
       {/* Sidebar */}
       <aside
         className={cn(
-          'fixed left-0 top-0 z-50 flex w-64 min-h-screen flex-col justify-between border-r border-border bg-sidebar transition-transform duration-300 lg:translate-x-0 lg:transition-none',
+          'fixed left-0 top-0 z-50 flex min-h-[100dvh] w-72 flex-col justify-between border-r border-border/80 bg-sidebar/95 shadow-[16px_0_60px_rgb(var(--shadow)/0.06)] backdrop-blur-xl transition-transform duration-300 lg:translate-x-0 lg:transition-none',
           isOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
         {/* Brand */}
-        <div className="flex items-center justify-between px-4 h-16 border-b border-border">
+        <div className="flex h-20 items-center justify-between border-b border-border/80 px-5">
           <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center w-9 h-9 rounded-2xl bg-primary text-primary-foreground">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary text-primary-contrast shadow-diffuse">
               <Activity size={20} weight="fill" />
             </div>
             <div>
-              <span className="text-sm font-semibold">Sever Studio</span>
-              <span className="ml-1.5 text-[10px] font-mono text-content-muted">
-                v3
-              </span>
+              <span className="block text-sm font-semibold tracking-tight text-content">Sever Studio</span>
+              <span className="text-xs text-content-subtle">Video pipeline control</span>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="lg:hidden p-1.5 rounded-lg hover:bg-surface-muted text-content-muted"
+            className="rounded-lg p-1.5 text-content-muted hover:bg-surface-muted lg:hidden"
             aria-label="Close sidebar"
           >
             <X size={18} />
@@ -105,13 +103,13 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+        <nav className="scroll-area flex-1 space-y-6 overflow-y-auto px-4 py-5">
           {navGroups.map((group) => (
             <div key={group.title}>
-              <p className="px-3 mb-1 text-[11px] font-semibold uppercase tracking-widest text-content-muted">
+              <p className="mb-2 px-3 text-[11px] font-semibold text-content-subtle">
                 {group.title}
               </p>
-              <div className="space-y-0.5">
+              <div className="space-y-1">
                 {group.items.map((item) => (
                   <NavLink
                     key={item.to}
@@ -119,9 +117,9 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
                     end={item.end}
                     className={({ isActive }) =>
                       cn(
-                        'relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
+                        'relative flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition-colors',
                         isActive
-                          ? 'text-primary'
+                          ? 'text-content'
                           : 'text-content-muted hover:bg-surface-muted hover:text-content',
                       )
                     }
@@ -131,7 +129,7 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
                         {isActive && (
                           <motion.span
                             layoutId="nav-pill"
-                            className="absolute inset-0 rounded-xl bg-primary/10"
+                            className="absolute inset-0 rounded-2xl border border-border bg-surface shadow-diffuse"
                             transition={{
                               type: 'spring',
                               stiffness: 380,
@@ -141,7 +139,7 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
                         )}
                         <item.icon
                           size={18}
-                          className="relative z-10"
+                          className={cn('relative z-10', isActive ? 'text-primary' : '')}
                           weight={isActive ? 'fill' : 'regular'}
                         />
                         <span className="relative z-10">{item.label}</span>
@@ -155,8 +153,8 @@ function Sidebar({ isOpen, onClose }: SidebarProps) {
         </nav>
 
         {/* Bottom */}
-        <div className="border-t border-border px-4 py-4">
-          <p className="text-xs font-medium text-content-muted mb-2">
+        <div className="border-t border-border/80 px-5 py-5">
+          <p className="mb-2 text-xs font-medium text-content-subtle">
             Appearance
           </p>
           <ThemeToggle />
