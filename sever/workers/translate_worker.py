@@ -142,6 +142,18 @@ class TranslateWorker(StageWorkerBase):
         source_language = stage_input.source_language or "zh"
 
         for lang in target_languages:
+            # Skip language if all chunks already translated (recovery re-run)
+            all_chunks_done = True
+            for ck in stage_input.chunks:
+                state_field = f"translate_state:{lang}" if lang != "vi" else "translate_state"
+                chunk_fields = await self._blackboard.get_chunk_fields(stage_input.job_id, ck["chunk_index"])
+                chunk_state = chunk_fields.get(state_field)
+                if chunk_state != "done":
+                    all_chunks_done = False
+                    break
+            if all_chunks_done:
+                logger.info("translate_worker: lang=%s already done for all chunks — skipping", lang)
+                continue
             logger.info("translate_worker: translating to lang=%s for job %s", lang, stage_input.job_id)
             context_key = f"ctx:{stage_input.job_id}:last_segments:{lang}"
             raw_context = await self._blackboard.redis_client.get(context_key)

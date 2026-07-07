@@ -380,6 +380,20 @@ async def _resolve_target_languages(redis, target_channels: list[str] | None) ->
     return sorted(languages) if languages else ["vi"]
 
 
+async def _resolve_voice_for_channels(redis, target_channels: list[str] | None) -> str | None:
+    """Resolve a voice_id from the first channel profile that has one."""
+    if not target_channels:
+        return None
+    for cid in target_channels:
+        try:
+            target = await get_upload_target(cid)
+            if target and target.get("voice_id"):
+                return str(target["voice_id"])
+        except Exception:
+            continue
+    return None
+
+
 async def create_job_payload(
     redis: aioredis.Redis,
     *,
@@ -397,6 +411,9 @@ async def create_job_payload(
     job_id = str(uuid4())
     now = datetime.now(tz=timezone.utc).isoformat()
     target_languages = await _resolve_target_languages(redis, target_channels)
+    # Auto-resolve voice from first channel profile if not explicitly set
+    if not voice_id:
+        voice_id = await _resolve_voice_for_channels(redis, target_channels)
 
     blackboard = BlackboardClient(redis)
     await blackboard.create_job_record(

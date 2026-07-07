@@ -107,6 +107,7 @@ def upload_target_from_browser_profile(profile: dict[str, object]) -> dict[str, 
         "tiktok_mode": str(flattened.get("tiktok_mode") or ""),
         "facebook_mode": str(flattened.get("facebook_mode") or "placeholder"),
         "language": str(flattened.get("language") or "vi"),
+        "voice_id": str(flattened.get("voice_id") or ""),
     }
     if platform.lower() == "tiktok":
         target["browser_profile_id"] = str(flattened.get("id") or "")

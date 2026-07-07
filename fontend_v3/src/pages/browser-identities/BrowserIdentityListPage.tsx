@@ -19,8 +19,9 @@ import {
   deleteBrowserProfile,
   openBrowserProfile,
   toVietnamTime,
+  getVoices,
 } from "../../lib/api";
-import type { BrowserProfile } from "../../lib/types";
+import type { BrowserProfile, VoiceItem } from "../../lib/types";
 import type { BrowserProfileType } from "./types";
 
 /* ── Confirm Dialog ── */
@@ -72,7 +73,10 @@ function BrowserIdentityListPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [addName, setAddName] = useState("");
   const [addPlatform, setAddPlatform] = useState("");
+  const [addLanguage, setAddLanguage] = useState("");
+  const [addVoiceId, setAddVoiceId] = useState("");
   const [addType, setAddType] = useState<BrowserProfileType>("upload");
+  const [voices, setVoices] = useState<VoiceItem[]>([]);
   const [addLoading, setAddLoading] = useState(false);
 
   /* Delete */
@@ -97,6 +101,7 @@ function BrowserIdentityListPage() {
 
   useEffect(() => {
     fetchProfiles();
+    getVoices().then(r => setVoices(r as VoiceItem[])).catch(() => {});
   }, [fetchProfiles]);
 
   /* ── Add ── */
@@ -109,9 +114,13 @@ function BrowserIdentityListPage() {
         name: addName.trim(),
         platform: addPlatform || undefined,
         type: addType,
+        language: addLanguage || undefined,
+        voice_id: addVoiceId || undefined,
       });
       setAddName("");
       setAddPlatform("");
+      setAddLanguage("");
+      setAddVoiceId("");
       setAddType("upload");
       setShowAdd(false);
       setMessage("Profile created");
@@ -249,7 +258,7 @@ function BrowserIdentityListPage() {
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
                 Name
@@ -261,6 +270,45 @@ function BrowserIdentityListPage() {
                 placeholder="Profile name"
                 className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+                Language
+              </label>
+              <select
+                value={addLanguage}
+                onChange={(e) => setAddLanguage(e.target.value)}
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="">Auto (video language)</option>
+                <option value="vi">Vietnamese</option>
+                <option value="th">Thai</option>
+                <option value="en">English</option>
+                <option value="id">Indonesian</option>
+                <option value="ms">Malay</option>
+                <option value="km">Cambodian</option>
+                <option value="lo">Lao</option>
+                <option value="hi">Hindi</option>
+                <option value="ja">Japanese</option>
+                <option value="ko">Korean</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+                Voice
+              </label>
+              <select
+                value={addVoiceId}
+                onChange={(e) => setAddVoiceId(e.target.value)}
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="">Default (auto)</option>
+                {voices.map((v) => (
+                  <option key={v.id ?? v.voice_id} value={v.voice_id ?? String(v.id)}>
+                    {v.name ?? v.voice_id ?? v.id}{v.provider ? ` (${v.provider})` : ''}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
@@ -363,6 +411,18 @@ function BrowserIdentityListPage() {
                     <span className={`font-medium ${profile.health === "good" ? "text-emerald-600 dark:text-emerald-400" : profile.health === "bad" ? "text-rose-600 dark:text-rose-400" : "text-content"}`}>
                       {profile.health}
                     </span>
+                  </div>
+                )}
+                {profile.language && (
+                  <div className="rounded bg-surface-muted px-2 py-1">
+                    <span className="text-content-subtle">Language: </span>
+                    <span className="font-medium text-content uppercase">{profile.language}</span>
+                  </div>
+                )}
+                {profile.voice_id && (
+                  <div className="rounded bg-surface-muted px-2 py-1 col-span-2">
+                    <span className="text-content-subtle">Voice: </span>
+                    <span className="font-medium text-content">{profile.voice_id}</span>
                   </div>
                 )}
                 {profile.cookies_valid !== undefined && (
