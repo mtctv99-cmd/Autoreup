@@ -345,9 +345,14 @@ class TranslationService:
         url = tier.get("base_url") or tier.get("baseUrl")
         api_key = tier.get("api_key") or tier.get("apiKey")
         tier_name = tier.get("provider", "unknown")
-        
+
         if not url or not api_key:
             return None
+
+        # Append chat completions path if base_url doesn't include it
+        base = url.rstrip('/')
+        if not base.endswith('/chat/completions'):
+            base = base + '/chat/completions'
 
         model = tier.get("model") or "gpt-3.5-turbo"
         system_prompt = _base_title_prompt(source_language, target_language) if title_mode else _base_segment_prompt(source_language, target_language)
@@ -376,7 +381,7 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
 
         try:
             async with aiohttp.ClientSession() as session:
-                async with session.post(url, json=payload, headers=headers) as resp:
+                async with session.post(base, json=payload, headers=headers) as resp:
                     if resp.status in RATE_LIMIT_STATUSES:
                         await self._start_tier_cooldown(tier_name, duration=120)
                         return None
