@@ -296,6 +296,11 @@ async def check_stage_readiness(
         if chunk_index is None:
             return _not_ready("chunk_index")
         return await _check_overlay_chunk_readiness(blackboard, job_id, chunk_index)
+    if stage.startswith("overlay_chunk:"):
+        language = stage.split(":", 1)[1]
+        if chunk_index is None:
+            return _not_ready("chunk_index")
+        return await _check_overlay_chunk_readiness(blackboard, job_id, chunk_index, language=language)
     if stage.startswith("publish:"):
         language = stage.split(":", 1)[1]
         missing = []
