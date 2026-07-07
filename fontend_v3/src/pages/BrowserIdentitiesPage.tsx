@@ -10,7 +10,7 @@ import {
   Trash2,
 } from '../lib/icons';
 import { useNavigate, useParams } from 'react-router-dom';
-import { apiRequest, getLanguages, statusClassName, toVietnamTime } from '../lib/api';
+import { apiRequest, getLanguages, getVoices, statusClassName, toVietnamTime } from '../lib/api';
 import { BrowserIdentityListPage } from './browser-identities/BrowserIdentityListPage';
 import {
   clone,
@@ -44,6 +44,7 @@ export const BrowserIdentityEditorPage: React.FC<{
   const [scanningFacebookPages, setScanningFacebookPages] = useState(false);
   const [creatingFacebookPageTarget, setCreatingFacebookPageTarget] = useState<string | null>(null);
   const [languages, setLanguages] = useState<Record<string, string>>({});
+  const [voices, setVoices] = useState<{voice_id: string; name: string; provider?: string}[]>([]);
 
   const loadProfiles = async () => {
     setLoading(true);
@@ -62,6 +63,7 @@ export const BrowserIdentityEditorPage: React.FC<{
   useEffect(() => {
     void loadProfiles();
     getLanguages().then(setLanguages).catch((err) => console.warn("Failed to fetch languages:", err));
+    getVoices().then(r => setVoices(r as any[])).catch((err) => console.warn("Failed to fetch voices:", err));
   }, [profileId]);
 
   const selectedProfile = useMemo(() => {
@@ -99,6 +101,7 @@ export const BrowserIdentityEditorPage: React.FC<{
           page_target: editingProfile.page_target || null,
           schedule: editingProfile.schedule || null,
           language: editingProfile.language || 'vi',
+          voice_id: editingProfile.voice_id || null,
         }),
       });
       setMessage('Browser identity updated successfully.');
@@ -383,6 +386,25 @@ export const BrowserIdentityEditorPage: React.FC<{
                           <option key={code} value={code}>{name}</option>
                         ))
                       )}
+                    </select>
+                  </div>
+                  <div className="rounded-2xl border border-border bg-surface-muted px-4 py-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-content-subtle">Default Voice</p>
+                    <select
+                      value={editingProfile.voice_id || ''}
+                      onChange={(event) =>
+                        setEditingProfile((current) =>
+                          current ? { ...current, voice_id: event.target.value || undefined } : current
+                        )
+                      }
+                      className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-sm shadow-sm"
+                    >
+                      <option value="">Default (auto)</option>
+                      {voices.map((v) => (
+                        <option key={v.voice_id} value={v.voice_id}>
+                          {v.name}{v.provider ? ` (${v.provider})` : ''}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   {editingProfile.platform === 'tiktok' ? (

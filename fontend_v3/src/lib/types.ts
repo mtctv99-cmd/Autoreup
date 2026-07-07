@@ -85,6 +85,7 @@ export interface BrowserProfile {
   group_name?: string;
   channel_name?: string;
   language?: string;
+  voice_id?: string;
 }
 
 export interface SettingsHistoryItem {
