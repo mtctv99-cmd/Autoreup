@@ -30,8 +30,7 @@ _DEFAULT_RUNTIME_SETTINGS: dict[str, Any] = {
         },
     },
     "profiles": {},
-    "render_profiles": {},
-    "publish": {"channels": {}},
+    "publish": {},
     "defaults": {"render_profile_id": "", "voice_id": "", "upload_immediately": False},
 }
 _TOP_LEVEL_SETTINGS_SECTIONS = frozenset(_DEFAULT_RUNTIME_SETTINGS)
@@ -456,19 +455,6 @@ async def get_render_profile(profile_id: str = "0") -> dict[str, Any]:
             logger.warning("render_profile: validation failed for profile_id=%s, using default", profile_id)
             return copy.deepcopy(_DEFAULT_RENDER_PROFILE)
         return merged
-
-    settings = await get_runtime_settings()
-    profiles = settings.get("render_profiles", {})
-    if isinstance(profiles, dict):
-        runtime_profile = profiles.get(str(profile_id))
-        if isinstance(runtime_profile, dict):
-            config = runtime_profile.get("config") if isinstance(runtime_profile.get("config"), dict) else runtime_profile
-            normalized = _normalize_render_profile_config(config)
-            merged = _deep_merge(_DEFAULT_RENDER_PROFILE, normalized)
-            if not _validate_render_profile(merged):
-                logger.warning("render_profile: validation failed for profile_id=%s, using default", profile_id)
-                return copy.deepcopy(_DEFAULT_RENDER_PROFILE)
-            return merged
 
     return copy.deepcopy(_DEFAULT_RENDER_PROFILE)
 

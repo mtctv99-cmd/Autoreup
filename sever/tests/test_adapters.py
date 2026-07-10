@@ -50,47 +50,9 @@ def test_publish_bridge_module_public_surface_stays_narrow() -> None:
 
 
 @pytest.mark.asyncio
-async def test_publish_bridge_resolves_upload_target_from_runtime_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    from sever.workers import publish_bridge
-
-    async def fake_runtime_settings() -> dict:
-        return {
-            "publish": {
-                "channels": {
-                    "yt-main": {
-                        "enabled": True,
-                        "platform": "youtube",
-                        "channel_name": "YouTube Main",
-                        "profile_path": "/profiles/youtube-main",
-                        "upload_window": {"start": "19:00", "end": "23:00", "timezone": "Asia/Ho_Chi_Minh"},
-                    },
-                    "disabled": {"enabled": False, "platform": "youtube"},
-                }
-            }
-        }
-
-    monkeypatch.setattr(publish_bridge, "get_runtime_settings", fake_runtime_settings)
-
-    assert await publish_bridge.get_upload_target("yt-main") == {
-        "enabled": True,
-        "platform": "youtube",
-        "channel_name": "YouTube Main",
-        "profile_path": "/profiles/youtube-main",
-        "upload_window": {"start": "19:00", "end": "23:00", "timezone": "Asia/Ho_Chi_Minh"},
-    }
-    assert await publish_bridge.get_upload_target("disabled") is None
-    assert await publish_bridge.get_upload_target("missing") is None
-
-
-@pytest.mark.asyncio
 async def test_publish_bridge_resolves_upload_target_from_browser_upload_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     from sever.data.db import BrowserProfilesDB
     from sever.workers import publish_bridge
-
-    async def fake_runtime_settings() -> dict:
-        return {}
-
-    monkeypatch.setattr(publish_bridge, "get_runtime_settings", fake_runtime_settings)
     monkeypatch.setattr(
         BrowserProfilesDB,
         "get",
@@ -127,6 +89,8 @@ async def test_publish_bridge_resolves_upload_target_from_browser_upload_profile
         "facebook_mode": "placeholder",
         "browser_profile_id": "tiktok-main",
         "language": "vi",
+        "voice_id": "",
+        "render_profile_id": "",
     }
 
 
@@ -290,63 +254,11 @@ class _AsyncGenerator:
         return True
 
 
-@pytest.mark.asyncio
-async def test_tts_adapter_gtts_maps_voice_to_language() -> None:
-    adapter = TTSAdapter()
-    generator = _AsyncGenerator()
-    module = ModuleType("workers.tts.gtts_worker")
-    module.GTTSWorker = lambda: generator  # type: ignore[attr-defined]
-    original = sys.modules.get("workers.tts.gtts_worker")
-    sys.modules["workers.tts.gtts_worker"] = module
-
-    try:
-        result = await adapter.generate_audio(
-            text="xin chao",
-            voice_id="vi_female_1",
-            output_path="/tmp/out.mp3",
-            engine="gtts",
-        )
-    finally:
-        if original is None:
-            sys.modules.pop("workers.tts.gtts_worker", None)
-        else:
-            sys.modules["workers.tts.gtts_worker"] = original
-
-    assert result is True
-    assert generator.calls == [("xin chao", "vi", "/tmp/out.mp3")]
-
-
-@pytest.mark.asyncio
-async def test_tts_adapter_edge_passes_voice_id_through() -> None:
-    adapter = TTSAdapter()
-    generator = _AsyncGenerator()
-    module = ModuleType("workers.tts.edge_tts_worker")
-    module.EdgeTTSWorker = lambda: generator  # type: ignore[attr-defined]
-    original = sys.modules.get("workers.tts.edge_tts_worker")
-    sys.modules["workers.tts.edge_tts_worker"] = module
-
-    try:
-        result = await adapter.generate_audio(
-            text="hello",
-            voice_id="en-US-AriaNeural",
-            output_path="/tmp/out.mp3",
-            engine="edge",
-        )
-    finally:
-        if original is None:
-            sys.modules.pop("workers.tts.edge_tts_worker", None)
-        else:
-            sys.modules["workers.tts.edge_tts_worker"] = original
-
-    assert result is True
-    assert generator.calls == [("hello", "en-US-AriaNeural", "/tmp/out.mp3")]
-
-
 def test_tts_adapter_resolver_table_stays_explicit_and_narrow() -> None:
     adapter = TTSAdapter()
     resolvers = adapter._engine_resolvers()
 
-    assert set(resolvers) == {"tiktok", "edge", "gtts", "remote_tts"}
+    assert set(resolvers) == {"tiktok", "remote_tts"}
     assert all(isinstance(resolve, Callable) for resolve in resolvers.values())
 
 

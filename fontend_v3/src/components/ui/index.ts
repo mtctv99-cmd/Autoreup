@@ -7,6 +7,9 @@ export type { BadgeProps } from "./Badge";
 export { Card, CardHeader, CardTitle } from "./Card";
 export type { CardProps, CardHeaderProps, CardTitleProps } from "./Card";
 
+export { PageHeader } from "./PageHeader";
+export type { PageHeaderProps } from "./PageHeader";
+
 export { Skeleton, SkeletonText, SkeletonTable, SkeletonCards, SkeletonPanel } from "./Skeleton";
 
 export { EmptyState } from "./EmptyState";

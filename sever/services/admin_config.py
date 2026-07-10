@@ -70,6 +70,8 @@ class AdminConfigService:
             "tiktok_mode",
             "facebook_mode",
             "page_target",
+            "voice_id",
+            "render_profile_id",
             "health",
             "has_cookies",
             "cookies_valid",
@@ -134,24 +136,7 @@ class AdminConfigService:
 
 
 def backfill_sqlite_from_active_settings(snapshot: dict[str, Any]) -> None:
-    render_profiles = snapshot.get("render_profiles") if isinstance(snapshot.get("render_profiles"), dict) else {}
-    for profile_id, profile in render_profiles.items():
-        if not isinstance(profile, dict):
-            continue
-        if RenderProfilesDB.get(str(profile_id)) is not None:
-            continue
-        config = profile.get("config") if isinstance(profile.get("config"), dict) else profile
-        RenderProfilesDB.upsert(
-            str(profile_id),
-            str(profile.get("name") or profile_id),
-            dict(config),
-            enabled=bool(profile.get("enabled", True)),
-        )
-
     if "shared_tier_configs" in snapshot:
         tiers = snapshot.get("shared_tier_configs") or []
         if tiers:
             SettingsDB.set("shared_tier_configs", tiers)
-    publish = snapshot.get("publish") if isinstance(snapshot.get("publish"), dict) else None
-    if publish and isinstance(publish.get("channels"), dict):
-        SettingsDB.set("publish_channels", publish["channels"])

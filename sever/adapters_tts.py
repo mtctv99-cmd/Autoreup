@@ -41,13 +41,14 @@ class RemoteTTSEngine:
             logger.error("remote_tts: no provider config for provider %s", provider_id)
             return False
 
+        base = base_url.rstrip("/")
         headers = {"Content-Type": "application/json"}
         if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
+            headers["X-API-Key"] = api_key
 
         payload: dict[str, Any] = {
             "text": text,
-            "voice_id": int(remote_voice) if remote_voice.isdigit() else 2,
+            "voice_id": remote_voice,
             "language": language or "vi",
         }
 
@@ -56,9 +57,9 @@ class RemoteTTSEngine:
         while retry_count < max_retries:
             try:
                 async with httpx.AsyncClient(timeout=120.0) as client:
-                    # Server now uses async: POST /api/tts/text returns 202 + task_id
+                    # OmniVoice: POST /api/tts/generate returns job_id for polling
                     resp = await client.post(
-                        f"{base_url.rstrip('/')}/api/tts/text", json=payload, headers=headers
+                        f"{base}/api/tts/generate", json=payload, headers=headers
                     )
 
                     if resp.status_code in (503, 500):
@@ -68,54 +69,42 @@ class RemoteTTSEngine:
                         await asyncio.sleep(wait)
                         continue
 
-                    if resp.status_code == 200:
-                        # Legacy sync mode — audio directly in response
-                        with open(output_path, "wb") as f:
-                            f.write(resp.content)
-                        return True
-
-                    if resp.status_code == 202:
-                        # Async mode — get task_id, poll for completion
-                        body = resp.json()
-                        task_id = body.get("task_id") or body.get("id")
-                        if not task_id:
-                            logger.error(f"remote_tts: no task_id in 202 response: {body}")
-                            return False
-
-                        for attempt in range(60):
-                            await asyncio.sleep(3)
-                            status_resp = await client.get(
-                                f"{base_url.rstrip('/')}/api/tasks/{task_id}", headers=headers
-                            )
-                            if status_resp.status_code != 200:
-                                continue
-
-                            task_data = status_resp.json()
-                            status = task_data.get("status", "").upper()
-
-                            if status in ("SUCCESS", "COMPLETED", "DONE"):
-                                audio_url = task_data.get("audio_url")
-                                if audio_url:
-                                    audio_resp = await client.get(
-                                        f"{base_url.rstrip('/')}/{audio_url.lstrip('/')}", headers=headers
-                                    )
-                                else:
-                                    audio_resp = await client.get(
-                                        f"{base_url.rstrip('/')}/api/tasks/{task_id}/audio", headers=headers
-                                    )
-                                if audio_resp.status_code == 200:
-                                    with open(output_path, "wb") as f:
-                                        f.write(audio_resp.content)
-                                    return True
-                                return False
-                            elif status in ("FAILED", "ERROR"):
-                                logger.error(f"remote_tts: task {task_id} failed: {task_data.get('error_message', task_data.get('error', 'unknown'))}")
-                                return False
-
-                        logger.error(f"remote_tts: polling timeout for task {task_id}")
+                    if resp.status_code != 200:
+                        logger.error(f"remote_tts: job creation failed {resp.status_code}: {resp.text}")
                         return False
 
-                    logger.error(f"remote_tts: task creation failed {resp.status_code}: {resp.text}")
+                    body = resp.json()
+                    job_id = body.get("job_id")
+                    if not job_id:
+                        logger.error(f"remote_tts: no job_id in response: {body}")
+                        return False
+
+                    # Poll for completion via /api/tts/jobs/{job_id}
+                    for attempt in range(60):
+                        await asyncio.sleep(3)
+                        status_resp = await client.get(
+                            f"{base}/api/tts/jobs/{job_id}", headers=headers
+                        )
+                        if status_resp.status_code != 200:
+                            continue
+
+                        task_data = status_resp.json()
+                        status = task_data.get("status", "").upper()
+
+                        if status in ("SUCCESS", "COMPLETED", "DONE"):
+                            audio_resp = await client.get(
+                                f"{base}/api/tts/jobs/{job_id}/audio", headers=headers
+                            )
+                            if audio_resp.status_code == 200:
+                                with open(output_path, "wb") as f:
+                                    f.write(audio_resp.content)
+                                return True
+                            return False
+                        elif status in ("FAILED", "ERROR"):
+                            logger.error(f"remote_tts: job {job_id} failed: {task_data.get('error', 'unknown')}")
+                            return False
+
+                    logger.error(f"remote_tts: polling timeout for job {job_id}")
                     return False
 
             except httpx.HTTPError:
@@ -263,8 +252,6 @@ class TTSAdapter:
     def _engine_resolvers(self) -> dict[str, Callable[[str], tuple[Any, str]]]:
         return {
             "tiktok": self._resolve_tiktok,
-            "edge": self._resolve_edge,
-            "gtts": self._resolve_gtts,
             "remote_tts": self._resolve_remote_tts,
         }
 
@@ -277,27 +264,8 @@ class TTSAdapter:
     def _resolve_tiktok(self, voice_id: str) -> tuple[Any, str]:
         return self._tts_service()._tiktok, voice_id
 
-    def _resolve_edge(self, voice_id: str) -> tuple[Any, str]:
-        raise ValueError("Edge TTS engine is no longer supported. Use TikTok, gTTS, or Remote TTS instead.")
-
-    def _resolve_gtts(self, voice_id: str) -> tuple[Any, str]:
-        language = self._gtts_language_from_voice(voice_id)
-        try:
-            from workers.tts.gtts_worker import GTTSWorker  # type: ignore
-        except ImportError:
-            return self._tts_service()._gtts, language
-        return GTTSWorker(), language
-
     def _resolve_remote_tts(self, voice_id: str) -> tuple[Any, str]:
         return self._tts_service()._remote_tts, voice_id
-
-    def _gtts_language_from_voice(self, voice_id: str) -> str:
-        normalized = (voice_id or "vi").lower()
-        if normalized.startswith("en"):
-            return "en"
-        if normalized.startswith("zh") or normalized.startswith("cn"):
-            return "zh-CN"
-        return "vi"
 
 
 async def invalidate_provider_cache() -> None:

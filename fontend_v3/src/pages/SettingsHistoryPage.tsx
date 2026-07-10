@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Button, SkeletonTable, EmptyState } from '../components/ui';
+import { Button, SkeletonTable, EmptyState, PageHeader } from '../components/ui';
 import { Clock, RefreshCcw, RefreshCw } from '../lib/icons';
 import { toVietnamTime, getSettingsHistory, rollbackSettings } from '../lib/api';
 
@@ -50,15 +50,13 @@ export function SettingsHistoryPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Clock className="h-6 w-6" />
-          <h1 className="text-2xl font-bold">Settings History</h1>
-        </div>
-        <Button variant="secondary" size="sm" onClick={fetchHistory}>
+      <PageHeader
+        title="Settings history"
+        description="Xem lịch sử thay đổi cấu hình và rollback khi cần."
+        actions={<Button variant="secondary" size="sm" onClick={fetchHistory}>
           <RefreshCw className="h-4 w-4 mr-1" /> Refresh
-        </Button>
-      </div>
+        </Button>}
+      />
 
       {entries.length === 0 ? (
         <EmptyState icon={Clock} title="No history" description="No settings changes have been recorded yet." />

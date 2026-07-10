@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Card, Button, Badge, SkeletonPanel, EmptyState } from "../../components/ui";
+import { Card, Button, Badge, SkeletonPanel, EmptyState, PageHeader } from "../../components/ui";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import {
   Globe,
@@ -20,8 +20,9 @@ import {
   openBrowserProfile,
   toVietnamTime,
   getVoices,
+  getRenderProfiles,
 } from "../../lib/api";
-import type { BrowserProfile, VoiceItem } from "../../lib/types";
+import type { BrowserProfile, VoiceItem, RenderProfile } from "../../lib/types";
 import type { BrowserProfileType } from "./types";
 
 /* ── Confirm Dialog ── */
@@ -77,6 +78,8 @@ function BrowserIdentityListPage() {
   const [addVoiceId, setAddVoiceId] = useState("");
   const [addType, setAddType] = useState<BrowserProfileType>("upload");
   const [voices, setVoices] = useState<VoiceItem[]>([]);
+  const [renderProfiles, setRenderProfiles] = useState<RenderProfile[]>([]);
+  const [addRenderProfileId, setAddRenderProfileId] = useState("");
   const [addLoading, setAddLoading] = useState(false);
 
   /* Delete */
@@ -102,6 +105,7 @@ function BrowserIdentityListPage() {
   useEffect(() => {
     fetchProfiles();
     getVoices().then(r => setVoices(r as VoiceItem[])).catch(() => {});
+    getRenderProfiles().then(r => setRenderProfiles(r as RenderProfile[])).catch(() => {});
   }, [fetchProfiles]);
 
   /* ── Add ── */
@@ -116,11 +120,13 @@ function BrowserIdentityListPage() {
         type: addType,
         language: addLanguage || undefined,
         voice_id: addVoiceId || undefined,
+        render_profile_id: addRenderProfileId || undefined,
       });
       setAddName("");
       setAddPlatform("");
       setAddLanguage("");
       setAddVoiceId("");
+      setAddRenderProfileId("");
       setAddType("upload");
       setShowAdd(false);
       setMessage("Profile created");
@@ -193,16 +199,10 @@ function BrowserIdentityListPage() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-5"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Globe weight="bold" className="h-5 w-5 text-content-subtle" />
-          <h1 className="text-lg font-semibold text-content">Browser Identities</h1>
-          <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs text-content-muted">
-            {profiles.length}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader
+        title="Browser identities"
+        description={`${profiles.length} profiles loaded. Quản lý danh tính browser, proxy và lịch chạy.`}
+        actions={<>
           <Button size="sm" variant="primary" onClick={() => setShowAdd(true)}>
             <Plus weight="bold" className="h-3.5 w-3.5" />
             Add Profile
@@ -211,8 +211,8 @@ function BrowserIdentityListPage() {
             <RefreshCw weight="bold" className="h-3.5 w-3.5" />
             Refresh
           </Button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Messages */}
       {message && (
@@ -307,6 +307,21 @@ function BrowserIdentityListPage() {
                   <option key={v.id ?? v.voice_id} value={v.voice_id ?? String(v.id)}>
                     {v.name ?? v.voice_id ?? v.id}{v.provider ? ` (${v.provider})` : ''}
                   </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+                Render Profile
+              </label>
+              <select
+                value={addRenderProfileId}
+                onChange={(e) => setAddRenderProfileId(e.target.value)}
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="">Default</option>
+                {renderProfiles.map((rp) => (
+                  <option key={rp.id} value={rp.id}>{rp.name}</option>
                 ))}
               </select>
             </div>
@@ -417,6 +432,12 @@ function BrowserIdentityListPage() {
                   <div className="rounded bg-surface-muted px-2 py-1">
                     <span className="text-content-subtle">Language: </span>
                     <span className="font-medium text-content uppercase">{profile.language}</span>
+                  </div>
+                )}
+                {profile.render_profile_id && (
+                  <div className="rounded bg-surface-muted px-2 py-1 col-span-2">
+                    <span className="text-content-subtle">Render: </span>
+                    <span className="font-medium text-content">{profile.render_profile_id}</span>
                   </div>
                 )}
                 {profile.voice_id && (

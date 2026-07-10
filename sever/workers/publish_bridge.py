@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import shutil
@@ -9,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from sever.api.services.profiles import upload_target_from_browser_profile
-from sever.config.runtime_settings import get_runtime_settings
 from sever.data.db import BrowserProfilesDB
 
 logger = logging.getLogger(__name__)
@@ -43,10 +41,6 @@ class PublishBridgeAdapter:
                     return target
             except Exception as exc:
                 logger.warning("sever upload target adapter failed for %s: %s", channel_id, exc)
-
-        target = await _runtime_upload_target(channel_id)
-        if target:
-            return target
 
         target = _browser_profile_upload_target(channel_id)
         if target:
@@ -101,34 +95,6 @@ def _write_to_drop_folder(manifest: dict[str, Any], channel_id: str) -> str:
     with (job_dir / "manifest.json").open("w", encoding="utf-8") as file:
         json.dump(payload, file, ensure_ascii=False, indent=2)
     return str(job_dir)
-
-
-async def _run_coro_sync(async_func, *args, **kwargs):
-    """Run an async function in a dedicated thread with its own event loop."""
-    loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(None, _run_in_new_loop, async_func, args, kwargs)
-
-
-def _run_in_new_loop(async_func, args, kwargs):
-    """Run async function in a brand-new event loop."""
-    new_loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(new_loop)
-    try:
-        return new_loop.run_until_complete(async_func(*args, **kwargs))
-    finally:
-        new_loop.close()
-
-
-async def _runtime_upload_target(channel_id: str) -> dict[str, Any] | None:
-    settings = await _run_coro_sync(get_runtime_settings)
-    publish = settings.get("publish", {}) if isinstance(settings, dict) else {}
-    channels = publish.get("channels", {}) if isinstance(publish, dict) else {}
-    target = channels.get(channel_id) if isinstance(channels, dict) else None
-    if not isinstance(target, dict):
-        return None
-    if target.get("enabled") is False:
-        return None
-    return dict(target)
 
 
 def _browser_profile_upload_target(channel_id: str) -> dict[str, Any] | None:

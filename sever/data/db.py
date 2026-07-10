@@ -21,7 +21,6 @@ _DB_PATH = _PROJECT_ROOT / "data" / "sever.db"
 DEFAULT_TTS_VOICES = (
     ("BV074_streaming", "TikTok - Giọng nữ Việt Nam", "vi-VN", "female", "tiktok"),
     ("BV075_streaming", "TikTok - Giọng nam Việt Nam", "vi-VN", "male", "tiktok"),
-    ("gtts:vi", "gTTS - Giọng Việt mặc định", "vi", None, "gtts"),
 )
 
 _INIT_SQL = """

@@ -32,6 +32,7 @@ export type BrowserProfile = {
   tts_profile_id?: number | string | null;
   language?: string;
   voice_id?: string;
+  render_profile_id?: string;
 };
 
 export type IdentityEditorTab = 'general' | 'schedule';

@@ -19,7 +19,7 @@ from sever.workers.tts_worker import TTSInput, TTSWorker
 
 class _Adapter:
     async def _get_profile_tts_config(self, profile_id: str):
-        return {"voice_id": "vi", "engine": "gtts"}
+        return {"voice_id": "vi", "engine": "tiktok"}
 
     async def generate_audio(self, *, text: str, voice_id: str, engine: str, output_path: str) -> bool:
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
@@ -75,27 +75,22 @@ async def test_tts_worker_loads_only_segment_hash_translated_text(tmp_path: Path
 
     assert stage_input.text == "xin chào"
     assert stage_input.voice_id == "vi"
-    assert stage_input.engine == "gtts"
+    assert stage_input.engine == "tiktok"
     assert stage_input.output_path == str(tmp_path / "tts" / "chunk_0" / "seg_1_vi.mp3")
 
 
 @pytest.mark.asyncio
-async def test_tts_worker_uses_render_profile_voice_when_job_voice_is_auto(
+async def test_tts_worker_uses_profile_voice_when_job_voice_is_auto(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    async def fake_render_profile(profile_id: str):
-        assert profile_id == "shorts"
-        return {"tts": {"voice_id": "vi-VN-HoaiMyNeural", "engine": "edge"}}
-
-    monkeypatch.setattr("sever.workers.tts_worker.get_render_profile", fake_render_profile)
+    """voice='auto' falls through to profile tts config (no render_profile tts anymore)."""
     redis = _FakeRedis()
     await redis.hset(
         job_key("job-1"),
         mapping={
             "output_dir": str(tmp_path),
             "profile_id": "profile-1",
-            "render_profile_id": "shorts",
             "voice_id": "auto",
         },
     )
@@ -104,36 +99,8 @@ async def test_tts_worker_uses_render_profile_voice_when_job_voice_is_auto(
 
     stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
 
-    assert stage_input.voice_id == "vi-VN-HoaiMyNeural"
-    assert stage_input.engine == "edge"
-
-
-@pytest.mark.asyncio
-async def test_tts_worker_uses_render_profile_engine_when_voice_is_auto(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    async def fake_render_profile(profile_id: str):
-        assert profile_id == "shorts"
-        return {"tts": {"voice_id": "auto", "engine": "tiktok"}}
-
-    monkeypatch.setattr("sever.workers.tts_worker.get_render_profile", fake_render_profile)
-    redis = _FakeRedis()
-    await redis.hset(
-        job_key("job-1"),
-        mapping={
-            "output_dir": str(tmp_path),
-            "profile_id": "profile-1",
-            "render_profile_id": "shorts",
-            "voice_id": "auto",
-        },
-    )
-    await redis.hset(segment_key("job-1", 0, 1), mapping={"translated": "xin chào"})
-    worker = _worker(redis)
-
-    stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
-
-    assert stage_input.voice_id == "BV074_streaming"
+    # _Adapter mock returns {"voice_id": "vi", "engine": "tiktok"}
+    assert stage_input.voice_id == "vi"
     assert stage_input.engine == "tiktok"
 
 
@@ -203,8 +170,8 @@ async def test_tts_worker_keeps_profile_engine_when_job_voice_unknown(
     stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
 
     assert stage_input.voice_id == "BV074_streaming"
-    # _Adapter profile config returns engine="gtts"; unknown voice keeps it.
-    assert stage_input.engine == "gtts"
+    # _Adapter profile config returns engine="tiktok"; unknown voice keeps it.
+    assert stage_input.engine == "tiktok"
 
 
 @pytest.mark.asyncio
@@ -332,7 +299,7 @@ async def test_tts_worker_fails_when_generated_audio_is_invalid(tmp_path: Path) 
 def test_tts_service_keeps_explicit_engine_slots() -> None:
     service = TTSService()
 
-    assert set(service._engine_resolvers()) == {"tiktok", "gtts", "remote_tts"}
+    assert set(service._engine_resolvers()) == {"tiktok", "remote_tts"}
 
 
 @pytest.mark.asyncio
@@ -344,18 +311,6 @@ async def test_tts_service_rejects_unknown_engine_without_fallback() -> None:
 
     assert result is False
     service._tiktok.generate.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_tts_service_gtts_maps_voice_to_language(tmp_path: Path) -> None:
-    service = TTSService()
-    generator = AsyncMock(return_value=True)
-    service._gtts._generate_audio = generator
-
-    result = await service.generate("xin chào", "vi_female_1", "gtts", str(tmp_path / "out.mp3"))
-
-    assert result is True
-    generator.assert_awaited_once_with("xin chào", "vi", str(tmp_path / "out.mp3"))
 
 
 @pytest.mark.asyncio

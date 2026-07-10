@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion } from "framer-motion";
-import { Card, CardTitle, Button, Badge, SkeletonTable, EmptyState } from "../components/ui";
+import { Card, CardTitle, Button, Badge, SkeletonTable, EmptyState, PageHeader } from "../components/ui";
 import {
   ListVideo,
   Plus,
@@ -443,20 +443,14 @@ function PlaylistsPage() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-5"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <ListVideo weight="bold" className="h-5 w-5 text-content-subtle" />
-          <h1 className="text-lg font-semibold text-content">Playlists</h1>
-          <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs text-content-muted">
-            {playlists.length}
-          </span>
-        </div>
-        <Button size="sm" variant="ghost" onClick={fetchPlaylists}>
+      <PageHeader
+        title="Playlists"
+        description={`${playlists.length} playlists loaded. Quản lý playlist nguồn và job liên quan.`}
+        actions={<Button size="sm" variant="ghost" onClick={fetchPlaylists}>
           <RefreshCw weight="bold" className="h-3.5 w-3.5" />
           Refresh
-        </Button>
-      </div>
+        </Button>}
+      />
 
       {/* Messages */}
       {message && (

@@ -649,6 +649,7 @@ def _fetch_voices_openai(base_url: str, headers: dict) -> list[dict]:
     import httpx
 
     endpoints = [
+        f"{base_url.rstrip('/')}/api/tts/voices",
         f"{base_url.rstrip('/')}/api/voices",
         f"{base_url.rstrip('/')}/v1/audio/voices",
         f"{base_url.rstrip('/')}/v1/voices",
@@ -737,7 +738,10 @@ async def connect_provider(provider_id: int) -> dict:
         async with httpx.AsyncClient(timeout=30.0) as client:
             headers = {}
             if api_key:
-                headers["Authorization"] = f"Bearer {api_key}"
+                if provider_type == "remote_tts":
+                    headers["X-API-Key"] = api_key
+                else:
+                    headers["Authorization"] = f"Bearer {api_key}"
 
             if provider_type == "ollama":
                 resp = await client.get(

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Card, CardTitle, Button, Badge, SkeletonPanel } from "../../components/ui";
+import { Card, CardTitle, Button, Badge, SkeletonPanel, PageHeader } from "../../components/ui";
 import {
   ArrowLeft,
   RefreshCw,
@@ -271,7 +271,7 @@ function JobDetailPage() {
     { label: "Voice", value: job.voice_id },
     { label: "Render Profile", value: job.render_profile_id },
     { label: "Chunks", value: job.num_chunks },
-    { label: "Remove Vocals", value: job.remove_vocals ? "Yes" : "No" },
+    { label: "Series Title Reuse", value: job.series_title_reuse ? "Yes" : "No" },
     { label: "Output Dir", value: job.output_dir },
     { label: "Final Video", value: job.final_video_path },
     { label: "Target Channels", value: job.target_channels?.join(", ") },
@@ -283,9 +283,11 @@ function JobDetailPage() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-5"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <PageHeader
+        title={`Job ${job.job_id?.slice(0, 16) ?? ""}`}
+        description={job.source_url}
+        actions={(
+        <>
           <Link
             to="/jobs"
             className="inline-flex items-center gap-1.5 text-xs text-content-muted hover:text-content transition-colors"
@@ -293,24 +295,14 @@ function JobDetailPage() {
             <ArrowLeft weight="bold" className="h-3.5 w-3.5" />
             Back
           </Link>
-          <h1 className="text-lg font-semibold text-content">
-            <span className="font-mono text-sm text-sky-600 dark:text-sky-400">
-              {job.job_id?.slice(0, 16)}...
-            </span>
-          </h1>
           <Badge status={job.status} size="md" />
-        </div>
-        <Button size="sm" variant="ghost" onClick={fetchAll}>
-          <RefreshCw weight="bold" className="h-3.5 w-3.5" />
-          Refresh
-        </Button>
-      </div>
-
-      {job.source_url && (
-        <p className="max-w-2xl truncate text-xs text-content-subtle">
-          {job.source_url}
-        </p>
-      )}
+          <Button size="sm" variant="ghost" onClick={fetchAll}>
+            <RefreshCw weight="bold" className="h-3.5 w-3.5" />
+            Refresh
+          </Button>
+        </>
+        )}
+      />
 
       {/* Error */}
       {error && (

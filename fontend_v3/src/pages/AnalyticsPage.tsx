@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { motion } from "framer-motion";
-import { Card, CardTitle, Button, SkeletonPanel } from "../components/ui";
+import { Card, CardTitle, Button, SkeletonPanel, PageHeader } from "../components/ui";
 import {
   BarChart3,
   TrendingUp,
@@ -118,13 +118,10 @@ function AnalyticsPage() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-5"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <BarChart3 weight="bold" className="h-5 w-5 text-content-subtle" />
-          <h1 className="text-lg font-semibold text-content">Analytics</h1>
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader
+        title="Analytics"
+        description="Tổng quan hiệu suất job, upload và lỗi theo trạng thái hiện tại."
+        actions={<>
           {intervalRef.current && (
             <span className="text-[10px] text-content-subtle">Auto-refresh every 10s</span>
           )}
@@ -132,8 +129,8 @@ function AnalyticsPage() {
             <RefreshCw weight="bold" className="h-3.5 w-3.5" />
             Refresh
           </Button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Error */}
       {error && stats && (

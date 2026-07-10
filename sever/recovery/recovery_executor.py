@@ -231,7 +231,7 @@ async def _promote_from_dependency(
         )
         await write_audit_trail(redis, audit_action)
         return
-    payload = _build_queue_payload(candidate, candidate.stage)
+    payload = await _build_queue_payload(blackboard, candidate, candidate.stage)
     await blackboard.enqueue_stage_item(candidate.stage, payload)
     logger.info(
         "promote_from_dependency: requeued job %s to %s (%s)",
@@ -340,7 +340,7 @@ async def _execute_recovery(
                 await _reset_job_resume_target_for_requeue(blackboard, target_candidate, target_stage)
 
             # Enqueue before CAS: if enqueue raises, CAS never attempted — no cleanup needed.
-            payload = _build_queue_payload(target_candidate, target_stage)
+            payload = await _build_queue_payload(blackboard, target_candidate, target_stage)
             await blackboard.enqueue_stage_item(target_stage, payload)
 
             # CAS state to RETRY_SCHEDULED after enqueue.  If CAS fails (state
@@ -822,11 +822,11 @@ def _target_candidate(candidate: RecoveryCandidate, stage: str) -> RecoveryCandi
     )
 
 
-def _build_queue_payload(candidate: RecoveryCandidate, stage: str) -> dict[str, object]:
+async def _build_queue_payload(blackboard: BlackboardClient, candidate: RecoveryCandidate, stage: str) -> dict[str, object]:
     """Build the queue payload dict for *stage* from a RecoveryCandidate.
 
     Sets item_id, chunk_index, segment_index as required by the stage schema.
-    Defaults "language" to "vi" when the schema requires it.
+    Defaults "language" to target_languages of the job when the schema requires it.
     """
     payload: dict[str, object] = {
         "job_id": candidate.job_id,
@@ -847,9 +847,19 @@ def _build_queue_payload(candidate: RecoveryCandidate, stage: str) -> dict[str, 
                 )
             payload["segment_index"] = candidate.segment_index
         # publish, final_concat, overlay_chunk schemas require language.
-        # Default to "vi" when the candidate doesn't carry it.
+        # Fetch from blackboard job target_languages.
         if "language" not in payload and "language" in schema.required_fields:
-            payload["language"] = "vi"
+            language = "vi"
+            try:
+                job_data = await blackboard.get_job_fields(candidate.job_id)
+                raw_langs = job_data.get("target_languages")
+                if raw_langs:
+                    langs = json.loads(raw_langs)
+                    if langs:
+                        language = langs[0]
+            except Exception:
+                pass
+            payload["language"] = language
         validate_queue_item(stage, payload)
     return payload
 

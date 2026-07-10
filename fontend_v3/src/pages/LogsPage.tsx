@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { motion } from "framer-motion";
-import { Card, Button, Badge, SkeletonPanel, EmptyState } from "../components/ui";
+import { Card, Button, Badge, SkeletonPanel, EmptyState, PageHeader } from "../components/ui";
 import { RefreshCw, AlertCircle, NoteBlank } from "../lib/icons";
 import { getLogs, toVietnamTime } from "../lib/api";
 import type { LogEntry } from "../lib/types";
@@ -89,12 +89,10 @@ function LogsPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="text-lg font-semibold text-content flex items-center gap-2">
-          <NoteBlank weight="bold" className="h-5 w-5 text-content-subtle" />
-          System Logs
-        </h1>
-        <div className="flex gap-2 items-center flex-wrap">
+      <PageHeader
+        title="System logs"
+        description="Theo dõi sự kiện runtime và lọc nhanh theo level hoặc nội dung log."
+        actions={<>
           <Button size="sm" variant="ghost" onClick={() => setPaused((p) => !p)}>
             {paused ? "▶ Resume" : "⏸ Pause"}
           </Button>
@@ -104,8 +102,8 @@ function LogsPage() {
             <RefreshCw weight="bold" className="h-3.5 w-3.5" />
             Refresh
           </Button>
-        </div>
-      </div>
+        </>}
+      />
 
       <div className="flex flex-wrap gap-3">
         <select value={filterLevel} onChange={(e) => setFilterLevel(e.target.value)}

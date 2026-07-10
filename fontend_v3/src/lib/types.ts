@@ -86,6 +86,7 @@ export interface BrowserProfile {
   channel_name?: string;
   language?: string;
   voice_id?: string;
+  render_profile_id?: string;
 }
 
 export interface SettingsHistoryItem {
@@ -152,7 +153,7 @@ export interface Job {
   voice_id?: string;
   render_profile_id?: string;
   num_chunks?: string;
-  remove_vocals?: boolean;
+  series_title_reuse?: boolean;
 }
 
 export interface JobDetailResponse extends Job {
@@ -201,18 +202,15 @@ export interface UploadProfile {
   fanpage_ready?: boolean;
   schedule?: { times?: string[]; max_per_day?: number } | null;
   language?: string;
+  voice_id?: string;
+  render_profile_id?: string;
 }
 
 /* RenderProfile — 3 definitions: here (types.ts), renderStudio.ts (full), and possibly others. Keep in sync. */
 export interface RenderProfile {
   id?: string;
   name?: string;
-  config?: {
-    tts?: {
-      voice_id?: string;
-      engine?: string;
-    };
-  };
+  config?: Record<string, unknown>;
 }
 
 export interface VoiceItem {

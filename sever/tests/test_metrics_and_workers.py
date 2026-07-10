@@ -65,6 +65,7 @@ async def test_stt_worker_emits_translate(mock_check_readiness) -> None:
     
     worker = STTWorker.__new__(STTWorker)
     worker._blackboard = MagicMock()
+    worker._blackboard.get_job_fields = AsyncMock(return_value={"target_languages": '["vi"]'})
     worker._queue_consumer = MagicMock()
     worker._queue_consumer.enqueue = AsyncMock()
 
@@ -77,6 +78,10 @@ async def test_stt_worker_emits_translate(mock_check_readiness) -> None:
 
     await worker.emit_next(output)
 
-    expected_item = {"job_id": "job-1", "item_id": "job-1:translate"}
+    expected_item = {
+        "job_id": "job-1",
+        "item_id": "job-1:translate",
+        "language": '["vi"]',
+    }
     worker._queue_consumer.enqueue.assert_awaited_once_with("queue:translate", expected_item)
 

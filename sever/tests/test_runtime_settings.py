@@ -312,7 +312,6 @@ async def test_runtime_settings_loads_from_env_json(monkeypatch: pytest.MonkeyPa
             {
                 "workers": {"SHARED_TIER_CONFIGS": [{"name": "fast"}]},
                 "profiles": {"p1": {"tts": {"voice_id": "vi_female"}}},
-                "render_profiles": {"0": {"font_size": 60}},
             }
         ),
     )
@@ -321,7 +320,6 @@ async def test_runtime_settings_loads_from_env_json(monkeypatch: pytest.MonkeyPa
 
     assert settings["workers"]["SHARED_TIER_CONFIGS"] == [{"name": "fast"}]
     assert settings["profiles"]["p1"]["tts"]["voice_id"] == "vi_female"
-    assert settings["render_profiles"]["0"]["font_size"] == 60
 
 
 @pytest.mark.asyncio
@@ -330,12 +328,11 @@ async def test_runtime_settings_returns_isolated_defaults(monkeypatch: pytest.Mo
 
     first = await get_runtime_settings()
     first["workers"]["BILIBILI_TIER_CONFIG"]["metadata"] = "polluted"
-    first["publish"]["channels"]["youtube"] = {"enabled": True}
 
     second = await get_runtime_settings()
 
     assert second["workers"]["BILIBILI_TIER_CONFIG"]["metadata"] == "guest"
-    assert second["publish"] == {"channels": {}}
+    assert second["publish"] == {}
 
 
 def test_default_render_profile_uses_tts_dubbed_workflow() -> None:
@@ -482,8 +479,8 @@ async def test_runtime_settings_missing_sections_keep_declared_defaults(monkeypa
         },
     }
     assert settings["profiles"] == {"p1": {}}
-    assert settings["render_profiles"] == {}
-    assert settings["publish"] == {"channels": {}}
+    assert "render_profiles" not in settings  # SQLite is source of truth
+    assert settings["publish"] == {}
 
 
 def test_business_settings_schema_module_declares_required_contract_types() -> None:
@@ -493,7 +490,6 @@ def test_business_settings_schema_module_declares_required_contract_types() -> N
         "BusinessSettings",
         "WorkerTierConfig",
         "BusinessProfile",
-        "RenderProfile",
         "PublishChannel",
         "TTSConfig",
         "STTConfig",
@@ -529,25 +525,21 @@ def test_business_settings_schema_to_dict_returns_isolated_export() -> None:
 
     workers = {"tts": [{"name": "standard", "options": {"voice": "a"}}]}
     profiles = {"default": {"tts": {"voice_id": "alpha"}}}
-    render_profiles = {"landscape": {"sync": {"timing": {"lead": 1}}}}
     publish = {"channels": {"youtube": {"enabled": True}}}
 
     frontend = FrontendEditableSettings(
         workers=workers,
         profiles=profiles,
-        render_profiles=render_profiles,
         publish=publish,
     )
     settings = BusinessSettings(
         workers=workers,
         profiles=profiles,
-        render_profiles=render_profiles,
         publish=publish,
     )
 
     workers["tts"][0]["options"]["voice"] = "mutated"
     profiles["default"]["tts"]["voice_id"] = "beta"
-    render_profiles["landscape"]["sync"]["timing"]["lead"] = 5
     publish["channels"]["youtube"]["enabled"] = False
 
     frontend_export = frontend.to_dict()
@@ -557,7 +549,6 @@ def test_business_settings_schema_to_dict_returns_isolated_export() -> None:
 
     assert frontend.workers["tts"][0]["options"]["voice"] == "a"
     assert frontend.profiles["default"]["tts"]["voice_id"] == "alpha"
-    assert frontend.render_profiles["landscape"]["sync"]["timing"]["lead"] == 1
     assert settings.publish["channels"]["youtube"]["enabled"] is True
     assert settings.workers["tts"][0]["options"]["voice"] == "a"
 
@@ -568,7 +559,6 @@ def test_validate_business_settings_returns_typed_settings_copy() -> None:
     raw = {
         "workers": {"TRANSLATE_TIER_CONFIGS": [{"name": "balanced"}]},
         "profiles": {"p1": {"tts": {"voice_id": "vi_female"}}},
-        "render_profiles": {"0": {"orientation": "vertical"}},
         "publish": {"channels": {"youtube": {"enabled": True}}},
     }
 
@@ -580,7 +570,7 @@ def test_validate_business_settings_returns_typed_settings_copy() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("section", ["workers", "profiles", "render_profiles", "publish"])
+@pytest.mark.parametrize("section", ["workers", "profiles", "publish"])
 async def test_runtime_settings_rejects_invalid_top_level_section_shapes(
     monkeypatch: pytest.MonkeyPatch,
     section: str,
@@ -604,22 +594,6 @@ async def test_runtime_settings_rejects_malformed_env_json(monkeypatch: pytest.M
     monkeypatch.setenv("SEVER_SETTINGS_JSON", "{")
 
     with pytest.raises(ValueError, match="Invalid SEVER_SETTINGS_JSON"):
-        await get_runtime_settings()
-
-
-@pytest.mark.asyncio
-async def test_runtime_settings_rejects_invalid_publish_channels_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"publish": {"channels": []}}))
-
-    with pytest.raises(ValueError, match="Invalid env settings section 'publish.channels'"):
-        await get_runtime_settings()
-
-
-@pytest.mark.asyncio
-async def test_runtime_settings_rejects_invalid_publish_channel_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"publish": {"channels": {"youtube": []}}}))
-
-    with pytest.raises(ValueError, match="Invalid env settings section 'publish.channels.youtube'"):
         await get_runtime_settings()
 
 
@@ -655,58 +629,6 @@ async def test_runtime_settings_rejects_invalid_profile_render_shape(monkeypatch
         await get_runtime_settings()
 
 
-@pytest.mark.asyncio
-async def test_runtime_settings_rejects_invalid_render_profile_sync_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"render_profiles": {"0": {"sync": []}}}))
-
-    with pytest.raises(ValueError, match="Invalid env settings section 'render_profiles.0.sync'"):
-        await get_runtime_settings()
-
-
-@pytest.mark.asyncio
-async def test_runtime_settings_rejects_invalid_render_profile_logo_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"render_profiles": {"0": {"logo": []}}}))
-
-    with pytest.raises(ValueError, match="Invalid env settings section 'render_profiles.0.logo'"):
-        await get_runtime_settings()
-
-
-@pytest.mark.asyncio
-async def test_runtime_settings_rejects_invalid_render_profile_lip_sync_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"render_profiles": {"0": {"lip_sync": []}}}))
-
-    with pytest.raises(ValueError, match="Invalid env settings section 'render_profiles.0.lip_sync'"):
-        await get_runtime_settings()
-
-
-@pytest.mark.asyncio
-async def test_runtime_settings_rejects_invalid_render_profile_sync_timing_shape(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"render_profiles": {"0": {"sync": {"timing": []}}}}))
-
-    with pytest.raises(ValueError, match="Invalid env settings section 'render_profiles.0.sync.timing'"):
-        await get_runtime_settings()
-
-
-@pytest.mark.asyncio
-async def test_runtime_settings_rejects_invalid_render_profile_logo_position_shape(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"render_profiles": {"0": {"logo": {"position": []}}}}))
-
-    with pytest.raises(ValueError, match="Invalid env settings section 'render_profiles.0.logo.position'"):
-        await get_runtime_settings()
-
-
-@pytest.mark.asyncio
-async def test_runtime_settings_rejects_invalid_render_profile_lip_sync_model_shape(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"render_profiles": {"0": {"lip_sync": {"model": []}}}}))
-
-    with pytest.raises(ValueError, match="Invalid env settings section 'render_profiles.0.lip_sync.model'"):
-        await get_runtime_settings()
 
 
 @pytest.mark.asyncio
@@ -782,9 +704,6 @@ async def test_runtime_settings_rejects_invalid_profile_render_overrides_waterma
     [
         ({"profiles": {"p1": {"tts": {"voice_id": 123}}}}, "profiles.p1.tts.voice_id"),
         ({"profiles": {"p1": {"tts": {"engine": []}}}}, "profiles.p1.tts.engine"),
-        ({"render_profiles": {"0": {"font_size": "large"}}}, "render_profiles.0.font_size"),
-        ({"render_profiles": {"0": {"flip": "yes"}}}, "render_profiles.0.flip"),
-        ({"publish": {"channels": {"youtube": {"enabled": "yes"}}}}, "publish.channels.youtube.enabled"),
     ],
 )
 async def test_runtime_settings_rejects_invalid_typed_business_fields(
@@ -804,7 +723,7 @@ async def test_runtime_settings_allows_missing_publish_channels_default(monkeypa
 
     settings = await get_runtime_settings()
 
-    assert settings["publish"] == {"channels": {}}
+    assert settings["publish"] == {}
 
 
 @pytest.mark.asyncio
@@ -901,13 +820,16 @@ async def test_frontend_editable_settings_returns_isolated_copy(monkeypatch: pyt
 
 @pytest.mark.asyncio
 async def test_runtime_settings_helpers_share_single_authority(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.data.db import RenderProfilesDB
+
+    RenderProfilesDB.upsert("1", "Test Profile", {"orientation": "vertical"}, enabled=True)
+
     monkeypatch.setenv(
         "SEVER_SETTINGS_JSON",
         json.dumps(
             {
                 "workers": {"TRANSLATE_TIER_CONFIGS": [{"name": "balanced"}]},
                 "profiles": {"p2": {"tts": {"voice_id": "edge_vi"}}},
-                "render_profiles": {"1": {"orientation": "vertical"}},
             }
         ),
     )
@@ -920,6 +842,9 @@ async def test_runtime_settings_helpers_share_single_authority(monkeypatch: pyte
     assert voice == "edge_vi"
     assert render_profile["orientation"] == "vertical"
     assert render_profile["subtitle"]["font_size"] == 48
+
+    # Cleanup
+    RenderProfilesDB.delete("1")
 
 
 @pytest.mark.asyncio

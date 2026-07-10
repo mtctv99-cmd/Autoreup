@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, Fragment } from 'react';
-import { Button, Badge, SkeletonTable, EmptyState } from '../components/ui';
+import { Button, Badge, SkeletonTable, EmptyState, PageHeader } from '../components/ui';
 import { FilmSlate, Plus, RefreshCw, ExternalLink, Trash2, CaretDown, CaretUp } from '../lib/icons';
 import { getShortFilms, createShortFilm, deleteShortFilm, toVietnamTime } from '../lib/api';
 import { safeHref } from '../lib/url-safety';
@@ -118,15 +118,13 @@ export function ShortFilmsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <FilmSlate className="h-6 w-6" />
-          <h1 className="text-2xl font-bold">Short Films</h1>
-        </div>
-        <Button variant="ghost" size="sm" onClick={fetchFilms}>
+      <PageHeader
+        title="Short films"
+        description="Theo dõi series short film, episode jobs và tiến độ publish."
+        actions={<Button variant="ghost" size="sm" onClick={fetchFilms}>
           <RefreshCw className="h-4 w-4 mr-1" /> Refresh
-        </Button>
-      </div>
+        </Button>}
+      />
 
       <div className="flex gap-4 flex-wrap">
         <span className="inline-flex items-center rounded border border-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-600 bg-slate-50 dark:text-slate-400 dark:bg-slate-950/40">Sources: {stats.sources}</span>

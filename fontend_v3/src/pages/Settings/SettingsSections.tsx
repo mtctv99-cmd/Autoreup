@@ -107,12 +107,6 @@ interface RenderProfileConfig {
     model: "wav2lip_gan" | "wav2lip";
     resize_factor: number;
   };
-  tts: {
-    voice_id: string;
-    engine: string;
-    rate: string;
-    volume: string;
-  };
   sync: {
     pre_slow_ratio: number;
     silence_threshold_db: number;
@@ -515,12 +509,6 @@ function defaultConfig(): RenderProfileConfig {
       model: "wav2lip_gan",
       resize_factor: 1,
     },
-    tts: {
-      voice_id: "",
-      engine: "",
-      rate: "+0%",
-      volume: "+0%",
-    },
     sync: {
       pre_slow_ratio: 0.8,
       silence_threshold_db: -30,
@@ -546,14 +534,6 @@ function RenderStudioSection() {
   const [profileEnabled, setProfileEnabled] = useState(true);
   const [config, setConfig] = useState<RenderProfileConfig>(defaultConfig);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  const [voices, setVoices] = useState<Voice[]>([]);
-
-  useEffect(() => {
-    getVoices()
-      .then((r) => setVoices(r as Voice[]))
-      .catch((err) => { console.error("Failed to fetch voices:", err); });
-  }, []);
-
   /* ── nested-config setters ── */
   const setVideo = useCallback(
     (patch: Partial<RenderProfileConfig["video"]>) =>
@@ -573,11 +553,6 @@ function RenderStudioSection() {
   const setLipSync = useCallback(
     (patch: Partial<RenderProfileConfig["lip_sync"]>) =>
       setConfig((c) => ({ ...c, lip_sync: { ...c.lip_sync, ...patch } })),
-    [],
-  );
-  const setTts = useCallback(
-    (patch: Partial<RenderProfileConfig["tts"]>) =>
-      setConfig((c) => ({ ...c, tts: { ...c.tts, ...patch } })),
     [],
   );
   const setSync = useCallback(
@@ -1209,33 +1184,6 @@ function RenderStudioSection() {
             </div>
           </div>
 
-          {/* TTS & Voice */}
-          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
-            <p className="text-xs font-semibold text-content uppercase tracking-wider">
-              TTS &amp; Voice
-            </p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="TTS Voice">
-                <select
-                  className={inputClass}
-                  value={config.tts.voice_id}
-                  onChange={(e) => {
-                    const voiceId = e.target.value;
-                    // Auto-derive engine from selected voice
-                    const picked = voices.find((vv) => vv.voice_id === voiceId);
-                    setTts({ voice_id: voiceId, engine: picked?.provider || "tiktok" });
-                  }}
-                >
-                  <option value="">Auto</option>
-                  {voices.map((vv) => (
-                    <option key={vv.voice_id} value={vv.voice_id}>
-                      {vv.name} ({vv.provider})
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </div>
-          </div>
 
           {/* Lip Sync */}
           <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">

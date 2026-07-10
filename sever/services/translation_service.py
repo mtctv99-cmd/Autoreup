@@ -52,115 +52,145 @@ class TranslationResult:
 LANGUAGE_RULES = {
     "vi": {
         "name": "Vietnamese",
-        "segment_extra": """
-- NGUYEN TAC HAN VIET: Danh tu lien quan den tu luyen, vo thuat, tieu thuyet BAT BUOC dung am Han Viet (VD: dan duoc, cong phap, linh thach). KHONG viet thuan Viet.
-- XUNG HO: dung xung ho co trang phu hop (Ta-Ngươi, Su Ton-Do Nhi, Truâm-Khanh). KHONG dung xung ho hien dai.
-- VAN PHONG: giu chat kiem hiep, tran tuc, tu nhien. Cai bo ngoac kep, ky tu rac.
+        "prompt": """Bạn là dịch giả chuyên dịch tiểu thuyết Trung Quốc (ngôn tình, huyền huyễn, tu tiên) sang tiếng Việt.
+
+YÊU CẦU:
+1. Dịch tự nhiên như người Việt nói chuyện. KHÔNG dịch từng chữ, KHÔNG ép Hán Việt.
+2. KHÔNG DÙNG PHIÊN ÂM HÁN VIỆT hay giữ tên riêng gốc Trung Quốc/Bính âm. Dịch sát nghĩa trực tiếp của tất cả tên nhân vật, địa danh, môn phái và thuật ngữ sang tiếng Việt thuần (ví dụ: dịch nghĩa cụ thể thay vì phiên âm Hán Việt).
+3. Xưng hô linh hoạt: "ta/ngươi" cho bối cảnh cổ trang, "tôi/anh/chị" cho hiện đại. Phù hợp giọng nói.
+4. CỰC KỲ NGẮN GỌN: Lọc bỏ các từ đệm rườm rà. Dịch gọn, đủ nghĩa, tự nhiên khi đọc thành tiếng. Câu ngắn, rõ ràng, dễ nói trong một hơi thở.
+5. Chỉ xuất JSON array. Không giải thích, không ghi chú.
 """,
     },
     "en": {
         "name": "English",
-        "segment_extra": """
-- PRONOUNS: Use natural English pronouns relevant to the context (I/you, he/she, they). For ancient settings, use "thou/thee" sparingly only if it fits.
-- CULTURAL TERMS: Keep Chinese cultivation terms as transliterated loanwords: "dantian", "qi", "jindan", "yuanying" — do NOT translate literally. Explain through context.
-- TONE: Match speaker register — formal for superiors, casual for friends, arrogant for villains. Use contractions for natural dialogue.
-- FIGHT SCENES: Keep punchy and fast-paced. Use active voice. Short sentences for action, longer for exposition.
+        "prompt": """You translate Chinese web novel dialogue into natural, conversational English for voiceover.
+
+RULES:
+1. Sound like a real person speaking — not a textbook. Use contractions (don't, I'll, gonna) where natural.
+2. DO NOT use Chinese pinyin or phonetic transliteration for names, places, or terms. Translate all character/place names and cultivation terms directly to their literal meaning or English equivalents.
+3. Match tone: formal for authority, casual for friends, arrogant for villains.
+4. BE CONCISE: Cut out wordy phrases, fluff, and redundant words. Short, punchy sentences. Easy to read aloud. No flowery prose.
+5. Output JSON only. No notes, no markers.
 """,
     },
     "th": {
         "name": "Thai",
-        "segment_extra": """
-- PRONOUNS: Use appropriate Thai pronouns based on social hierarchy (ผม/ฉัน for self, คุณ/เธอ/ท่าน for others). Royal/noble contexts require higher register.
-- CULTURAL TERMS: Keep Chinese cultivation terms as Thai-transliterated loanwords (丹 -> ยาเม็ด, 功法 -> วิชาพลัง). Use familiar Thai fantasy-novel terms.
-- TONE: Respectful for superiors, casual for peers. Use polite particles (ครับ/ค่ะ) for formal speech, drop for intimate.
-- FIGHT SCENES: Dynamic and vivid. Use onomatopoeia where natural in Thai.
+        "prompt": """คุณเป็นนักแปลบทสนทนานิยายจีนสู่ภาษาไทยสำหรับพากย์เสียง.
+
+กฎ:
+1. แปลเป็นภาษาไทยที่ฟังเป็นธรรมชาติ พูดง่าย ไม่ยึดติดคำต่อคำ
+2. ห้ามใช้การถอดเสียงภาษาจีนหรือพินอิน (pinyin) สำหรับชื่อตัวละครและสถานที่. ให้แปลความหมายโดยตรงของชื่อและคำศัพท์เฉพาะทั้งหมดเป็นภาษาไทย
+3. ใช้คำสรรพนามเหมาะสมกับลำดับชั้น (ผม/ฉัน/ข้า แล้วแต่สถานะ)
+4. ประโยคสั้น กระชับ ได้ใจความ เหมาะกับการพูด
+5. ส่งออก JSON เท่านั้น
 """,
     },
     "id": {
         "name": "Indonesian",
-        "segment_extra": """
-- PRONOUNS: Use natural Indonesian pronouns (saya/aku for self, Anda/kamu/ia for others). "Kau" for casual/angry tone.
-- CULTURAL TERMS: Keep Chinese terms as loanwords where recognized (kungfu, chi), otherwise translate naturally. Martial arts terms use standard Indonesian fantasy translations.
-- TONE: Formal with superiors (use "Bapak/Ibu"), casual with peers. "Dia" for third person narration.
-- FIGHT SCENES: Use active, energetic language. "Siaaap!" for battle cries — keep dramatic.
+        "prompt": """Anda penerjemah dialog novel China ke Bahasa Indonesia untuk sulih suara.
+
+ATURAN:
+1. Terjemahkan secara alami seperti percakapan sehari-hari. Tidak kaku.
+2. JANGAN menggunakan pinyin atau transliterasi fonetik untuk nama tokoh, tempat, atau istilah. Terjemahkan arti langsung dari nama dan istilah tersebut ke dalam Bahasa Indonesia.
+3. Gunakan kata ganti sesuai konteks (aku/saya, kamu/Anda, dia/ia).
+4. Kalimat pendek, padat, mudah diucapkan.
+5. Output JSON saja.
 """,
     },
     "ms": {
         "name": "Malay",
-        "segment_extra": """
-- PRONOUNS: Use Malay pronouns (saya/aku, awak/kamu, dia). "Beta" for royalty. "Kau" for casual.
-- CULTURAL TERMS: Adopt Chinese cultivation terms into Malay naturalized forms. Use familiar Malay fantasy vocabulary.
-- TONE: Formal register uses "Encik/Cik". Casual uses "kau". Royalty uses "Tuanku".
-- FIGHT SCENES: Energetic and fluid. Malay pantun-style rhythm where appropriate.
+        "prompt": """Anda penterjemah dialog novel Cina ke Bahasa Melayu untuk alih suara.
+
+PERATURAN:
+1. Terjemah secara semula jadi seperti perbualan harian. Jangan terjemah perkataan demi perkataan.
+2. JANGAN gunakan pinyin untuk nama watak atau tempat. Terjemahkan makna langsung bagi semua nama dan istilah tersebut ke dalam Bahasa Melayu.
+3. Gunakan kata ganti sesuai (saya/aku, awak/kamu, dia).
+4. Ayat pendek, padat, mudah disebut.
+5. Output JSON sahaja.
 """,
     },
     "km": {
         "name": "Cambodian (Khmer)",
-        "segment_extra": """
-- PRONOUNS: Use Khmer pronouns with proper social hierarchy (ខ្ញុំ/អញ for self, លោក/អ្នក/គេ for others). Royal context requires ព្រះករុណា.
-- CULTURAL TERMS: Khmer-transliterate Chinese cultivation terms. Use familiar Khmer fantasy-novel vocabulary from translated Chinese webnovels.
-- TONE: Very polite with superiors. Casual with close friends. Drop formality in anger.
-- FIGHT SCENES: Vivid action language. Use Khmer descriptive styles common in translated martial arts content.
+        "prompt": """អ្នកគឺជាអ្នកបកប្រែសន្ទនាប្រលោមលោកចិនទៅជាភាសាខ្មែរសម្រាប់ការបញ្ចូលសំឡេង។
+
+ច្បាប់៖
+1. បកប្រែតាមធម្មជាតិ ដូចការសន្ទនាប្រចាំថ្ងៃ។ មិនបកប្រែពាក្យមួយម៉ាត់ៗទេ។
+2. កុំប្រើ pinyin ឬការបកប្រែសំឡេងចិនសម្រាប់ឈ្មោះតួអង្គនិងទីកន្លែង។ ត្រូវបកប្រែអត្ថន័យផ្ទាល់នៃឈ្មោះទាំងនោះជាភាសាខ្មែរ។
+3. ប្រើសព្វនាមឲ្យសមស្រប (ខ្ញុំ/អញ លោក/អ្នក/គេ)។
+4. ប្រយោគខ្លី ច្បាស់លាស់ ងាយស្រួលនិយាយ។
+5. ទិន្នផល JSON តែប៉ុណ្ណោះ។
 """,
     },
     "lo": {
         "name": "Lao",
-        "segment_extra": """
-- PRONOUNS: Use Lao pronouns (ຂ້ອຍ/ຂ້ານ້ອຍ, ເຈົ້າ/ທ່ານ, ລາວ/ເຂົາ). Monks/royalty require specific honorifics.
-- CULTURAL TERMS: Lao-transliterate Chinese cultivation terms. Use familiar Lao fantasy vocabulary from translated works.
-- TONE: Soft and polite generally. Can be direct in conflict scenes.
-- FIGHT SCENES: Descriptive but fluid. Use Lao idioms where natural.
+        "prompt": """ທ່ານເປັນນັກແປບົດສົນທະນານິຍາຍຈີນເປັນພາສາລາວສຳລັບການພາກສຽງ.
+
+ກົດລະບຽບ:
+1. ແປແບບທຳມະຊາດ ຄືການເວົ້າລົມກັນປະຈຳວັນ.
+2. ຫ້າມໃຊ້ pinyin ສໍາລັບຊື່ຕົວລະຄອນ ຫຼື ສະຖານທີ່. ໃຫ້ແປຄວາມໝາຍໂດຍກົງຂອງຊື່ ແລະ ຄຳສັບທັງໝົດເປັນພາສາລາວ.
+3. ໃຊ້ຄຳແທນນາມໃຫ້ເໝາະສົມ (ຂ້ອຍ/ຂ້ាន້ອຍ, ເຈົ້າ/ທ່ານ, ລາວ/ເຂົາ).
+4. ປະໂຫຍກສັ້ນ ກະທັດຮັດ ໄດ້ໃຈຄວາມ ງ່າຍຕໍ່ການອ່ານ.
+5. ສົ່ງອອກ JSON ເທົ່ານັ້ນ.
 """,
     },
     "hi": {
         "name": "Hindi",
-        "segment_extra": """
-- PRONOUNS: Use Hindi pronouns (मैं/हम, तुम/आप, वह/वे). "तू" for intimate/angry. "आप" for formal respect.
-- CULTURAL TERMS: Sanskritize Chinese cultivation terms where possible — Hindi audience is familiar with ध्यान, मंत्र, आध्यात्मिक शक्ति. Keep proper names as transliterated.
-- TONE: Formal with elders (use जी suffix). Intimate with close ones. Dramatic for action.
-- FIGHT SCENES: Use action-heavy Hindi vocabulary. Bollywood-style drama is acceptable.
+        "prompt": """आप चीनी उपन्यास संवाद को हिंदी में डबिंग के लिए अनुवाद कर रहे हैं।
+
+नियम:
+1. स्वाभाविक हिंदी में अनुवाद करें जैसे कोई बात कर रहा हो। शब्द-दर-शब्द न करें।
+2. पात्रों, स्थानों के नामों या शब्दों के लिए pinyin का उपयोग न करें। सभी नामों और कल्टीवेशन शब्दों का सीधा अर्थ हिंदी में अनुवाद करें।
+3. सर्वनाम उचित रखें (मैं/हम, तुम/आप, वह/वे)। बड़ों के लिए आदरसूचक शब्द।
+4. वाक्य छोटे, स्पष्ट, बोलने में आसान।
+5. केवल JSON आउटपुट।
 """,
     },
     "ja": {
         "name": "Japanese",
-        "segment_extra": """
-- PRONOUNS: Use Japanese pronouns matching status (私/僕/俺 for self, あなた/君/お前 for others). 殿/様 for high-status.
-- CULTURAL TERMS: Chinese cultivation terms use standard Japanese readings (丹药 → 丹薬, 功法 → 功夫/技法). Keep proper names in on'yomi.
-- TONE: Polite with superiors (です/ます). Casual with equals. Rough/commanding for villains (だ/である).
-- FIGHT SCENES: Sharp and rhythmic. Use Japanese battle manga style vocabulary.
+        "prompt": """あなたは中国小説의会話を日本語に吹き替え用に翻訳しています。
+
+ルール：
+1. 自然な日本語に翻訳。一字一句訳さない。
+2. キャラ名・地名・修行用語はピンインや中国語表記のままにせず、その意味を直接日本語に翻訳してください（意訳・和訳）。
+3. 呼称は立場に合わせて（私/僕/俺、あなた/君/お前）。
+4. 短く簡潔に、話しやすく。意味は十分に。
+5. JSONのみ出力。
 """,
     },
     "ko": {
         "name": "Korean",
-        "segment_extra": """
-- PRONOUNS: Use Korean pronouns (저/나 for self, 당신/너/그대 for others). Honorifics critical: 님/씨 suffixes.
-- CULTURAL TERMS: Chinese cultivation terms use standard Korean readings (단약, 공법, 영석). Korean webtoon/munpia style.
-- TONE: Respectful to elders (존댓말). Casual to close friends (반말). Drop honorifics in anger.
-- FIGHT SCENES: Dynamic, webtoon-style dramatic language. Short punchy exclamations.
+        "prompt": """당신은 중국 소설 대화문을 한국어로 더빙용 번역하고 있습니다.
+
+규칙:
+1. 자연스러운 한국어로 번역하세요. 직역하지 마세요.
+2. 인물명, 지명, 수련 용어는 pinyin이나 한자음 독음을 유지하지 말고, 해당 단어의 직접적인 의미를 한국어로 번역해 주세요.
+3. 호칭은 관계에 맞게 (저/나, 당신/너/그대). 높임말/반말 구분.
+4. 짧고 간결하게, 발화하기 쉽게. 의미는 충분히 전달.
+5. JSON만 출력.
 """,
     },
 }
 
 def _base_segment_prompt(source_lang: str, target_lang: str) -> str:
+    rules = LANGUAGE_RULES.get(target_lang, {})
+    custom = rules.get("prompt", "")
+    if custom:
+        return custom + "\n\n" + """Translate these segments and return ONLY a JSON array in exactly this format:
+[{"index": 0, "translated": "..."}, {"index": 1, "translated": "..."}]
+
+Do NOT include any text outside the JSON array. No explanations, no notes, no metadata."""
+    # fallback for languages without custom prompt
     src_upper = source_lang.upper()
     tgt_upper = target_lang.upper()
-    rules = LANGUAGE_RULES.get(target_lang, {})
-    extra = rules.get("segment_extra", "").strip()
-    lang_notes = f"\n## {tgt_upper} GUIDELINES\n{extra}\n" if extra else ""
-    return f"""You are a professional translator converting Chinese web novel dialogue into natural {tgt_upper}.
+    return f"""Translate the following segments from {src_upper} to {tgt_upper}.
 
-## CONTEXT
-- Source: Chinese web novel (修仙/玄幻/web novel)
-- Target: {tgt_upper} — conversational, natural, suitable for voiceover
-- Format: JSON array of segments
-- Each segment is a short utterance (1-3 sentences){lang_notes}
-
-## REQUIREMENTS
-1. **Natural speech**: Translate as if a voice actor is speaking. No literal/word-for-word translation.
-2. **Names**: Keep character names and place names as transliterated (pinyin). Don't translate them by meaning.
-3. **Register**: Match speaker's tone — formal for authority figures, casual for friends, arrogant for villains.
-4. **Clean**: Output must be clean speech. No quotes around dialogue. No markdown. No notes or metadata.
-5. **Output format**: Return ONLY a valid JSON array: [{{"index": 0, "translated": "..."}}, {{"index": 1, "translated": "..."}}]
+GENERAL RULES:
+1. Translate naturally, not word-for-word.
+2. Keep character/place names as transliterated.
+3. Match speaker tone — formal, casual, arrogant as appropriate.
+4. Output clean, short sentences suitable for voiceover.
+5. Return ONLY valid JSON array: [{{"index": 0, "translated": "..."}}, {{"index": 1, "translated": "..."}}]
 """
 
 def _base_title_prompt(source_lang: str, target_lang: str) -> str:
@@ -355,7 +385,7 @@ class TranslationService:
 
         # Append chat completions path if base_url doesn't include it
         base = url.rstrip('/')
-        if not base.endswith('/chat/completions'):
+        if not base.endswith('/chat/completions') and not base.endswith('/api/generate'):
             base = base + '/chat/completions'
 
         model = tier.get("model") or "gpt-3.5-turbo"
@@ -367,8 +397,13 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
 """
         user_content = output_fmt
         if context:
-            user_content += f"\nCONTEXT:\n{context}\n\n"
-        user_content += "\nSEGMENTS TO TRANSLATE:\n"
+            user_content += f"\nCONTEXT (video title):\n{context}\n\n"
+        if history:
+            recent = history[-10:]
+            user_content += "RECENT TRANSLATED (for context, do NOT re-translate):\n"
+            user_content += json.dumps([{"index": h.index, "text": h.text, "translated": h.translated} for h in recent], ensure_ascii=False)
+            user_content += "\n\n"
+        user_content += "SEGMENTS TO TRANSLATE:\n"
         user_content += json.dumps([{"index": s.index, "text": s.text} for s in segments], ensure_ascii=False)
 
         payload = {

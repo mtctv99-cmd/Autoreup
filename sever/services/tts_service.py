@@ -348,29 +348,6 @@ class TikTokTTSEngine:
         normalized = str(error_msg or "").lower()
         return status == 429 or "rate limit" in normalized or "too many" in normalized or "blocked" in normalized
 
-# --- gTTS Engine --------------------------------------------------------------
-
-class GTTSEngine:
-    async def generate(self, text: str, voice_id: str, output_path: str) -> bool:
-        language = self._language_from_voice(voice_id)
-        return await self._generate_audio(text, language, output_path)
-
-    async def _generate_audio(self, text: str, language: str, output_path: str) -> bool:
-        from gtts import gTTS
-
-        tts = gTTS(text=text, lang=language)
-        tts.save(output_path)
-        return Path(output_path).exists()
-
-    def _language_from_voice(self, voice_id: str) -> str:
-        normalized = (voice_id or "vi").lower()
-        if normalized.startswith("en"):
-            return "en"
-        if normalized.startswith("zh") or normalized.startswith("cn"):
-            return "zh-CN"
-        return "vi"
-
-
 # --- TTSService Orchestrator --------------------------------------------------
 
 class TTSService:
@@ -380,7 +357,6 @@ class TTSService:
         from sever.adapters_tts import RemoteTTSEngine  # lazy import to avoid circular
 
         self._tiktok = TikTokTTSEngine(redis=redis)
-        self._gtts = GTTSEngine()
         self._remote_tts = RemoteTTSEngine(redis=redis)
 
     async def generate(self, text: str, voice_id: str, engine: str, output_path: str) -> bool:
@@ -413,7 +389,6 @@ class TTSService:
     def _engine_resolvers(self) -> dict[str, Callable[[str, str, str], Any]]:
         return {
             "tiktok": self._tiktok.generate,
-            "gtts": self._gtts.generate,
             "remote_tts": self._remote_tts.generate,
         }
 

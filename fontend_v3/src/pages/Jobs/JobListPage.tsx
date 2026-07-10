@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Card, Button, Badge, SkeletonTable, EmptyState } from "../../components/ui";
+import { Card, Button, Badge, SkeletonTable, EmptyState, PageHeader } from "../../components/ui";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import {
   Search,
@@ -139,7 +139,7 @@ function JobListPage() {
         source_url: addUrl.trim(), download_type: addType,
         render_profile_id: addProfileId || undefined, voice_id: addVoiceId || undefined,
         target_channels: addTargets.length > 0 ? addTargets : undefined,
-        upload_immediately: addUploadNow, remove_vocals: true,
+        upload_immediately: addUploadNow,
       };
       const result = await createJob(payload);
       setAddSuccess(`Job created: ${(result as any)?.job_id ?? "OK"}`);
@@ -180,13 +180,11 @@ function JobListPage() {
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-content flex items-center gap-2">
-          <ListVideo weight="bold" className="h-5 w-5 text-content-subtle" />
-          Jobs
-          <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs text-content-muted">{jobs.length}</span>
-        </h1>
-        <div className="flex gap-2">
+      <PageHeader
+        title="Jobs"
+        description={`${jobs.length} jobs loaded. Tạo nhanh job mới hoặc lọc theo trạng thái xử lý.`}
+        actions={(
+        <>
           <Button size="sm" variant="primary" onClick={() => { loadAddFormData(); setShowAdd(!showAdd); }}>
             <Plus weight="bold" className="h-3.5 w-3.5" />
             {showAdd ? "Close" : "Add Job"}
@@ -195,8 +193,9 @@ function JobListPage() {
             <RefreshCw weight="bold" className="h-3.5 w-3.5" />
             Refresh
           </Button>
-        </div>
-      </div>
+        </>
+        )}
+      />
 
       {/* Quick Add Job Form */}
       {showAdd && (

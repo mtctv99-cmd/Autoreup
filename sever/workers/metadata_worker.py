@@ -45,6 +45,7 @@ class MetadataInput:
     profile_id: Optional[str]
     platform: str
     profile_name: str
+    target_language: str = "vi"
 
 
 @dataclass
@@ -104,6 +105,13 @@ class MetadataWorker(StageWorkerBase):
                 profile_id = str(account["id"])
                 logger.info("metadata: using pooled bilibili account %s (id=%s)", account["name"], profile_id)
 
+        raw_languages = job_data.get("target_languages", '["vi"]')
+        try:
+            target_languages = json.loads(raw_languages) if isinstance(raw_languages, str) else list(raw_languages)
+        except (json.JSONDecodeError, TypeError):
+            target_languages = ["vi"]
+        target_lang = target_languages[0] if target_languages else "vi"
+
         return MetadataInput(
             job_id=job_id,
             video_url=video_url,
@@ -111,6 +119,7 @@ class MetadataWorker(StageWorkerBase):
             profile_id=profile_id,
             platform=platform,
             profile_name=profile_name,
+            target_language=target_lang,
         )
 
     async def validate_preconditions(self, stage_input: MetadataInput) -> None:

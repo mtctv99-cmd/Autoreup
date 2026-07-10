@@ -17,7 +17,7 @@ function Card({
   return (
     <Tag
       className={cn(
-        "rounded-card border border-border bg-surface shadow-diffuse transition-shadow duration-300 hover:shadow-diffuse-lg",
+        "rounded-card border border-border/80 bg-surface/95 shadow-diffuse backdrop-blur transition-all duration-300 hover:border-border-strong hover:shadow-diffuse-lg",
         inset && "p-6",
         className,
       )}

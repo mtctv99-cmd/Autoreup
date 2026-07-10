@@ -470,7 +470,16 @@ async def test_translate_worker_fails_stage_when_translation_service_reports_fai
 
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._adapter = _Adapter()
-    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={}), "set_chunk_fields": AsyncMock(), "redis_client": type("Redis", (), {"get": AsyncMock(return_value=None)})()})()
+    worker._blackboard = type(
+        "Blackboard",
+        (),
+        {
+            "get_job_fields": AsyncMock(return_value={}),
+            "get_chunk_fields": AsyncMock(return_value={}),
+            "set_chunk_fields": AsyncMock(),
+            "redis_client": type("Redis", (), {"get": AsyncMock(return_value=None)})(),
+        },
+    )()
 
     with pytest.raises(RuntimeError, match="translation_failed"):
         await worker.execute_stage(

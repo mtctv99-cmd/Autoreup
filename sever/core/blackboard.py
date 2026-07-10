@@ -152,24 +152,12 @@ class BlackboardClient:
         *,
         chunk_index: int | None = None,
         segment_index: int | None = None,
+        language: str | None = None,
     ) -> Optional[StageState]:
         """Return the current state of *stage* for *job_id* at its owning scope."""
-        field = _stage_field(stage)
-
-        if field in JOB_STAGE_FIELDS:
-            key = job_key(job_id)
-        elif field in CHUNK_STAGE_FIELDS:
-            if chunk_index is None:
-                raise ValueError(f"chunk_index is required for chunk-scoped stage {stage}")
-            key = chunk_key(job_id, chunk_index)
-        elif field in SEGMENT_STAGE_FIELDS:
-            if chunk_index is None or segment_index is None:
-                raise ValueError(
-                    f"chunk_index and segment_index are required for segment-scoped stage {stage}"
-                )
-            key = segment_key(job_id, chunk_index, segment_index)
-        else:
-            raise ValueError(f"Unknown stage: {stage}")
+        key, field = self._stage_state_key_field(
+            job_id, stage, chunk_index=chunk_index, segment_index=segment_index, language=language
+        )
 
         raw: Optional[bytes] = await self._redis.hget(key, field)
         if raw is None:
@@ -332,6 +320,7 @@ class BlackboardClient:
         *,
         chunk_index: int | None = None,
         segment_index: int | None = None,
+        language: str | None = None,
     ) -> bool:
         """Transition *stage* for *job_id* from *current* to *next_state* at the owning scope.
 
@@ -344,7 +333,7 @@ class BlackboardClient:
         """
         validate_stage_transition(current, next_state)
         key, field = self._stage_state_key_field(
-            job_id, stage, chunk_index=chunk_index, segment_index=segment_index
+            job_id, stage, chunk_index=chunk_index, segment_index=segment_index, language=language
         )
         expected = current.value
         return await self._cas_hash_field_value(
@@ -949,6 +938,9 @@ class BlackboardClient:
         validate_stage_transition(expected, next_state)
         job_id = item["job_id"]
         field = _stage_field(stage)
+        language = item.get("language")
+        if language and language != "vi":
+            field = f"{field}:{language}"
         key = self._item_state_key(item, stage, field)
         return await self._cas_hash_field_value(
             key, field, expected.value, next_state.value
@@ -1022,16 +1014,22 @@ class BlackboardClient:
         *,
         chunk_index: int | None = None,
         segment_index: int | None = None,
+        language: str | None = None,
     ) -> tuple[str, str]:
         """Resolve the (redis_key, hash_field) pair for a stage's state field."""
         field = _stage_field(stage)
-        if field in JOB_STAGE_FIELDS:
+        if language and language != "vi":
+            field = f"{field}:{language}"
+        
+        # We check the base stage field name (without suffix) to determine scope
+        base_field = _stage_field(stage)
+        if base_field in JOB_STAGE_FIELDS:
             return job_key(job_id), field
-        if field in CHUNK_STAGE_FIELDS:
+        if base_field in CHUNK_STAGE_FIELDS:
             if chunk_index is None:
                 raise ValueError(f"chunk_index required for chunk-scoped stage {stage}")
             return chunk_key(job_id, chunk_index), field
-        if field in SEGMENT_STAGE_FIELDS:
+        if base_field in SEGMENT_STAGE_FIELDS:
             if chunk_index is None or segment_index is None:
                 raise ValueError(
                     f"chunk_index and segment_index required for segment-scoped stage {stage}"

@@ -53,7 +53,8 @@ class MetadataAdapter:
             raise RuntimeError(f"Video blocked/restricted for job {stage_input.job_id}")
 
         original_title = metadata.title or f"video_{stage_input.job_id}"
-        translated_title = await translate_title(original_title)
+        target_lang = getattr(stage_input, "target_language", "vi")
+        translated_title = await translate_title(original_title, target_language=target_lang)
         safe_title = self._safe_output_title(
             translated_title,
             fallback=f"video_{metadata.video_id or stage_input.job_id}",

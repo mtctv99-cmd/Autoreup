@@ -228,6 +228,24 @@ async def _write_startup_resume_audit(
     )
 
 
+async def _get_job_language(blackboard: BlackboardClient, job_id: str, fields: dict[str, str] | None = None) -> str:
+    raw_langs = (fields or {}).get("target_languages")
+    if not raw_langs:
+        try:
+            job_data = await blackboard.get_job_fields(job_id)
+            raw_langs = job_data.get("target_languages")
+        except Exception:
+            pass
+    if raw_langs:
+        try:
+            langs = json.loads(raw_langs)
+            if langs:
+                return str(langs[0])
+        except Exception:
+            pass
+    return "vi"
+
+
 async def _resume_job(
     redis: aioredis.Redis,
     key: str,
@@ -307,7 +325,8 @@ async def _resume_job(
 
     await _mark_resumed_stage(redis, stage, job_id=job_id)
     target = await choose_artifact_resume_target(redis, job_id=job_id, current_stage=stage)
-    payload = build_queue_payload_for_stage(target.stage, job_id=job_id)
+    lang = await _get_job_language(blackboard, job_id, fields)
+    payload = build_queue_payload_for_stage(target.stage, job_id=job_id, language=lang)
     await blackboard.enqueue_stage_item(target.stage, payload)
     await _mark_job_interrupted(redis, job_id)
     if target.stage != stage:
@@ -399,10 +418,12 @@ async def _resume_chunk(
         current_stage=stage,
         chunk_index=chunk_index,
     )
+    lang = await _get_job_language(blackboard, job_id, fields)
     payload = build_queue_payload_for_stage(
         target.stage,
         job_id=job_id,
         chunk_index=chunk_index if target.scope != "job" else None,
+        language=lang,
     )
     await blackboard.enqueue_stage_item(target.stage, payload)
     await _mark_job_interrupted(redis, job_id)
@@ -513,11 +534,13 @@ async def _resume_segment(
         chunk_index=chunk_index,
         segment_index=segment_index,
     )
+    lang = await _get_job_language(blackboard, job_id, fields)
     payload = build_queue_payload_for_stage(
         target.stage,
         job_id=job_id,
         chunk_index=chunk_index if target.scope != "job" else None,
         segment_index=segment_index if target.scope == "segment" else None,
+        language=lang,
     )
     await blackboard.enqueue_stage_item(target.stage, payload)
     await _mark_job_interrupted(redis, job_id)

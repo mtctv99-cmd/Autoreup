@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Card, CardTitle, Button, Badge, SkeletonTable, EmptyState,
+  Card, CardTitle, Button, Badge, SkeletonTable, EmptyState, PageHeader,
 } from "../components/ui";
 import { PlatformIcon } from "../components/ui/PlatformIcon";
 import {
@@ -612,18 +612,11 @@ function UploadQueuePage() {
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
 
-      {/* ── Header ── */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
-            <UploadCloud weight="bold" className="h-4 w-4 text-primary" />
-          </div>
-          <h1 className="text-lg font-semibold text-content">Upload Queue</h1>
-          <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs text-content-muted">
-            {summary.totalAll}
-          </span>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
+      <PageHeader
+        title="Upload queue"
+        description={`${summary.totalAll} uploads tracked across pending, active, done and failed states.`}
+        actions={<>
+
           <Button size="sm" variant={bulkMode ? "primary" : "ghost"} onClick={() => { setBulkMode(!bulkMode); setSelected(new Set()); }}>
             <CheckSquare weight="bold" className="h-3.5 w-3.5" />
             {bulkMode ? `Selected ${selected.size}` : "Select"}
@@ -653,8 +646,8 @@ function UploadQueuePage() {
             <RefreshCw weight="bold" className="h-3.5 w-3.5" />
             Refresh
           </Button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* ── Summary bar ── */}
       <Card inset className="p-3" role="status" aria-live="polite">

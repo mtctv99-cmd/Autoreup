@@ -15,7 +15,6 @@ def test_tts_voices_are_seeded_when_database_is_empty(tmp_path, monkeypatch):
     db._close_connection()
     voice_ids = {voice["voice_id"] for voice in voices}
     assert "BV074_streaming" in voice_ids
-    assert "gtts:vi" in voice_ids
     assert "BV075_streaming" in voice_ids
     names = {voice["voice_id"]: voice["name"] for voice in voices}
     genders = {voice["voice_id"]: voice["gender"] for voice in voices}

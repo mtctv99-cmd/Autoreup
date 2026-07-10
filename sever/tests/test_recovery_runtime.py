@@ -1611,6 +1611,7 @@ async def test_execute_recovery_can_rollback_segment_failure_to_chunk_stage() ->
     assert json.loads(queued[0]) == {
         "job_id": "job-1",
         "item_id": "job-1",
+        "language": "vi",
     }
     assert (await redis.hget(job_key("job-1"), "translate_state")).decode() == StageState.PENDING.value
     assert (await redis.hget(job_key("job-1"), "queue_state")).decode() == QueueState.QUEUED.value
@@ -1666,7 +1667,7 @@ async def test_classifier_snapshot_rolls_tts_missing_text_back_to_translate(tmp_
     await worker._execute_decision(decision, candidate)
 
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:translate", 0, -1)]
-    assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
+    assert queued == [{"job_id": "job-1", "item_id": "job-1", "language": "vi"}]
     assert (await redis.hget(job_key("job-1"), "translate_state")).decode() == StageState.PENDING.value
 
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Card, Button } from "../../components/ui";
+import { Card, Button, PageHeader } from "../../components/ui";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import {
   Plus, CheckSquare, LoaderCircle, X, Globe, ListVideo,
@@ -59,7 +59,7 @@ function AddJobPage() {
   const [voiceId, setVoiceId] = useState("");
   const [targetChannels, setTargetChannels] = useState<string[]>([]);
   const [uploadImmediately, setUploadImmediately] = useState(false);
-  const [removeVocals, setRemoveVocals] = useState(true);
+  const [seriesTitleReuse, setSeriesTitleReuse] = useState(false);
 
   const selectedLangs = targetChannels.map((id) => uploadProfiles.find((p) => p.id === id)?.language).filter(Boolean) as string[];
   const isRemoteOnly = targetChannels.length > 0 && selectedLangs.some((l) => l !== "vi");
@@ -67,15 +67,6 @@ function AddJobPage() {
   const filteredVoices = isRemoteOnly
     ? voices.filter((v) => (v.provider || "").toLowerCase().startsWith("remote"))
     : voices;
-
-  const filteredRenderProfiles = isRemoteOnly
-    ? renderProfiles.filter((rp) => {
-        const tts = rp.config?.tts;
-        if (!tts?.voice_id || !tts?.engine) return false;
-        const voice = voices.find((v) => v.voice_id === tts.voice_id);
-        return voice && (voice.provider || "").toLowerCase().startsWith("remote");
-      })
-    : renderProfiles;
 
   const fetchData = useCallback(async () => {
     try {
@@ -94,18 +85,19 @@ function AddJobPage() {
   const toggleTarget = useCallback((id: string) => {
     setTargetChannels((prev) => {
       const next = prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id];
-      const langs = next.map((c) => uploadProfiles.find((p) => p.id === c)?.language).filter(Boolean) as string[];
-      if (langs.some((l) => l !== "vi")) {
-        const match = voices.find((v) => (v.provider || "").toLowerCase().startsWith("remote"));
-        if (match) setVoiceId(match.voice_id ?? "");
+      // Auto-fill render_profile_id + voice_id from first selected channel
+      const channel = next.length > 0 ? uploadProfiles.find((p) => p.id === next[0]) : undefined;
+      if (channel) {
+        if (channel.render_profile_id) setRenderProfileId(channel.render_profile_id);
+        if (channel.voice_id) setVoiceId(channel.voice_id);
       }
       return next;
     });
-  }, [uploadProfiles, voices]);
+  }, [uploadProfiles]);
 
   const resetForm = useCallback(() => {
     setUrl(""); setJobTitle(""); setDownloadType("video"); setRenderProfileId(""); setVoiceId("");
-    setTargetChannels([]); setUploadImmediately(false); setRemoveVocals(true); setSuccess(null); setError(null);
+    setTargetChannels([]); setUploadImmediately(false); setSeriesTitleReuse(false); setSuccess(null); setError(null);
   }, []);
 
   const handleSubmit = useCallback(async (e?: React.FormEvent) => {
@@ -121,13 +113,13 @@ function AddJobPage() {
         source_url: url.trim(), title: jobTitle.trim() || undefined, download_type: downloadType,
         render_profile_id: renderProfileId || undefined, voice_id: voiceId || undefined,
         target_channels: targetChannels.length > 0 ? targetChannels : undefined,
-        upload_immediately: uploadImmediately, remove_vocals: removeVocals,
+        upload_immediately: uploadImmediately, series_title_reuse: seriesTitleReuse,
       });
       setSuccess(`Job created: ${(result as any)?.job_id ?? "OK"}`);
       resetForm();
     } catch (e) { setError(e instanceof Error ? e.message : "Failed to create job"); }
     finally { setSubmitting(false); }
-  }, [url, downloadType, renderProfileId, voiceId, targetChannels, uploadImmediately, removeVocals, resetForm]);
+  }, [url, downloadType, renderProfileId, voiceId, targetChannels, uploadImmediately, seriesTitleReuse, resetForm]);
 
   if (loading) return (
     <div className="space-y-4">
@@ -137,10 +129,8 @@ function AddJobPage() {
   );
 
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl space-y-5">
-      <h1 className="text-lg font-semibold text-content flex items-center gap-2">
-        <Plus weight="bold" className="h-5 w-5 text-primary" /> New Pipeline Job
-      </h1>
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-4xl space-y-5">
+      <PageHeader title="New pipeline job" description="Nhập nguồn, chọn render profile, voice và kênh upload cho một job mới." />
 
       <AnimatePresence>
         {success && (
@@ -189,8 +179,8 @@ function AddJobPage() {
               <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Render Profile</label>
               <select value={renderProfileId} onChange={(e) => setRenderProfileId(e.target.value)}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none">
-                <option value="">{isRemoteOnly ? "Auto" : "Default"}</option>
-                {filteredRenderProfiles.map((rp) => (
+                <option value="">{targetChannels.length > 0 ? "From channel" : "Default"}</option>
+                {renderProfiles.map((rp) => (
                   <option key={rp.id ?? rp.name} value={String(rp.id ?? rp.name)}>{rp.name ?? rp.id}</option>
                 ))}
               </select>
@@ -199,7 +189,7 @@ function AddJobPage() {
               <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Voice</label>
               <select value={voiceId} onChange={(e) => setVoiceId(e.target.value)}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none">
-                <option value="">Default</option>
+                <option value="">{targetChannels.length > 0 ? "From channel" : "Default"}</option>
                 {filteredVoices.map((v) => (
                   <option key={v.id ?? v.voice_id} value={v.voice_id ?? String(v.id)}>
                     {v.name ?? v.voice_id ?? v.id}{v.provider ? ` (${v.provider})` : ""}
@@ -209,7 +199,7 @@ function AddJobPage() {
             </div>
             <div className="flex flex-col gap-2 justify-end pb-1">
               <Toggle label="Upload immediately" checked={uploadImmediately} onChange={setUploadImmediately} />
-              {!isRemoteOnly && <Toggle label="Remove vocals" checked={removeVocals} onChange={setRemoveVocals} />}
+              <Toggle label="Use series title" checked={seriesTitleReuse} onChange={setSeriesTitleReuse} />
             </div>
           </div>
         </Card>

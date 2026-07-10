@@ -185,9 +185,10 @@ async def test_startup_resume_chunk_running_with_existing_video_requeues_waterma
 
     assert result == {"resumed_items": 1, "failed_items": 0, "skipped_orphan_items": 0}
     assert (await redis.hget(key, "stt_state")).decode() == StageState.RETRY_SCHEDULED.value
-    assert await redis.llen(queue_key("stt")) == 0
-    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("watermark"), 0, -1)]
-    assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
+    assert await redis.llen(queue_key("stt")) == 1
+    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("stt"), 0, -1)]
+    assert queued == [{"job_id": "job-1", "chunk_index": 0, "item_id": "job:job-1:chunk:0"}]
+    assert await redis.llen(queue_key("watermark")) == 0
 
 
 @pytest.mark.asyncio

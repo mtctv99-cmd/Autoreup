@@ -45,7 +45,6 @@ def build_create_job_fields(
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
     target_languages: list[str] | None = None,
-    remove_vocals: bool | None = None,
 ) -> dict[str, str]:
     fields: dict[str, str] = {
         "status": JobStatus.PENDING.value,
@@ -69,8 +68,6 @@ def build_create_job_fields(
         fields["upload_immediately"] = str(upload_immediately).lower()
     if series_title_reuse is not None:
         fields["series_title_reuse"] = str(series_title_reuse).lower()
-    if remove_vocals is not None:
-        fields["remove_vocals"] = str(remove_vocals).lower()
     for stage in STAGES:
         fields[f"{stage}_state"] = StageState.PENDING.value
     return fields
@@ -394,6 +391,20 @@ async def _resolve_voice_for_channels(redis, target_channels: list[str] | None) 
     return None
 
 
+async def _resolve_render_profile_for_channels(redis, target_channels: list[str] | None) -> str | None:
+    """Resolve a render_profile_id from the first channel profile that has one."""
+    if not target_channels:
+        return None
+    for cid in target_channels:
+        try:
+            target = await get_upload_target(cid)
+            if target and target.get("render_profile_id"):
+                return str(target["render_profile_id"])
+        except Exception:
+            continue
+    return None
+
+
 async def create_job_payload(
     redis: aioredis.Redis,
     *,
@@ -405,7 +416,6 @@ async def create_job_payload(
     target_channels: list[str] | None = None,
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
-    remove_vocals: bool | None = None,
 ) -> dict[str, object]:
     """Create a new job record on the Blackboard."""
     job_id = str(uuid4())
@@ -414,6 +424,9 @@ async def create_job_payload(
     # Auto-resolve voice from first channel profile if not explicitly set
     if not voice_id:
         voice_id = await _resolve_voice_for_channels(redis, target_channels)
+    # Auto-resolve render_profile_id from first channel profile if not set
+    if not render_profile_id:
+        render_profile_id = await _resolve_render_profile_for_channels(redis, target_channels)
 
     blackboard = BlackboardClient(redis)
     await blackboard.create_job_record(
@@ -429,7 +442,6 @@ async def create_job_payload(
             upload_immediately=upload_immediately,
             series_title_reuse=series_title_reuse,
             target_languages=target_languages,
-            remove_vocals=remove_vocals,
         ),
     )
     try:
@@ -661,8 +673,13 @@ async def update_job_payload(
             continue
         if k == "title" and not isinstance(v, str):
             raise ValueError(f"Field '{k}' must be a string")
-        if k == "target_channels" and not isinstance(v, list):
-            raise ValueError(f"Field '{k}' must be a list")
+        if k == "target_channels":
+            if not isinstance(v, list):
+                raise ValueError(f"Field '{k}' must be a list")
+            target_langs = await _resolve_target_languages(redis, v)
+            fields_to_set["target_languages"] = json.dumps(target_langs)
+            fields_to_set[k] = json.dumps(v)
+            continue
         if k in ("voice_id", "render_profile_id") and v is not None and not isinstance(v, str):
             raise ValueError(f"Field '{k}' must be a string or null")
         if isinstance(v, (list, dict)):

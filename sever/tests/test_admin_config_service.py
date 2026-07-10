@@ -111,10 +111,9 @@ def test_backfill_sqlite_from_active_settings(monkeypatch: pytest.MonkeyPatch) -
         }
     )
 
-    assert render_upserts == [("shorts", "Shorts", {"video": {"zoom": 1.25}}, False)]
+    assert render_upserts == []
     assert settings == {
         "shared_tier_configs": [{"name": "tier", "provider": "custom", "model": "m1"}],
-        "publish_channels": {"youtube": {"enabled": True}},
     }
 
 

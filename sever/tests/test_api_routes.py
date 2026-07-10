@@ -268,7 +268,6 @@ def test_settings_payload_helpers_preserve_sanitized_route_contract(monkeypatch:
 
     snapshot = {
         "profiles": {"default": {"tts": {"voice_id": "v1", "api_key": "secret", "secret_ref": "tts/main"}}},
-        "render_profiles": {"default": {"font_size": 42}},
         "publish": {"channels": {"youtube": {"enabled": True, "token": "raw"}}},
         "workers": {"stt": [{"engine": "base"}]},
     }
@@ -277,7 +276,6 @@ def test_settings_payload_helpers_preserve_sanitized_route_contract(monkeypatch:
 
     # Core structured settings must be present and secrets masked
     assert payload["settings"]["profiles"] == {"default": {"tts": {"voice_id": "v1", "api_key": "********", "secret_ref": "tts/main"}}}
-    assert payload["settings"]["render_profiles"] == {"default": {"font_size": 42}}
     assert payload["settings"]["publish"] == {"channels": {"youtube": {"enabled": True, "token": "********"}}}
     assert payload["settings"]["workers"]["stt"] == [{"engine": "base"}]
     assert payload["version"] == {"version_id": "v1"}
@@ -296,12 +294,12 @@ def test_settings_validation_error_uses_api_http_contract() -> None:
     from sever.api.services.settings import build_validation_error, validate_settings_payload
 
     with pytest.raises(ValueError) as exc:
-        validate_settings_payload({"publish": {"channels": {"youtube": {"enabled": "yes"}}}})
+        validate_settings_payload({"workers": {"stt": "not_a_list"}})
 
     error = build_validation_error(exc.value)
 
     assert error.status_code == 400
-    assert "publish.channels.youtube.enabled" in error.detail
+    assert "workers.stt" in error.detail
 
 
 def test_activate_settings_payload_records_business_profile_version(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
@@ -489,7 +487,8 @@ async def test_legacy_render_profile_routes_use_runtime_settings_store(monkeypat
     assert missing["success"] is False
     assert deleted_runtime["orientation"] == "horizontal"
     assert deleted_runtime["subtitle"]["font_size"] == 48
-    assert settings_after_render_changes.data.settings["render_profiles"].get("rp1") is None
+    # render_profiles no longer in settings payload — SQLite is source of truth
+    assert "render_profiles" not in settings_after_render_changes.data.settings
 
 
 @pytest.mark.asyncio

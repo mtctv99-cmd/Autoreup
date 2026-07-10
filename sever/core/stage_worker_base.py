@@ -657,14 +657,15 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         job_id = item["job_id"]
         chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
         segment_index = _parse_segment_index(item)
+        language = item.get("language")
         current = await self._blackboard.get_stage_state(
-            job_id, self.stage, chunk_index=chunk_index, segment_index=segment_index,
+            job_id, self.stage, chunk_index=chunk_index, segment_index=segment_index, language=language,
         )
         if current not in {StageState.RUNNING, StageState.FAILED}:
             return
         await self._blackboard.set_stage_state(
             job_id, self.stage, current, StageState.RETRY_SCHEDULED,
-            chunk_index=chunk_index, segment_index=segment_index,
+            chunk_index=chunk_index, segment_index=segment_index, language=language,
         )
 
     async def _increment_retry_count(

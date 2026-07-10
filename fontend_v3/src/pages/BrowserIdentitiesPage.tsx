@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Card, SkeletonPanel } from '../components/ui';
 import { ArrowLeft, ExternalLink, Save, Trash2, Globe } from '../lib/icons';
 import { useNavigate, useParams } from 'react-router-dom';
-import { apiRequest, getLanguages, getVoices, toVietnamTime } from '../lib/api';
+import { apiRequest, getLanguages, getRenderProfiles, getVoices, toVietnamTime } from '../lib/api';
 import { BrowserIdentityListPage } from './browser-identities/BrowserIdentityListPage';
 import {
   clone, fetchBrowserProfiles, updateSchedule,
@@ -23,6 +23,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
   const [message, setMessage] = useState<string | null>(null);
   const [languages, setLanguages] = useState<Record<string, string>>({});
   const [voices, setVoices] = useState<{ voice_id: string; name: string; provider?: string }[]>([]);
+  const [renderProfiles, setRenderProfiles] = useState<{ id: string; name: string }[]>([]);
 
   const loadProfiles = async () => {
     setLoading(true); setError(null);
@@ -39,6 +40,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
     loadProfiles();
     getLanguages().then(setLanguages).catch(() => {});
     getVoices().then(r => setVoices(r as any[])).catch(() => {});
+    getRenderProfiles().then(r => setRenderProfiles(r as any[])).catch(() => {});
   }, [profileId]);
 
   const selectedProfile = useMemo(() => {
@@ -63,6 +65,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
           schedule: editingProfile.schedule || null,
           language: editingProfile.language || 'vi',
           voice_id: editingProfile.voice_id || null,
+          render_profile_id: editingProfile.render_profile_id || null,
         }),
       });
       setMessage('Saved successfully.');
@@ -184,6 +187,16 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
                 <option value="">Default (auto)</option>
                 {voices.map((v) => (
                   <option key={v.voice_id} value={v.voice_id}>{v.name}{v.provider ? ` (${v.provider})` : ''}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Render Profile</label>
+              <select value={editingProfile.render_profile_id || ''} onChange={(e) => update({ render_profile_id: e.target.value || undefined })}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+                <option value="">Default</option>
+                {renderProfiles.map((rp) => (
+                  <option key={rp.id} value={rp.id}>{rp.name}</option>
                 ))}
               </select>
             </div>

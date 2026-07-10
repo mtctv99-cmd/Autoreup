@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from sever.adapters_tts import TTSAdapter
-from sever.config.runtime_settings import get_engine_for_voice, get_render_profile, get_runtime_settings
+from sever.config.runtime_settings import get_engine_for_voice, get_runtime_settings
 from sever.config.static import resolve_ffprobe_path
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
@@ -48,7 +48,6 @@ class TTSOutput:
 class TTSWorker(StageWorkerBase):
     _ENGINE_DEFAULT_VOICE = {
         "tiktok": "BV074_streaming",
-        "gtts": "gtts:vi",
     }
 
     _LANGUAGE_VOICE_MAP = {
@@ -103,31 +102,6 @@ class TTSWorker(StageWorkerBase):
             engine = await get_engine_for_voice(job_voice_id) or tts_cfg["engine"]
             return {**tts_cfg, "voice_id": job_voice_id, "engine": engine}
 
-        render_profile_id = (job_data.get("render_profile_id") or "").strip()
-        if render_profile_id:
-            render_profile = await get_render_profile(render_profile_id)
-            render_tts = render_profile.get("tts", {}) if isinstance(render_profile.get("tts"), dict) else {}
-            render_voice_id = (render_tts.get("voice_id") or "").strip()
-            render_engine = (render_tts.get("engine") or "").strip()
-            if render_voice_id and render_voice_id != "auto":
-                engine = (
-                    await get_engine_for_voice(render_voice_id)
-                    or render_engine
-                    or tts_cfg["engine"]
-                )
-                return {
-                    **tts_cfg,
-                    "voice_id": render_voice_id,
-                    "engine": engine,
-                }
-            if render_engine:
-                return {
-                    **tts_cfg,
-                    "voice_id": self._ENGINE_DEFAULT_VOICE.get(render_engine, tts_cfg["voice_id"]),
-                    "engine": render_engine,
-                }
-
-        # No job voice_id and no render_profile_id (or render profile has no voice).
         # Check settings defaults before falling back to hardcoded BV074_streaming.
         settings = await get_runtime_settings()
         defaults = settings.get("defaults") if isinstance(settings.get("defaults"), dict) else {}

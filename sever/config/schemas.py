@@ -187,11 +187,7 @@ def _validate_render_profile(profile: dict[str, Any], *, source: str, profile_id
 
 
 def _validate_publish(publish: dict[str, Any], *, source: str) -> None:
-    channels = _expect_optional_mapping(publish.get("channels"), source=source, section="publish.channels")
-    if channels is not None:
-        for channel_name, channel_config in channels.items():
-            channel = _expect_mapping(channel_config, source=source, section=f"publish.channels.{channel_name}")
-            _expect_optional_bool(channel, "enabled", f"publish.channels.{channel_name}.enabled", source=source)
+    pass  # publish.channels removed from runtime settings; channels live in SQLite browser_profiles
 
 
 @dataclass(frozen=True)
@@ -236,12 +232,6 @@ class PublishChannel:
         object.__setattr__(self, "values", copy.deepcopy(self.values))
 
 
-@dataclass(frozen=True)
-class RenderProfile:
-    values: dict[str, Any] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "values", copy.deepcopy(self.values))
 
 
 @dataclass(frozen=True)
@@ -255,14 +245,12 @@ class BusinessProfile:
 @dataclass(frozen=True)
 class FrontendEditableSettings:
     profiles: dict[str, dict[str, Any]] = field(default_factory=dict)
-    render_profiles: dict[str, dict[str, Any]] = field(default_factory=dict)
     publish: dict[str, Any] = field(default_factory=dict)
     workers: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     defaults: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "profiles", copy.deepcopy(self.profiles))
-        object.__setattr__(self, "render_profiles", copy.deepcopy(self.render_profiles))
         object.__setattr__(self, "publish", copy.deepcopy(self.publish))
         object.__setattr__(self, "workers", copy.deepcopy(self.workers))
         object.__setattr__(self, "defaults", copy.deepcopy(self.defaults))
@@ -270,7 +258,6 @@ class FrontendEditableSettings:
     def to_dict(self) -> dict[str, Any]:
         return {
             "profiles": copy.deepcopy(self.profiles),
-            "render_profiles": copy.deepcopy(self.render_profiles),
             "publish": copy.deepcopy(self.publish),
             "workers": copy.deepcopy(self.workers),
             "defaults": copy.deepcopy(self.defaults),
@@ -281,20 +268,17 @@ class FrontendEditableSettings:
 class BusinessSettings:
     workers: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     profiles: dict[str, dict[str, Any]] = field(default_factory=dict)
-    render_profiles: dict[str, dict[str, Any]] = field(default_factory=dict)
     publish: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "workers", copy.deepcopy(self.workers))
         object.__setattr__(self, "profiles", copy.deepcopy(self.profiles))
-        object.__setattr__(self, "render_profiles", copy.deepcopy(self.render_profiles))
         object.__setattr__(self, "publish", copy.deepcopy(self.publish))
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "workers": copy.deepcopy(self.workers),
             "profiles": copy.deepcopy(self.profiles),
-            "render_profiles": copy.deepcopy(self.render_profiles),
             "publish": copy.deepcopy(self.publish),
         }
 
@@ -313,19 +297,6 @@ def validate_business_settings(raw: dict[str, Any], *, source: str) -> BusinessS
                 profile_id=profile_id,
             )
 
-    render_profiles = _expect_optional_mapping(
-        raw.get("render_profiles"),
-        source=source,
-        section="render_profiles",
-    )
-    if render_profiles is not None:
-        for profile_id, profile in render_profiles.items():
-            _validate_render_profile(
-                _expect_mapping(profile, source=source, section=f"render_profiles.{profile_id}"),
-                source=source,
-                profile_id=profile_id,
-            )
-
     publish = _expect_optional_mapping(raw.get("publish"), source=source, section="publish")
     if publish is not None:
         _validate_publish(publish, source=source)
@@ -333,7 +304,6 @@ def validate_business_settings(raw: dict[str, Any], *, source: str) -> BusinessS
     return BusinessSettings(
         workers=workers or {},
         profiles=profiles or {},
-        render_profiles=render_profiles or {},
         publish=publish or {},
     )
 
@@ -358,7 +328,6 @@ def frontend_editable_settings(settings: dict[str, Any]) -> FrontendEditableSett
     typed = validate_business_settings(settings, source="runtime")
     return FrontendEditableSettings(
         profiles=_mask_secret_values(typed.profiles),
-        render_profiles=_mask_secret_values(typed.render_profiles),
         publish=_mask_secret_values(typed.publish),
         workers=_mask_secret_values(typed.workers),
         defaults=copy.deepcopy(settings.get("defaults", {})),
@@ -370,7 +339,6 @@ __all__ = [
     "BusinessSettings",
     "FrontendEditableSettings",
     "PublishChannel",
-    "RenderProfile",
     "STTConfig",
     "TTSConfig",
     "TranslationTierConfig",
@@ -388,7 +356,6 @@ __all__ = [
     "BusinessSettings",
     "FrontendEditableSettings",
     "PublishChannel",
-    "RenderProfile",
     "STTConfig",
     "TTSConfig",
     "TranslationTierConfig",

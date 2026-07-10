@@ -11,7 +11,7 @@ from sever.config.activation import (
 )
 from sever.config.runtime_settings import ConfigClass, get_runtime_settings
 from sever.config.schemas import _mask_secret_values, frontend_editable_settings, validate_business_settings
-from sever.data.db import ProvidersDB, RenderProfilesDB, SettingsDB
+from sever.data.db import ProvidersDB, SettingsDB
 
 
 def _record_payload(record: ConfigActivationRecord) -> dict[str, object]:
@@ -56,14 +56,6 @@ def _sqlite_settings_overlay() -> dict[str, object]:
     worker_overrides = SettingsDB.get("worker_profile_overrides") or {}
     pipeline_output = SettingsDB.get("pipeline_output") or {}
     publish_channels = SettingsDB.get("publish_channels") or {}
-    render_profiles = {
-        str(profile["id"]): {
-            "name": profile["name"],
-            "enabled": profile.get("enabled", True),
-            "config": profile.get("config") or {},
-        }
-        for profile in RenderProfilesDB.list()
-    }
     # Fetch actual AI providers from SQLite database
     ai_providers = ProvidersDB.list()
     return {
@@ -80,7 +72,6 @@ def _sqlite_settings_overlay() -> dict[str, object]:
         "metadata_bilibili_profile": worker_overrides.get("metadata_bilibili_profile", ""),
         "downloader_bilibili_profile": worker_overrides.get("downloader_bilibili_profile", ""),
         "keep_job_output_artifacts": bool(pipeline_output.get("keep_job_output_artifacts", False)),
-        "render_profiles": render_profiles,
         "publish": {"channels": publish_channels},
     }
 
@@ -108,7 +99,7 @@ async def build_current_settings_payload() -> dict[str, object]:
     history = get_config_history(ConfigClass.BUSINESS_PROFILE, limit=1)
     version = _record_payload(history[0]) if history else None
 
-    # Start with the structured editable settings (workers, profiles, render_profiles, publish)
+    # Start with the structured editable settings (workers, profiles, publish)
     payload = frontend_editable_settings(settings).to_dict()
 
     # Overlay SQLite-managed fields that the frontend needs but aren't part of
@@ -205,9 +196,6 @@ def activate_settings_payload(snapshot: dict[str, object], *, actor: str, reason
                 {"keep_job_output_artifacts": bool(original_delta.get("keep_job_output_artifacts"))},
             )
 
-        publish = original_delta.get("publish") if isinstance(original_delta.get("publish"), dict) else None
-        if publish and isinstance(publish.get("channels"), dict):
-            SettingsDB.set("publish_channels", publish["channels"])
     except Exception:
         # SQLite write failed — rollback the file activation so state stays consistent
         rollback_config(ConfigClass.BUSINESS_PROFILE, record.version_id)
@@ -255,9 +243,6 @@ def rollback_settings_payload(target_version_id: str | None = None) -> dict[str,
         )
     if "keep_job_output_artifacts" in active:
         SettingsDB.set("pipeline_output", {"keep_job_output_artifacts": bool(active.get("keep_job_output_artifacts"))})
-    publish_channels = active.get("publish", {}).get("channels") if isinstance(active.get("publish"), dict) else None
-    if publish_channels and isinstance(publish_channels, dict):
-        SettingsDB.set("publish_channels", publish_channels)
 
     return settings_payload_from_snapshot(active, version=_record_payload(latest_record))
 

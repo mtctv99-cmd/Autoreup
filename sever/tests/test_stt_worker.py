@@ -71,7 +71,7 @@ async def test_stt_worker_emits_translate_only(mock_check_readiness) -> None:
     mock_check_readiness.return_value = StageReadiness(True)
     
     worker = STTWorker.__new__(STTWorker)
-    worker._blackboard = type("Blackboard", (), {})()
+    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"target_languages": '["vi"]'})})()
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
     output = STTOutput(
         job_id="job-1",
@@ -82,7 +82,11 @@ async def test_stt_worker_emits_translate_only(mock_check_readiness) -> None:
 
     await worker.emit_next(output)
 
-    item = {"job_id": "job-1", "item_id": "job-1:translate"}
+    item = {
+        "job_id": "job-1",
+        "item_id": "job-1:translate",
+        "language": '["vi"]',
+    }
     worker._queue_consumer.enqueue.assert_awaited_once_with("queue:translate", item)
 
 

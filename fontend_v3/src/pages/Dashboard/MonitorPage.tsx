@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, memo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Card, Button, Badge, SkeletonPanel, StatusIndicator, EmptyState } from "../../components/ui";
+import { Card, Button, Badge, SkeletonPanel, StatusIndicator, EmptyState, PageHeader } from "../../components/ui";
 import { fadeRise } from "../../components/ui/motion-tokens";
 import {
   Activity,
@@ -40,9 +40,10 @@ function StatsPill({ icon: Icon, label, value, tone }: {
     slate: "border-border bg-surface-muted text-content-muted",
   };
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-sm ${toneStyles[tone]}`}>
+    <span className={`flex min-h-20 flex-col justify-between rounded-card border px-3 py-3 text-xs font-medium shadow-diffuse ${toneStyles[tone]}`}>
       <Icon weight="fill" className="h-3 w-3" />
-      {label}: {value}
+      <span className="text-content-subtle">{label}</span>
+      <span className="font-mono text-xl font-semibold text-content">{value}</span>
     </span>
   );
 }
@@ -138,6 +139,13 @@ function MonitorPage() {
       getWorkers()
         .then((w) => setWorkers(w as WorkerInfo[]))
         .catch((e) => console.warn("Worker poll failed:", e));
+      // Also refresh recent jobs and logs
+      getJobs({ page_size: 5 })
+        .then((j) => setRecentJobs(j as Job[]))
+        .catch(() => {});
+      getSystemStatus()
+        .then((s) => setSystemStats(s as SystemStats))
+        .catch(() => {});
     }, 10_000);
     return () => clearInterval(interval);
   }, [fetchData]);
@@ -192,16 +200,18 @@ function MonitorPage() {
         </div>
       )}
 
-      {/* Stats + Add Job FAB */}
-      <div className="flex items-start justify-between gap-4">
-        <motion.div variants={fadeRise} className="flex flex-wrap gap-2">
-          {statsPills.map((p) => (<StatsPill key={p.label} {...p} />))}
-        </motion.div>
-        <Button variant="primary" size="md" onClick={() => navigate("/jobs/add")}>
+      <PageHeader
+        title="Control room"
+        description="Giám sát worker, job queue và lỗi hệ thống trong một màn hình vận hành."
+        actions={<Button variant="primary" size="md" onClick={() => navigate("/jobs/add")}>
           <Plus weight="bold" className="h-4 w-4" />
           Add Job
-        </Button>
-      </div>
+        </Button>}
+      />
+
+      <motion.div variants={fadeRise} className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        {statsPills.map((p) => (<StatsPill key={p.label} {...p} />))}
+      </motion.div>
 
       {/* Main grid */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -237,7 +247,7 @@ function MonitorPage() {
             <div className="space-y-3">
               {recentJobs.map((job) => (
                 <Link key={job.job_id} to={`/jobs/${job.job_id}`}
-                  className="block rounded-lg border border-border bg-surface-muted/50 p-3 hover:bg-primary/5 transition-colors">
+                  className="block rounded-xl border border-border/80 bg-surface-muted/60 p-3 transition-colors hover:border-border-strong hover:bg-primary/5">
                   <div className="font-mono text-[11px] text-sky-600 dark:text-sky-400">{job.job_id?.slice(0, 12)}...</div>
                   <div className="mt-0.5 text-xs text-content-muted truncate max-w-[220px]">{job.title || "Untitled"}</div>
                   <div className="mt-1.5 flex items-center justify-between">
