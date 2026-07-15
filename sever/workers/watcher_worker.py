@@ -31,14 +31,14 @@ from sever.core.keys import (
 )
 from sever.core.contracts import build_job_creation_fields
 from sever.services.bilibili_source_service import BilibiliSourceService
-from sever.data.db import get_db
+from sever.data.db import RenderProfilesDB, get_db
 from sever.workers.watcher_command_handler import WatcherCommandHandler
 
 logger = logging.getLogger(__name__)
 
 # Cấu hình mặc định
 DEFAULT_SCAN_INTERVAL = 1800  # 30 phút quét nguồn 1 lần
-DEFAULT_DRIP_INTERVAL = 10800 # 3 tiếng nhả 1 video (nhỏ giọt)
+DEFAULT_DRIP_INTERVAL = 28800 # 8 tiếng nhả 1 video (nhỏ giọt)
 
 
 def decode_watcher_video_item(raw_item: Any) -> dict[str, Any]:
@@ -403,6 +403,22 @@ class WatcherWorker(WorkerRuntimeBase):
                 return parsed
         return []
 
+    async def _resolve_short_film_defaults(self) -> tuple[str, list[str]]:
+        """Fallback resolution: first enabled render profile + first upload profile."""
+        rp = ""
+        profiles = [p for p in RenderProfilesDB.list() if p.get("enabled", True)]
+        if profiles:
+            rp = str(profiles[0]["id"])
+        tc: list[str] = []
+        try:
+            from sever.data.db import BrowserProfilesDB
+            ups = BrowserProfilesDB.list(type_filter="upload")
+            if ups:
+                tc = [str(ups[0]["id"])]
+        except Exception:
+            pass
+        return rp, tc
+
     async def _drip_feed_source(self, source_id: str, limit: int | None = 1) -> None:
         """Lấy video từ hàng chờ nội bộ và tạo Job chính thức."""
 
@@ -623,24 +639,11 @@ class WatcherWorker(WorkerRuntimeBase):
 
     async def _drip_short_films_all(self) -> None:
         for source in await self._short_film_sources():
-            # Apply drip-feed interval (default 3 hours)
             sid = str(source["id"])
-            last_drip = source.get("updated_at", "") # using updated_at as proxy for last activation
-            interval = DEFAULT_DRIP_INTERVAL
-
-            should_drip = False
-            if not last_drip:
-                should_drip = True
-            else:
-                try:
-                    elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(last_drip)).total_seconds()
-                    if elapsed >= interval:
-                        should_drip = True
-                except Exception:
-                    should_drip = True
-
-            if should_drip:
-                await self._drip_short_film_source(sid)
+            # Short film: process ALL queued episodes at once, no drip interval.
+            # Episodes are discovered by a single scan; non-TikTok targets later
+            # concat episodes into one video, TikTok uploads each individually.
+            await self._drip_short_film_source(sid, limit=None)
 
     async def _drip_short_film_source(self, source_id: str, limit: int | None = 1) -> None:
         source = await self._short_film_source(source_id)
@@ -653,6 +656,13 @@ class WatcherWorker(WorkerRuntimeBase):
         target_channels = self._parse_target_channels(source.get("target_channels"))
         render_profile_id = str(source.get("render_profile_id") or "")
         voice_id = str(source.get("voice_id") or "")
+        # Auto-resolve missing config from first available upload profile
+        if not render_profile_id or not target_channels:
+            default_rp, default_tc = await self._resolve_short_film_defaults()
+            if not render_profile_id:
+                render_profile_id = default_rp
+            if not target_channels:
+                target_channels = default_tc
         for raw_item in queued_items:
             video = decode_watcher_video_item(raw_item)
             status = str(video.get("watcher_status") or video.get("status") or "queued").lower()

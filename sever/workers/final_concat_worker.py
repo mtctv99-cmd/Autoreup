@@ -112,7 +112,7 @@ class FinalConcatWorker(StageWorkerBase):
             raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
 
         full_series_path = ""
-        if stage_input.content_type == "short_film" and stage_input.series_key and stage_input.language == "vi":
+        if stage_input.content_type == "short_film" and stage_input.series_key:
             full_series_path = await self._concat_short_film_series(stage_input)
 
         return FinalConcatOutput(
@@ -127,16 +127,21 @@ class FinalConcatWorker(StageWorkerBase):
         if not episodes:
             return ""
 
-        if not await self._short_film_series_ready(stage_input.series_key, episodes):
+        if not await self._short_film_series_ready(stage_input.series_key, episodes, stage_input.language):
             return ""
 
         output_dir = Path(stage_input.output_path).parent
-        output_path = str(output_dir / f"{stage_input.series_key}_full_series.mp4")
+        lang_suffix = f"_{stage_input.language}" if stage_input.language != "vi" else ""
+        output_path = str(output_dir / f"{stage_input.series_key}_full_series{lang_suffix}.mp4")
         if Path(output_path).exists():
             logger.info("final_concat: short film series already concated at %s", output_path)
             return output_path
 
-        episode_paths = [ep["final_video_path"] for ep in episodes]
+        lang = stage_input.language
+        episode_paths = [
+            ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", "")
+            for ep in episodes
+        ]
         output_dir.mkdir(parents=True, exist_ok=True)
         success = await self._ffmpeg.concat_videos(episode_paths, output_path, reencode=True)
         if not success:
@@ -160,7 +165,7 @@ class FinalConcatWorker(StageWorkerBase):
             episodes.append(job_data | {"_episode_number": str(episode_number)})
         return sorted(episodes, key=lambda episode: int(episode["_episode_number"]))
 
-    async def _short_film_series_ready(self, series_key: str, episodes: list[dict[str, str]]) -> bool:
+    async def _short_film_series_ready(self, series_key: str, episodes: list[dict[str, str]], language: str = "vi") -> bool:
         if not episodes:
             return False
         # Block while the watcher still has unprocessed episodes pending; the
@@ -169,8 +174,9 @@ class FinalConcatWorker(StageWorkerBase):
         # otherwise concat a partial series before episodes N+1..M exist.
         if await self._short_film_pending_queue_count(series_key) > 0:
             return False
+        field = f"final_video_path:{language}" if language != "vi" else "final_video_path"
         return all(
-            episode.get("final_video_path") and Path(episode["final_video_path"]).exists()
+            episode.get(field) and Path(episode[field]).exists()
             for episode in episodes
         )
 
@@ -193,8 +199,9 @@ class FinalConcatWorker(StageWorkerBase):
         final_video_field = f"final_video_path:{lang}" if lang != "vi" else "final_video_path"
         fields = {final_video_field: output.final_video_path}
         if output.full_series_video_path:
-            fields["full_series_video_path"] = output.full_series_video_path
-            await self._persist_short_film_full_series(output.job_id, output.full_series_video_path)
+            full_series_field = f"full_series_video_path:{lang}" if lang != "vi" else "full_series_video_path"
+            fields[full_series_field] = output.full_series_video_path
+            await self._persist_short_film_full_series(output.job_id, output.full_series_video_path, lang)
         await self._blackboard.set_job_fields(output.job_id, fields)
 
     async def emit_next(self, output: FinalConcatOutput) -> None:
@@ -228,7 +235,7 @@ class FinalConcatWorker(StageWorkerBase):
             return f"source:shortfilm:{series_key}:queue"
         return playlist_source_queue_key(series_key)
 
-    async def _persist_short_film_full_series(self, job_id: str, path: str) -> None:
+    async def _persist_short_film_full_series(self, job_id: str, path: str, language: str = "vi") -> None:
         job_data = await self._blackboard.get_job_fields(job_id)
         series_key = job_data.get("series_key") or job_data.get("source_id") or ""
         if not series_key.startswith("sf-"):

@@ -286,12 +286,15 @@ class PublishWorker(StageWorkerBase):
         targets: list[tuple[str, dict[str, Any]]],
     ) -> list[str]:
         series_job_id = f"{stage_input.series_key}_full_series"
+        lang = stage_input.language
+        lang_suffix = f"_{lang}" if lang != "vi" else ""
         full_series_path = str(
-            Path(stage_input.video_path).with_name(f"{stage_input.series_key}_full_series.mp4")
+            Path(stage_input.video_path).with_name(f"{stage_input.series_key}_full_series{lang_suffix}.mp4")
         )
         if not Path(full_series_path).exists():
             job_data = await self._blackboard.get_job_fields(stage_input.job_id)
-            full_series_path = job_data.get("full_series_video_path", "")
+            full_series_field = f"full_series_video_path:{lang}" if lang != "vi" else "full_series_video_path"
+            full_series_path = job_data.get(full_series_field, "")
             if not full_series_path or not Path(full_series_path).exists():
                 logger.info("publish_worker: full series video not ready for %s — skipping", stage_input.job_id)
                 return []
