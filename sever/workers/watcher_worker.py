@@ -486,6 +486,9 @@ class WatcherWorker(WorkerRuntimeBase):
 
             bvid = video.get("bvid")
             url = video.get("url")
+            if not bvid and not url:
+                logger.warning("Watcher: playlist item has no bvid or url, skipping")
+                continue
             title = video.get("title")
             job_id = str(uuid.uuid4())
             now = datetime.now(tz=timezone.utc).isoformat()
@@ -500,7 +503,7 @@ class WatcherWorker(WorkerRuntimeBase):
                 self._parse_target_channels(config.get("target_channels"))
             )
             config["target_languages"] = json.dumps(target_langs)
-            job_fields = build_job_creation_fields(url, title=title, now=now)
+            job_fields = build_job_creation_fields(url or "", title=title, now=now)
             job_fields.update({
                 "job_id": job_id,
                 "source_id": source_id,
@@ -679,10 +682,13 @@ class WatcherWorker(WorkerRuntimeBase):
                 continue
             bvid = video.get("bvid")
             url = video.get("url")
+            if not bvid and not url:
+                logger.warning("Watcher: short film item has no bvid or url, skipping")
+                continue
             title = video.get("title")
             job_id = str(uuid.uuid4())
             now = datetime.now(tz=timezone.utc).isoformat()
-            fields = build_job_creation_fields(url, title=title, now=now)
+            fields = build_job_creation_fields(url or "", title=title, now=now)
             fields.update({
                 "job_id": job_id,
                 "source_id": source_id,

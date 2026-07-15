@@ -192,7 +192,7 @@ class PublishWorker(StageWorkerBase):
             target = await get_upload_target(channel_id)
             if target is None:
                 raise ValueError(f"Upload target not found: {channel_id}")
-            if str(target.get("language") or "vi").lower() == stage_input.language:
+            if str(target.get("language") or "vi").lower() == stage_input.language.lower():
                 targets.append((channel_id, target))
         return targets
 

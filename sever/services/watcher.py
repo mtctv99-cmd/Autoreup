@@ -39,7 +39,7 @@ class PlaylistCreateRequest(BaseModel):
     target_channels: List[str] = Field(default_factory=list)
     active: bool = True
     scan_interval: int = 1800
-    drip_interval: int = 10800
+    drip_interval: int = 28800
     options: Dict[str, Any] = Field(default_factory=dict)
     source_type: str = ""
 
