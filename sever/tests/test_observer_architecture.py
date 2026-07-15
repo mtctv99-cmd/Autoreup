@@ -13,6 +13,9 @@ _ALLOWED_OBSERVER_WRITES = {
     ("self._event_emitter", "emit"),
     ("self._event_emitter", "ack"),
     ("self._event_emitter", "create_consumer_group"),
+    # Deferral counter for stuck-job detection — TTL-scoped keys, not job/chunk state.
+    ("self._redis", "incr"),
+    ("self._redis", "expire"),
 }
 
 _ALLOWED_HSET_KEY_BUILDERS = {"metrics_key"}
@@ -186,6 +189,10 @@ def test_observer_only_uses_approved_write_channels() -> None:
         if name == "lpush" and receiver == "self._redis":
             if _is_allowed_lpush(node):
                 continue
+        # Special case: set_job_status via blackboard is allowed for
+        # stuck-job auto-fail (CAS transition, not raw Redis write)
+        if name == "set_job_status" and receiver == "self._blackboard":
+            continue
         if name in _FORBIDDEN_REDIS_MUTATIONS or name in forbidden_blackboard_mutators:
             writes.append((node.lineno, name, receiver))
         if receiver == "self._redis" and name == "hset":

@@ -206,12 +206,8 @@ export interface UploadProfile {
   render_profile_id?: string;
 }
 
-/* RenderProfile — 3 definitions: here (types.ts), renderStudio.ts (full), and possibly others. Keep in sync. */
-export interface RenderProfile {
-  id?: string;
-  name?: string;
-  config?: Record<string, unknown>;
-}
+/* Re-export canonical RenderProfile from renderStudio.ts */
+export type { RenderProfile } from './renderStudio';
 
 export interface VoiceItem {
   /** Backend sometimes returns `id`, sometimes `voice_id` — normalize to `voice_id` at read-site. */

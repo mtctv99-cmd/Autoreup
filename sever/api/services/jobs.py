@@ -70,6 +70,10 @@ def build_create_job_fields(
         fields["series_title_reuse"] = str(series_title_reuse).lower()
     for stage in STAGES:
         fields[f"{stage}_state"] = StageState.PENDING.value
+    for language in target_languages or ["vi"]:
+        if language != "vi":
+            fields[f"final_concat_state:{language}"] = StageState.PENDING.value
+            fields[f"publish_state:{language}"] = StageState.PENDING.value
     return fields
 
 

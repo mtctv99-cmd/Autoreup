@@ -305,10 +305,15 @@ class TranslationService:
                             logger.warning(
                                 "translation_service: tier [%s] attempt %d/%d failed: %s — retrying",
                                 tier_name, attempt + 1, self.max_retries, exc,
+                                exc_info=True,
                             )
                             await asyncio.sleep(2 ** attempt)
                             continue
-                        logger.warning("translation_service: tier [%s] failed after %d attempts: %s", tier_name, self.max_retries, exc)
+                        logger.warning(
+                            "translation_service: tier [%s] failed after %d attempts: %s",
+                            tier_name, self.max_retries, exc,
+                            exc_info=True,
+                        )
                         tier_successful = False
 
             if not tier_successful:
@@ -413,7 +418,9 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
                 {"role": "user", "content": user_content}
             ],
             "temperature": 0.3,
-            "response_format": {"type": "json_object"} if "gpt-4" in model or "gpt-3.5" in model else None
+            "response_format": {"type": "json_object"},
+            "max_tokens": 10000,
+            "stream": False
         }
 
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
@@ -430,6 +437,7 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
                         await self._start_tier_cooldown(tier_name, duration=300 if resp.status in (401, 403) else 60)
                         return None
                     content = await resp.text()
+                    content = self._unpack_sse_response(content)
                     return self._parse_tier_response(content, segments, tier_name)
         except Exception as e:
             logger.warning("translation_service: tier [%s] request failed: %s", tier_name, e)
@@ -439,6 +447,9 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
         try:
             json_text = self._extract_json_payload(content)
             data = json.loads(json_text)
+            if not isinstance(data, (dict, list)):
+                logger.warning("translation_service: unexpected response type %s from tier %s", type(data).__name__, tier_name)
+                return None
             items = data if isinstance(data, list) else data.get("segments") or data.get("translations") or data.get("data")
             if not isinstance(items, list):
                 return None
@@ -460,25 +471,96 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
                 ))
             return result if len(result) > 0 else None
         except Exception as e:
-            logger.warning("translation_service: parse error: %s", e)
+            logger.warning("translation_service: parse error: %s — content=%r", e, content[:300], exc_info=True)
             return None
 
     def _extract_json_payload(self, content: str) -> str:
         clean = content.strip()
+        import re
         clean = re.sub(r'^```(?:json)?\s*', '', clean, flags=re.IGNORECASE)
         clean = re.sub(r'\s*```$', '', clean)
-        for start_char in ('[', '{'):
-            start = clean.find(start_char)
-            if start != -1:
-                try:
-                    decoder = json.JSONDecoder()
-                    _obj, end = decoder.raw_decode(clean[start:])
-                    return clean[start:start+end]
-                except json.JSONDecodeError:
-                    logger.debug("translation_service: JSON not starting with %s, trying next", start_char)
-                    continue
+        
+        # Try both { and [ and return whatever parses correctly
+        # ProxyAPI returns a string inside a string sometimes (e.g. content: "[{...}]")
+        try:
+            import json
+            decoder = json.JSONDecoder()
+            idx_brace = clean.find('{')
+            idx_bracket = clean.find('[')
+            
+            start_chars = []
+            if idx_brace != -1 and idx_bracket != -1:
+                start_chars = ['{', '['] if idx_brace < idx_bracket else ['[', '{']
+            elif idx_brace != -1:
+                start_chars = ['{']
+            elif idx_bracket != -1:
+                start_chars = ['[']
+                
+            for start_char in start_chars:
+                start = clean.find(start_char)
+                if start != -1:
+                    try:
+                        _obj, end = decoder.raw_decode(clean[start:])
+                        return clean[start:start+end]
+                    except Exception:
+                        continue
+        except Exception:
+            pass
         return clean
 
+    def _unpack_sse_response(self, raw: str) -> str:
+        """Convert SSE streaming response to extract actual content.
+
+        Handles 3 formats:
+          1. Standard JSON: pass through
+          2. Mixed: JSON + data: [DONE]
+          3. Pure SSE: data: {...} lines with delta.content
+        """
+        import json
+        lines = raw.strip().split(chr(10))
+        sse_lines = [l for l in lines if l.strip().startswith("data: ")]
+
+        if not sse_lines:
+            # Non-SSE: try to extract message.content from OpenAI format
+            try:
+                decoder = json.JSONDecoder()
+                start = raw.find("{")
+                if start != -1:
+                    obj, _ = decoder.raw_decode(raw[start:])
+                    c = obj.get("choices", [{}])[0].get("message", {}).get("content", "")
+                    if c:
+                        return c
+            except Exception:
+                pass
+            return raw
+
+        non_sse = [l for l in lines if l.strip() and not l.strip().startswith("data: ")]
+        if non_sse:
+            try:
+                decoder = json.JSONDecoder()
+                obj, _ = decoder.raw_decode(non_sse[0].strip())
+                content = obj.get("choices", [{}])[0].get("message", {}).get("content", "")
+                if content:
+                    return content
+            except Exception:
+                pass
+
+        contents = []
+        for sse_line in sse_lines:
+            json_str = sse_line[6:].strip()
+            if json_str == "[DONE]" or not json_str:
+                continue
+            try:
+                chunk = json.loads(json_str)
+            except json.JSONDecodeError:
+                continue
+            for choice in chunk.get("choices", []):
+                delta = choice.get("delta", {}) or {}
+                frag = delta.get("content", "") or choice.get("message", {}).get("content", "")
+                if frag:
+                    contents.append(frag)
+
+        return "".join(contents) if contents else raw
 
 async def translate_title(title: str, redis: Any | None = None, source_language: str = "zh", target_language: str = "vi") -> str:
     from sever.adapters import get_shared_translate_tiers

@@ -295,7 +295,7 @@ async def get_tts_voice_for_profile(profile_id: str) -> str:
             voice = tts_cfg.get("voice_id") or tts_cfg.get("engine")
             if voice:
                 return str(voice)
-    return "female_soft"
+    return "BV074_streaming"
 
 
 _VOICE_ENGINE_CACHE_LOCK = asyncio.Lock()
@@ -306,7 +306,7 @@ def _build_voice_engine_map() -> dict[str, str]:
     """Map voice_id -> engine from the tts_voices registry.
 
     The ``provider`` column of ``tts_voices`` is the source of truth linking a
-    voice to its TTS engine (``tiktok``/``edge``/``gtts``/``remote_tts``).
+    voice to its TTS engine (``tiktok``/``remote_tts``).
     Without this link a non-default voice is routed to
     whatever engine the profile/default config carries, which sends the voice to
     the wrong backend.
@@ -380,9 +380,7 @@ def _normalize_render_profile_config(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _validate_render_profile(profile: dict[str, Any]) -> bool:
-    """Validate render profile structure.
-
-    Supports both OLD format (flat fields) and NEW format (nested configs).
+    """Validate render profile structure by delegating to schemas validator.
 
     Args:
         profile: Profile dict to validate
@@ -390,57 +388,14 @@ def _validate_render_profile(profile: dict[str, Any]) -> bool:
     Returns:
         True if valid, False otherwise
     """
-    # Check for required top-level fields
-    if not isinstance(profile, dict):
-        logger.warning("render_profile: invalid type, expected dict")
+    try:
+        from sever.config.schemas import _validate_render_profile as _schema_validate
+
+        _schema_validate(profile, source="runtime", profile_id="0")
+        return True
+    except (ValueError, TypeError, Exception) as exc:
+        logger.warning("render_profile: validation failed: %s", exc)
         return False
-
-    # NEW format validation (nested configs)
-    has_new_format = (
-        isinstance(profile.get("sync"), dict) and
-        isinstance(profile.get("subtitle"), dict) and
-        isinstance(profile.get("encoder"), dict)
-    )
-
-    # OLD format validation (flat fields)
-    has_old_format = (
-        "font_size" in profile or
-        "font_color" in profile or
-        "output_scale" in profile
-    )
-
-    if not has_new_format and not has_old_format:
-        logger.warning("render_profile: missing required fields (neither NEW nor OLD format)")
-        return False
-
-    # Validate sync config if present
-    if isinstance(profile.get("sync"), dict):
-        sync = profile["sync"]
-        required_sync = ["pre_slow_ratio", "max_additional_speed", "min_additional_speed"]
-        for field in required_sync:
-            if field not in sync:
-                logger.warning("render_profile: missing sync.%s", field)
-                return False
-
-    # Validate subtitle config if present
-    if isinstance(profile.get("subtitle"), dict):
-        subtitle = profile["subtitle"]
-        required_subtitle = ["font_family", "font_size", "font_color"]
-        for field in required_subtitle:
-            if field not in subtitle:
-                logger.warning("render_profile: missing subtitle.%s", field)
-                return False
-
-    # Validate encoder config if present
-    if isinstance(profile.get("encoder"), dict):
-        encoder = profile["encoder"]
-        required_encoder = ["preset", "crf"]
-        for field in required_encoder:
-            if field not in encoder:
-                logger.warning("render_profile: missing encoder.%s", field)
-                return False
-
-    return True
 
 
 async def get_render_profile(profile_id: str = "0") -> dict[str, Any]:

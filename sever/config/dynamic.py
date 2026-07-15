@@ -8,11 +8,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 
-from sever.config.runtime_settings import (
-    get_default_render_profile,
-    get_render_profile,
-    get_runtime_settings,
-)
+from sever.config.runtime_settings import get_runtime_settings
 from sever.config.static import get_redis_url
 
 logger = logging.getLogger(__name__)
@@ -52,20 +48,6 @@ async def get_shared_tier_configs() -> list[dict]:
     except Exception as exc:
         logger.warning("dynamic config: failed to get tier configs: %s", exc)
     return []
-
-
-async def get_render_config(profile_id: str = "0") -> dict[str, Any]:
-    try:
-        return await get_render_profile(profile_id)
-    except Exception as exc:
-        logger.warning(
-            "dynamic config: render profile unavailable for %s: %s",
-            profile_id,
-            exc,
-        )
-        return get_default_render_profile()
-
-
 
 async def get_worker_bilibili_profile_override(worker_type: str) -> str | None:
     """Get worker-specific Bilibili profile override from SettingsDB.

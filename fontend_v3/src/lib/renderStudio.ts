@@ -104,7 +104,7 @@ export type RenderProfile = {
   };
   tts: {
     voice_id: string;
-    engine: 'tiktok' | 'edge' | 'gtts' | 'f5';
+    engine: 'tiktok' | 'remote';
     rate: string;
     volume: string;
   };

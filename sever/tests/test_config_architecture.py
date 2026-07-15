@@ -386,7 +386,6 @@ def test_dynamic_config_compatibility_surface_is_narrowed() -> None:
     assert _function_names(REPO_ROOT / "config" / "dynamic.py") == {
         "_get_dynamic_redis",
         "get_shared_tier_configs",
-        "get_render_config",
         "get_target_channels_for_job",
         "get_worker_bilibili_profile_override",
         "get_keep_job_output_artifacts",
@@ -398,10 +397,9 @@ def test_config_package_reexports_runtime_settings_helpers_directly() -> None:
     config_init_runtime_imports = _imported_names_from_module(REPO_ROOT / "config" / "__init__.py", "sever.config.runtime_settings")
     config_init_dynamic_imports = _imported_names_from_module(REPO_ROOT / "config" / "__init__.py", "sever.config.dynamic")
 
-    assert {"get_worker_setting", "get_tts_voice_for_profile"} <= config_init_runtime_imports
+    assert {"get_worker_setting", "get_tts_voice_for_profile", "get_render_profile"} <= config_init_runtime_imports
     assert {
         "get_shared_tier_configs",
-        "get_render_config",
         "get_target_channels_for_job",
         "get_worker_bilibili_profile_override",
         "get_keep_job_output_artifacts",
@@ -477,7 +475,7 @@ def test_settings_compatibility_cleanup_keeps_dynamic_imports_bounded() -> None:
     dynamic_imports_runtime = _imported_names_from_module(CONFIG_DIR / "dynamic.py", "sever.config.runtime_settings")
     dynamic_imports_static = _imported_names_from_module(CONFIG_DIR / "dynamic.py", "sever.config.static")
 
-    assert {"get_runtime_settings", "get_render_profile", "get_default_render_profile"} <= dynamic_imports_runtime
+    assert {"get_runtime_settings"} <= dynamic_imports_runtime
     assert {"get_redis_url"} <= dynamic_imports_static
     assert "get_worker_setting" not in dynamic_imports_runtime
     assert "get_tts_voice_for_profile" not in dynamic_imports_runtime
@@ -494,7 +492,7 @@ def test_settings_compatibility_cleanup_preserves_config_package_surface() -> No
     config_init_text = (REPO_ROOT / "config" / "__init__.py").read_text()
 
     assert "get_shared_tier_configs" in config_init_text
-    assert "get_render_config" in config_init_text
+    assert "get_render_profile" in config_init_text
     assert "get_target_channels_for_job" in config_init_text
     assert "get_worker_setting" in config_init_text
     assert "get_tts_voice_for_profile" in config_init_text
@@ -550,7 +548,7 @@ def test_settings_compatibility_cleanup_narrows_dynamic_helpers_but_keeps_live_o
     assert "get_all_settings" not in dynamic_functions
     assert "get_worker_setting" not in dynamic_functions
     assert "get_tts_voice_for_profile" not in dynamic_functions
-    assert {"get_shared_tier_configs", "get_render_config", "get_target_channels_for_job"} <= dynamic_functions
+    assert {"get_shared_tier_configs", "get_target_channels_for_job"} <= dynamic_functions
 
 
 
@@ -565,7 +563,7 @@ def test_settings_compatibility_cleanup_preserves_runtime_settings_import_path_f
 
 
 def test_settings_compatibility_cleanup_keeps_dynamic_scope_small() -> None:
-    assert len(_function_names(REPO_ROOT / "config" / "dynamic.py")) == 6
+    assert len(_function_names(REPO_ROOT / "config" / "dynamic.py")) == 5
 
 
 
@@ -597,7 +595,7 @@ def test_settings_compatibility_cleanup_preserves_live_dynamic_behavior_home() -
     dynamic_text = (REPO_ROOT / "config" / "dynamic.py").read_text()
 
     assert "async def get_shared_tier_configs" in dynamic_text
-    assert "async def get_render_config" in dynamic_text
+    assert "async def get_render_config" not in dynamic_text
     assert "async def get_target_channels_for_job" in dynamic_text
 
 
@@ -609,7 +607,6 @@ def test_settings_compatibility_cleanup_keeps_runtime_settings_and_dynamic_bound
     assert "get_runtime_settings" in runtime_settings_functions
     assert "get_runtime_settings" not in dynamic_functions
     assert "get_shared_tier_configs" not in runtime_settings_functions
-    assert "get_render_config" not in runtime_settings_functions
     assert "get_target_channels_for_job" not in runtime_settings_functions
 
 
@@ -661,7 +658,6 @@ def test_settings_compatibility_cleanup_bounds_dynamic_live_surface_to_five_help
     assert _function_names(CONFIG_DIR / "dynamic.py") == {
         "_get_dynamic_redis",
         "get_shared_tier_configs",
-        "get_render_config",
         "get_target_channels_for_job",
         "get_worker_bilibili_profile_override",
         "get_keep_job_output_artifacts",
@@ -718,7 +714,7 @@ def test_dynamic_config_stays_narrow_compatibility_surface_over_final_authoritie
     dynamic_imports_static = _imported_names_from_module(CONFIG_DIR / "dynamic.py", "sever.config.static")
     dynamic_classes = _class_names(CONFIG_DIR / "dynamic.py")
 
-    assert {"get_runtime_settings", "get_render_profile", "get_default_render_profile"} <= dynamic_imports_runtime
+    assert {"get_runtime_settings"} <= dynamic_imports_runtime
     assert {"get_redis_url"} <= dynamic_imports_static
     assert dynamic_classes == set()
     assert {"activate_config", "rollback_config", "validate_business_settings", "frontend_editable_settings"}.isdisjoint(

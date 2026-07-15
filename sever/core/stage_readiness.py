@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+
+logger = logging.getLogger(__name__)
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import QUEUE_ITEM_SCHEMAS, QueueItemScope, validate_queue_item
@@ -276,7 +279,8 @@ async def check_stage_readiness(
                 return _not_ready(f"chunk:{i}:segments")
         return _ready()
 
-    if stage == "tts":
+    if stage == "tts" or stage.startswith("tts:"):
+        language = stage.split(":", 1)[1] if ":" in stage else None
         if chunk_index is None or segment_index is None:
             return _not_ready("chunk_index", "segment_index")
         chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
@@ -285,7 +289,7 @@ async def check_stage_readiness(
             return _not_ready("chunk", reason="chunk record missing")
         if not segment:
             return _not_ready("segment", reason="segment record missing")
-        return await _check_segment_stage(stage, job, chunk, segment)
+        return await _check_segment_stage(stage, job, chunk, segment, language=language)
 
     if stage.startswith("final_concat:"):
         language = stage.split(":", 1)[1]
@@ -342,15 +346,21 @@ async def _check_segment_stage(
     job: dict[str, str],
     chunk: dict[str, str],
     segment: dict[str, str],
+    language: str | None = None,
 ) -> StageReadiness:
-    text = (segment.get("translated") or segment.get("text") or "").strip()
+    translated_field = f"translated_{language}" if language and language != "vi" else "translated"
+    text = (segment.get(translated_field) or segment.get("text") or "").strip()
 
-    if stage == "tts":
+    if stage == "tts" or stage.startswith("tts:"):
         missing = []
-        if not _done(job, "translate"):
-            missing.append("translate_state")
+        if language and language != "vi":
+            if not _done(job, "translate", language=language):
+                missing.append(f"translate_state:{language}")
+        else:
+            if not _done(job, "translate"):
+                missing.append("translate_state")
         if not text:
-            missing.append("translated")
+            missing.append(translated_field)
         if not job.get("output_dir"):
             missing.append("output_dir")
         return _not_ready(*missing) if missing else _ready()
@@ -390,12 +400,18 @@ async def _check_overlay_chunk_readiness(
         prefix = f"chunk:{chunk_index}:segment:{segment_index}"
         if language:
             if not _done(segment, "tts", language=language):
-                if not _done(segment, "tts"):
-                    state = f"tts_state:{language}"
-                    return _not_ready(f"{prefix}:{state}")
+                state = f"tts_state:{language}"
+                return _not_ready(f"{prefix}:{state}")
         elif not _done(segment, "tts"):
             return _not_ready(f"{prefix}:tts_state")
-        if not _has_file(segment.get(audio_path_field)):
+        audio_path = segment.get(audio_path_field)
+        if audio_path and not Path(audio_path).exists():
+            logger.warning(
+                "Overlay chunk readiness: TTS audio missing on disk for %s segment %s (lang=%s, path=%s). "
+                "Worker handles missing TTS gracefully, proceeding.",
+                job_id, segment_index, language, audio_path,
+            )
+        elif not _has_file(audio_path):
             return _not_ready(f"{prefix}:{audio_path_field}")
         try:
             tts_duration = float(segment.get(duration_field, 0.0))

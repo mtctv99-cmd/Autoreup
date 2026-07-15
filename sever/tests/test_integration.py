@@ -589,12 +589,13 @@ class _RecordingTTSAdapter:
     def __init__(self) -> None:
         self.calls: list[dict[str, str]] = []
 
-    async def generate_audio(self, *, text: str, voice_id: str, engine: str, output_path: str) -> bool:
+    async def generate_audio(self, *, text: str, voice_id: str, engine: str, output_path: str, language: str | None = None) -> bool:
         self.calls.append({
             "text": text,
             "voice_id": voice_id,
             "engine": engine,
             "output_path": output_path,
+            "language": language,
         })
         return True
 
@@ -658,6 +659,7 @@ def test_tts_worker_execute_stage_delegates_to_adapter() -> None:
         "voice_id": "female_soft",
         "engine": "edge",
         "output_path": "/tmp/out/tts/chunk_2/seg_4.mp3",
+        "language": "vi",
     }]
     assert output == TTSOutput(
         job_id="job-1",

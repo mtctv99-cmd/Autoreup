@@ -88,10 +88,14 @@ def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
             "auth_source": profile.get("auth_source") or config.get("auth_source"),
             "fanpage_ready": profile.get("fanpage_ready") if "fanpage_ready" in profile else config.get("fanpage_ready"),
             "language": profile.get("language") or config.get("language") or "vi",
-            "voice_id": profile.get("voice_id") or config.get("voice_id") or "",
-            "render_profile_id": profile.get("render_profile_id") or config.get("render_profile_id") or "",
         }
     )
+    voice_id = profile.get("voice_id") or config.get("voice_id") or ""
+    if voice_id:
+        flattened["voice_id"] = voice_id
+    render_profile_id = profile.get("render_profile_id") or config.get("render_profile_id") or ""
+    if render_profile_id:
+        flattened["render_profile_id"] = render_profile_id
     for key in FACEBOOK_PAGE_METADATA_FIELDS:
         flattened[key] = profile.get(key) if key in profile else config.get(key)
     return flattened
@@ -111,9 +115,13 @@ def upload_target_from_browser_profile(profile: dict[str, object]) -> dict[str, 
         "tiktok_mode": str(flattened.get("tiktok_mode") or ""),
         "facebook_mode": str(flattened.get("facebook_mode") or "placeholder"),
         "language": str(flattened.get("language") or "vi"),
-        "voice_id": str(flattened.get("voice_id") or ""),
-        "render_profile_id": str(flattened.get("render_profile_id") or ""),
     }
+    voice_id = flattened.get("voice_id")
+    if voice_id:
+        target["voice_id"] = str(voice_id)
+    render_profile_id = flattened.get("render_profile_id")
+    if render_profile_id:
+        target["render_profile_id"] = str(render_profile_id)
     if platform.lower() == "tiktok":
         target["browser_profile_id"] = str(flattened.get("id") or "")
         for key in ("tts_profile_id", "upload_ready", "tts_session_ready", "auth_source", "has_cookies", "cookies_valid"):

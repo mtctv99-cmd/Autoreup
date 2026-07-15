@@ -87,6 +87,13 @@ class OverlayChunkWorker(StageWorkerBase):
                 abs_start_ms = max(0.0, start_ms)
                 abs_end_ms = max(0.0, end_ms)
 
+            if not tts_path or tts_duration_ms <= 0:
+                logger.debug(
+                    "overlay_chunk: skipping segment %d chunk %d (no TTS audio for lang=%s)",
+                    segment_index, chunk_index, language,
+                )
+                continue
+
             segments.append(
                 {
                     "abs_start_ms": abs_start_ms,

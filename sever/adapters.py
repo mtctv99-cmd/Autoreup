@@ -8,7 +8,8 @@ from sever.adapters_metadata import MetadataAdapter, MetadataResult
 from sever.adapters_stt import STTAdapter, STTResult
 from sever.adapters_translate import TranslateAdapter
 from sever.adapters_tts import TTSAdapter
-from sever.config.dynamic import get_render_config, get_shared_tier_configs
+from sever.config.dynamic import get_shared_tier_configs
+from sever.config.runtime_settings import get_render_profile
 
 
 TEMPORARY_COMPATIBILITY_EXCEPTIONS: dict[str, dict[str, str]] = {}
@@ -42,7 +43,7 @@ async def get_shared_translate_tiers() -> list[dict[str, Any]]:
 
 
 async def get_render_profile_config(profile_id: str) -> dict[str, Any]:
-    return await get_render_config(profile_id)
+    return await get_render_profile(profile_id)
 
 
 async def generate_tts_audio(*, text: str, voice_id: str, output_path: str, engine: str) -> bool:

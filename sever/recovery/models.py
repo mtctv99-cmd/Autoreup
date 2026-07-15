@@ -56,6 +56,7 @@ class RecoveryCandidate:
     segment_index: Optional[int]
     error_code: Optional[str] = None
     error_message: Optional[str] = None
+    language: str = "vi"
 
 
 @dataclass

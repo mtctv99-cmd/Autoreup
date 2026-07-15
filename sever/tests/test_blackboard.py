@@ -98,10 +98,23 @@ class _FakeRedis:
             return b"set"
         return b"none"
 
+    async def incr(self, key: str) -> int:
+        self._purge_if_expired(key)
+        current = int(self._strings.get(key, "0"))
+        next_val = current + 1
+        self._strings[key] = str(next_val)
+        return next_val
+
     async def get(self, key: str):
         self._purge_if_expired(key)
         value = self._strings.get(key)
         return value.encode() if value is not None else None
+
+    async def setex(self, key: str, seconds: int, value: str) -> bool:
+        self._purge_if_expired(key)
+        self._strings[key] = value
+        self._expires_at[key] = time.monotonic() + seconds
+        return True
 
     async def set(self, key: str, value: str, nx: bool = False, ex: int | None = None):
         self._purge_if_expired(key)

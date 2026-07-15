@@ -276,8 +276,11 @@ def test_recovery_runtime_worker_uses_shared_audit_and_validates_requeue_payload
                                 for target in candidate.targets
                             ):
                                 continue
-                            if isinstance(candidate.value, ast.Call):
-                                payload_origin = _call_name(candidate.value)
+                            value = candidate.value
+                            if isinstance(value, ast.Await):
+                                value = value.value
+                            if isinstance(value, ast.Call):
+                                payload_origin = _call_name(value)
                 elif isinstance(payload_arg, ast.Call):
                     payload_origin = _call_name(payload_arg)
                 enqueue_payloads.append((node.lineno, payload_origin))

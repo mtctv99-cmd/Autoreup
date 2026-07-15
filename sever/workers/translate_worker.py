@@ -113,8 +113,6 @@ class TranslateWorker(StageWorkerBase):
 
             if not already_emitted:
                 fields[tts_state_field] = StageState.PENDING.value
-                if language != "vi":
-                    fields["tts_state"] = StageState.PENDING.value
                 await self._blackboard.set_segment_fields(
                     job_id, chunk_index, segment.index, fields,
                 )
@@ -127,7 +125,7 @@ class TranslateWorker(StageWorkerBase):
                     "item_id": f"{job_id}:chunk:{chunk_index}:segment:{segment.index}:{language}",
                     "language": language,
                 }
-                await self._queue_consumer.enqueue(queue_key("tts"), item)
+                await self._blackboard.enqueue_stage_item("tts", item)
                 logger.info("translate_worker: domino emit segment %d:%d lang=%s", chunk_index, segment.index, language)
             else:
                 await self._blackboard.set_segment_fields(
@@ -153,8 +151,19 @@ class TranslateWorker(StageWorkerBase):
                     break
             if all_chunks_done:
                 logger.info("translate_worker: lang=%s already done for all chunks — skipping", lang)
+                # Ensure job-level translate_state reflects done so pipeline progresses
+                job_fields = {"translate_state": StageState.DONE.value}
+                if lang != "vi":
+                    job_fields[f"translate_state:{lang}"] = StageState.DONE.value
+                await self._blackboard.set_job_fields(stage_input.job_id, job_fields)
                 continue
             logger.info("translate_worker: translating to lang=%s for job %s", lang, stage_input.job_id)
+            # Per-language title context cho chất lượng dịch tốt hơn
+            lang_title_field = f"translated_title:{lang}" if lang != "vi" else "translated_title"
+            job_fields = await self._blackboard.get_job_fields(stage_input.job_id)
+            lang_title = job_fields.get(lang_title_field) or job_fields.get("title", "")
+            lang_context = f"Title ({lang}): {lang_title}"
+
             context_key = f"ctx:{stage_input.job_id}:last_segments:{lang}"
             raw_context = await self._blackboard.redis_client.get(context_key)
             if raw_context:
@@ -178,7 +187,7 @@ class TranslateWorker(StageWorkerBase):
                 batch = self._adapter.to_translation_batch(
                     segments=segments,
                     history=history,
-                    context=stage_input.context,
+                    context=lang_context,
                 )
                 batch.source_language = source_language
                 batch.target_language = lang
@@ -256,10 +265,11 @@ class TranslateWorker(StageWorkerBase):
         # Set job-level translate_state DONE so stage_readiness checks (which read
         # job hash) can verify translate is complete before allowing tts/overlay_chunk.
         if languages_done:
-            await self._blackboard.set_job_fields(
-                output.job_id,
-                {"translate_state": StageState.DONE.value},
-            )
+            job_fields = {"translate_state": StageState.DONE.value}
+            for lang in languages_done:
+                if lang != "vi":
+                    job_fields[f"translate_state:{lang}"] = StageState.DONE.value
+            await self._blackboard.set_job_fields(output.job_id, job_fields)
         logger.info("translate_worker: persist_done for job %s languages=%s", output.job_id, sorted(languages_done))
 
     async def emit_next(self, output: TranslateOutput) -> None:

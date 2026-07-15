@@ -30,6 +30,9 @@ from typing import List
 
 import redis.asyncio as aioredis
 
+from sever.core.blackboard import BlackboardClient
+from sever.core.contracts import PIPELINE_STAGES
+from sever.core.enums import JobStatus
 from sever.core.event_emitter import EventEmitter
 from sever.core.events import PipelineEvent
 from sever.core.keys import inflight_key, metrics_key, queue_key, worker_id_from_key, worker_key_pattern
@@ -43,24 +46,9 @@ _ALERTS_KEY = "observer:alerts"
 _MAX_ALERTS = 100
 # How long a job can be in RUNNING state before being considered stuck (seconds)
 _STUCK_JOB_TIMEOUT_SECONDS = 3600  # 1 hour
-
-# ---------------------------------------------------------------------------
-# Pipeline stage order
-# ---------------------------------------------------------------------------
-
-PIPELINE_STAGES: List[str] = [
-    "job_init",
-    "metadata",
-    "download",
-    "watermark",
-    "audio_chunk",
-    "stt",
-    "translate",
-    "tts",
-    "overlay_chunk",
-    "final_concat",
-    "publish",
-]
+# Minimum interval between repeated alerts for the same stuck job (seconds)
+_STUCK_ALERT_COOLDOWN_SECONDS = 300  # 5 min
+_DEFERRAL_KEY_PREFIX = "observer:deferral:"
 
 # Consumer group / consumer name for the event stream.
 _CONSUMER_GROUP = "observer-group"
@@ -93,8 +81,11 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         super().__init__()
         self._redis = redis
         self._event_emitter = event_emitter
+        self._blackboard = BlackboardClient(redis)
         self._heartbeat_timeout = heartbeat_timeout
         self._scan_interval = scan_interval
+        # Cooldown tracker for stuck-job alerts: {job_id: last_alert_epoch}
+        self._stuck_alert_cooldowns: dict[str, float] = {}
 
     # ------------------------------------------------------------------
     # Main loop
@@ -298,16 +289,65 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                         continue
 
                     if age > _STUCK_JOB_TIMEOUT_SECONDS:
-                        logger.warning(
-                            "observe_stuck_jobs: job=%s stuck for %.0fs (status=%s)",
-                            job_id, age, status_str,
-                        )
-                        # emit_alert handles both event emission and Redis storage
-                        await self.emit_alert(
-                            "job_stuck",
-                            f"Job {job_id} has been in RUNNING state for {age:.0f}s",
-                            {"job_id": job_id, "age_seconds": age},
-                        )
+                        # Debounce: skip if we alerted this job recently.
+                        now_epoch = now.timestamp()
+                        last = self._stuck_alert_cooldowns.get(job_id, 0.0)
+                        if now_epoch - last < _STUCK_ALERT_COOLDOWN_SECONDS:
+                            logger.debug(
+                                "observe_stuck_jobs: job=%s alert suppressed "
+                                "(%.0fs since last alert)",
+                                job_id, now_epoch - last,
+                            )
+                            continue
+                        self._stuck_alert_cooldowns[job_id] = now_epoch
+
+                        # Increment deferral counter for this job
+                        deferral_key = f"{_DEFERRAL_KEY_PREFIX}{job_id}"
+                        deferral_count = await self._redis.incr(deferral_key)
+                        # Set TTL so counter doesn't live forever after job finishes
+                        await self._redis.expire(deferral_key, 86400)
+
+                        if deferral_count > 20:
+                            logger.critical(
+                                "observe_stuck_jobs: job=%s stuck for %.0fs "
+                                "(deferral_count=%d) — auto-failing job",
+                                job_id, age, deferral_count,
+                            )
+                            await self.emit_alert(
+                                "job_stuck_critical",
+                                f"Job {job_id} stuck for {age:.0f}s after {deferral_count} alerts — auto-failing",
+                                {"job_id": job_id, "age_seconds": age, "deferral_count": deferral_count},
+                            )
+                            # Use set_job_status directly on redis since
+                            # BlackboardClient.set_job_status requires current+next (CAS)
+                            # and we don't know current reliably from here.
+                            # Call the blackboard CAS helper — if it fails, job already
+                            # transitioned elsewhere.
+                            await self._blackboard.set_job_status(
+                                job_id, JobStatus.RUNNING, JobStatus.FAILED,
+                            )
+                        elif deferral_count > 5:
+                            logger.warning(
+                                "observe_stuck_jobs: job=%s stuck for %.0fs "
+                                "(deferral_count=%d) — escalated to WARN",
+                                job_id, age, deferral_count,
+                            )
+                            await self.emit_alert(
+                                "job_stuck_warn",
+                                f"Job {job_id} stuck for {age:.0f}s (alert #{deferral_count})",
+                                {"job_id": job_id, "age_seconds": age, "deferral_count": deferral_count},
+                            )
+                        else:
+                            logger.info(
+                                "observe_stuck_jobs: job=%s stuck for %.0fs "
+                                "(deferral_count=%d)",
+                                job_id, age, deferral_count,
+                            )
+                            await self.emit_alert(
+                                "job_stuck",
+                                f"Job {job_id} has been in RUNNING state for {age:.0f}s",
+                                {"job_id": job_id, "age_seconds": age, "deferral_count": deferral_count},
+                            )
                 except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "observe_stuck_jobs: error checking job=%s — %s",

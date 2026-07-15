@@ -6,11 +6,12 @@ Extracted from recovery_worker.py.  Module-level functions take ``redis``,
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 import redis.asyncio as aioredis
 
@@ -54,6 +55,7 @@ _SEGMENT_KEY_RE = re.compile(
 _RECOVERY_LOCK_TTL = 30
 _MAX_STT_SAME_STAGE_RECOVERY_ATTEMPTS = 3
 _MAX_TRANSLATE_RECOVERY_ATTEMPTS = 3
+MAX_ITEM_RETRY_ATTEMPTS = 50
 
 
 # ------------------------------------------------------------------
@@ -140,20 +142,10 @@ async def execute_decision(
             decision.reason,
         )
         await _mark_candidate_terminal_failure(redis, blackboard, candidate, decision.reason)
-        if (
-            "escalation" in decision.reason
-            or "job_retry_count" in decision.reason
-            or "terminal dependency" in decision.reason
-        ):
-            job_status = await blackboard.get_job_status(candidate.job_id)
-            if job_status is not None and job_status not in TERMINAL_JOB_STATUSES:
-                await blackboard.set_job_status(
-                    candidate.job_id, job_status, JobStatus.FAILED
-                )
-                logger.warning(
-                    "terminal escalation: marked job %s as FAILED",
-                    candidate.job_id,
-                )
+        job_status = await blackboard.get_job_status(candidate.job_id)
+        if job_status in {JobStatus.RUNNING, JobStatus.WAITING_RETRY, JobStatus.INTERRUPTED}:
+            await blackboard.set_job_status(candidate.job_id, job_status, JobStatus.FAILED)
+            logger.warning("terminal recovery: marked job %s as FAILED", candidate.job_id)
         audit_action = RecoveryAction(
             candidate=candidate,
             action_type="terminal_failure",
@@ -297,6 +289,28 @@ async def _execute_recovery(
             if candidate.error_code == "BilibiliProfileExpiredError":
                 await _handle_profile_swap(redis, blackboard, candidate)
 
+            # Retry storm protection: cap per-item same-stage recovery retries.
+            retry_attempt = 0
+            if action.action_type == "retry_same_stage":
+                retry_key = f"retry:attempt:{candidate.item_id}"
+                retry_attempt = await redis.incr(retry_key)
+                await redis.expire(retry_key, 86400)
+                if retry_attempt > MAX_ITEM_RETRY_ATTEMPTS:
+                    logger.warning(
+                        "retry storm protection: item_id=%s attempt=%d > %d — terminal failure",
+                        candidate.item_id, retry_attempt, MAX_ITEM_RETRY_ATTEMPTS,
+                    )
+                    await _mark_candidate_terminal_failure(redis, blackboard, candidate,
+                        f"retry storm protection: {retry_attempt} attempts exceeded {MAX_ITEM_RETRY_ATTEMPTS}")
+                    audit_term = RecoveryAction(
+                        candidate=candidate,
+                        action_type="terminal_failure",
+                        target_stage=candidate.stage,
+                        reason=f"retry storm limit ({retry_attempt}) exceeded {MAX_ITEM_RETRY_ATTEMPTS}",
+                    )
+                    await write_audit_trail(redis, audit_term)
+                    return
+
             target_stage = _compatible_target_stage(candidate, action.target_stage)
             target_candidate = _target_candidate(candidate, target_stage)
             if action.action_type == "rollback":
@@ -341,13 +355,14 @@ async def _execute_recovery(
 
             # Enqueue before CAS: if enqueue raises, CAS never attempted — no cleanup needed.
             payload = await _build_queue_payload(blackboard, target_candidate, target_stage)
-            await blackboard.enqueue_stage_item(target_stage, payload)
+            base_target_stage = target_stage.split(":", 1)[0] if ":" in target_stage else target_stage
+            await blackboard.enqueue_stage_item(base_target_stage, payload)
 
             # CAS state to RETRY_SCHEDULED after enqueue.  If CAS fails (state
             # diverged), remove the queue item so we don't orphan work.
             cas_applied = await _mark_candidate_retry_scheduled(blackboard, target_candidate)
             if not cas_applied:
-                await remove_queue_item(redis, target_stage, target_candidate.item_id)
+                await remove_queue_item(redis, base_target_stage, target_candidate.item_id)
                 logger.info(
                     "execute_recovery: CAS not applied for item_id=%s stage=%s — enqueued item removed",
                     candidate.item_id,
@@ -366,6 +381,12 @@ async def _execute_recovery(
             await _mark_interrupted_job_running(blackboard, target_candidate.job_id)
             await _increment_candidate_retry_count(redis, blackboard, target_candidate)
             await _mark_candidate_queued(blackboard, target_candidate)
+
+            # Retry storm: exponential backoff hold key so worker doesn't
+            # re-pick this item immediately only to fail again.
+            if action.action_type == "retry_same_stage" and retry_attempt > 0:
+                delay = min(10 * (retry_attempt ** 2), 3600)
+                await redis.setex(f"retry:hold:{candidate.item_id}", delay, "1")
 
             await write_audit_trail(redis, action)
 
@@ -743,7 +764,8 @@ def _compatible_target_stage(candidate: RecoveryCandidate, stage: str) -> str:
     cannot be meaningfully addressed — downgrade to translate (has chunk_index)
     or audio_chunk (job-scoped only).
     """
-    schema = QUEUE_ITEM_SCHEMAS.get(stage)
+    base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+    schema = QUEUE_ITEM_SCHEMAS.get(base_stage)
     if schema is None or schema.scope != QueueItemScope.SEGMENT:
         return stage
     if candidate.chunk_index is not None and candidate.segment_index is not None:
@@ -769,7 +791,8 @@ def _target_candidate(candidate: RecoveryCandidate, stage: str) -> RecoveryCandi
     The returned candidate has item_id and chunk/segment indices set to match
     the scope required by *stage*'s schema (job, chunk, or segment).
     """
-    schema = QUEUE_ITEM_SCHEMAS.get(stage)
+    base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+    schema = QUEUE_ITEM_SCHEMAS.get(base_stage)
     if schema is None:
         return candidate
     if schema.scope == QueueItemScope.JOB:
@@ -819,6 +842,7 @@ def _target_candidate(candidate: RecoveryCandidate, stage: str) -> RecoveryCandi
         segment_index=candidate.segment_index,
         error_code=candidate.error_code,
         error_message=candidate.error_message,
+        language=candidate.language,
     )
 
 
@@ -828,11 +852,12 @@ async def _build_queue_payload(blackboard: BlackboardClient, candidate: Recovery
     Sets item_id, chunk_index, segment_index as required by the stage schema.
     Defaults "language" to target_languages of the job when the schema requires it.
     """
+    base_stage = stage.split(":", 1)[0] if ":" in stage else stage
     payload: dict[str, object] = {
         "job_id": candidate.job_id,
         "item_id": _target_item_id(candidate, stage),
     }
-    schema = QUEUE_ITEM_SCHEMAS.get(stage)
+    schema = QUEUE_ITEM_SCHEMAS.get(base_stage)
     if schema is not None:
         if schema.scope.value in {"chunk", "segment"}:
             if candidate.chunk_index is None:
@@ -846,21 +871,9 @@ async def _build_queue_payload(blackboard: BlackboardClient, candidate: Recovery
                     f"segment_index is required to requeue {stage} for candidate {candidate.item_id}"
                 )
             payload["segment_index"] = candidate.segment_index
-        # publish, final_concat, overlay_chunk schemas require language.
-        # Fetch from blackboard job target_languages.
         if "language" not in payload and "language" in schema.required_fields:
-            language = "vi"
-            try:
-                job_data = await blackboard.get_job_fields(candidate.job_id)
-                raw_langs = job_data.get("target_languages")
-                if raw_langs:
-                    langs = json.loads(raw_langs)
-                    if langs:
-                        language = langs[0]
-            except Exception:
-                pass
-            payload["language"] = language
-        validate_queue_item(stage, payload)
+            payload["language"] = stage.split(":", 1)[1] if ":" in stage else candidate.language
+        validate_queue_item(base_stage, payload)
     return payload
 
 
@@ -871,7 +884,8 @@ def _target_item_id(candidate: RecoveryCandidate, stage: str) -> str:
     (just the job_id), chunk-level (``job:{id}:chunk:{n}``), or segment-level
     (``job:{id}:chunk:{n}:segment:{m}``).
     """
-    schema = QUEUE_ITEM_SCHEMAS.get(stage)
+    base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+    schema = QUEUE_ITEM_SCHEMAS.get(base_stage)
     if schema is None:
         return candidate.item_id
     if schema.scope.value == "job":
@@ -879,13 +893,19 @@ def _target_item_id(candidate: RecoveryCandidate, stage: str) -> str:
     if schema.scope.value == "chunk":
         if candidate.chunk_index is None:
             raise ValueError(f"chunk_index is required to build chunk item_id for stage {stage}")
+        if base_stage == "overlay_chunk":
+            language = stage.split(":", 1)[1] if ":" in stage else candidate.language
+            return f"job:{candidate.job_id}:chunk:{candidate.chunk_index}:{language}"
         return f"job:{candidate.job_id}:chunk:{candidate.chunk_index}"
     if schema.scope.value == "segment":
         if candidate.chunk_index is None or candidate.segment_index is None:
             raise ValueError(
                 f"chunk_index and segment_index are required to build segment item_id for stage {stage}"
             )
-        return f"job:{candidate.job_id}:chunk:{candidate.chunk_index}:segment:{candidate.segment_index}"
+        language = stage.split(":", 1)[1] if ":" in stage else candidate.language
+        if base_stage == "overlay_chunk":
+            return f"job:{candidate.job_id}:chunk:{candidate.chunk_index}:{language}"
+        return f"job:{candidate.job_id}:chunk:{candidate.chunk_index}:segment:{candidate.segment_index}:{language}"
     return candidate.item_id
 
 
@@ -984,6 +1004,18 @@ async def _mark_candidate_retry_scheduled(
     return True
 
 
+def _stage_state_field_name(stage: str) -> str:
+    if ":" in stage:
+        parts = stage.split(":", 1)
+        base_stage = parts[0]
+        lang = parts[1]
+        field = f"{base_stage}_state"
+        if lang and lang != "vi":
+            field = f"{field}:{lang}"
+        return field
+    return f"{stage}_state"
+
+
 async def _reset_target_stage_for_requeue(
     blackboard: BlackboardClient,
     candidate: RecoveryCandidate,
@@ -994,8 +1026,10 @@ async def _reset_target_stage_for_requeue(
     Sets ``{stage}_state`` on the owning job/chunk/segment hash so the
     state machine allows the next worker to pick up the item.
     """
-    updates = {f"{stage}_state": StageState.PENDING.value}
-    schema = QUEUE_ITEM_SCHEMAS.get(stage)
+    field_name = _stage_state_field_name(stage)
+    updates = {field_name: StageState.PENDING.value}
+    base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+    schema = QUEUE_ITEM_SCHEMAS.get(base_stage)
     scope = schema.scope if schema else None
     if scope == QueueItemScope.SEGMENT:
         if candidate.chunk_index is None or candidate.segment_index is None:
@@ -1027,8 +1061,10 @@ async def _reset_job_resume_target_for_requeue(
     candidate: RecoveryCandidate,
     stage: str,
 ) -> None:
-    updates = {f"{stage}_state": StageState.PENDING.value}
-    if stage == "download":
+    field_name = _stage_state_field_name(stage)
+    updates = {field_name: StageState.PENDING.value}
+    base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+    if base_stage == "download":
         updates.update(
             {
                 "watermark_state": StageState.PENDING.value,
@@ -1037,7 +1073,7 @@ async def _reset_job_resume_target_for_requeue(
                 "publish_state": StageState.PENDING.value,
             }
         )
-    elif stage == "watermark":
+    elif base_stage == "watermark":
         updates.update(
             {
                 "audio_chunk_state": StageState.PENDING.value,
@@ -1045,7 +1081,7 @@ async def _reset_job_resume_target_for_requeue(
                 "publish_state": StageState.PENDING.value,
             }
         )
-    elif stage == "audio_chunk":
+    elif base_stage == "audio_chunk":
         updates.update(
             {
                 "final_concat_state": StageState.PENDING.value,
@@ -1358,13 +1394,20 @@ async def _rollback_chunk_segment_states(
             if match is None:
                 continue
             ci = int(match.group("chunk_index"))
-            await blackboard.set_chunk_fields(
-                job_id, ci,
-                {
-                    "stt_state": StageState.PENDING.value,
-                    "translate_state": StageState.PENDING.value,
-                },
-            )
+            chunk_fields = {
+                "stt_state": StageState.PENDING.value,
+                "translate_state": StageState.PENDING.value,
+            }
+            r_job = await blackboard.get_job_fields(job_id)
+            if r_job:
+                try:
+                    dev_langs: list[Any] = json.loads(r_job.get("target_languages") or '["vi"]')
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    dev_langs = ["vi"]
+                for dev_lang in dev_langs:
+                    if dev_lang != "vi":
+                        chunk_fields[f"translate_state:{dev_lang}"] = StageState.PENDING.value
+            await blackboard.set_chunk_fields(job_id, ci, chunk_fields)
             seg_cursor = 0
             seg_pattern = f"job:{job_id}:chunk:{ci}:segment:*"
             while True:
@@ -1377,10 +1420,17 @@ async def _rollback_chunk_segment_states(
                     if seg_match is None:
                         continue
                     si = int(seg_match.group("segment_index"))
-                    await blackboard.set_segment_fields(
-                        job_id, ci, si,
-                        {"tts_state": StageState.PENDING.value},
-                    )
+                    seg_fields = {"tts_state": StageState.PENDING.value}
+                    seg_job = await blackboard.get_job_fields(job_id)
+                    if seg_job:
+                        try:
+                            dev_langs = json.loads(seg_job.get("target_languages") or '["vi"]')
+                        except (TypeError, ValueError, json.JSONDecodeError):
+                            dev_langs = ["vi"]
+                        for dev_lang in dev_langs:
+                            if dev_lang != "vi":
+                                seg_fields[f"tts_state:{dev_lang}"] = StageState.PENDING.value
+                    await blackboard.set_segment_fields(job_id, ci, si, seg_fields)
                 if seg_cursor == 0:
                     break
         if cursor == 0:

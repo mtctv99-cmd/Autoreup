@@ -33,6 +33,36 @@ async def test_publish_readiness_allows_empty_target_channels_json(tmp_path: Pat
 
 
 @pytest.mark.asyncio
+async def test_th_overlay_readiness_requires_th_tts_artifact(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    blackboard = BlackboardClient(redis)
+    video = tmp_path / "source.mp4"
+    vi_audio = tmp_path / "vi.mp3"
+    video.write_bytes(b"video")
+    vi_audio.write_bytes(b"audio")
+    await redis.hset(job_key("job-1"), mapping={"total_chunks": "1"})
+    await redis.hset(
+        chunk_key("job-1", 0),
+        mapping={"total_segments": "1", "video_chunk_path": str(video)},
+    )
+    await redis.hset(
+        segment_key("job-1", 0, 0),
+        mapping={
+            "tts_state": StageState.DONE.value,
+            "audio_path": str(vi_audio),
+            "tts_duration_ms": "1000",
+        },
+    )
+
+    readiness = await check_stage_readiness(
+        blackboard, "job-1", "overlay_chunk:th", chunk_index=0,
+    )
+
+    assert not readiness.ready
+    assert readiness.missing == ("chunk:0:segment:0:tts_state:th",)
+
+
+@pytest.mark.asyncio
 async def test_overlay_chunk_not_ready_until_every_tts_path_exists(tmp_path) -> None:
     redis = _FakeRedis()
     blackboard = BlackboardClient(redis)

@@ -122,6 +122,13 @@ class RecoveryWorker(WorkerRuntimeBase):
         logger.info("RecoveryWorker started (scan_interval=%ds)", self._scan_interval)
         while self._running:
             try:
+                await self._redis.ping()
+            except Exception:
+                logger.warning("RecoveryWorker: Redis unreachable, sleeping 30s")
+                await asyncio.sleep(30)
+                continue
+
+            try:
                 candidates = await self.scan_blackboard()
                 logger.debug("RecoveryWorker scan found %d candidates", len(candidates))
 
@@ -138,6 +145,17 @@ class RecoveryWorker(WorkerRuntimeBase):
 
                 for candidate in candidates:
                     try:
+                        # Retry storm: skip candidates whose hold key is active.
+                        hold_key = f"retry:hold:{candidate.item_id}"
+                        hold_ttl = await self._redis.ttl(hold_key)
+                        if hold_ttl > 0:
+                            cycle_counts["skipped"] += 1
+                            logger.debug(
+                                "skip %s, hold active (%ds remaining)",
+                                candidate.item_id, hold_ttl,
+                            )
+                            continue
+
                         clf_input = await self._build_classifier_input(candidate)
                         decision = classify(clf_input)
                         self._bump_decision_counter(decision.decision_type, cycle_counts)

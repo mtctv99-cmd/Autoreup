@@ -60,7 +60,8 @@ _MAX_TRANSLATE_RECOVERY_ATTEMPTS = 3
 
 
 async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
-    queue_name = queue_key(stage)
+    base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+    queue_name = queue_key(base_stage)
     raw_items = await redis.lrange(queue_name, 0, -1)
     for raw_item in raw_items:
         item = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
@@ -76,7 +77,8 @@ async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
 
 
 async def remove_queue_item(redis, stage: str, item_id: str) -> int:
-    queue_name = queue_key(stage)
+    base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+    queue_name = queue_key(base_stage)
     item_ids = {item_id}
     if item_id.startswith("job:"):
         item_ids.add(item_id.removeprefix("job:"))
@@ -470,8 +472,8 @@ class CandidateBuilder:
             if val:
                 return val
             prefix = f"{base}:"
-            for key, val in fields.items():
-                if key.startswith(prefix) and val in {
+            for field_name, val in fields.items():
+                if field_name.startswith(prefix) and val in {
                     StageState.FAILED.value,
                     StageState.RETRY_SCHEDULED.value,
                     StageState.RUNNING.value,
@@ -481,28 +483,27 @@ class CandidateBuilder:
 
         stage = fields.get("current_stage", fields.get("stage", ""))
         if not stage:
-            stage = next(
-                (
-                    candidate_stage
-                    for candidate_stage in stages
-                    if _language_state(fields, f"{candidate_stage}_state")
-                    in {
+            detected_stage = ""
+            for candidate_stage in stages:
+                val = fields.get(f"{candidate_stage}_state")
+                if val in {StageState.FAILED.value, StageState.RETRY_SCHEDULED.value, StageState.RUNNING.value}:
+                    detected_stage = candidate_stage
+                    break
+                prefix = f"{candidate_stage}_state:"
+                found_lang = None
+                for field_name, val in fields.items():
+                    if field_name.startswith(prefix) and val in {
                         StageState.FAILED.value,
                         StageState.RETRY_SCHEDULED.value,
-                    }
-                ),
-                "",
-            )
-        if not stage:
-            stage = next(
-                (
-                    candidate_stage
-                    for candidate_stage in stages
-                    if _language_state(fields, f"{candidate_stage}_state")
-                    == StageState.RUNNING.value
-                ),
-                "",
-            )
+                        StageState.RUNNING.value,
+                    }:
+                        found_lang = field_name[len(prefix):]
+                        break
+                if found_lang:
+                    detected_stage = f"{candidate_stage}:{found_lang}"
+                    break
+            if detected_stage:
+                stage = detected_stage
 
         is_job = chunk_index is None and segment_index is None
         is_chunk = chunk_index is not None and segment_index is None
@@ -741,6 +742,7 @@ class CandidateBuilder:
                 if stage == queue_gap_stage
                 else error_message
             ),
+            language=stage.split(":", 1)[1] if ":" in stage else "vi",
         )
 
     async def _mark_interrupted_job_running(self, job_id: str) -> None:

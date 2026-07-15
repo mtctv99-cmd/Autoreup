@@ -491,8 +491,15 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             await self.validate_preconditions(stage_input)
             output = await self.execute_stage(stage_input)
             await self.persist_done(output)
-            await self.emit_next(output)
             await self._mark_stage_done(item)
+            try:
+                await self.emit_next(output)
+            except Exception:
+                logger.exception(
+                    "downstream emit failed after completion: stage=%s item_id=%s",
+                    self.stage,
+                    item_id,
+                )
             # Clear prior error fields only after successful completion.
             # This preserves error context for diagnostics if the worker
             # crashes between loading and execution.
@@ -566,11 +573,14 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         job_id = item["job_id"]
         chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
         segment_index = _parse_segment_index(item)
+        language = item.get("language")
+        get_kwargs = dict(chunk_index=chunk_index, segment_index=segment_index)
+        if language:
+            get_kwargs["language"] = language
         current = await self._blackboard.get_stage_state(
             job_id,
             self.stage,
-            chunk_index=chunk_index,
-            segment_index=segment_index,
+            **get_kwargs,
         )
         logger.info(
             "skipping stale queue item: stage=%s item_id=%s current_state=%s",
@@ -658,14 +668,16 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
         segment_index = _parse_segment_index(item)
         language = item.get("language")
+        state_kw: dict[str, object] = dict(chunk_index=chunk_index, segment_index=segment_index)
+        if language:
+            state_kw["language"] = language
         current = await self._blackboard.get_stage_state(
-            job_id, self.stage, chunk_index=chunk_index, segment_index=segment_index, language=language,
+            job_id, self.stage, **state_kw,
         )
         if current not in {StageState.RUNNING, StageState.FAILED}:
             return
         await self._blackboard.set_stage_state(
-            job_id, self.stage, current, StageState.RETRY_SCHEDULED,
-            chunk_index=chunk_index, segment_index=segment_index, language=language,
+            job_id, self.stage, current, StageState.RETRY_SCHEDULED, **state_kw,
         )
 
     async def _increment_retry_count(

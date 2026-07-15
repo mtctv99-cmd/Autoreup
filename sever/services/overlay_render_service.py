@@ -1096,23 +1096,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             for chunk_idx in range(0, len(segments), chunk_size):
                 chunk_segments = segments[chunk_idx : chunk_idx + chunk_size]
 
-                # Determine time range for this chunk
-                chunk_start_ms = float(chunk_segments[0]["abs_start_ms"])
-                chunk_end_ms = float(chunk_segments[-1]["abs_end_ms"])
-
-                # Extend to include gaps: start from previous segment end or 0
-                if chunk_idx > 0:
-                    prev_end = float(segments[chunk_idx - 1]["abs_end_ms"])
-                    chunk_start_ms = prev_end
-                else:
+                # Split at gap midpoints — no overlap, no content loss.
+                if chunk_idx == 0:
                     chunk_start_ms = 0.0
-
-                # End at next segment start or total duration
-                if chunk_idx + chunk_size < len(segments):
-                    next_start = float(segments[chunk_idx + chunk_size]["abs_start_ms"])
-                    chunk_end_ms = next_start
                 else:
+                    prev_last_end = float(segments[chunk_idx - 1]["abs_end_ms"])
+                    this_first_start = float(chunk_segments[0]["abs_start_ms"])
+                    chunk_start_ms = (prev_last_end + this_first_start) / 2.0
+
+                if chunk_idx + chunk_size >= len(segments):
                     chunk_end_ms = total_duration_ms
+                else:
+                    this_last_end = float(chunk_segments[-1]["abs_end_ms"])
+                    next_first_start = float(segments[chunk_idx + chunk_size]["abs_start_ms"])
+                    chunk_end_ms = (this_last_end + next_first_start) / 2.0
 
                 chunk_duration_ms = chunk_end_ms - chunk_start_ms
 

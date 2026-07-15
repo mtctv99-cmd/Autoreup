@@ -852,7 +852,7 @@ def _render_profile_payload(profile_id: str, profile: dict[str, object]) -> dict
 async def list_render_profiles() -> dict:
     profiles = _admin_config_service().list_render_profiles()
     items = [_render_profile_payload(str(profile["id"]), profile) for profile in profiles]
-    return _envelope(data={"render_profiles": items, "profiles": items})
+    return _envelope(data={"render_profiles": items})
 
 
 @router.post("/render-profiles/")

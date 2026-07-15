@@ -117,14 +117,14 @@ class RemoteTTSEngine:
 
     async def generate_batch(
         self,
-        segments: list[tuple[str, str, str]],  # (text, voice_id, output_path)
+        segments: list[tuple[str, str, str, str]],  # (text, voice_id, output_path, language)
         *,
         max_concurrency: int = 5,
     ) -> list[bool]:
         """Generate TTS audio for multiple segments concurrently.
 
         Args:
-            segments: List of ``(text, voice_id, output_path)`` tuples.
+            segments: List of ``(text, voice_id, output_path, language)`` tuples.
             max_concurrency: Max parallel HTTP requests.
 
         Returns:
@@ -132,11 +132,11 @@ class RemoteTTSEngine:
         """
         sem = asyncio.Semaphore(max_concurrency)
 
-        async def _one(text: str, voice_id: str, output_path: str) -> bool:
+        async def _one(text: str, voice_id: str, output_path: str, language: str) -> bool:
             async with sem:
-                return await self.generate(text, voice_id, output_path)
+                return await self.generate(text, voice_id, output_path, language=language)
 
-        tasks = [_one(text, v_id, path) for text, v_id, path in segments]
+        tasks = [_one(text, v_id, path, lang) for text, v_id, path, lang in segments]
         raw = await asyncio.gather(*tasks, return_exceptions=True)
         return [r if isinstance(r, bool) else False for r in raw]
 
@@ -183,7 +183,7 @@ class TTSAdapter:
 
     async def generate_audio(self, *, text: str, voice_id: str, output_path: str, engine: str, language: str | None = None) -> bool:
         generator, resolved_voice = self._resolve_generator(engine, voice_id)
-        if language:
+        if language and engine == "remote_tts":
             return await generator.generate(text, resolved_voice, output_path, language=language)
         return await generator.generate(text, resolved_voice, output_path)
 
@@ -201,12 +201,12 @@ class TTSAdapter:
         results: list[bool] = []
         from sever.services.tts_service import TTSService
 
-        remote_segments: list[tuple[str, str, str]] = []  # (text, voice_id, output_path)
+        remote_segments: list[tuple[str, str, str, str]] = []  # (text, voice_id, output_path, language)
         remote_indices: list[int] = []
 
         for idx, (text, voice_id, engine, output_path) in enumerate(items):
             if engine == "remote_tts":
-                remote_segments.append((text, voice_id, output_path))
+                remote_segments.append((text, voice_id, output_path, ""))
                 remote_indices.append(idx)
             else:
                 ok = await self.generate_audio(

@@ -21,7 +21,7 @@ class _Adapter:
     async def _get_profile_tts_config(self, profile_id: str):
         return {"voice_id": "vi", "engine": "tiktok"}
 
-    async def generate_audio(self, *, text: str, voice_id: str, engine: str, output_path: str) -> bool:
+    async def generate_audio(self, *, text: str, voice_id: str, engine: str, output_path: str, language: str | None = None) -> bool:
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_bytes(b"fake-audio")
         return True
@@ -150,7 +150,7 @@ async def test_tts_worker_keeps_profile_engine_when_job_voice_unknown(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Unknown voice falls back to the profile/default engine instead of guessing."""
+    """Unknown voice raises ValueError — voice must be resolved before job creation."""
     async def fake_engine_for_voice(voice_id: str):
         return None
 
@@ -167,11 +167,8 @@ async def test_tts_worker_keeps_profile_engine_when_job_voice_unknown(
     await redis.hset(segment_key("job-1", 0, 1), mapping={"translated": "xin chào"})
     worker = _worker(redis)
 
-    stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
-
-    assert stage_input.voice_id == "BV074_streaming"
-    # _Adapter profile config returns engine="tiktok"; unknown voice keeps it.
-    assert stage_input.engine == "tiktok"
+    with pytest.raises(ValueError, match="not registered in tts_voices DB"):
+        await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
 
 
 @pytest.mark.asyncio

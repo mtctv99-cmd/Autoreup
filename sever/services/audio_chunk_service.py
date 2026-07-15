@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from datetime import datetime, timezone
@@ -86,27 +87,35 @@ class AudioChunkService:
             },
         )
 
+        job_fields = await self._blackboard.get_job_fields(job_id)
+        try:
+            target_languages = json.loads(job_fields.get("target_languages") or '["vi"]')
+        except (TypeError, ValueError):
+            target_languages = ["vi"]
+
         for i, chunk_path in enumerate(chunk_paths):
             start_ms = split_points[i] * 1000.0
             end_ms = split_points[i + 1] * 1000.0
             duration_ms = end_ms - start_ms
-            await self._blackboard.set_chunk_fields(
-                job_id,
-                i,
-                {
-                    "audio_segment_path": chunk_path,
-                    "video_chunk_path": video_chunk_paths[i],
-                    "start_time": str(split_points[i]),
-                    "end_time": str(split_points[i + 1]),
-                    "duration": f"{duration_ms / 1000.0:.2f}",
-                    "chunk_start_ms": f"{start_ms:.1f}",
-                    "chunk_end_ms": f"{end_ms:.1f}",
-                    "chunk_duration_ms": f"{duration_ms:.1f}",
-                    "stt_state": StageState.PENDING.value,
-                    "translate_state": StageState.PENDING.value,
-                    "overlay_chunk_state": StageState.PENDING.value,
-                },
-            )
+            fields = {
+                "audio_segment_path": chunk_path,
+                "video_chunk_path": video_chunk_paths[i],
+                "start_time": str(split_points[i]),
+                "end_time": str(split_points[i + 1]),
+                "duration": f"{duration_ms / 1000.0:.2f}",
+                "chunk_start_ms": f"{start_ms:.1f}",
+                "chunk_end_ms": f"{end_ms:.1f}",
+                "chunk_duration_ms": f"{duration_ms:.1f}",
+                "stt_state": StageState.PENDING.value,
+                "translate_state": StageState.PENDING.value,
+                "overlay_chunk_state": StageState.PENDING.value,
+            }
+            fields.update({
+                f"overlay_chunk_state:{language}": StageState.PENDING.value
+                for language in target_languages
+                if language != "vi"
+            })
+            await self._blackboard.set_chunk_fields(job_id, i, fields)
         
         logger.info("audio_chunk_service: job_id=%s persisted %d chunks", job_id, num_chunks)
 

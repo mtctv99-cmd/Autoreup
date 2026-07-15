@@ -75,6 +75,33 @@ async def test_translate_persist_done_creates_chunk_records() -> None:
 
 
 @pytest.mark.asyncio
+async def test_translate_worker_emits_each_tts_language_without_overwriting_vi_state() -> None:
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker._workflow_mode = AsyncMock(return_value="tts_dubbed")
+    segment = TranslatedSegment(index=0, text="你好", translated="xin chào", start=0.0, end=1.0)
+
+    await worker._persist_segments("job-1", 0, [segment], language="th")
+
+    fields = await worker._blackboard.get_segment_fields("job-1", 0, 0)
+    assert fields["tts_state:th"] == StageState.PENDING.value
+    assert "tts_state" not in fields
+
+    await worker._persist_segments("job-1", 0, [segment], language="vi")
+
+    fields = await worker._blackboard.get_segment_fields("job-1", 0, 0)
+    assert fields["tts_state:th"] == StageState.PENDING.value
+    assert fields["tts_state"] == StageState.PENDING.value
+    assert await redis.llen("queue:tts") == 2
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
+    assert {item["language"] for item in queued} == {"th", "vi"}
+    assert {item["item_id"] for item in queued} == {
+        "job-1:chunk:0:segment:0:th",
+        "job-1:chunk:0:segment:0:vi",
+    }
+
+
+@pytest.mark.asyncio
 async def test_translate_worker_emits_overlay_chunk_only_for_subtitle_only(monkeypatch) -> None:
     async def fake_get_render_profile(profile_id: str):
         return {"workflow": {"mode": "subtitle_only"}}

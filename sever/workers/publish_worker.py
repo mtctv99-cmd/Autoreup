@@ -20,6 +20,7 @@ from sever.services.thumbnail_service import ThumbnailRequest, ThumbnailService
 from sever.services.thumbnail_vision_service import detect_thumbnail_text_box
 from sever.telemetry.client import track
 from sever.data.db import BrowserProfilesDB
+from sever.workers.final_concat_worker import cleanup_job_artifacts
 from sever.workers.publish_bridge import get_upload_target
 
 logger = logging.getLogger(__name__)
@@ -45,11 +46,13 @@ class PublishInput:
     episode_number: int | None
     content_type: str
     output_dir: str
+    language: str = "vi"
 
 @dataclass
 class PublishOutput:
     job_id: str
     published_dirs: List[str]
+    language: str = "vi"
 
 class PublishWorker(StageWorkerBase):
     def __init__(self, *args, **kwargs) -> None:
@@ -120,16 +123,21 @@ class PublishWorker(StageWorkerBase):
 
     async def load_input(self, item: dict) -> PublishInput:
         job_id = item["job_id"]
+        language = item.get("language", "vi")
         job_data = await self._blackboard.get_job_fields(job_id)
 
-        video_path = job_data.get("final_video_path", "")
+        video_field = f"final_video_path:{language}" if language != "vi" else "final_video_path"
+        video_path = job_data.get(video_field) or job_data.get("final_video_path", "")
         if not video_path:
-            raise ValueError(f"Missing final_video_path for job {job_id}")
+            raise ValueError(f"Missing {video_field} for job {job_id}")
+
+        title_field = f"translated_title:{language}" if language != "vi" else "translated_title"
+        title = job_data.get(title_field) or job_data.get("translated_title") or job_data.get("title", "Untitled")
 
         return PublishInput(
             job_id=job_id,
             video_path=video_path,
-            title=job_data.get("translated_title") or job_data.get("title", "Untitled"),
+            title=title,
             target_channels=self._parse_list(job_data.get("target_channels") or "[]"),
             platform=job_data.get("platform", "youtube"),
             description=job_data.get("description", ""),
@@ -141,6 +149,7 @@ class PublishWorker(StageWorkerBase):
             episode_number=self._parse_episode_number(job_data.get("episode_number")),
             content_type=self._content_type(job_data),
             output_dir=job_data.get("output_dir", ""),
+            language=language,
         )
 
     async def validate_preconditions(self, stage_input: PublishInput) -> None:
@@ -170,12 +179,12 @@ class PublishWorker(StageWorkerBase):
                 published_dirs.append(await self._write_manifest_for_target(stage_input, channel_id, target))
             if full_series_targets:
                 published_dirs.extend(await self._write_full_series_manifests(stage_input, full_series_targets))
-            return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs)
+            return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs, language=stage_input.language)
 
         for channel_id, target in targets:
             published_dirs.append(await self._write_manifest_for_target(stage_input, channel_id, target))
 
-        return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs)
+        return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs, language=stage_input.language)
 
     async def _resolved_targets(self, stage_input: PublishInput) -> list[tuple[str, dict[str, Any]]]:
         targets = []
@@ -183,7 +192,8 @@ class PublishWorker(StageWorkerBase):
             target = await get_upload_target(channel_id)
             if target is None:
                 raise ValueError(f"Upload target not found: {channel_id}")
-            targets.append((channel_id, target))
+            if str(target.get("language") or "vi").lower() == stage_input.language:
+                targets.append((channel_id, target))
         return targets
 
     def _split_short_film_targets(
@@ -300,63 +310,60 @@ class PublishWorker(StageWorkerBase):
         return published_dirs
 
     async def persist_done(self, output: PublishOutput) -> None:
+        field = f"published_dirs:{output.language}" if output.language != "vi" else "published_dirs"
         await self._blackboard.set_job_fields(
             output.job_id,
             {
-                "published_dirs": json.dumps(output.published_dirs),
-                "queued_for_upload": "true",
+                field: json.dumps(output.published_dirs),
                 "error_code": "",
                 "error_message": "",
             },
         )
-        # Proper state transition through BlackboardClient validation.
+        job = await self._blackboard.get_job_fields(output.job_id)
+        try:
+            languages = json.loads(job.get("target_languages") or '["vi"]')
+        except json.JSONDecodeError:
+            languages = ["vi"]
+        if len(languages) == 1:
+            await self._blackboard.set_job_fields(output.job_id, {"queued_for_upload": "true" if output.published_dirs else "false"})
+            if output.published_dirs:
+                current_status = await self._blackboard.get_job_status(output.job_id)
+                if current_status is not None:
+                    try:
+                        await self._blackboard.set_job_status(output.job_id, current_status, JobStatus.READY_FOR_UPLOAD)
+                    except InvalidTransitionError:
+                        await self._blackboard.set_job_fields(output.job_id, {"status": JobStatus.READY_FOR_UPLOAD.value})
+        logger.info("publish_worker: job %s prepared %d manifests for lang=%s", output.job_id, len(output.published_dirs), output.language)
+
+    async def emit_next(self, output: PublishOutput) -> None:
+        job = await self._blackboard.get_job_fields(output.job_id)
+        try:
+            languages = json.loads(job.get("target_languages") or '["vi"]')
+        except json.JSONDecodeError:
+            languages = ["vi"]
+        if not all(job.get(f"publish_state:{lang}" if lang != "vi" else "publish_state") == StageState.DONE.value for lang in languages):
+            return
+        output_dir = job.get("output_dir", "")
+        if output_dir:
+            cleanup_job_artifacts(output_dir)
+        dirs = []
+        for lang in languages:
+            field = f"published_dirs:{lang}" if lang != "vi" else "published_dirs"
+            dirs.extend(self._parse_list(job.get(field) or "[]"))
+        await self._blackboard.set_job_fields(output.job_id, {
+            "published_dirs": json.dumps(dirs),
+            "queued_for_upload": "true" if dirs else "false",
+        })
+        if not dirs:
+            return
         current_status = await self._blackboard.get_job_status(output.job_id)
         if current_status is not None:
             try:
-                await self._blackboard.set_job_status(
-                    output.job_id, current_status, JobStatus.READY_FOR_UPLOAD
-                )
+                await self._blackboard.set_job_status(output.job_id, current_status, JobStatus.READY_FOR_UPLOAD)
             except InvalidTransitionError:
-                logger.warning(
-                    "publish_worker: transition %s → ready_for_upload refused for job %s, forcing via set_job_fields",
-                    current_status.value, output.job_id,
-                )
                 await self._blackboard.set_job_fields(output.job_id, {"status": JobStatus.READY_FOR_UPLOAD.value})
 
-        logger.info("publish_worker: job %s queued for %d channels", output.job_id, len(output.published_dirs))
-
-        # Track job.completed event
-        job_fields = await self._blackboard.get_job_fields(output.job_id)
-        created_at = job_fields.get("created_at", "")
-        if created_at:
-            from datetime import datetime, timezone
-            try:
-                created_time = datetime.fromisoformat(created_at)
-                now = datetime.now(timezone.utc)
-                total_duration_ms = (now - created_time).total_seconds() * 1000
-            except Exception:
-                total_duration_ms = 0
-        else:
-            total_duration_ms = 0
-
-        # Count chunks and segments using BlackboardClient (correct key patterns).
-        try:
-            chunk_count = await self._blackboard.count_job_chunks(output.job_id)
-            segment_count = await self._blackboard.count_job_segments(output.job_id)
-        except (AttributeError, TypeError):
-            chunk_count = 0
-            segment_count = 0
-
-        await track("job.completed", {
-            "job_id": output.job_id,
-            "total_duration_ms": total_duration_ms,
-            "chunk_count": chunk_count,
-            "segment_count": segment_count,
-            "source": job_fields.get("source", "manual"),
-        })
-
-    async def emit_next(self, output: PublishOutput) -> None:
-        pass
+        logger.info("publish_worker: job %s queued %d manifests after all languages completed", output.job_id, len(dirs))
 
     def _parse_list(self, raw: str) -> list[str]:
         try:

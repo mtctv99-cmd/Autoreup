@@ -15,6 +15,7 @@ from typing import Any
 from sever.adapters_tts import TTSAdapter
 from sever.config.runtime_settings import get_engine_for_voice, get_runtime_settings
 from sever.config.static import resolve_ffprobe_path
+from sever.core.enums import StageState
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.data.db import TTSVoicesDB
@@ -46,14 +47,6 @@ class TTSOutput:
     language: str = "vi"
 
 class TTSWorker(StageWorkerBase):
-    _ENGINE_DEFAULT_VOICE = {
-        "tiktok": "BV074_streaming",
-    }
-
-    _LANGUAGE_VOICE_MAP = {
-        "vi": {"voice": "BV074_streaming", "engine": "tiktok"},
-    }
-
     def __init__(self, *args, adapter: TTSAdapter | None = None, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._redis: Any = kwargs.get("redis")
@@ -99,7 +92,13 @@ class TTSWorker(StageWorkerBase):
         tts_cfg = await self._adapter._get_profile_tts_config(profile_id)
         job_voice_id = (job_data.get("voice_id") or "").strip()
         if job_voice_id and job_voice_id != "auto":
-            engine = await get_engine_for_voice(job_voice_id) or tts_cfg["engine"]
+            engine = await get_engine_for_voice(job_voice_id)
+            if engine is None:
+                logger.error("Voice %s not registered in tts_voices DB — cannot determine engine", job_voice_id)
+                raise ValueError(
+                    f"Voice {job_voice_id} not registered in tts_voices DB — "
+                    "cannot determine engine. Must be resolved before creating job."
+                )
             return {**tts_cfg, "voice_id": job_voice_id, "engine": engine}
 
         # Check settings defaults before falling back to hardcoded BV074_streaming.
@@ -111,12 +110,6 @@ class TTSWorker(StageWorkerBase):
             return {**tts_cfg, "voice_id": default_voice_id, "engine": engine}
 
         return tts_cfg
-
-    async def _resolve_voice_for_language(self, language: str, job_data: dict) -> dict[str, str]:
-        lang_voice = self._LANGUAGE_VOICE_MAP.get(language)
-        if lang_voice:
-            return {"voice_id": lang_voice["voice"], "engine": lang_voice["engine"]}
-        return {"voice_id": "", "engine": ""}
 
     async def _find_remote_tts_voice(self, language: str) -> dict | None:
         # Remote voices are stored with provider "remote:{id}", not "remote_tts"
@@ -152,7 +145,7 @@ class TTSWorker(StageWorkerBase):
 
         job_data = await self._blackboard.get_job_fields(job_id)
 
-        # Non-Vietnamese → thẳng remote TTS, không qua tiktok/gtts
+        # Non-Vietnamese → thẳng remote TTS
         if language != "vi":
             remote_voice = await self._find_remote_tts_voice(language)
             if remote_voice:
@@ -240,7 +233,8 @@ class TTSWorker(StageWorkerBase):
             text=stage_input.text,
             voice_id=stage_input.voice_id,
             engine=stage_input.engine,
-            output_path=stage_input.output_path
+            output_path=stage_input.output_path,
+            language=stage_input.language,
         )
         
         if not success:
@@ -284,6 +278,7 @@ class TTSWorker(StageWorkerBase):
         lang = output.language
         audio_path_field = f"audio_path:{lang}" if lang != "vi" else "audio_path"
         duration_field = f"tts_duration_ms:{lang}" if lang != "vi" else "tts_duration_ms"
+        tts_state_field = f"tts_state:{lang}" if lang != "vi" else "tts_state"
 
         await self._blackboard.set_segment_fields(
             output.job_id,
@@ -296,8 +291,41 @@ class TTSWorker(StageWorkerBase):
                 duration_field: str(output.tts_duration_ms),
             },
         )
-        logger.info("tts_worker: segment %d:%d audio generated (%.1fms) lang=%s", 
+        logger.info("tts_worker: segment %d:%d audio generated (%.1fms) lang=%s",
                     output.chunk_index, output.segment_index, output.tts_duration_ms, lang)
+
+        # Gate DONE on overlay_chunk barrier readiness.
+        # If barrier not ready (e.g. other segments missing), mark
+        # RETRY_SCHEDULED + bump retry_count so recovery re-enqueues
+        # this segment. Without this gate, DONE is irreversible and
+        # overlay_chunk never fires.
+        # ponytail: recovery also bumps retry_count on requeue, so
+        # budget is consumed ~2x. Acceptable for safety-net scenario.
+        readiness = await check_stage_readiness(
+            self._blackboard,
+            output.job_id,
+            f"overlay_chunk:{lang}" if lang != "vi" else "overlay_chunk",
+            chunk_index=output.chunk_index,
+        )
+        if not readiness.ready:
+            logger.info(
+                "tts_worker: overlay_chunk barrier not ready for lang=%s — "
+                "deferring DONE: %s", lang, readiness.reason,
+            )
+            new_retry = await self._blackboard.increment_retry_count(
+                output.job_id,
+                chunk_index=output.chunk_index,
+                segment_index=output.segment_index,
+            )
+            await self._blackboard.set_segment_fields(
+                output.job_id,
+                output.chunk_index,
+                output.segment_index,
+                {
+                    tts_state_field: StageState.RETRY_SCHEDULED.value,
+                    "retry_count": str(new_retry),
+                },
+            )
 
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:
         job_id = item.get("job_id", "unknown")

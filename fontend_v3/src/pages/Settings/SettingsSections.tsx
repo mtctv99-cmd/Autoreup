@@ -37,6 +37,7 @@ import {
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import { BilibiliLoginCard } from "../../components/BilibiliLoginCard";
 import { showToast } from "../../components/Toast";
+import type { RenderProfile as RenderProfileConfig } from "../../lib/renderStudio";
 
 // TODO: Section line ranges — TTSSection (153-617), RenderStudioSection (699-1575),
 // BrowserIdentitiesSection (1597-1810), DefaultConfigSection (1828-1977),
@@ -51,73 +52,6 @@ interface Voice {
   name: string;
   language?: string;
   provider: string;
-}
-
-/* ───────────────────────────────────────────
-   Render-profile types
-   ─────────────────────────────────────────── */
-
-interface RenderProfileConfig {
-  video: {
-    output_scale: number;
-    orientation: "horizontal" | "vertical";
-    zoom: number;
-    crop_w: number;
-    crop_h: number;
-    crop_x: number;
-    crop_y: number;
-    flip: boolean;
-    crop_offset_x: number;
-    crop_offset_y: number;
-    background_blur: boolean;
-    blur_regions: Array<{ x: number; y: number; w: number; h: number; sigma: number }>;
-  };
-  subtitle: {
-    enabled: boolean;
-    font_family: string;
-    font_size: number;
-    font_color: string;
-    outline_width: number;
-    outline_color: string;
-    back_color: string;
-    shadow: number;
-    position: "bottom" | "manual";
-    margin_v: number;
-    margin_l: number;
-    margin_r: number;
-    bold: boolean;
-    italic: boolean;
-    alignment: string;
-    x: number;
-    y: number;
-  };
-  logo: {
-    enabled: boolean;
-    path: string;
-    scale: number;
-    opacity: number;
-    position: "top-right" | "top-left" | "bottom-right" | "bottom-left";
-    x: number;
-    y: number;
-    margin_h: number;
-    margin_v: number;
-  };
-  lip_sync: {
-    enabled: boolean;
-    model: "wav2lip_gan" | "wav2lip";
-    resize_factor: number;
-  };
-  sync: {
-    pre_slow_ratio: number;
-    silence_threshold_db: number;
-    safe_margin_seconds: number;
-    max_additional_speed: number;
-    min_additional_speed: number;
-  };
-  workflow: {
-    mode: "tts_dubbed" | "subtitle_only";
-  };
-  final_speed: number;
 }
 
 interface RenderProfile {
@@ -460,6 +394,7 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
 
 function defaultConfig(): RenderProfileConfig {
   return {
+    name: "",
     video: {
       output_scale: 1080,
       orientation: "horizontal",
@@ -479,6 +414,7 @@ function defaultConfig(): RenderProfileConfig {
       font_family: "",
       font_size: 24,
       font_color: "#FFFFFF",
+      secondary_color: "#000000",
       outline_width: 1,
       outline_color: "#000000",
       back_color: "#00000000",
@@ -489,6 +425,14 @@ function defaultConfig(): RenderProfileConfig {
       margin_r: 10,
       bold: false,
       italic: false,
+      underline: false,
+      strikeout: false,
+      scale_x: 100,
+      scale_y: 100,
+      spacing: 0,
+      angle: 0,
+      border_style: 1,
+      encoding: 1,
       alignment: "center",
       x: 0,
       y: 0,
@@ -504,11 +448,6 @@ function defaultConfig(): RenderProfileConfig {
       margin_h: 10,
       margin_v: 10,
     },
-    lip_sync: {
-      enabled: false,
-      model: "wav2lip_gan",
-      resize_factor: 1,
-    },
     sync: {
       pre_slow_ratio: 0.8,
       silence_threshold_db: -30,
@@ -520,6 +459,22 @@ function defaultConfig(): RenderProfileConfig {
       mode: "tts_dubbed",
     },
     final_speed: 1,
+    tts: {
+      voice_id: "auto",
+      engine: "tiktok",
+      rate: "+0%",
+      volume: "+0%",
+    },
+    translation: {
+      target_lang: "vi",
+      tiers: [],
+      tier_configs: [],
+    },
+    lip_sync: {
+      enabled: false,
+      model: "wav2lip_gan",
+      resize_factor: 1,
+    },
   };
 }
 
@@ -989,7 +944,7 @@ function RenderStudioSection() {
                 <select
                   className={inputClass}
                   value={config.subtitle.alignment}
-                  onChange={(e) => setSubtitle({ alignment: e.target.value })}
+                  onChange={(e) => setSubtitle({ alignment: e.target.value as "center" | "left" | "right" })}
                 >
                   <option value="center">Center</option>
                   <option value="left">Left</option>
@@ -1424,6 +1379,9 @@ function BrowserIdentitiesSection({
           name: name.trim(),
           platform,
           type,
+          language: "",
+          voice_id: "",
+          render_profile_id: "",
         }),
       });
       setName("");

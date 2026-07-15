@@ -222,7 +222,8 @@ class RecoverySnapshotBuilder:
 
     async def queue_contains_item(self, stage: str, item_id: str) -> bool:
         """Return whether ``queue:<stage>`` contains the exact queue item."""
-        raw_items = await self._redis.lrange(queue_key(stage), 0, -1)
+        base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+        raw_items = await self._redis.lrange(queue_key(base_stage), 0, -1)
         item_ids = {item_id}
         if item_id.startswith("job:"):
             item_ids.add(item_id.removeprefix("job:"))

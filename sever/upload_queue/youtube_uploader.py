@@ -50,10 +50,14 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
             if not self._advance_to_visibility():
                 self._dump_dom_for_debug("visibility_timeout")
                 raise RuntimeError("YouTube upload did not reach visibility step")
-            privacy = self._normalize_privacy(metadata.get("privacy"))
-            if not self._set_visibility(privacy):
-                raise RuntimeError("YouTube visibility could not be selected")
-            video_url = self._publish_and_confirm() or self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
+            if getattr(self, '_upload_completed_during_advance', False):
+                self.logger.info("YouTube upload: upload completed during advance — skipping visibility and publish")
+                video_url = self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
+            else:
+                privacy = self._normalize_privacy(metadata.get("privacy"))
+                if not self._set_visibility(privacy):
+                    raise RuntimeError("YouTube visibility could not be selected")
+                video_url = self._publish_and_confirm() or self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
             if not video_url:
                 raise RuntimeError("YouTube upload could not be confirmed")
             return {
@@ -311,19 +315,50 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
         self._fill_tags(metadata.get("tags") or [])
 
 
+    def _on_studio_home(self) -> bool:
+        """Check if we're back on YouTube Studio main page (upload dialog closed)."""
+        assert self.page is not None
+        script = """
+        return (() => {
+            const text = (document.body?.innerText || '').toLowerCase();
+            const hasStudioUI = !!document.querySelector('ytcp-entity-page, ytcp-navigation-drawer, #studio-sidebar');
+            const hasUploadDialog = !!document.querySelector('ytcp-uploads-dialog, tp-yt-paper-dialog');
+            return hasStudioUI && !hasUploadDialog;
+        })()
+        """
+        try:
+            return bool(self.page.run_js(script))
+        except Exception:
+            return False
+
     def _advance_to_visibility(self) -> bool:
+        # If upload dialog closes during advance, upload completed without visibility step
+        self._upload_completed_during_advance = False
         # Increase attempts to 10 to handle multiple intermediate steps (Ad Suitability, Checks, etc.)
         for i in range(10):
+            # If upload dialog is gone and we're on Studio home, upload is complete
+            if self._on_studio_home():
+                self.logger.info("YouTube upload: dialog closed, upload completed (no visibility step needed)")
+                self._upload_completed_during_advance = True
+                return True
             if self._on_visibility_step():
                 return True
             # YouTube sometimes shows a "Features granted" popup that blocks the Next button
             self._dismiss_already_granted_popup()
             if not self._click_first(("ytcp-button#next-button", "#next-button", "text:Next", "text:Tiếp"), "next"):
+                # If Next button not found AND dialog is gone, upload is done
+                if self._on_studio_home():
+                    self.logger.info("YouTube upload: no Next button and dialog closed — upload completed")
+                    self._upload_completed_during_advance = True
+                    return True
                 return False
             self.logger.info("YouTube upload: advancing to visibility (attempt %d/10)", i + 1)
             time.sleep(6) # Increased wait for step transition
         deadline = time.time() + 30
         while time.time() < deadline:
+            if self._on_studio_home():
+                self._upload_completed_during_advance = True
+                return True
             if self._on_visibility_step():
                 return True
             time.sleep(1)

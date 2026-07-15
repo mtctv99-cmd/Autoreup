@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import copy
+import logging
 from dataclasses import dataclass, field
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 _SECRET_FIELD_NAMES = frozenset({"api_key", "password", "secret", "token", "access_token", "refresh_token"})
@@ -167,11 +170,7 @@ def _validate_render_profile(profile: dict[str, Any], *, source: str, profile_id
         section=f"{prefix}.logo",
     )
     if logo_config is not None:
-        _expect_optional_mapping(
-            logo_config.get("position"),
-            source=source,
-            section=f"{prefix}.logo.position",
-        )
+        _expect_optional_str(logo_config, "position", f"{prefix}.logo.position", source=source)
 
     lip_sync_config = _expect_optional_mapping(
         profile.get("lip_sync"),

@@ -1497,6 +1497,60 @@ async def test_execute_recovery_resets_rollback_target_stage_to_pending(tmp_path
 
 
 @pytest.mark.asyncio
+async def test_execute_recovery_requeues_base_tts_state_as_vi_when_th_is_first_target(tmp_path) -> None:
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "output_dir": str(tmp_path),
+            "target_languages": json.dumps(["th", "vi"]),
+            "translate_state": StageState.DONE.value,
+            "num_chunks": "1",
+        },
+    )
+    await redis.hset(chunk_key("job-1", 0), mapping={"stt_state": StageState.DONE.value, "segments": "[]"})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "translated": "xin chao",
+            "tts_state": StageState.PENDING.value,
+            "tts_state:th": StageState.DONE.value,
+            "audio_path:th": str(tmp_path / "thai.mp3"),
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=key,
+        stage="tts",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=1,
+    )
+
+    await worker.execute_recovery(RecoveryAction(candidate, "retry_same_stage", "tts", "queue gap"))
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
+    assert queued == [{
+        "job_id": "job-1",
+        "item_id": "job:job-1:chunk:0:segment:1:vi",
+        "chunk_index": 0,
+        "segment_index": 1,
+        "language": "vi",
+    }]
+    assert (await redis.hget(key, "tts_state:th")).decode() == StageState.DONE.value
+    assert (await redis.hget(key, "audio_path:th")).decode() == str(tmp_path / "thai.mp3")
+
+
+@pytest.mark.asyncio
 async def test_execute_recovery_marks_queue_gap_cooldown_on_requeue(tmp_path) -> None:
     redis = _FakeRedis()
     key = segment_key("job-1", 0, 1)
@@ -1528,7 +1582,7 @@ async def test_execute_recovery_marks_queue_gap_cooldown_on_requeue(tmp_path) ->
     await worker.execute_recovery(RecoveryAction(candidate, "retry_same_stage", "tts", "queue gap"))
 
     queued = [item.decode() for item in await redis.lrange("queue:tts", 0, -1)]
-    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": key, "chunk_index": 0, "segment_index": 1, "language": "vi"}
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job:job-1:chunk:0:segment:1:vi", "chunk_index": 0, "segment_index": 1, "language": "vi"}
     assert (await redis.hget(key, "queue_state")).decode() == QueueState.QUEUED.value
     assert float((await redis.hget(key, "queue_gap_recovered_at")).decode()) > 0
 
@@ -1611,7 +1665,6 @@ async def test_execute_recovery_can_rollback_segment_failure_to_chunk_stage() ->
     assert json.loads(queued[0]) == {
         "job_id": "job-1",
         "item_id": "job-1",
-        "language": "vi",
     }
     assert (await redis.hget(job_key("job-1"), "translate_state")).decode() == StageState.PENDING.value
     assert (await redis.hget(job_key("job-1"), "queue_state")).decode() == QueueState.QUEUED.value
@@ -1667,7 +1720,7 @@ async def test_classifier_snapshot_rolls_tts_missing_text_back_to_translate(tmp_
     await worker._execute_decision(decision, candidate)
 
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:translate", 0, -1)]
-    assert queued == [{"job_id": "job-1", "item_id": "job-1", "language": "vi"}]
+    assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
     assert (await redis.hget(job_key("job-1"), "translate_state")).decode() == StageState.PENDING.value
 
 
@@ -1838,7 +1891,7 @@ async def test_execute_recovery_redoes_done_missing_tts_artifact(tmp_path) -> No
     await worker.execute_recovery(action)
 
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
-    assert queued == [{"job_id": "job-1", "item_id": key, "chunk_index": 0, "segment_index": 1, "language": "vi"}]
+    assert queued == [{"job_id": "job-1", "item_id": "job:job-1:chunk:0:segment:1:vi", "chunk_index": 0, "segment_index": 1, "language": "vi"}]
     assert (await redis.hget(key, "tts_state")).decode() == StageState.PENDING.value
     assert await redis.hget(key, "audio_path") is None
 
@@ -2115,7 +2168,7 @@ async def test_execute_recovery_updates_segment_queue_state_on_scope_key(tmp_pat
     await worker.execute_recovery(action)
 
     queued = [item.decode() for item in await redis.lrange("queue:tts", 0, -1)]
-    assert json.loads(queued[0])["item_id"] == "job:job-1:chunk:1:segment:3"
+    assert json.loads(queued[0])["item_id"] == "job:job-1:chunk:1:segment:3:vi"
     assert json.loads(queued[0]).get("language") is not None
     assert (await redis.hget(scope_key, "queue_state")).decode() == QueueState.QUEUED.value
 

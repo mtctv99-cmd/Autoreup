@@ -14,6 +14,7 @@ from sever.api.schemas import ApiResponse, ok
 from sever.core.keys import watcher_source_jobs_key
 from sever.core.watcher_state import WatcherStateClient
 from sever.data.db import get_db
+from sever.workers.publish_bridge import get_upload_target
 
 async def _get_redis() -> aioredis.Redis:
     from sever.api.app import get_redis
@@ -43,6 +44,17 @@ async def create_short_film_source(
     now = datetime.now(timezone.utc).isoformat()
     source_name = name or f"Short Film {source_id}"
 
+    # Auto-resolve render_profile_id from first channel's config if not set
+    if not render_profile_id and target_channels:
+        for cid in target_channels:
+            try:
+                target = await get_upload_target(cid)
+                if target and target.get("render_profile_id"):
+                    render_profile_id = str(target["render_profile_id"])
+                    break
+            except Exception:
+                continue
+
     # Run blocking SQLite call in thread to avoid blocking the async event loop.
     def _insert() -> None:
         with get_db() as conn:
@@ -52,7 +64,7 @@ async def create_short_film_source(
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     source_id,
-                    url,
+                    str(url),
                     source_name,
                     render_profile_id,
                     voice_id,

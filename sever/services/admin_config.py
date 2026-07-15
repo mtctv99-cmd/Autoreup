@@ -5,7 +5,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 
-from sever.api.services.profiles import flatten_browser_profile
+from sever.api.services.profiles import BROWSER_PROFILE_CONFIG_FIELDS, flatten_browser_profile
 from sever.data.db import BrowserProfilesDB, RenderProfilesDB, SettingsDB
 from sever.services.upload_schedule import apply_default_schedule
 
@@ -60,23 +60,7 @@ class AdminConfigService:
 
     def save_browser_profile(self, profile: dict[str, Any]) -> None:
         config = dict(profile.get("config", {}) if isinstance(profile.get("config"), dict) else {})
-        for key in (
-            "channel_name",
-            "path",
-            "profile_path",
-            "schedule",
-            "upload_window",
-            "privacy",
-            "tiktok_mode",
-            "facebook_mode",
-            "page_target",
-            "voice_id",
-            "render_profile_id",
-            "health",
-            "has_cookies",
-            "cookies_valid",
-            "fanpage_ready",
-        ):
+        for key in BROWSER_PROFILE_CONFIG_FIELDS:
             if key in profile and profile[key] is not None:
                 config[key] = profile[key]
         BrowserProfilesDB.upsert(
@@ -89,23 +73,6 @@ class AdminConfigService:
 
     def delete_browser_profile(self, profile_id: str) -> None:
         BrowserProfilesDB.delete(profile_id)
-
-    async def project_render_profile(self, profile_id: str) -> None:
-        if self.redis is None:
-            return
-        profile = RenderProfilesDB.get(profile_id)
-        if not profile:
-            return
-        await self.redis.hset(
-            render_profile_key(profile_id),
-            mapping={
-                "id": profile_id,
-                "name": str(profile.get("name") or profile_id),
-                "enabled": "true" if profile.get("enabled", True) else "false",
-                "config": json.dumps(profile.get("config") or {}, ensure_ascii=False),
-            },
-        )
-        await self.redis.sadd(RENDER_PROFILES_ALL_KEY, profile_id)
 
     async def project_browser_profile(self, profile_id: str) -> None:
         if self.redis is None:
@@ -130,7 +97,19 @@ class AdminConfigService:
         if self.redis is None:
             return
         for profile in RenderProfilesDB.list():
-            await self.project_render_profile(str(profile["id"]))
+            pid = str(profile["id"])
+            profile_data = RenderProfilesDB.get(pid)
+            if profile_data:
+                await self.redis.hset(
+                    render_profile_key(pid),
+                    mapping={
+                        "id": pid,
+                        "name": str(profile_data.get("name") or pid),
+                        "enabled": "true" if profile_data.get("enabled", True) else "false",
+                        "config": json.dumps(profile_data.get("config") or {}, ensure_ascii=False),
+                    },
+                )
+                await self.redis.sadd(RENDER_PROFILES_ALL_KEY, pid)
         for profile in BrowserProfilesDB.list():
             await self.project_browser_profile(str(profile["id"]))
 

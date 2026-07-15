@@ -60,6 +60,24 @@ def _runtime_state_for_stage(stage_state: str | None) -> RuntimeState:
     return RuntimeState.IDLE
 
 
+def _state_field_for_stage(fields: dict[str, str], stage: str) -> str | None:
+    """Read a stage-state field, preferring language-suffixed variant when present.
+
+    For multi-language stages (tts, overlay_chunk, final_concat, publish), the
+    state may be stored as ``{stage}_state:{lang}``.  This returns the first
+    non-empty suffixed value, falling back to the base field.
+    """
+    base = f"{stage}_state"
+    val = fields.get(base)
+    if val:
+        return val
+    prefix = f"{base}:"
+    for key, val in fields.items():
+        if key.startswith(prefix) and val:
+            return val
+    return None
+
+
 async def _build_startup_classifier_input(
     redis: aioredis.Redis,
     *,
@@ -76,7 +94,7 @@ async def _build_startup_classifier_input(
         item_id=item_id,
         stage=stage,
         queue_state=QueueState(fields.get("queue_state", QueueState.NONE.value)),
-        runtime_state=_runtime_state_for_stage(fields.get(f"{stage}_state")),
+        runtime_state=_runtime_state_for_stage(_state_field_for_stage(fields, stage)),
         retry_count=_parse_int(fields.get("retry_count") or fields.get("retry_count_current_stage")),
         recovery_level=_parse_int(fields.get("recovery_level")),
         last_success_stage=fields.get("last_success_stage") or None,
@@ -113,17 +131,17 @@ async def _mark_job_interrupted(redis: aioredis.Redis, job_id: str) -> None:
         )
 
 
-async def _mark_resumed_stage(redis: aioredis.Redis, stage: str, *, job_id: str) -> None:
+async def _mark_resumed_stage(redis: aioredis.Redis, stage: str, *, job_id: str, language: str | None = None) -> None:
     blackboard = BlackboardClient(redis)
-    current_state = await blackboard.get_stage_state(job_id, stage)
+    current_state = await blackboard.get_stage_state(job_id, stage, language=language)
     if current_state is None or current_state in {StageState.DONE, StageState.SKIPPED, StageState.RETRY_SCHEDULED}:
         return
-    await blackboard.set_stage_state(job_id, stage, current_state, StageState.RETRY_SCHEDULED)
+    await blackboard.set_stage_state(job_id, stage, current_state, StageState.RETRY_SCHEDULED, language=language)
 
 
-async def _mark_resumed_chunk(redis: aioredis.Redis, stage: str, *, job_id: str, chunk_index: int) -> None:
+async def _mark_resumed_chunk(redis: aioredis.Redis, stage: str, *, job_id: str, chunk_index: int, language: str | None = None) -> None:
     blackboard = BlackboardClient(redis)
-    current_state = await blackboard.get_stage_state(job_id, stage, chunk_index=chunk_index)
+    current_state = await blackboard.get_stage_state(job_id, stage, chunk_index=chunk_index, language=language)
     if current_state in {StageState.DONE, StageState.SKIPPED}:
         return
     if current_state is not None and current_state != StageState.RETRY_SCHEDULED:
@@ -133,6 +151,7 @@ async def _mark_resumed_chunk(redis: aioredis.Redis, stage: str, *, job_id: str,
             current_state,
             StageState.RETRY_SCHEDULED,
             chunk_index=chunk_index,
+            language=language,
         )
     await blackboard.set_chunk_fields(
         job_id,
@@ -148,6 +167,7 @@ async def _mark_resumed_segment(
     job_id: str,
     chunk_index: int,
     segment_index: int,
+    language: str | None = None,
 ) -> None:
     blackboard = BlackboardClient(redis)
     current_state = await blackboard.get_stage_state(
@@ -155,6 +175,7 @@ async def _mark_resumed_segment(
         stage,
         chunk_index=chunk_index,
         segment_index=segment_index,
+        language=language,
     )
     if current_state in {StageState.DONE, StageState.SKIPPED}:
         return
@@ -166,6 +187,7 @@ async def _mark_resumed_segment(
             StageState.RETRY_SCHEDULED,
             chunk_index=chunk_index,
             segment_index=segment_index,
+            language=language,
         )
     await blackboard.set_segment_fields(
         job_id,
@@ -226,6 +248,29 @@ async def _write_startup_resume_audit(
         "startup_resume audit: job_id=%s stage=%s reason=%s",
         job_id, stage, reason,
     )
+
+
+def _detect_stage_language(fields: dict[str, str], stage: str) -> str | None:
+    """Detect which language suffix has an active stage state.
+
+    When a multi-language job crashes mid-TTS for ``language=en``, the segment
+    hash contains ``tts_state:en = running`` but ``tts_state`` (without suffix)
+    may be ``pending``.  This helper scans for ``{stage}_state:{lang}`` whose
+    value is RUNNING, RETRY_SCHEDULED, or FAILED and returns the language.
+
+    Returns ``None`` when only the base (non-suffixed) field is active, meaning
+    ``vi`` (or single-language) processing — callers fall back to their default.
+    """
+    prefix = f"{stage}_state:"
+    active = {
+        StageState.RUNNING.value,
+        StageState.RETRY_SCHEDULED.value,
+        StageState.FAILED.value,
+    }
+    for key, val in fields.items():
+        if key.startswith(prefix) and val in active:
+            return key[len(prefix):]
+    return None
 
 
 async def _get_job_language(blackboard: BlackboardClient, job_id: str, fields: dict[str, str] | None = None) -> str:
@@ -323,9 +368,10 @@ async def _resume_job(
             await blackboard.set_job_fields(job_id, {f"{stage}_state": StageState.PENDING.value})
             stage = rollback
 
-    await _mark_resumed_stage(redis, stage, job_id=job_id)
+    detected = _detect_stage_language(fields, stage) if fields else None
+    await _mark_resumed_stage(redis, stage, job_id=job_id, language=detected)
     target = await choose_artifact_resume_target(redis, job_id=job_id, current_stage=stage)
-    lang = await _get_job_language(blackboard, job_id, fields)
+    lang = detected or await _get_job_language(blackboard, job_id, fields)
     payload = build_queue_payload_for_stage(target.stage, job_id=job_id, language=lang)
     await blackboard.enqueue_stage_item(target.stage, payload)
     await _mark_job_interrupted(redis, job_id)
@@ -411,14 +457,15 @@ async def _resume_chunk(
             await blackboard.set_chunk_fields(job_id, chunk_index, {f"{stage}_state": StageState.PENDING.value})
             stage = rollback
 
-    await _mark_resumed_chunk(redis, stage, job_id=job_id, chunk_index=chunk_index)
+    detected = _detect_stage_language(fields, stage) if fields else None
+    await _mark_resumed_chunk(redis, stage, job_id=job_id, chunk_index=chunk_index, language=detected)
     target = await choose_artifact_resume_target(
         redis,
         job_id=job_id,
         current_stage=stage,
         chunk_index=chunk_index,
     )
-    lang = await _get_job_language(blackboard, job_id, fields)
+    lang = detected or await _get_job_language(blackboard, job_id, fields)
     payload = build_queue_payload_for_stage(
         target.stage,
         job_id=job_id,
@@ -520,12 +567,14 @@ async def _resume_segment(
             )
             stage = rollback
 
+    detected = _detect_stage_language(fields, stage) if fields else None
     await _mark_resumed_segment(
         redis,
         stage,
         job_id=job_id,
         chunk_index=chunk_index,
         segment_index=segment_index,
+        language=detected,
     )
     target = await choose_artifact_resume_target(
         redis,
@@ -534,7 +583,7 @@ async def _resume_segment(
         chunk_index=chunk_index,
         segment_index=segment_index,
     )
-    lang = await _get_job_language(blackboard, job_id, fields)
+    lang = detected or await _get_job_language(blackboard, job_id, fields)
     payload = build_queue_payload_for_stage(
         target.stage,
         job_id=job_id,

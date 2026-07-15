@@ -849,7 +849,7 @@ async def create_voice(
     name: str = Form(...),
     audio: UploadFile = File(...),
     text: Optional[str] = Form(None),
-    engine: str = Form("f5"),
+    engine: str = Form("tiktok"),
     language: Optional[str] = Form(None),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
@@ -872,7 +872,7 @@ async def delete_voice(
 class VoiceTestRequest(BaseModel):
     voice_id: str
     text: str
-    engine: Optional[str] = "f5"
+    engine: Optional[str] = "tiktok"
     language: Optional[str] = None
 
 
@@ -892,7 +892,7 @@ async def test_voice(
             text=body.text,
             voice_id=body.voice_id,
             output_path=str(tmp_path),
-            engine=body.engine or "f5",
+            engine=body.engine or "tiktok",
             language=body.language,
         )
         if not ok or not tmp_path.exists():

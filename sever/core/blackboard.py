@@ -70,6 +70,26 @@ class BlackboardClient:
     # Read helpers
     # ------------------------------------------------------------------
 
+    async def hget(self, key: str, field: str) -> Optional[str]:
+        """Read a single field from a Redis hash.
+
+        Passthrough to the underlying Redis client so callers that receive a
+        ``BlackboardClient`` reference (e.g. observer worker) can read arbitrary
+        hash fields without needing a separate raw client.
+
+        Args:
+            key: Redis key.
+            field: Hash field name.
+
+        Returns:
+            The field value as a string, or ``None`` if the key or field
+            does not exist.
+        """
+        raw: Optional[bytes] = await self._redis.hget(key, field)
+        if raw is None:
+            return None
+        return raw.decode() if isinstance(raw, bytes) else str(raw)
+
     async def get_job_status(self, job_id: str) -> Optional[JobStatus]:
         """Return the current ``job.status`` for *job_id*, or ``None`` if absent.
 
@@ -526,37 +546,71 @@ class BlackboardClient:
         worker is actively processing the item and recovery should not
         interfere.
         """
-        field = _stage_field(stage)
-        # Build item_id for inflight check based on scope.
-        if chunk_index is not None and segment_index is not None:
-            inflight_item_id = f"{job_id}:{chunk_index}:{segment_index}"
-        elif chunk_index is not None:
-            inflight_item_id = f"{job_id}:{chunk_index}"
-        else:
-            inflight_item_id = job_id
-        if await self._redis.exists(inflight_key(stage, inflight_item_id)):
-            logger.debug(
-                "reset_stage_state_for_recovery: skipping %s stage %s item %s — inflight live",
-                job_id, stage, inflight_item_id,
-            )
-            return
+        stage_lang = None
+        if ":" in stage:
+            stage_parts = stage.split(":", 1)
+            stage = stage_parts[0]
+            stage_lang = stage_parts[1]
 
-        if field in JOB_STAGE_FIELDS:
-            await self.set_job_fields(job_id, {field: next_state.value})
-            return
-        if field in CHUNK_STAGE_FIELDS:
-            if chunk_index is None:
-                raise ValueError(f"chunk_index is required for chunk-scoped stage {stage}")
-            await self.set_chunk_fields(job_id, chunk_index, {field: next_state.value})
-            return
-        if field in SEGMENT_STAGE_FIELDS:
-            if chunk_index is None or segment_index is None:
-                raise ValueError(
-                    f"chunk_index and segment_index are required for segment-scoped stage {stage}"
+        if stage_lang:
+            langs = [stage_lang]
+        else:
+            langs = ["vi"]
+            if stage in {"translate", "tts", "overlay_chunk", "final_concat", "publish"}:
+                try:
+                    job_data = await self.get_job_fields(job_id)
+                    raw_langs = job_data.get("target_languages")
+                    if raw_langs:
+                        parsed = json.loads(raw_langs)
+                        if isinstance(parsed, list) and parsed:
+                            langs = list(dict.fromkeys(parsed))
+                except Exception:
+                    pass
+
+        base_field = _stage_field(stage)
+        
+        for lang in langs:
+            field = base_field
+            if lang != "vi":
+                field = f"{base_field}:{lang}"
+
+            inflight_stage = stage
+            if chunk_index is not None and segment_index is not None:
+                if lang != "vi":
+                    inflight_item_id = f"job:{job_id}:chunk:{chunk_index}:segment:{segment_index}:{lang}"
+                else:
+                    inflight_item_id = f"job:{job_id}:chunk:{chunk_index}:segment:{segment_index}:vi"
+            elif chunk_index is not None:
+                if lang != "vi":
+                    inflight_item_id = f"job:{job_id}:chunk:{chunk_index}:{lang}"
+                else:
+                    inflight_item_id = f"job:{job_id}:chunk:{chunk_index}:vi"
+            else:
+                inflight_item_id = job_id
+
+            if await self._redis.exists(inflight_key(inflight_stage, inflight_item_id)):
+                logger.debug(
+                    "reset_stage_state_for_recovery: skipping %s stage %s item %s — inflight live",
+                    job_id, stage, inflight_item_id,
                 )
-            await self.set_segment_fields(job_id, chunk_index, segment_index, {field: next_state.value})
-            return
-        raise ValueError(f"Unknown stage: {stage}")
+                continue
+
+            if base_field in JOB_STAGE_FIELDS:
+                await self.set_job_fields(job_id, {field: next_state.value})
+                continue
+            if base_field in CHUNK_STAGE_FIELDS:
+                if chunk_index is None:
+                    raise ValueError(f"chunk_index is required for chunk-scoped stage {stage}")
+                await self.set_chunk_fields(job_id, chunk_index, {field: next_state.value})
+                continue
+            if base_field in SEGMENT_STAGE_FIELDS:
+                if chunk_index is None or segment_index is None:
+                    raise ValueError(
+                        f"chunk_index and segment_index are required for segment-scoped stage {stage}"
+                    )
+                await self.set_segment_fields(job_id, chunk_index, segment_index, {field: next_state.value})
+                continue
+            raise ValueError(f"Unknown stage: {stage}")
 
     async def append_audit_record(self, record: AuditTrailRecord) -> int:
         """Append *record* to the owning job audit list and return new length."""
@@ -1017,6 +1071,12 @@ class BlackboardClient:
         language: str | None = None,
     ) -> tuple[str, str]:
         """Resolve the (redis_key, hash_field) pair for a stage's state field."""
+        if ":" in stage:
+            stage_parts = stage.split(":", 1)
+            stage = stage_parts[0]
+            if not language:
+                language = stage_parts[1]
+
         field = _stage_field(stage)
         if language and language != "vi":
             field = f"{field}:{language}"

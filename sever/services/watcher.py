@@ -345,7 +345,11 @@ class WatcherService:
 
     async def _default_target_channels(self) -> list[str]:
         profiles = await ProfileService(self._redis).list_browser_profiles(type_filter="upload")
-        return [str(profiles[0]["id"])] if profiles else []
+        if profiles:
+            channel_id = str(profiles[0]["id"])
+            logger.warning("No target_channels specified; auto-selected first upload profile id=%s", channel_id)
+            return [channel_id]
+        return []
 
     def _resolve_render_profile_id(self, profile_id: str | None) -> str:
         requested = str(profile_id or "").strip()

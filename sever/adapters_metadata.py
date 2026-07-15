@@ -88,5 +88,8 @@ class MetadataAdapter:
 
     def _safe_output_title(self, title: str, *, fallback: str) -> str:
         safe_title = re.sub(r'[<>:"/\\|?*]', "-", title)
-        safe_title = re.sub(r"\s+", " ", safe_title).strip()[:100].strip("- .")
+        safe_title = re.sub(r"\s+", " ", safe_title).strip().strip("- .")
+        safe_title = safe_title[:100].strip("- .")
+        while len(safe_title.encode("utf-8")) > 190:
+            safe_title = safe_title[:-1].strip("- .")
         return safe_title or fallback

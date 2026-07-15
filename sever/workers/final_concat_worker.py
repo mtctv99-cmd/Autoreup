@@ -8,7 +8,6 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from sever.config.dynamic import get_keep_job_output_artifacts
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import playlist_source_queue_key
 from sever.data.db import get_db
@@ -35,6 +34,29 @@ class FinalConcatOutput:
     final_video_path: str
     full_series_video_path: str = ""
     language: str = "vi"
+
+
+
+def cleanup_job_artifacts(job_output_dir: str) -> None:
+    output_dir = Path(job_output_dir)
+    if not output_dir.exists():
+        return
+    keep_names = {"cover.jpg", "upload_thumbnail.jpg", "thumbnail.jpg"}
+    for path in output_dir.iterdir():
+        if path.name in keep_names or not path.is_file():
+            continue
+        if path.suffix in (".mp4", ".wav", ".json", ".txt", ".srt", ".ass"):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+    for subdir in ("tts", "stt", "audio_chunks"):
+        sub = output_dir / subdir
+        if sub.exists():
+            try:
+                shutil.rmtree(sub)
+            except OSError:
+                pass
 
 
 class FinalConcatWorker(StageWorkerBase):
@@ -174,34 +196,6 @@ class FinalConcatWorker(StageWorkerBase):
             fields["full_series_video_path"] = output.full_series_video_path
             await self._persist_short_film_full_series(output.job_id, output.full_series_video_path)
         await self._blackboard.set_job_fields(output.job_id, fields)
-        keep_artifacts = await get_keep_job_output_artifacts()
-        if not keep_artifacts:
-            await self._cleanup_intermediate(output.job_id, keep_path=output.final_video_path)
-
-    async def _cleanup_intermediate(self, job_id: str, keep_path: str = "") -> None:
-        job_data = await self._blackboard.get_job_fields(job_id)
-        output_dir = (job_data or {}).get("output_dir")
-        if not output_dir or not Path(output_dir).exists():
-            return
-        keep_names = {"cover.jpg", "upload_thumbnail.jpg", "thumbnail.jpg"}
-        keep_name = Path(keep_path).name if keep_path else ""
-        for path in Path(output_dir).iterdir():
-            if path.name in keep_names or not path.is_file():
-                continue
-            if path.name == keep_name:
-                continue
-            if path.suffix in (".mp4", ".wav", ".json", ".txt", ".srt", ".ass"):
-                try:
-                    path.unlink()
-                except OSError:
-                    pass
-        for subdir in ("tts", "stt", "audio_chunks", "video_chunks"):
-            sub = Path(output_dir) / subdir
-            if sub.exists():
-                try:
-                    shutil.rmtree(sub)
-                except OSError:
-                    pass
 
     async def emit_next(self, output: FinalConcatOutput) -> None:
         await self._queue_consumer.enqueue(

@@ -31,9 +31,16 @@ from sever.services.translation_service import translate_title
 logger = logging.getLogger(__name__)
 
 
-def _safe_output_title(title: str, *, fallback: str) -> str:
+def _safe_output_title(title: str | None, *, fallback: str) -> str:
+    if not title:
+        return fallback
     safe_title = re.sub(r'[<>:"/\\|?*]', "-", title)
-    safe_title = re.sub(r"\s+", " ", safe_title).strip()[:100].strip("- .")
+    safe_title = re.sub(r"\s+", " ", safe_title).strip().strip("- .")
+    # Cap at 100 chars first for readability
+    safe_title = safe_title[:100].strip("- .")
+    # Then cap by UTF-8 byte length (path component fits in 255 bytes with UUID prefix)
+    while len(safe_title.encode("utf-8")) > 190:
+        safe_title = safe_title[:-1].strip("- .")
     return safe_title or fallback
 
 
@@ -110,7 +117,8 @@ class MetadataWorker(StageWorkerBase):
             target_languages = json.loads(raw_languages) if isinstance(raw_languages, str) else list(raw_languages)
         except (json.JSONDecodeError, TypeError):
             target_languages = ["vi"]
-        target_lang = target_languages[0] if target_languages else "vi"
+        # translated_title chính luôn là "vi" nếu có, fallback về ngôn ngữ đầu
+        target_lang = "vi" if "vi" in target_languages else (target_languages[0] if target_languages else "vi")
 
         return MetadataInput(
             job_id=job_id,

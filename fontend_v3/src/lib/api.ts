@@ -242,7 +242,7 @@ function getUploadQueue(params?: QueueParams): Promise<QueueEntry[]> {
 }
 
 function getRenderProfiles(): Promise<unknown[]> {
-  return apiRequest('/api/render-profiles/').then(r => unwrapArray(r, 'profiles') as unknown[]);
+  return apiRequest('/api/render-profiles/').then(r => unwrapArray(r, 'render_profiles') as unknown[]);
 }
 
 function getVoices(params?: { engine?: string; language?: string }): Promise<VoiceItem[]> {

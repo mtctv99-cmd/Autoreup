@@ -9,6 +9,7 @@ import signal
 import sys
 from contextlib import suppress
 from numbers import Real
+from shutil import move
 
 import redis.asyncio as aioredis
 import uvicorn
@@ -166,12 +167,34 @@ async def run_stack(*, host: str = "0.0.0.0", port: int = 18001, interval_second
             os.environ["SEVER_WORKER_INSTALL_SIGNAL_HANDLERS"] = previous_worker_signal_setting
 
 
+class _SafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
+    """RotatingFileHandler that suppresses FileNotFoundError during rotation.
+
+    Multiple processes sharing the same log directory (e.g. worker processes
+    started by the supervisor) can race on log rotation — one process removes
+    a backup file while another tries to rename it.  This handler silently
+    recovers instead of crashing.
+    """
+
+    def doRollover(self) -> None:
+        try:
+            super().doRollover()
+        except FileNotFoundError:
+            # Race with another process cleaning up backup files.
+            # Re-open the log file and continue without rotating.
+            self.mode = "a"
+            self.stream = self._open()
+
+
 def _setup_logging(log_dir: str = "logs") -> None:
     """Configure logging with both console and rotating file handler."""
+    from sever.config.static import get_runtime_log_level
+    log_level = get_runtime_log_level()
+
     os.makedirs(log_dir, exist_ok=True)
     log_path = os.path.join(log_dir, "sever_stack.log")
 
-    file_handler = logging.handlers.RotatingFileHandler(
+    file_handler = _SafeRotatingFileHandler(
         log_path, maxBytes=10_485_760, backupCount=5,
     )
     file_handler.setLevel(logging.DEBUG)
@@ -181,7 +204,7 @@ def _setup_logging(log_dir: str = "logs") -> None:
     ))
 
     console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.INFO)
+    console_handler.setLevel(log_level)
     console_handler.setFormatter(logging.Formatter(
         "%(asctime)s %(levelname).1s %(name)s: %(message)s",
         datefmt="%H:%M:%S",
