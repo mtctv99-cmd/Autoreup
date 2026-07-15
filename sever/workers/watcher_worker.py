@@ -676,8 +676,11 @@ class WatcherWorker(WorkerRuntimeBase):
                 rewritten.append(encode_watcher_video_item(video))
                 continue
             if not render_profile_id or not target_channels:
+                reason = "missing render_profile_id" if not render_profile_id else "missing target_channels"
+                if pushed == 0 and not any(j.get("watcher_status") == "blocked" for j in rewritten):
+                    logger.warning("Watcher: short film %s items blocked — %s", source_id, reason)
                 video["watcher_status"] = "blocked"
-                video["block_reason"] = "missing render_profile_id or target_channels"
+                video["block_reason"] = reason
                 rewritten.append(encode_watcher_video_item(video))
                 continue
             bvid = video.get("bvid")

@@ -115,7 +115,7 @@ async def list_short_films(redis: aioredis.Redis = Depends(_get_redis)) -> ApiRe
             "voice_id": row["voice_id"],
             "target_channels": json.loads(row["target_channels"] or "[]"),
             "status": row["status"],
-            "full_series_video_path": row["full_series_video_path"],
+            "full_series_video_paths": json.loads(row["full_series_video_path"]) if row.get("full_series_video_path") and row["full_series_video_path"].startswith("{") else {"vi": row["full_series_video_path"]} if row.get("full_series_video_path") else {},
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "jobs": jobs,

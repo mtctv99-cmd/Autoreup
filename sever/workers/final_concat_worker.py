@@ -242,11 +242,22 @@ class FinalConcatWorker(StageWorkerBase):
             return
         def _update():
             with get_db() as conn:
+                existing = conn.execute(
+                    "SELECT full_series_video_path FROM short_film_sources WHERE id = ?",
+                    (series_key,),
+                ).fetchone()
+                paths = {}
+                if existing and existing["full_series_video_path"]:
+                    try:
+                        paths = json.loads(existing["full_series_video_path"])
+                    except (json.JSONDecodeError, TypeError):
+                        paths = {"vi": existing["full_series_video_path"]}
+                paths[language] = path
                 conn.execute(
                     """UPDATE short_film_sources
                        SET full_series_video_path = ?, status = ?, updated_at = ?
                        WHERE id = ?""",
-                    (path, "ready", datetime.now().isoformat(), series_key),
+                    (json.dumps(paths), "ready", datetime.now().isoformat(), series_key),
                 )
                 conn.commit()
         await asyncio.to_thread(_update)
