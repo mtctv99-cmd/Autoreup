@@ -293,38 +293,14 @@ class TTSWorker(StageWorkerBase):
         logger.info("tts_worker: segment %d:%d audio generated (%.1fms) lang=%s",
                     output.chunk_index, output.segment_index, output.tts_duration_ms, lang)
 
-        # Gate DONE on overlay_chunk barrier readiness.
-        # If barrier not ready (e.g. other segments missing), mark
-        # RETRY_SCHEDULED + bump retry_count so recovery re-enqueues
-        # this segment. Without this gate, DONE is irreversible and
-        # overlay_chunk never fires.
-        # ponytail: recovery also bumps retry_count on requeue, so
-        # budget is consumed ~2x. Acceptable for safety-net scenario.
-        readiness = await check_stage_readiness(
-            self._blackboard,
-            output.job_id,
-            f"overlay_chunk:{lang}" if lang != "vi" else "overlay_chunk",
-            chunk_index=output.chunk_index,
-        )
-        if not readiness.ready:
-            logger.info(
-                "tts_worker: overlay_chunk barrier not ready for lang=%s — "
-                "deferring DONE: %s", lang, readiness.reason,
-            )
-            new_retry = await self._blackboard.increment_retry_count(
-                output.job_id,
-                chunk_index=output.chunk_index,
-                segment_index=output.segment_index,
-            )
-            await self._blackboard.set_segment_fields(
-                output.job_id,
-                output.chunk_index,
-                output.segment_index,
-                {
-                    tts_state_field: StageState.RETRY_SCHEDULED.value,
-                    "retry_count": str(new_retry),
-                },
-            )
+        # Defer barrier gating to emit_next() which checks readiness
+        # before enqueuing overlay_chunk. persist_done must NOT set
+        # RETRY_SCHEDULED here — when multiple workers process segments
+        # concurrently, all can end RETRY_SCHEDULED (each sees other
+        # segments still RUNNING) causing a deadlock where overlay_chunk
+        # never fires and recovery keeps rolling back to translate.
+        # The inflight key will expire and recovery will requeue RUNNING
+        # items naturally if needed.
 
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:
         job_id = item.get("job_id", "unknown")
