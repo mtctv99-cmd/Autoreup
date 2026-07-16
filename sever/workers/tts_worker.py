@@ -169,9 +169,8 @@ class TTSWorker(StageWorkerBase):
 
         output_dir = job_data.get("output_dir", "")
         if not output_dir:
-            raise ValueError(f"Missing output_dir for job {job_id}")
-            
-        tts_dir = Path(output_dir) / "tts" / f"chunk_{chunk_index}"
+            logger.warning("tts_worker: missing output_dir for job %s, using /tmp fallback", job_id)
+        tts_dir = Path(output_dir) / "tts" / f"chunk_{chunk_index}" if output_dir else Path("/tmp/sever_tts") / job_id / "tts" / f"chunk_{chunk_index}"
         try:
             tts_dir.mkdir(parents=True, exist_ok=True)
         except OSError:

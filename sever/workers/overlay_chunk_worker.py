@@ -60,7 +60,9 @@ class OverlayChunkWorker(StageWorkerBase):
 
         output_dir = job_data.get("output_dir", "")
         if not output_dir:
-            raise ValueError(f"Missing output_dir for job {job_id}")
+            logger.warning("overlay_chunk: missing output_dir for job %s, using /tmp fallback", job_id)
+            output_dir = str(Path("/tmp/sever_overlay") / job_id)
+            Path(output_dir).mkdir(parents=True, exist_ok=True)
 
         chunk_start_ms = float(chunk_data.get("chunk_start_ms") or float(chunk_data.get("start_time", 0.0)) * 1000.0)
         chunk_duration_ms = float(chunk_data.get("chunk_duration_ms") or float(chunk_data.get("duration", 0.0)) * 1000.0)

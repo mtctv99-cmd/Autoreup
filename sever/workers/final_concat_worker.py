@@ -84,7 +84,9 @@ class FinalConcatWorker(StageWorkerBase):
 
         output_dir = job_data.get("output_dir", "")
         if not output_dir:
-            raise ValueError(f"Missing output_dir for job {job_id}")
+            logger.warning("final_concat: missing output_dir for job %s, using /tmp fallback", job_id)
+            output_dir = str(Path("/tmp/sever_concat") / job_id)
+            Path(output_dir).mkdir(parents=True, exist_ok=True)
         output_path = str(Path(output_dir) / self._final_filename(job_data, language))
 
         content_type = self._content_type(job_data)
