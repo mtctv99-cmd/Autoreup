@@ -335,6 +335,7 @@ async def create_job(
             name=body.title,
             profile_id=body.render_profile_id or "",
             target_channels=body.target_channels or [],
+            source_type="playlist",
             active=True,
         ))
         payload = {

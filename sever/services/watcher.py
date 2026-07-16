@@ -297,7 +297,7 @@ class WatcherService:
         playlist_id = self._resolve_id_from_context(request.url, ctx)
         name = request.name or f"Playlist {playlist_id}"
 
-        source_type = request.source_type or self._source_type_from_context(request.url, ctx)
+        source_type = self._resolve_source_type(request.source_type, "", request.url, ctx)
         logger.info("add_playlist: url=%s detected source_type=%s", request.url, source_type)
 
         target_channels = request.target_channels or await self._default_target_channels()
@@ -367,6 +367,17 @@ class WatcherService:
         return "" if voice_id == "auto" else voice_id
 
     def _source_type_from_context(self, url: str, ctx: dict[str, Any]) -> str:
+        if ctx.get("sid") or ctx.get("is_multi_part"):
+            return "short_film"
+        return "playlist"
+
+    @staticmethod
+    def _resolve_source_type(request_source_type: str, download_type: str, url: str, ctx: dict[str, Any]) -> str:
+        """User choice (source_type/download_type) wins over context auto-detection."""
+        if request_source_type:
+            return request_source_type
+        if download_type in ("playlist", "short_film"):
+            return download_type
         if ctx.get("sid") or ctx.get("is_multi_part"):
             return "short_film"
         return "playlist"
