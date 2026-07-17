@@ -430,12 +430,23 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
 # ---------------------------------------------------------------------------
 
 
+def _has_segment_index(input: ClassifierInput) -> bool:
+    """Check if the input references a segment-level item."""
+    item_id = getattr(input, "item_id", "") or ""
+    return "segment:" in item_id
+
+
 def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
     """Classify a failed item whose prerequisites are ready."""
-    # Hard cap: FAILED or RETRY_SCHEDULED with retry_count >= 5 → terminal
-    # failure regardless of budget. Prevents infinite requeue for stages
-    # with large/absent budgets (e.g. publish=999, job_init unbounded).
-    if input.stage_state in {StageState.FAILED.value, StageState.RETRY_SCHEDULED.value} and input.retry_count >= 5:
+    # Segment-level TTS retry exhaustion → skip instead of terminal.
+    # Overlay_chunk handles missing segments silently. A single bad
+    # segment out of thousands should not kill the whole job.
+    if input.stage == "tts" and _has_segment_index(input) and input.retry_count >= 5:
+        return ClassifierDecision(
+            ClassifierDecisionType.SKIP,
+            input.stage,
+            f"tts segment retry exhausted (retry_count={input.retry_count}) — skipping",
+        )
         return ClassifierDecision(
             ClassifierDecisionType.TERMINAL_FAILURE,
             input.stage,
