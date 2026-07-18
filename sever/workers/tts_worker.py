@@ -311,7 +311,13 @@ class TTSWorker(StageWorkerBase):
         segment_data = await self._blackboard.get_segment_fields(job_id, chunk_index, segment_index)
         retry_count = int(segment_data.get("retry_count", 0))
 
-        # 2. If retries exceeded, fallback to silent audio
+        # 2. Exponential backoff: wait 2^retry_count seconds (cap 60s)
+        backoff = min(2 ** retry_count, 60)
+        if backoff > 1:
+            logger.info("tts_worker: backing off %ds for %s segment %d:%d (retry=%d)", backoff, job_id, chunk_index, segment_index, retry_count)
+            await asyncio.sleep(backoff)
+
+        # 3. If retries exceeded, fallback to silent audio
         if retry_count >= 5:
             logger.warning(
                 "tts_worker: retry limit (5) exceeded for %s segment %d:%d. Falling back to silent audio.",
