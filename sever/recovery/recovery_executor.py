@@ -55,7 +55,7 @@ _SEGMENT_KEY_RE = re.compile(
 _RECOVERY_LOCK_TTL = 30
 _MAX_STT_SAME_STAGE_RECOVERY_ATTEMPTS = 3
 _MAX_TRANSLATE_RECOVERY_ATTEMPTS = 3
-MAX_ITEM_RETRY_ATTEMPTS = 50
+MAX_ITEM_RETRY_ATTEMPTS = 10
 
 
 # ------------------------------------------------------------------

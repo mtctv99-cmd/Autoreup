@@ -54,6 +54,7 @@ class ClassifierInput:
         inflight_valid: Whether a non-expired inflight key exists.
         readiness_ready: Whether the stage's prerequisites are satisfied.
         retry_count: Current retry counter for the owning scope.
+        attempt: Executor-level retry attempt count (from ``retry:attempt:*`` key).
         recovery_terminal: Whether ``recovery_terminal=true`` is set.
         recovery_deferred: Whether ``recovery_deferred=true`` is set.
         recovery_deferred_stage: The deferred stage name (if deferred).
@@ -76,6 +77,7 @@ class ClassifierInput:
     readiness_missing: tuple[str, ...] = field(default_factory=tuple)
     readiness_reason: str = ""
     retry_count: int = 0
+    attempt: int = 0
     recovery_terminal: bool = False
     recovery_deferred: bool = False
     recovery_deferred_stage: Optional[str] = None
@@ -441,16 +443,13 @@ def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
     # Segment-level TTS retry exhaustion → skip instead of terminal.
     # Overlay_chunk handles missing segments silently. A single bad
     # segment out of thousands should not kill the whole job.
-    if input.stage == "tts" and _has_segment_index(input) and input.retry_count >= 5:
+    # Uses executor-level `attempt` (from retry:attempt:* key) because
+    # the segment's own retry_count field may be stale or absent.
+    if input.stage == "tts" and _has_segment_index(input) and input.attempt >= 5:
         return ClassifierDecision(
             ClassifierDecisionType.SKIP,
             input.stage,
-            f"tts segment retry exhausted (retry_count={input.retry_count}) — skipping",
-        )
-        return ClassifierDecision(
-            ClassifierDecisionType.TERMINAL_FAILURE,
-            input.stage,
-            f"stage {input.stage} {input.stage_state} with retry_count={input.retry_count} >= 5 — terminal failure",
+            f"tts segment retry exhausted (attempt={input.attempt}) — skipping",
         )
 
     budget = get_stage_retry_budget(input.stage)
