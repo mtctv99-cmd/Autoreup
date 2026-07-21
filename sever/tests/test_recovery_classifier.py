@@ -341,7 +341,7 @@ def test_job_retry_count_over_escalation_limit_terminal_fails() -> None:
         stage_state="failed",
         readiness_ready=True,
         retry_count=get_stage_retry_budget("tts") + 1,
-        job_retry_count=6,
+        job_retry_count=21,
     ))
 
     assert d.decision_type == ClassifierDecisionType.TERMINAL_FAILURE
