@@ -63,7 +63,12 @@ class QCService:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
+        try:
+            _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise
         match = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", stderr.decode(errors="replace"))
         if not match:
             raise RuntimeError(f"Could not read duration for audio {audio_path}")
@@ -130,13 +135,18 @@ class QCService:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
-            
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.wait()
+                raise
+
             if proc.returncode == 0:
                 return os.path.exists(output_path)
             else:
                 logger.error("qc_service: ffmpeg trim failed: %s", stderr.decode())
-        except Exception as e:
+        except (asyncio.TimeoutError, Exception) as e:
             logger.error("qc_service: trim error: %s", e)
 
         return False

@@ -56,6 +56,12 @@ class OverlayChunkWorker(StageWorkerBase):
         chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
 
         video_chunk_path = chunk_data.get("video_chunk_path", "")
+        output_dir = job_data.get("output_dir", "")
+        if not output_dir:
+            logger.warning("overlay_chunk: missing output_dir for job %s, using /tmp fallback", job_id)
+            output_dir = str(Path("/tmp/sever_overlay") / job_id)
+            Path(output_dir).mkdir(parents=True, exist_ok=True)
+
         if not video_chunk_path or not Path(video_chunk_path).exists():
             source_video = job_data.get("video_path", "")
             if source_video and Path(source_video).exists():
@@ -79,12 +85,6 @@ class OverlayChunkWorker(StageWorkerBase):
 
         if not video_chunk_path or not Path(video_chunk_path).exists():
             raise FileNotFoundError(f"Missing video_chunk_path for job {job_id} chunk {chunk_index}: {video_chunk_path}")
-
-        output_dir = job_data.get("output_dir", "")
-        if not output_dir:
-            logger.warning("overlay_chunk: missing output_dir for job %s, using /tmp fallback", job_id)
-            output_dir = str(Path("/tmp/sever_overlay") / job_id)
-            Path(output_dir).mkdir(parents=True, exist_ok=True)
 
         chunk_start_ms = float(chunk_data.get("chunk_start_ms") or float(chunk_data.get("start_time", 0.0)) * 1000.0)
         chunk_duration_ms = float(chunk_data.get("chunk_duration_ms") or float(chunk_data.get("duration", 0.0)) * 1000.0)

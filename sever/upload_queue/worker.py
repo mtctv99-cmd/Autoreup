@@ -56,6 +56,9 @@ def _resolve_facebook_parent_id(manifest: dict[str, Any]) -> str:
     try:
         from sever.data.db import BrowserProfilesDB
         page_profile = BrowserProfilesDB.get(profile_id)
+        if page_profile is None:
+            logger.warning("upload_queue: facebook parent profile %s not found in DB", profile_id)
+            return ""
         parent_id = (page_profile.get("config", {}) or {}).get("parent_profile_id", "")
     except Exception:
         pass

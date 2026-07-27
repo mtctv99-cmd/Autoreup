@@ -84,13 +84,15 @@ class WatcherStateClient:
 
     async def register_source(self, source_id: str, fields: dict[str, str]) -> None:
         """Register new playlist source.
-        
+
         Args:
             source_id: Unique source identifier
             fields: Initial metadata fields
         """
-        await self._redis.hset(playlist_source_key(source_id), mapping=fields)
-        await self._redis.sadd(playlist_sources_all(), source_id)
+        pipe = self._redis.pipeline(transaction=True)
+        pipe.hset(playlist_source_key(source_id), mapping=fields)
+        pipe.sadd(playlist_sources_all(), source_id)
+        await pipe.execute()
         logger.info("Registered new source: %s", source_id)
 
     async def delete_source(self, source_id: str) -> None:

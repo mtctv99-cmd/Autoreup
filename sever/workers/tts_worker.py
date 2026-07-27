@@ -205,11 +205,12 @@ class TTSWorker(StageWorkerBase):
         )
 
     async def validate_preconditions(self, stage_input: TTSInput) -> None:
+        if not stage_input.text.strip():
+            logger.info("tts_worker: empty text for segment %d:%d lang=%s — bypassing voice check, silent fallback in execute_stage",
+                        stage_input.chunk_index, stage_input.segment_index, stage_input.language)
+            return
         if not stage_input.voice_id and not stage_input.engine:
             raise ValueError(f"No TTS voice available for language={stage_input.language}")
-        if not stage_input.text.strip():
-            logger.info("tts_worker: empty text for segment %d:%d lang=%s", 
-                        stage_input.chunk_index, stage_input.segment_index, stage_input.language)
 
     async def execute_stage(self, stage_input: TTSInput) -> TTSOutput:
         if not stage_input.text.strip():
@@ -253,12 +254,17 @@ class TTSWorker(StageWorkerBase):
             language=stage_input.language,
         )
         
+        from sever.config.static import resolve_ffmpeg_path
+        ffmpeg_bin = resolve_ffmpeg_path()
+        cmd = [
+            ffmpeg_bin, "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
+            "-t", "0.5", "-c:a", "libmp3lame", stage_input.output_path,
+        ]
+
         if not success:
             from sever.config.static import get_allow_tts_silent_fallback
             if get_allow_tts_silent_fallback():
                 logger.warning("tts_worker: TTS failed for lang=%s seg=%d — generating silent fallback audio per ALLOW_TTS_SILENT_FALLBACK", stage_input.language, stage_input.segment_index)
-                from sever.config.static import resolve_ffmpeg_path
-                ffmpeg_bin = resolve_ffmpeg_path()
                 try:
                     proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
                     await asyncio.wait_for(proc.communicate(), timeout=30)

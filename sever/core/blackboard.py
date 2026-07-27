@@ -349,6 +349,10 @@ class BlackboardClient:
         Uses an atomic Lua CAS to prevent race conditions where two workers
         both observe the same current state and both overwrite each other's write.
 
+        The ``updated_at`` timestamp is written as an auxiliary field inside the
+        same CAS Lua script so a crash between the CAS and the separate ``HSET``
+        (the old two-step pattern) cannot leave ``updated_at`` stale.
+
         Returns:
             ``True`` if the transition was applied, ``False`` if the current
             state in Redis did not match *current*.
@@ -358,12 +362,11 @@ class BlackboardClient:
             job_id, stage, chunk_index=chunk_index, segment_index=segment_index, language=language
         )
         expected = current.value
+        now_iso = datetime.now(tz=timezone.utc).isoformat()
         applied = await self._cas_hash_field_value(
-            key, field, expected, next_state.value
+            key, field, expected, next_state.value,
+            aux_field="updated_at", aux_value=now_iso,
         )
-        if applied:
-            now_iso = datetime.now(tz=timezone.utc).isoformat()
-            await self._redis.hset(job_key(job_id), "updated_at", now_iso)
         return applied
 
     async def set_job_fields(self, job_id: str, fields: dict[str, str]) -> None:
@@ -444,10 +447,32 @@ class BlackboardClient:
         → corrupt → heal loop.
         """
         from sever.core.enums import TERMINAL_JOB_STATUSES
+
+        # Determine target languages from job fields; fall back to ["vi"]
+        languages = ["vi"]
+        try:
+            raw_langs = fields.get("target_languages", '["vi"]')
+            parsed = json.loads(raw_langs) if isinstance(raw_langs, str) else raw_langs
+            if isinstance(parsed, list) and parsed:
+                languages = list(dict.fromkeys(parsed))
+        except Exception:
+            pass
+
+        # Check every language's publish_state and final_video_path
+        all_publish_done = True
+        all_video_paths_exist = True
+        for lang in languages:
+            pub_field = f"publish_state:{lang}" if lang != "vi" else "publish_state"
+            vid_field = f"final_video_path:{lang}" if lang != "vi" else "final_video_path"
+            if fields.get(pub_field) != StageState.DONE.value:
+                all_publish_done = False
+            if not bool(fields.get(vid_field)):
+                all_video_paths_exist = False
+
         pipeline_complete = (
-            fields.get("publish_state") == StageState.DONE.value
+            all_publish_done
             and fields.get("queued_for_upload") == "true"
-            and bool(fields.get("final_video_path"))
+            and all_video_paths_exist
         )
         healed = JobStatus.READY_FOR_UPLOAD if pipeline_complete else JobStatus.FAILED
         # Direct HSET to avoid recursion through set_job_fields → get_job_status
@@ -633,7 +658,12 @@ class BlackboardClient:
                 else:
                     inflight_item_id = f"{job_id}:chunk:{chunk_index}:vi"
             else:
-                inflight_item_id = job_id
+                if stage == "translate":
+                    inflight_item_id = f"{job_id}:translate"
+                elif stage in ("final_concat", "publish"):
+                    inflight_item_id = f"{job_id}:{lang}"
+                else:
+                    inflight_item_id = job_id
 
             if await self._redis.exists(inflight_key(inflight_stage, inflight_item_id)):
                 logger.debug(
@@ -643,7 +673,15 @@ class BlackboardClient:
                 continue
 
             if base_field in JOB_STAGE_FIELDS:
-                await self.set_job_fields(job_id, {field: next_state.value})
+                # CAS write to prevent race with concurrent recovery workers
+                current_raw = await self._redis.hget(job_key(job_id), field)
+                if current_raw is not None:
+                    current_str = current_raw.decode() if isinstance(current_raw, bytes) else str(current_raw)
+                    await self._cas_hash_field_value(
+                        job_key(job_id), field, current_str, next_state.value
+                    )
+                else:
+                    await self._redis.hset(job_key(job_id), field, next_state.value)
                 continue
             if base_field in CHUNK_STAGE_FIELDS:
                 if chunk_index is None:
@@ -818,6 +856,10 @@ class BlackboardClient:
         Also removes *job_id* from ``jobs:all`` and ``jobs:active`` sets and
         ZREMs the episode index for the job's series.
 
+        Keys are DELeted *before* removing set/ZSET indices so a crash
+        between the two steps cannot orphan keys while the indices still
+        reference job_id.
+
         Args:
             job_id: Unique job identifier.
 
@@ -829,17 +871,15 @@ class BlackboardClient:
             audit_key(job_id),
         ]
 
-        # Remove from series episode index if the job belongs to a series
+        # Read series_key before any deletes (job key will be gone after DEL)
+        series_key_val = ""
         try:
-            series_key_val = (await self._redis.hget(job_key(job_id), "series_key") or b"").decode()
-            if series_key_val.strip():
-                from sever.core.keys import series_episodes_key
-
-                await self._redis.zrem(series_episodes_key(series_key_val.strip()), job_id)
+            raw = await self._redis.hget(job_key(job_id), "series_key")
+            series_key_val = (raw.decode() if isinstance(raw, bytes) else raw) if raw is not None else ""
         except Exception:
-            logger.warning("delete_job_cascade: failed to ZREM series episode for %s", job_id, exc_info=True)
+            logger.warning("delete_job_cascade: failed to read series_key for %s", job_id, exc_info=True)
 
-        # Scan for all related keys (chunks, segments)
+        # Scan for all related keys (chunks, segments, etc.)
         cursor = 0
         while True:
             cursor, keys = await self._redis.scan(
@@ -851,15 +891,29 @@ class BlackboardClient:
             if cursor == 0:
                 break
 
-        # Remove from authority sets
-        await self._redis.srem(all_jobs_key(), job_id)
-        await self._redis.srem(active_jobs_key(), job_id)
-
+        # DELETE keys first (atomic DEL of the collected key list)
+        deleted = 0
         if keys_to_delete:
             deleted = await self._redis.delete(*keys_to_delete)
             logger.info("Deleted job %s cascade: %d keys removed", job_id, deleted)
-            return deleted
-        return 0
+
+        # Then remove from authority sets — if we crash after DEL but before
+        # SREM, the only cost is a stale entry in the set (no orphan keys).
+        await self._redis.srem(all_jobs_key(), job_id)
+        await self._redis.srem(active_jobs_key(), job_id)
+
+        # ZREM series episode index last
+        if series_key_val.strip():
+            from sever.core.keys import series_episodes_key
+
+            try:
+                await self._redis.zrem(series_episodes_key(series_key_val.strip()), job_id)
+            except Exception:
+                logger.warning(
+                    "delete_job_cascade: failed to ZREM series episode for %s", job_id, exc_info=True
+                )
+
+        return deleted
 
     # ------------------------------------------------------------------
     # Batch helpers
@@ -1106,11 +1160,19 @@ class BlackboardClient:
         field: str,
         expected_value: str,
         next_value: str,
+        aux_field: str = "",
+        aux_value: str = "",
     ) -> bool:
-        """Run the CAS Lua script and coerce the redis-py return into a bool."""
+        """Run the CAS Lua script and coerce the redis-py return into a bool.
+
+        When *aux_field* is non-empty, the Lua script atomically writes
+        *aux_value* to ``HSET KEYS[1] aux_field aux_value`` as part of the
+        same atomic step as the CAS swap — preventing a crash between the
+        CAS and a follow-up ``HSET`` from leaving the auxiliary field stale.
+        """
         result = await self._cas_hash_field(
             keys=[key],
-            args=[field, expected_value, next_value, "", ""],
+            args=[field, expected_value, next_value, aux_field, aux_value],
         )
         # redis-py returns ``int`` for production Redis, our fake returns
         # ``int`` as well, but other call paths sometimes hand back ``bytes``.

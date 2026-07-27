@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import logging
+import socket
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status, HTTPException
+from fastapi import APIRouter, Body, Depends, File, Form, Query, UploadFile, status, HTTPException
+from fastapi.params import Path as PathParam
 from fastapi.params import Depends as DependsParam
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
@@ -286,6 +291,28 @@ class PlaylistReupRequest(BaseModel):
     target_channels: Optional[List[str]] = None
 
 
+async def _validate_source_url(url: str) -> None:
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="Invalid source_url: must be http or https")
+    parsed = urlparse(url)
+    hostname = parsed.hostname
+    if not hostname:
+        raise HTTPException(status_code=400, detail="Invalid source_url: no hostname")
+    try:
+        loop = asyncio.get_running_loop()
+        addrs = await loop.run_in_executor(None, socket.getaddrinfo, hostname, 80)
+    except socket.gaierror:
+        raise HTTPException(status_code=400, detail="Invalid source_url: could not resolve hostname")
+    for addr in addrs:
+        ip_str = addr[4][0]
+        ip = ipaddress.ip_address(ip_str)
+        if ip.is_private or ip.is_loopback or ip.is_link_local:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid source_url: private IP not allowed ({ip_str})",
+            )
+
+
 def _normalize_runtime_manager(runtime_manager: WorkerRuntimeManager | None) -> WorkerRuntimeManager | None:
     if isinstance(runtime_manager, DependsParam):
         return None
@@ -309,8 +336,7 @@ async def create_job(
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[JobSummary]:
     now = _now_iso()
-    if not body.source_url.startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="Invalid source_url")
+    await _validate_source_url(body.source_url)
     if body.download_type == "short_film":
         result = await create_short_film_source(
             redis,
@@ -378,7 +404,7 @@ async def list_jobs(
 
 @router.get("/jobs/{job_id}", response_model=ApiResponse[JobDetail])
 async def get_job(
-    job_id: str,
+    job_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[JobDetail]:
     payload = await read_job_detail_payload_or_error(redis, job_id)
@@ -387,7 +413,7 @@ async def get_job(
 
 @router.get("/jobs/{job_id}/audit", response_model=ApiResponse[List[AuditRecord]])
 async def get_job_audit(
-    job_id: str,
+    job_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[List[AuditRecord]]:
     payloads = await read_job_audit_response_payloads(
@@ -402,8 +428,8 @@ async def get_job_audit(
 
 @router.post("/jobs/{job_id}/retry", response_model=ApiResponse[dict[str, str]])
 async def retry_job(
-    job_id: str,
-    body: RetryRequest,
+    job_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+    body: RetryRequest = Body(...),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, str]]:
     return ok(
@@ -421,7 +447,7 @@ async def retry_job(
 
 @router.post("/jobs/{job_id}/cancel", response_model=ApiResponse[dict[str, str]])
 async def cancel_job(
-    job_id: str,
+    job_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, str]]:
     return ok(await cancel_job_or_error(redis, job_id))
@@ -429,7 +455,7 @@ async def cancel_job(
 
 @router.delete("/jobs/{job_id}", response_model=ApiResponse[dict[str, str]])
 async def delete_job(
-    job_id: str,
+    job_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, str]]:
     return ok(await delete_job_payload(redis, job_id))
@@ -437,7 +463,7 @@ async def delete_job(
 
 @router.post("/jobs/{job_id}/prune-orphan", response_model=ApiResponse[dict[str, Any]])
 async def prune_orphan_job(
-    job_id: str,
+    job_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
     dry_run: bool = Query(default=True),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
@@ -446,8 +472,8 @@ async def prune_orphan_job(
 
 @router.patch("/jobs/{job_id}", response_model=ApiResponse[JobDetail])
 async def update_job(
-    job_id: str,
-    body: JobUpdateRequest,
+    job_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+    body: JobUpdateRequest = Body(...),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[JobDetail]:
     payload = await update_job_payload(redis, job_id, body.model_dump(exclude_unset=True))
@@ -467,7 +493,7 @@ async def list_workers(
 
 @router.get("/workers/{worker_name}", response_model=ApiResponse[WorkerDetail])
 async def get_worker(
-    worker_name: str,
+    worker_name: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
     redis: aioredis.Redis = Depends(_get_redis),
     runtime_manager: WorkerRuntimeManager | None = Depends(_get_runtime_manager),
 ) -> ApiResponse[WorkerDetail]:
@@ -477,7 +503,7 @@ async def get_worker(
 
 @router.post("/workers/{worker_name}/start", response_model=ApiResponse[WorkerDetail])
 async def start_worker(
-    worker_name: str,
+    worker_name: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
     redis: aioredis.Redis = Depends(_get_redis),
     runtime_manager: WorkerRuntimeManager | None = Depends(_get_runtime_manager),
 ) -> ApiResponse[WorkerDetail]:
@@ -491,7 +517,7 @@ async def start_worker(
 
 @router.post("/workers/{worker_name}/stop", response_model=ApiResponse[WorkerDetail])
 async def stop_worker(
-    worker_name: str,
+    worker_name: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
     redis: aioredis.Redis = Depends(_get_redis),
     runtime_manager: WorkerRuntimeManager | None = Depends(_get_runtime_manager),
 ) -> ApiResponse[WorkerDetail]:
@@ -505,8 +531,8 @@ async def stop_worker(
 
 @router.post("/workers/{worker_name}/scale", response_model=ApiResponse[WorkerDetail])
 async def scale_worker(
-    worker_name: str,
-    body: WorkerScaleRequest,
+    worker_name: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    body: WorkerScaleRequest = Body(...),
     redis: aioredis.Redis = Depends(_get_redis),
     runtime_manager: WorkerRuntimeManager | None = Depends(_get_runtime_manager),
 ) -> ApiResponse[WorkerDetail]:
@@ -611,7 +637,7 @@ async def get_system_capabilities(
 
 @router.post("/system/control/{action}", response_model=ApiResponse[SystemControlResponse])
 async def control_system(
-    action: str,
+    action: str = PathParam(pattern=r"^(start|stop|restart)$", max_length=16),
     redis: aioredis.Redis = Depends(_get_redis),
     runtime_manager: WorkerRuntimeManager | None = Depends(_get_runtime_manager),
 ) -> ApiResponse[SystemControlResponse]:
@@ -650,7 +676,7 @@ async def get_playlists(
 
 @router.get("/playlists/{playlist_id}/videos", response_model=ApiResponse)
 async def get_playlist_videos(
-    playlist_id: str,
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
     limit: int = Query(100, ge=1, le=1000),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
@@ -696,7 +722,7 @@ async def create_playlist(
 
 @router.delete("/playlists/{playlist_id}", response_model=ApiResponse)
 async def delete_playlist(
-    playlist_id: str,
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
     """Xóa một playlist khỏi hệ thống theo dõi."""
@@ -709,8 +735,8 @@ async def delete_playlist(
 
 @router.patch("/playlists/{playlist_id}", response_model=ApiResponse)
 async def update_playlist(
-    playlist_id: str,
-    body: PlaylistUpdateRequest,
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    body: PlaylistUpdateRequest = Body(...),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
     """Cập nhật thông tin cấu hình của một playlist."""
@@ -723,7 +749,7 @@ async def update_playlist(
 
 @router.post("/playlists/{playlist_id}/rescan", response_model=ApiResponse)
 async def rescan_playlist(
-    playlist_id: str,
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
     """Yêu cầu Watcher quét lại playlist ngay lập tức."""
@@ -734,9 +760,9 @@ async def rescan_playlist(
 
 @router.patch("/playlists/{playlist_id}/videos/{video_id}", response_model=ApiResponse)
 async def update_playlist_video_config(
-    playlist_id: str,
-    video_id: str,
-    body: PlaylistVideoConfigUpdateRequest,
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    video_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+    body: PlaylistVideoConfigUpdateRequest = Body(...),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
     """Cập nhật cấu hình reup cho một video cụ thể trong queue."""
@@ -749,8 +775,8 @@ async def update_playlist_video_config(
 
 @router.post("/playlists/{playlist_id}/reorder", response_model=ApiResponse)
 async def reorder_playlist_videos(
-    playlist_id: str,
-    body: PlaylistReorderRequest,
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    body: PlaylistReorderRequest = Body(...),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
     """Sắp xếp lại thứ tự ưu tiên của các video trong queue."""
@@ -761,8 +787,8 @@ async def reorder_playlist_videos(
 
 @router.delete("/playlists/{playlist_id}/videos/{video_id}", response_model=ApiResponse)
 async def remove_video_from_playlist(
-    playlist_id: str,
-    video_id: str,
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    video_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
     """Xóa một video khỏi queue của playlist (không xóa job record)."""
@@ -773,9 +799,9 @@ async def remove_video_from_playlist(
 
 @router.post("/playlists/{playlist_id}/videos/{video_id}/reup", response_model=ApiResponse)
 async def activate_reup_job(
-    playlist_id: str,
-    video_id: str,
-    body: PlaylistReupRequest,
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    video_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+    body: PlaylistReupRequest = Body(...),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
     """Kích hoạt một video từ hàng đợi playlist vào pipeline xử lý (reup)."""
@@ -862,7 +888,7 @@ async def create_voice(
 
 @router.delete("/voices/{voice_id}", response_model=ApiResponse)
 async def delete_voice(
-    voice_id: str,
+    voice_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, str]]:
     service = ProfileService(redis)
@@ -926,7 +952,7 @@ async def get_system_logs(
 
 @router.get("/jobs/{job_id}/artifacts", response_model=ApiResponse)
 async def get_job_artifacts(
-    job_id: str,
+    job_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
 ) -> ApiResponse[dict[str, object]]:
     """Lấy danh sách các file kết quả của một job."""
     service = ArtifactService()
@@ -936,7 +962,7 @@ async def get_job_artifacts(
 
 @router.get("/artifacts/download", response_class=FileResponse)
 async def download_artifact(
-    job_id: str = Query(...),
+    job_id: str = Query(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
     path: str = Query(...),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> FileResponse:
@@ -945,6 +971,10 @@ async def download_artifact(
     job_key = f"sv2:job:{job_id}"
     if not await redis.exists(job_key):
         raise HTTPException(status_code=404, detail="Job not found")
+    # Reject path traversal in query param
+    norm_path = path.replace("\\", "/")
+    if ".." in norm_path.split("/") or norm_path.startswith("/"):
+        raise HTTPException(status_code=400, detail="Invalid path: traversal not allowed")
     service = ArtifactService()
     try:
         abs_path = service.get_artifact_path(path)

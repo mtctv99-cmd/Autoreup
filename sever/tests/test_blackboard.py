@@ -343,6 +343,14 @@ class _FakePipeline:
         self._commands.append(("rpush", (key, *values)))
         return self
 
+    def hset(self, key: str, mapping: dict | None = None, **kwargs):
+        self._commands.append(("hset", (key, mapping or kwargs)))
+        return self
+
+    def sadd(self, key: str, *values: str):
+        self._commands.append(("sadd", (key, *values)))
+        return self
+
     def delete(self, *keys: str):
         self._commands.append(("delete", keys))
         return self
@@ -369,6 +377,12 @@ class _FakePipeline:
             elif name == "srem":
                 key, *values = args
                 results.append(await self._redis.srem(key, *values))
+            elif name == "hset":
+                key, mapping = args
+                results.append(await self._redis.hset(key, mapping=mapping))
+            elif name == "sadd":
+                key, *values = args
+                results.append(await self._redis.sadd(key, *values))
             elif name == "hgetall":
                 key = args[0]
                 results.append(await self._redis.hgetall(key))

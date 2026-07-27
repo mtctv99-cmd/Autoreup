@@ -31,6 +31,7 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (BLACKBOARD_PATH, "heal_corrupt_job_status", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "set_job_status", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "set_stage_state", "BlackboardClient", "hset"),
+    (BLACKBOARD_PATH, "reset_stage_state_for_recovery", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "set_chunk_fields", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "set_segment_fields", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "set_no_transcript_fields", "BlackboardClient", "hset"),

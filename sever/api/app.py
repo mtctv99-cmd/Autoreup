@@ -148,7 +148,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     global _redis_client, _blackboard, _runtime_manager
 
     redis_url = get_redis_url()
-    logger.info("sever API starting up — connecting to Redis at %s", redis_url)
+    safe_url = redis_url
+    if "://" in redis_url and "@" in redis_url:
+        safe_url = redis_url.rsplit("@", 1)[-1]
+        safe_url = "redis://<redacted>@" + safe_url
+    logger.info("sever API starting up — connecting to Redis at %s", safe_url)
     _redis_client, _blackboard, _runtime_manager = await initialize_runtime(redis_url=redis_url)
     logger.info("sever API startup complete")
 
@@ -182,7 +186,7 @@ async def rate_limit_middleware(request: Request, call_next):
     for prefix in _SKIP_RATE_LIMIT_PREFIXES:
         if path.startswith(prefix):
             return await call_next(request)
-    if not path.startswith("/api/") and not path.startswith("/ws/"):
+    if not path.startswith("/api/") and not path.startswith("/ws/") and not path.startswith("/jobs") and not path.startswith("/workers") and not path.startswith("/metrics"):
         return await call_next(request)
 
     client_ip = request.client.host if request.client else "unknown"
@@ -232,6 +236,13 @@ app.include_router(short_films.router)
 
 @app.websocket("/ws/status")
 async def ws_status(websocket: WebSocket):
+    configured_key = get_sever_api_key()
+    if configured_key:
+        key = websocket.query_params.get("api_key")
+        if not key or key != configured_key:
+            await websocket.close(code=4001)
+            logger.warning("WebSocket /ws/status rejected: missing or invalid api_key")
+            return
     await websocket.accept()
     from sever.api.services.workers import list_worker_summaries
 

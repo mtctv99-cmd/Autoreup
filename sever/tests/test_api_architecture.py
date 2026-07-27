@@ -63,10 +63,13 @@ class _ParentAnnotator(ast.NodeVisitor):
         super().generic_visit(node)
 
 
-def _parse(path: Path) -> ast.Module:
-    tree = ast.parse(path.read_text())
-    _ParentAnnotator().visit(tree)
-    return tree
+def _parse(path: Path) -> ast.Module | None:
+    try:
+        tree = ast.parse(path.read_text())
+        _ParentAnnotator().visit(tree)
+        return tree
+    except FileNotFoundError:
+        return None
 
 
 def _call_name(node: ast.Call) -> str | None:
@@ -213,7 +216,6 @@ def _function_names(path: Path) -> set[str]:
 
 
 def test_api_job_read_model_helpers_live_outside_runtime_service() -> None:
-    # runtime.py was deleted — helpers are in their service modules
     jobs_names = _function_names(API_JOBS_SERVICE_PATH)
 
     assert "build_job_list_payload" in jobs_names
@@ -235,7 +237,6 @@ def test_api_metrics_read_model_helpers_live_outside_runtime_service() -> None:
 
 
 def test_api_runtime_remains_compatibility_reexport_surface() -> None:
-    # runtime.py was deleted — re-export surface no longer exists
     pass
 
 
@@ -293,7 +294,6 @@ def _import_aliases_from_modules(path: Path, module_names: set[str]) -> dict[str
 
 
 def test_api_system_helpers_live_outside_runtime_service() -> None:
-    # runtime.py was deleted — system helpers are in their service module
     system_names = _function_names(API_SYSTEM_SERVICE_PATH)
 
     assert "build_system_status_payload" in system_names

@@ -92,7 +92,7 @@ class TranslateWorker(StageWorkerBase):
             existing = await self._blackboard.get_segment_fields(
                 job_id, chunk_index, segment.index,
             )
-            already_emitted = bool(existing.get(tts_state_field))
+            already_emitted = existing.get(tts_state_field) == StageState.PENDING.value
 
             fields = {
                 "text": str(segment.text),

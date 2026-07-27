@@ -249,10 +249,13 @@ class JobInitWorker(StageWorkerBase):
                 await self._blackboard.redis_client.hset(playlist_source_key(source_id), "voice_id", voice_id)
 
     async def persist_done(self, output: JobInitOutput) -> None:
-        """Ghi updated_at — base class tự chuyển job_init_state sang DONE."""
+        """Ghi updated_at + job_init_state."""
         await self._blackboard.set_job_fields(
             output.job_id,
-            {"updated_at": datetime.now(tz=timezone.utc).isoformat()},
+            {
+                "updated_at": datetime.now(tz=timezone.utc).isoformat(),
+                "job_init_state": StageState.DONE.value,
+            },
         )
 
         # Track job.created event (only for VIDEO type, not playlist/short_film delegation)
