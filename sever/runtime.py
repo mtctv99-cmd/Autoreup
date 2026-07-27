@@ -60,7 +60,8 @@ async def _check_redis_connection(redis: aioredis.Redis, url: str) -> None:
     except AttributeError:
         logger.debug("Redis ping not available (likely test mock) — skipping")
     except (aioredis.ConnectionError, OSError, Exception) as exc:
-        logger.critical("Redis not reachable at %s: %s", url, exc)
+        safe_url = url.rsplit("://", 1)[0] + "://****@" + url.rsplit("@", 1)[-1] if "@" in url else url
+        logger.critical("Redis not reachable at %s: %s", safe_url, exc)
         sys.exit(1)
 
 

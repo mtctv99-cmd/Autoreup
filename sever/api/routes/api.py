@@ -692,6 +692,7 @@ async def create_playlist(
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
     """Thêm một playlist mới vào hệ thống theo dõi."""
+    await _validate_source_url(request.url)
     if str(request.source_type or "").strip().lower() == "short_film":
         result = await create_short_film_source(
             redis,

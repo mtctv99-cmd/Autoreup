@@ -15,6 +15,7 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
+from sever.api.routes.api import _validate_source_url
 from sever.api.services.jobs import (
     create_legacy_job_payload,
     legacy_job_audit_response_from_payloads,
@@ -90,6 +91,7 @@ async def create_job(
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> JobResponse:
     """Create a new job and write its initial state to Redis."""
+    await _validate_source_url(body.source_url)
     payload = await create_legacy_job_payload(
         redis,
         source_url=body.source_url,
