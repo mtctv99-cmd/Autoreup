@@ -87,7 +87,8 @@ QUEUE_ITEM_SCHEMAS = {
 
 
 def validate_queue_item(stage: str, item: dict) -> dict:
-    schema = QUEUE_ITEM_SCHEMAS[stage]
+    base_stage = stage.split(":", 1)[0]
+    schema = QUEUE_ITEM_SCHEMAS.get(base_stage) or QUEUE_ITEM_SCHEMAS[stage]
     missing = [field for field in schema.required_fields if field not in item]
     if missing:
         raise ValueError(

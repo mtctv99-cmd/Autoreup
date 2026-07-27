@@ -65,7 +65,8 @@ async def test_stt_worker_emits_translate(mock_check_readiness) -> None:
     
     worker = STTWorker.__new__(STTWorker)
     worker._blackboard = MagicMock()
-    worker._blackboard.get_job_fields = AsyncMock(return_value={"target_languages": '["vi"]'})
+    worker._blackboard.get_job_fields = AsyncMock(return_value={"target_languages": '["vi"]', "stt_state": "done"})
+    worker._blackboard.set_job_fields = AsyncMock()
     worker._queue_consumer = MagicMock()
     worker._queue_consumer.enqueue = AsyncMock()
 

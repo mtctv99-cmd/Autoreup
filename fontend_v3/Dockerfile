@@ -1,5 +1,8 @@
 # Build stage
-FROM node:20-alpine AS build
+FROM node:20.18.0-alpine3.21 AS build
+
+ARG VITE_API_BASE_URL=
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 
 WORKDIR /app
 
@@ -10,7 +13,7 @@ COPY . .
 RUN npm run build
 
 # Production stage
-FROM nginx:alpine
+FROM nginx:1.27.4-alpine
 
 # Copy built assets
 COPY --from=build /app/dist /usr/share/nginx/html

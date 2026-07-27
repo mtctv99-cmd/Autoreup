@@ -527,6 +527,7 @@ def _envelope(data: object = None, success: bool = True, message: str = "", deta
 
 
 @router.get("/settings/")
+@router.get("/settings")
 async def get_settings() -> dict:
     """Get all settings."""
     settings = SettingsDB.get_all()
@@ -534,6 +535,7 @@ async def get_settings() -> dict:
 
 
 @router.post("/settings/")
+@router.post("/settings")
 async def save_settings(request: dict) -> dict:
     """Save settings to database and synchronize to config authority."""
     data = request.get("settings", {})
@@ -640,52 +642,57 @@ async def create_provider(request: dict) -> dict:
     return _envelope(data={"id": provider_id}, message="Provider created")
 
 
-def _fetch_voices_openai(base_url: str, headers: dict) -> list[dict]:
+async def _fetch_voices_openai(base_url: str, headers: dict) -> list[dict]:
     """Fetch available TTS voices from remote endpoint.
 
     Tries common patterns: ``/api/voices`` (priority — NextJS TTS server),
     ``/v1/audio/voices``, ``/v1/voices``, then falls back to default.
     """
     import httpx
+    from urllib.parse import urljoin
 
     endpoints = [
-        f"{base_url.rstrip('/')}/api/tts/voices",
-        f"{base_url.rstrip('/')}/api/voices",
-        f"{base_url.rstrip('/')}/v1/audio/voices",
-        f"{base_url.rstrip('/')}/v1/voices",
+        urljoin(base_url.rstrip('/') + '/', "api/tts/voices"),
+        urljoin(base_url.rstrip('/') + '/', "api/voices"),
+        urljoin(base_url.rstrip('/') + '/', "v1/audio/voices"),
+        urljoin(base_url.rstrip('/') + '/', "v1/voices"),
     ]
-    for ep in endpoints:
-        try:
-            resp = httpx.get(ep, headers=headers, timeout=15.0)
-            if resp.status_code != 200:
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        for ep in endpoints:
+            try:
+                resp = await client.get(ep, headers=headers)
+                if resp.status_code != 200:
+                    continue
+                data = resp.json()
+                voice_list = (
+                    data if isinstance(data, list) else
+                    data.get("data", []) if isinstance(data.get("data"), list) else
+                    data.get("voices", [])
+                )
+                if voice_list and isinstance(voice_list, list):
+                    return _normalize_voice_list(voice_list)
+            except Exception:
+                logger.warning("crud: voice fetch failed for %s", ep, exc_info=True)
                 continue
-            data = resp.json()
-            voice_list = (
-                data if isinstance(data, list) else
-                data.get("data", []) if isinstance(data.get("data"), list) else
-                data.get("voices", [])
-            )
-            if voice_list and isinstance(voice_list, list):
-                return _normalize_voice_list(voice_list)
-        except Exception:
-            logger.warning("crud: voice fetch failed for %s", ep, exc_info=True)
-            continue
     return [{"voice_id": "alloy", "name": "Alloy (default)"}]
 
 
-def _fetch_voices_elevenlabs(base_url: str, headers: dict) -> list[dict]:
+async def _fetch_voices_elevenlabs(base_url: str, headers: dict) -> list[dict]:
     """Fetch voices from ElevenLabs API."""
     import httpx
+    from urllib.parse import urljoin
 
     try:
-        resp = httpx.get(f"{base_url.rstrip('/')}/v1/voices", headers=headers, timeout=15.0)
-        if resp.status_code == 200:
-            data = resp.json()
-            voices = data.get("voices", []) if isinstance(data, dict) else data if isinstance(data, list) else []
-            return [
-                {"voice_id": v.get("voice_id", v.get("id", "")), "name": v.get("name", "")}
-                for v in voices if v.get("voice_id") or v.get("id")
-            ]
+        url = urljoin(base_url.rstrip('/') + '/', "v1/voices")
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(url, headers=headers)
+            if resp.status_code == 200:
+                data = resp.json()
+                voices = data.get("voices", []) if isinstance(data, dict) else data if isinstance(data, list) else []
+                return [
+                    {"voice_id": v.get("voice_id", v.get("id", "")), "name": v.get("name", "")}
+                    for v in voices if v.get("voice_id") or v.get("id")
+                ]
     except Exception:
         logger.warning("crud: ElevenLabs voice fetch failed", exc_info=True)
     return []
@@ -849,6 +856,9 @@ def _render_profile_payload(profile_id: str, profile: dict[str, object]) -> dict
 
 
 @router.get("/render-profiles/")
+@router.get("/render-profiles")
+@router.get("/profiles/render")
+@router.get("/profiles/render/")
 async def list_render_profiles() -> dict:
     profiles = _admin_config_service().list_render_profiles()
     items = [_render_profile_payload(str(profile["id"]), profile) for profile in profiles]
@@ -856,6 +866,9 @@ async def list_render_profiles() -> dict:
 
 
 @router.post("/render-profiles/")
+@router.post("/render-profiles")
+@router.post("/profiles/render")
+@router.post("/profiles/render/")
 async def create_render_profile(request: dict) -> dict:
     profile_id = request.get("id") or request.get("profile_id") or str(uuid.uuid4())[:8]
     name = request.get("name") or "New Profile"
@@ -869,6 +882,7 @@ async def create_render_profile(request: dict) -> dict:
 
 
 @router.get("/render-profiles/{profile_id}")
+@router.get("/profiles/render/{profile_id}")
 async def get_render_profile(profile_id: str) -> dict:
     profile = _admin_config_service().get_render_profile_record(profile_id)
     if not isinstance(profile, dict):
@@ -877,6 +891,9 @@ async def get_render_profile(profile_id: str) -> dict:
 
 
 @router.patch("/render-profiles/{profile_id}")
+@router.patch("/profiles/render/{profile_id}")
+@router.put("/render-profiles/{profile_id}")
+@router.put("/profiles/render/{profile_id}")
 async def update_render_profile(profile_id: str, request: dict) -> dict:
     service = _admin_config_service()
     profile = service.get_render_profile_record(profile_id)
@@ -894,6 +911,7 @@ async def update_render_profile(profile_id: str, request: dict) -> dict:
 
 
 @router.delete("/render-profiles/{profile_id}")
+@router.delete("/profiles/render/{profile_id}")
 async def delete_render_profile(profile_id: str) -> dict:
     service = _admin_config_service()
     if service.get_render_profile_record(profile_id) is None:
@@ -1121,6 +1139,40 @@ async def scan_facebook_pages(profile_id: str) -> dict:
 # ---------------------------------------------------------------------------
 # TTS Voices
 # ---------------------------------------------------------------------------
+
+
+async def _auto_sync_remote_tts_providers() -> None:
+    """Automatically sync voices from configured remote_tts providers in background."""
+    try:
+        providers = [p for p in ProvidersDB.list() if p.get("provider_type") == "remote_tts"]
+        for p in providers:
+            base_url = p.get("base_url")
+            api_key = p.get("api_key")
+            provider_id = p.get("id")
+            if not base_url or not provider_id:
+                continue
+            headers = {}
+            if api_key:
+                headers["X-API-Key"] = api_key
+            voices_data = await _fetch_voices_openai(base_url, headers)
+            voices = _normalize_voice_list(voices_data)
+            if not voices:
+                continue
+            with get_db() as conn:
+                conn.execute("DELETE FROM tts_voices WHERE provider = ?", (f"remote:{provider_id}",))
+                conn.commit()
+            for v in voices:
+                remote_voice_id = f"remote:{provider_id}:{v['voice_id']}"
+                lang = v.get("language") or ("th" if v["voice_id"] == "thai" else "vi" if v["voice_id"] == "ngoc_huyen" else "multi")
+                TTSVoicesDB.create(
+                    voice_id=remote_voice_id,
+                    name=v.get("name", v["voice_id"]),
+                    language=lang,
+                    gender=v.get("gender"),
+                    provider=f"remote:{provider_id}",
+                )
+    except Exception as exc:
+        logger.debug("auto_sync_remote_tts_providers failed: %s", exc)
 
 
 @router.get("/profiles/voices")

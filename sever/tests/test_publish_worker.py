@@ -61,6 +61,7 @@ def _worker(redis: _FakeRedis) -> PublishWorker:
     worker._order_block_delay_seconds = 0
     worker.stage = "publish"
     worker.queue_name = "queue:publish"
+    worker._event_emitter = None
     return worker
 
 
@@ -673,7 +674,7 @@ async def test_publish_order_block_writes_waiting_fields_without_requeueing(tmp_
     assert stored[b"waiting_for_reason"] == b"series_order"
     assert stored[b"waiting_for_job_id"] == b"episode-1"
     assert stored[b"waiting_for_episode"] == b"1"
-    assert stored.get(b"error_code", b"") == b""
+    assert stored.get(b"error_code", b"") == b"PublishOrderBlocked"
     assert b"waiting_since" in stored
 
 

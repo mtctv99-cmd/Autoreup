@@ -140,6 +140,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._base = Path(upload_queue_base)
         self._uploader = uploader
         self._scan_interval_seconds = scan_interval_seconds
+        self._active_reservation_tokens: dict[str, str] = {}
 
     async def run(self) -> None:
         self._running = True
@@ -287,6 +288,13 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 (entry_dir / "manifest.json").write_text(
                     json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
+            # Prune large video files from exhausted entry to reclaim disk space
+            for video_file in entry_dir.glob("video*"):
+                try:
+                    video_file.unlink()
+                    logger.info("upload_queue: pruned video artifact from exhausted failed entry %s", video_file.name)
+                except OSError:
+                    pass
             return False
         manifest["last_error"] = manifest.get("last_error", "auto-retry from failed")
         # Move first; only spend a retry slot when the entry actually leaves
@@ -391,6 +399,15 @@ class UploadQueueWorker(WorkerRuntimeBase):
                                 channel_id, series_key, job_data.get("episode_number", "?"), job_id, status
                             )
                             continue
+
+                        # If the job is active in pipeline (pending/running), do NOT prune it.
+                        # It is still processing upstream stages and will produce a manifest later.
+                        if status in ("pending", "running", JobStatus.PENDING.value, JobStatus.RUNNING.value):
+                            logger.warning(
+                                "upload_queue: earlier episode active in pipeline — chan=%s series=%s ep=%s job=%s status=%s. BLOCKING.",
+                                channel_id, series_key, job_data.get("episode_number", "?"), job_id, status
+                            )
+                            return True
 
                         # If the job never even reached publish stage (upload_state
                         # empty and status not ready_for_upload), it's a ghost that
@@ -597,9 +614,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     if fb_page:
                         import websocket
                         ws = websocket.create_connection(fb_page["webSocketDebuggerUrl"], timeout=5)
-                        ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": "https://www.facebook.com"}}))
-                        ws.recv()
-                        ws.close()
+                        try:
+                            ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": "https://www.facebook.com"}}))
+                            ws.recv()
+                        finally:
+                            ws.close()
                         await self._redis.set(keep_alive_key, str(now))
                         logger.info("upload_queue: FB session keep-alive refreshed for %s", profile_id)
                 except Exception as exc:
@@ -682,6 +701,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             logger.debug("upload_queue: profile %s already reserved by another worker", profile_id)
             return False
 
+        self._active_reservation_tokens[profile_id] = instance_id
         now = datetime.now(tz=timezone.utc).isoformat()
         await self._redis.hset(
             browser_profile_key(profile_id),
@@ -706,14 +726,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
         end
         return 0
         """
-        instance_id = f"upload_queue:{uuid.uuid4().hex[:8]}"
-        try:
-            real_val = await self._redis.get(reservation_key)
-            if real_val:
-                real_id = real_val.decode() if isinstance(real_val, bytes) else str(real_val)
-                await self._redis.eval(lua, 1, reservation_key, real_id)
-        except Exception:
-            logger.debug("upload_queue: failed to release profile %s reservation", profile_id, exc_info=True)
+        token = self._active_reservation_tokens.pop(profile_id, None)
+        if token:
+            try:
+                await self._redis.eval(lua, 1, reservation_key, token)
+            except Exception:
+                logger.debug("upload_queue: failed to release profile %s reservation", profile_id, exc_info=True)
 
         await self._redis.hset(
             key,
@@ -736,12 +754,21 @@ class UploadQueueWorker(WorkerRuntimeBase):
     async def _close_browser_profile(self, profile_id: str) -> None:
         # Keep browser alive — only release reservation, don't close.
         # Browser stays running so Facebook session persists across uploads.
-        # Also delete the SETNX reservation key so the next upload can claim it.
+        # Also delete the SETNX reservation key if owned.
         reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
-        try:
-            await self._redis.delete(reservation_key)
-        except Exception:
-            pass
+        token = self._active_reservation_tokens.pop(profile_id, None)
+        if token:
+            lua = """
+            if redis.call('get', KEYS[1]) == ARGV[1] then
+                redis.call('del', KEYS[1])
+                return 1
+            end
+            return 0
+            """
+            try:
+                await self._redis.eval(lua, 1, reservation_key, token)
+            except Exception:
+                pass
         await self._redis.hset(
             browser_profile_key(profile_id),
             mapping={

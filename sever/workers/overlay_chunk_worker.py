@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import asyncio
 import logging
 import os
 import shutil
@@ -55,6 +56,27 @@ class OverlayChunkWorker(StageWorkerBase):
         chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
 
         video_chunk_path = chunk_data.get("video_chunk_path", "")
+        if not video_chunk_path or not Path(video_chunk_path).exists():
+            source_video = job_data.get("video_path", "")
+            if source_video and Path(source_video).exists():
+                start_sec = float(chunk_data.get("chunk_start_ms") or (float(chunk_data.get("start_time", 0.0)) * 1000.0)) / 1000.0
+                dur_sec = float(chunk_data.get("chunk_duration_ms") or (float(chunk_data.get("duration", 0.0)) * 1000.0)) / 1000.0
+                target_chunk_file = video_chunk_path or str(Path(output_dir or "/tmp") / f"video_chunk_{chunk_index}.mp4")
+                logger.warning(
+                    "overlay_chunk: video_chunk_path %s missing — recreating from source_video %s (start=%.2f, dur=%.2f)",
+                    target_chunk_file, source_video, start_sec, dur_sec
+                )
+                from sever.config.static import resolve_ffmpeg_path
+                ffmpeg_bin = resolve_ffmpeg_path()
+                Path(target_chunk_file).parent.mkdir(parents=True, exist_ok=True)
+                cmd = [
+                    ffmpeg_bin, "-y", "-ss", str(start_sec), "-i", source_video,
+                    "-t", str(dur_sec), "-c", "copy", target_chunk_file
+                ]
+                proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                await asyncio.wait_for(proc.communicate(), timeout=120)
+                video_chunk_path = target_chunk_file
+
         if not video_chunk_path or not Path(video_chunk_path).exists():
             raise FileNotFoundError(f"Missing video_chunk_path for job {job_id} chunk {chunk_index}: {video_chunk_path}")
 

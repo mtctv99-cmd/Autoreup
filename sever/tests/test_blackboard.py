@@ -268,6 +268,18 @@ class _FakeRedis:
         ]
         return result
 
+    async def eval(self, script: str, numkeys: int, *args):
+        # Support basic lock evaluation for testing Lua scripts
+        if "redis.call('get', KEYS[1]) == ARGV[1]" in script or "redis.call(\"get\", KEYS[1]) == ARGV[1]" in script:
+            key = args[0]
+            val = args[1]
+            current = self._strings.get(key)
+            if current == val:
+                self._strings.pop(key, None)
+                return 1
+            return 0
+        return 0
+
     async def zrem(self, key: str, *values: str) -> int:
         self._purge_if_expired(key)
         target = self._zsets.get(key, {})

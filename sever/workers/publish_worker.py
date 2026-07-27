@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List
 
-from sever.core.enums import JobStatus, StageState
+from sever.core.enums import JobStatus, StageState, TERMINAL_JOB_STATUSES
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import series_episodes_key
 from sever.core.stage_worker_base import StageWorkerBase
@@ -85,8 +85,8 @@ class PublishWorker(StageWorkerBase):
             target_id, target_episode = await self._resolve_block_target(item, error)
             now_iso = datetime.now(tz=timezone.utc).isoformat()
             waiting_fields: dict[str, str] = {
-                "error_code": "",
-                "error_message": "",
+                "error_code": type(error).__name__,
+                "error_message": str(error)[:200],
                 "waiting_for_dependency": "true",
                 "waiting_for_reason": "series_order",
                 "waiting_since": now_iso,
@@ -97,7 +97,7 @@ class PublishWorker(StageWorkerBase):
                 waiting_fields["waiting_for_episode"] = str(target_episode)
             await self._blackboard.set_job_fields(job_id, waiting_fields)
             logger.info(
-                "publish_worker: job %s waiting for dependency %s (episode=%s) — recovery will promote",
+                "publish_worker: job %s waiting for dependency %s (episode=%s) — pending prior episode completion",
                 job_id,
                 target_id or "<unknown>",
                 target_episode if target_episode is not None else "?",
@@ -255,7 +255,8 @@ class PublishWorker(StageWorkerBase):
                 fb_parent_path = str(parent.get("path") or parent.get("profile_path") or parent.get("config", {}).get("profile_path") or "")
         resolved_profile_path = fb_parent_path or str(target.get("profile_path") or f"{platform}/{channel_id}")
         language = str(target.get("language") or "vi")
-        return self._service.write_manifest(
+        return await asyncio.to_thread(
+            self._service.write_manifest,
             job_id=job_id or stage_input.job_id,
             video_path=video_path or stage_input.video_path,
             channel_id=channel_id,
@@ -335,7 +336,17 @@ class PublishWorker(StageWorkerBase):
                     try:
                         await self._blackboard.set_job_status(output.job_id, current_status, JobStatus.READY_FOR_UPLOAD)
                     except InvalidTransitionError:
-                        await self._blackboard.set_job_fields(output.job_id, {"status": JobStatus.READY_FOR_UPLOAD.value})
+                        fresh = await self._blackboard.get_job_status(output.job_id)
+                        if fresh in TERMINAL_JOB_STATUSES:
+                            logger.warning(
+                                "publish_worker: job %s already %s (terminal), skipping transition",
+                                output.job_id, fresh,
+                            )
+                        else:
+                            logger.warning(
+                                "publish_worker: job %s status diverged to %s, recovery will retry",
+                                output.job_id, fresh,
+                            )
         logger.info("publish_worker: job %s prepared %d manifests for lang=%s", output.job_id, len(output.published_dirs), output.language)
 
     async def emit_next(self, output: PublishOutput) -> None:
@@ -364,7 +375,17 @@ class PublishWorker(StageWorkerBase):
             try:
                 await self._blackboard.set_job_status(output.job_id, current_status, JobStatus.READY_FOR_UPLOAD)
             except InvalidTransitionError:
-                await self._blackboard.set_job_fields(output.job_id, {"status": JobStatus.READY_FOR_UPLOAD.value})
+                fresh = await self._blackboard.get_job_status(output.job_id)
+                if fresh in TERMINAL_JOB_STATUSES:
+                    logger.warning(
+                        "publish_worker: job %s already %s (terminal), skipping transition",
+                        output.job_id, fresh,
+                    )
+                else:
+                    logger.warning(
+                        "publish_worker: job %s status diverged to %s, recovery will retry",
+                        output.job_id, fresh,
+                    )
 
         logger.info("publish_worker: job %s queued %d manifests after all languages completed", output.job_id, len(dirs))
 

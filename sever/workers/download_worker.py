@@ -157,7 +157,7 @@ class DownloadWorker(StageWorkerBase):
         )
 
     async def _apply_default_speed(self, video_path: str, job_id: str = "") -> tuple[str, float]:
-        speed = 0.9  # default only when profile not found
+        speed = 0.85  # default only when profile not found
         if job_id:
             try:
                 from sever.config.runtime_settings import get_runtime_settings
@@ -166,7 +166,7 @@ class DownloadWorker(StageWorkerBase):
                 job_data = await self._blackboard.get_job_fields(job_id)
                 profile_id = job_data.get("profile_id", "")
                 profile = profiles.get(str(profile_id), {}) if isinstance(profiles, dict) else {}
-                speed = float(profile.get("final_speed", 0.9))
+                speed = float(profile.get("final_speed", 0.85))
             except Exception as e:
                 logger.error("download_worker: failed to load profile for job %s: %s", job_id, e, exc_info=True)
                 await self._blackboard.set_job_fields(job_id, {"download_profile_error": str(e)})

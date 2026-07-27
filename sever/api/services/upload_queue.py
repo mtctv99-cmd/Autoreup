@@ -9,24 +9,17 @@ from typing import Any
 
 QUEUE_STATUSES = ("pending", "uploading", "done", "failed", "cancelled")
 
-# Cache browser profile names to avoid repeated DB reads
-_profile_name_cache: dict[str, str] | None = None
-
 def _load_profile_names() -> dict[str, str]:
-    global _profile_name_cache
-    if _profile_name_cache is not None:
-        return _profile_name_cache
     try:
         from sever.data.db import BrowserProfilesDB
         profiles = BrowserProfilesDB.list() or []
-        _profile_name_cache = {
+        return {
             str(p.get("id", "")): str(p.get("name", "") or p.get("id", ""))
             for p in profiles
         }
     except Exception:
-        logger.debug("upload_queue: failed to load profile name cache")
-        _profile_name_cache = {}
-    return _profile_name_cache
+        logger.debug("upload_queue: failed to load profile names")
+        return {}
 
 def _resolve_channel_name(manifest: dict[str, Any]) -> str:
     """Resolve a human-readable channel name from the manifest.
@@ -138,6 +131,8 @@ def move_upload_queue_entry(channel_id: str, job_id: str, target_status: str, ba
     entry = find_upload_queue_entry(channel_id, job_id, base_dir)
     if entry is None:
         raise FileNotFoundError(f"Upload queue entry not found: {channel_id}/{job_id}")
+    if entry.get("queue_status") == "uploading":
+        raise ValueError(f"Cannot move active entry currently uploading: {channel_id}/{job_id}")
     source_dir = Path(str(entry["queue_dir"]))
     target_dir = Path(base_dir) / channel_id / target_status / source_dir.name
     target_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -151,5 +146,7 @@ def delete_upload_queue_entry(channel_id: str, job_id: str, base_dir: str | Path
     entry = find_upload_queue_entry(channel_id, job_id, base_dir)
     if entry is None:
         raise FileNotFoundError(f"Upload queue entry not found: {channel_id}/{job_id}")
+    if entry.get("queue_status") == "uploading":
+        raise ValueError(f"Cannot delete active entry currently uploading: {channel_id}/{job_id}")
     shutil.rmtree(Path(str(entry["queue_dir"])))
     return entry

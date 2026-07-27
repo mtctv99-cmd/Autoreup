@@ -352,11 +352,7 @@ class TranslationService:
             return True
         if self._redis:
             try:
-                res = self._redis.get(GLOBAL_COOLDOWN_PREFIX.format(tier_name))
-                if asyncio.iscoroutine(res):
-                    cooldown = await res
-                else:
-                    cooldown = res
+                cooldown = await self._redis.get(GLOBAL_COOLDOWN_PREFIX.format(tier_name))
                 if cooldown:
                     return True
             except Exception as e:
@@ -367,9 +363,7 @@ class TranslationService:
         self._local_tier_cooldowns[tier_name] = time.time() + duration
         if self._redis:
             try:
-                res = self._redis.set(GLOBAL_COOLDOWN_PREFIX.format(tier_name), "1", ex=duration)
-                if asyncio.iscoroutine(res):
-                    await res
+                await self._redis.set(GLOBAL_COOLDOWN_PREFIX.format(tier_name), "1", ex=duration)
             except Exception as e:
                 logger.warning("translation_service: redis set cooldown failed: %s", e)
         logger.warning("translation_service: tier [%s] global cooldown for %ds", tier_name, duration)

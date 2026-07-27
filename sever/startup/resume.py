@@ -619,15 +619,16 @@ async def _resume_segment(
 
 
 def _lang_state(fields: dict, base: str) -> str:
-    """Return the first non-empty field value matching *base* or ``{base}:*``.
-
-    Chunk-level fields like ``overlay_chunk_state`` may be stored as
-    ``overlay_chunk_state:<chunk_index>``.  This helper finds the value
-    regardless of which variant is present.
-    """
-    val = fields.get(base, "")
-    if val:
-        return val
+    """Return an active state value matching `{base}:*` first, or fallback to base/first non-empty value."""
+    active_states = {"running", "retry_scheduled", "failed"}
+    base_val = fields.get(base, "")
+    if base_val in active_states:
+        return base_val
+    for key, val in fields.items():
+        if key.startswith(f"{base}:") and val in active_states:
+            return val
+    if base_val:
+        return base_val
     for key, val in fields.items():
         if key.startswith(f"{base}:") and val:
             return val

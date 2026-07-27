@@ -176,6 +176,18 @@ def _is_allowed_lpush(node: ast.Call) -> bool:
     return False
 
 
+def _is_allowed_observer_delete(node: ast.Call) -> bool:
+    """Check if delete is used on an observer-owned key (e.g. observer:deferral:*)."""
+    if node.args:
+        key_arg = node.args[0]
+        literal_key = _literal_string(key_arg)
+        if literal_key is not None and literal_key.startswith("observer:"):
+            return True
+        if isinstance(key_arg, ast.Name) and "deferral" in key_arg.id:
+            return True
+    return False
+
+
 def test_observer_only_uses_approved_write_channels() -> None:
     writes: list[tuple[int, str, str | None]] = []
     forbidden_blackboard_mutators = _forbidden_blackboard_mutators()
@@ -188,6 +200,10 @@ def test_observer_only_uses_approved_write_channels() -> None:
         # Special case: lpush on observer:alerts is allowed
         if name == "lpush" and receiver == "self._redis":
             if _is_allowed_lpush(node):
+                continue
+        # Special case: delete on observer:deferral keys is allowed
+        if name == "delete" and receiver == "self._redis":
+            if _is_allowed_observer_delete(node):
                 continue
         # Special case: set_job_status via blackboard is allowed for
         # stuck-job auto-fail (CAS transition, not raw Redis write)

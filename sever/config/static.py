@@ -293,3 +293,18 @@ def get_sever_api_key() -> str:
     if not value:
         return ""
     return value
+
+
+def get_allow_tts_silent_fallback() -> bool:
+    """Return whether TTS worker should generate 0.5s silent fallback audio on failure."""
+    raw = os.getenv("ALLOW_TTS_SILENT_FALLBACK", "false").strip().lower()
+    return raw in ("true", "1", "yes")
+
+
+def get_max_escalation_count() -> int:
+    """Return maximum escalation attempts allowed before terminal job failure."""
+    raw = os.getenv("SEVER_MAX_ESCALATION_COUNT", "20").strip()
+    try:
+        return int(raw)
+    except ValueError:
+        return 20

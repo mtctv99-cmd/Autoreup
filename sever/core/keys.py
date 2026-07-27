@@ -69,6 +69,22 @@ def gap_key(job_id: str, chunk_index: int, gap_index: int) -> str:
     return f"job:{job_id}:chunk:{chunk_index}:gap:{gap_index}"
 
 
+def lang_field(field: str, language: str | None = None) -> str:
+    """Return a per-language field name.
+
+    Vietnamese (``"vi"``) uses the bare *field* name for backward
+    compatibility.  Any other language gets a ``{field}:{language}``
+    suffix so the job hash can hold per-language values simultaneously.
+
+    Examples:
+        ``lang_field("tts_state", "vi")`` → ``"tts_state"``
+        ``lang_field("tts_state", "th")`` → ``"tts_state:th"``
+    """
+    if language is None or language == "vi":
+        return field
+    return f"{field}:{language}"
+
+
 def inflight_key(stage: str, item_id: str) -> str:
     """Return the Redis key for an inflight claim record.
 

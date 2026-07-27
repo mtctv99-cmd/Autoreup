@@ -284,8 +284,9 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         # Step 4: Increment retry_count on the owning hash.
         retry_exceeded = False
         try:
-            # Safely extract gap_index from either field name
-            gap_index: int | None = _parse_segment_index(item)
+            # Safely extract gap_index only when gap_index is explicitly present in item
+            raw_gap = item.get("gap_index")
+            gap_index: int | None = int(raw_gap) if raw_gap is not None else None
             if gap_index is not None:
                 new_retry = await self._increment_retry_count(
                     job_id,
@@ -300,7 +301,9 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                     segment_index=segment_index,
                 )
             item["retry_count"] = str(new_retry)
-            if new_retry > _MAX_CONTROLLED_RETRY:
+            from sever.recovery.classifier import get_stage_retry_budget
+            max_retries = max(get_stage_retry_budget(self.stage), 10)
+            if new_retry > max_retries:
                 retry_exceeded = True
         except Exception:
             logger.exception(
@@ -419,17 +422,13 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         Args:
             item: Raw dict dequeued from the Redis List.
         """
-        validate_queue_item(self.stage, item)
         item_id: str = item.get("item_id", "unknown")
         job_id: str = item.get("job_id", "unknown")
-        start_ts = time.monotonic()
 
-        logger.debug(
-            "processing item: stage=%s item_id=%s job_id=%s",
-            self.stage, item_id, job_id,
-        )
-
-        # Claim inflight key (SET NX).
+        # Claim inflight key FIRST, before any processing, to minimise the
+        # window between BLPOP (destructive dequeue) and inflight claim.
+        # Without this ordering a worker crash between dequeue and claim
+        # permanently loses the item until startup_resume scans stage state.
         claimed_at = datetime.now(tz=timezone.utc).isoformat()
         claimed = await self._inflight.claim(
             stage=self.stage,
@@ -458,6 +457,26 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             return
 
         self._claim_backoff = 0  # reset backoff on successful claim
+
+        # Validate queue item schema now that inflight is claimed.
+        # If the item is corrupt, release inflight and bail out.
+        try:
+            validate_queue_item(self.stage, item)
+        except Exception:
+            logger.exception(
+                "validate_queue_item failed for stage=%s item_id=%s job_id=%s — releasing inflight",
+                self.stage, item_id, job_id,
+            )
+            await self._inflight.release(self.stage, item_id)
+            return
+
+        start_ts = time.monotonic()
+
+        logger.debug(
+            "processing item: stage=%s item_id=%s job_id=%s",
+            self.stage, item_id, job_id,
+        )
+
         await self._heartbeat.mark_busy(
             stage=self.stage,
             queue=self.queue_name,

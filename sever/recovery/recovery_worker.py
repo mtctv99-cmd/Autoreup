@@ -282,8 +282,6 @@ class RecoveryWorker(WorkerRuntimeBase):
             stage_index = self._stage_index(candidate.stage)
             if stage_index < 0:
                 continue
-            if candidate.error_code not in {"ArtifactMissing", "ArtifactPresentOnFailed"}:
-                continue
             if candidate.chunk_index is None and candidate.segment_index is None:
                 if candidate.stage in {"final_concat", "publish"}:
                     continue

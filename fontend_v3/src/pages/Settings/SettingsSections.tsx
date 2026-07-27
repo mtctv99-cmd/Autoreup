@@ -38,6 +38,7 @@ import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import { BilibiliLoginCard } from "../../components/BilibiliLoginCard";
 import { showToast } from "../../components/Toast";
 import type { RenderProfile as RenderProfileConfig } from "../../lib/renderStudio";
+import type { BrowserProfile as CanonicalBrowserProfile } from "../../lib/types";
 
 // TODO: Section line ranges — TTSSection (153-617), RenderStudioSection (699-1575),
 // BrowserIdentitiesSection (1597-1810), DefaultConfigSection (1828-1977),
@@ -59,14 +60,6 @@ interface RenderProfile {
   name: string;
   config: RenderProfileConfig;
   enabled: boolean;
-}
-
-interface BrowserProfile {
-  id: string;
-  name: string;
-  platform: string;
-  type: string;
-  status: string;
 }
 
 // ===== TTSSection =====================================

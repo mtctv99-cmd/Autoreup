@@ -169,13 +169,13 @@ class JobInitWorker(StageWorkerBase):
             # Cần tới đích COMPLETED nhưng phải qua RUNNING.
             current_status = await self._blackboard.get_job_status(job_id)
             if current_status is None:
-                # Hash thiếu status (test path hoặc job đặc biệt) — set RUNNING trực tiếp
-                # qua set_job_fields, không có gì để CAS từ.
+                # Hash thiếu status — set PENDING rồi CAS sang RUNNING
                 await self._blackboard.set_job_fields(
-                    job_id, {"status": JobStatus.RUNNING.value}
+                    job_id, {"status": JobStatus.PENDING.value}
                 )
-                current_status = JobStatus.RUNNING
-            elif current_status != JobStatus.RUNNING:
+                current_status = JobStatus.PENDING
+
+            if current_status != JobStatus.RUNNING:
                 # PENDING / WAITING_RETRY → RUNNING qua CAS để giữ invariant.
                 if not await self._blackboard.set_job_status_cas(
                     job_id, current_status, JobStatus.RUNNING

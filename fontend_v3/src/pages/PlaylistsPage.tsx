@@ -28,6 +28,7 @@ import {
   getVoices,
   toVietnamTime,
 } from "../lib/api";
+import ConfirmDialog from "../components/ConfirmDialog";
 import type { PlaylistItem, RenderProfile, UploadProfile, VoiceItem } from "../lib/types";
 
 /* ── Types ── */
@@ -146,42 +147,6 @@ function ChannelGridModal({
 }
 
 /* ── Confirm Dialog ── */
-function ConfirmDialog({
-  open,
-  title,
-  message,
-  confirmLabel,
-  onConfirm,
-  onCancel,
-  loading,
-}: {
-  open: boolean;
-  title: string;
-  message: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-  loading?: boolean;
-}) {
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <Card inset className="w-full max-w-sm space-y-4">
-        <CardTitle>{title}</CardTitle>
-        <p className="text-sm text-content-muted">{message}</p>
-        <div className="flex items-center justify-end gap-2 pt-2">
-          <Button variant="secondary" size="sm" onClick={onCancel} disabled={loading}>
-            Keep
-          </Button>
-          <Button variant="danger" size="sm" onClick={onConfirm} disabled={loading}>
-            {loading ? "Processing..." : confirmLabel}
-          </Button>
-        </div>
-      </Card>
-    </div>
-  );
-}
-
 /* ── PlaylistsPage ── */
 function PlaylistsPage() {
   /* Data */

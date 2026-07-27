@@ -17,45 +17,7 @@ import {
 import { safeHref } from "../../lib/url-safety";
 import { getJobDetail, getJobAudit, cancelJob, deleteJob, toVietnamTime } from "../../lib/api";
 import type { JobDetailResponse, AuditRecord } from "../../lib/types";
-
-/* ── Confirm Dialog ── */
-function ConfirmDialog({
-  open,
-  title,
-  message,
-  confirmLabel,
-  confirmVariant,
-  onConfirm,
-  onCancel,
-  loading,
-}: {
-  open: boolean;
-  title: string;
-  message: string;
-  confirmLabel: string;
-  confirmVariant?: "primary" | "danger";
-  onConfirm: () => void;
-  onCancel: () => void;
-  loading?: boolean;
-}) {
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <Card inset className="w-full max-w-sm space-y-4">
-        <CardTitle>{title}</CardTitle>
-        <p className="text-sm text-content-muted">{message}</p>
-        <div className="flex items-center justify-end gap-2 pt-2">
-          <Button variant="secondary" size="sm" onClick={onCancel} disabled={loading}>
-            Cancel
-          </Button>
-          <Button variant={confirmVariant ?? "danger"} size="sm" onClick={onConfirm} disabled={loading}>
-            {loading ? "Processing..." : confirmLabel}
-          </Button>
-        </div>
-      </Card>
-    </div>
-  );
-}
+import ConfirmDialog from "../../components/ConfirmDialog";
 
 /* ── Stage order ── */
 const STAGE_ORDER = [

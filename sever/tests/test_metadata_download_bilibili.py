@@ -260,9 +260,9 @@ async def test_download_applies_default_speed_after_fetch(tmp_path: Path) -> Non
 
     output = await worker.execute_stage(stage_input)
 
-    assert output.video_path == str(tmp_path / "video.speed0.9.mp4")
+    assert output.video_path == str(tmp_path / "video.speed0.85.mp4")
     assert output.duration == 111.0
-    assert worker._ffmpeg.speed_calls == [(str(tmp_path / "video.mp4"), 0.9, str(tmp_path / "video.speed0.9.mp4"))]
+    assert worker._ffmpeg.speed_calls == [(str(tmp_path / "video.mp4"), 0.85, str(tmp_path / "video.speed0.85.mp4"))]
 
 
 @pytest.mark.asyncio

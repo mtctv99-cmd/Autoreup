@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from sever.services.upload_schedule import _allowed_weekdays
+
 logger = logging.getLogger(__name__)
 
 class PublishService:
@@ -60,57 +62,61 @@ class PublishService:
         job_dir = channel_dir / (f"{job_id}_{artifact_kind}" if artifact_kind else job_id)
         job_dir.mkdir(parents=True, exist_ok=True)
 
-        video_ext = Path(video_path).suffix or ".mp4"
-        dest_video_path = job_dir / f"video{video_ext}"
-        shutil.copy2(video_path, dest_video_path)
-        manifest_thumbnail_path = thumbnail_path
-        manifest_cleanup_paths = list(cleanup_paths or [])
-        if thumbnail_path and Path(thumbnail_path).exists():
-            thumbnail_ext = Path(thumbnail_path).suffix or ".jpg"
-            dest_thumbnail_path = job_dir / f"thumbnail{thumbnail_ext}"
-            shutil.copy2(thumbnail_path, dest_thumbnail_path)
-            manifest_thumbnail_path = str(dest_thumbnail_path.absolute())
-            manifest_cleanup_paths.append(str(dest_thumbnail_path.absolute()))
+        try:
+            video_ext = Path(video_path).suffix or ".mp4"
+            dest_video_path = job_dir / f"video{video_ext}"
+            shutil.copy2(video_path, dest_video_path)
+            manifest_thumbnail_path = thumbnail_path
+            manifest_cleanup_paths = list(cleanup_paths or [])
+            if thumbnail_path and Path(thumbnail_path).exists():
+                thumbnail_ext = Path(thumbnail_path).suffix or ".jpg"
+                dest_thumbnail_path = job_dir / f"thumbnail{thumbnail_ext}"
+                shutil.copy2(thumbnail_path, dest_thumbnail_path)
+                manifest_thumbnail_path = str(dest_thumbnail_path.absolute())
+                manifest_cleanup_paths.append(str(dest_thumbnail_path.absolute()))
 
-        manifest = {
-            "job_id": job_id,
-            "video_path": str(dest_video_path.absolute()),
-            "channel_id": channel_id,
-            "channel_name": channel_name,
-            "platform": platform,
-            "profile_path": profile_path,
-            "title": title,
-            "description": description,
-            "tags": tags or [],
-            "privacy": privacy,
-            "scheduled_time": scheduled_time,
-            "upload_window": upload_window,
-            "upload_immediately": upload_immediately,
-            "series_key": series_key,
-            "episode_number": episode_number,
-            "created_at": datetime.now(tz=timezone.utc).isoformat(),
-            "source_url": source_url,
-            "thumbnail_path": manifest_thumbnail_path,
-            "cleanup_paths": manifest_cleanup_paths,
-            "caption": caption,
-            "hashtags": hashtags or [],
-            "tiktok_mode": tiktok_mode,
-            "facebook_mode": facebook_mode,
-            "page_target": page_target,
-            "parent_profile_id": parent_profile_id,
-            "browser_profile_id": browser_profile_id,
-            "facebook_role": facebook_role,
-            "page_id": page_id,
-            "page_name": page_name,
-            "page_url": page_url,
-            "status": "pending",
-            "artifact_kind": artifact_kind,
-            "language": language or "vi",
-        }
+            manifest = {
+                "job_id": job_id,
+                "video_path": str(dest_video_path.absolute()),
+                "channel_id": channel_id,
+                "channel_name": channel_name,
+                "platform": platform,
+                "profile_path": profile_path,
+                "title": title,
+                "description": description,
+                "tags": tags or [],
+                "privacy": privacy,
+                "scheduled_time": scheduled_time,
+                "upload_window": upload_window,
+                "upload_immediately": upload_immediately,
+                "series_key": series_key,
+                "episode_number": episode_number,
+                "created_at": datetime.now(tz=timezone.utc).isoformat(),
+                "source_url": source_url,
+                "thumbnail_path": manifest_thumbnail_path,
+                "cleanup_paths": manifest_cleanup_paths,
+                "caption": caption,
+                "hashtags": hashtags or [],
+                "tiktok_mode": tiktok_mode,
+                "facebook_mode": facebook_mode,
+                "page_target": page_target,
+                "parent_profile_id": parent_profile_id,
+                "browser_profile_id": browser_profile_id,
+                "facebook_role": facebook_role,
+                "page_id": page_id,
+                "page_name": page_name,
+                "page_url": page_url,
+                "status": "pending",
+                "artifact_kind": artifact_kind,
+                "language": language or "vi",
+            }
 
-        manifest_path = job_dir / "manifest.json"
-        with open(manifest_path, "w", encoding="utf-8") as f:
-            json.dump(manifest, f, ensure_ascii=False, indent=2)
+            manifest_path = job_dir / "manifest.json"
+            with open(manifest_path, "w", encoding="utf-8") as f:
+                json.dump(manifest, f, ensure_ascii=False, indent=2)
+        except Exception:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            raise
 
         logger.info("publish_service: wrote manifest for job %s to channel %s", job_id, channel_id)
         return str(job_dir)
@@ -127,8 +133,11 @@ class PublishService:
         for scheduled_at in scheduled_slots:
             day = scheduled_at.date().isoformat()
             scheduled_counts[day] = scheduled_counts.get(day, 0) + 1
+        allowed = _allowed_weekdays(upload_window)
         for day_offset in range(14):
             day = local_now.date() + timedelta(days=day_offset)
+            if day.weekday() not in allowed:
+                continue
             if scheduled_counts.get(day.isoformat(), 0) >= max_per_day:
                 continue
             for slot in slot_times:

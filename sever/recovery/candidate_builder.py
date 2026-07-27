@@ -62,16 +62,23 @@ _MAX_TRANSLATE_RECOVERY_ATTEMPTS = 3
 async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
     base_stage = stage.split(":", 1)[0] if ":" in stage else stage
     queue_name = queue_key(base_stage)
+    item_ids = {item_id}
+    if item_id.startswith("job:"):
+        item_ids.add(item_id.removeprefix("job:"))
     raw_items = await redis.lrange(queue_name, 0, -1)
     for raw_item in raw_items:
         item = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
         try:
             payload = json.loads(item)
         except json.JSONDecodeError:
-            if item == item_id:
+            if any(item == i or item.startswith(f"{i}:") or item.startswith(f"{i}_") for i in item_ids):
                 return True
             continue
-        if payload.get("item_id") == item_id:
+        p_item_id = str(payload.get("item_id") or "")
+        p_job_id = str(payload.get("job_id") or "")
+        if any(p_item_id == i or p_item_id.startswith(f"{i}:") or p_item_id.startswith(f"{i}_") for i in item_ids):
+            return True
+        if p_job_id in item_ids:
             return True
     return False
 
@@ -322,11 +329,25 @@ class CandidateBuilder:
     ) -> str:
         if self._queue_gap_cooldown_active(fields):
             return ""
+        target_langs = ["vi"]
+        raw_langs = fields.get("target_languages")
+        if raw_langs:
+            try:
+                parsed = json.loads(raw_langs)
+                if isinstance(parsed, list) and parsed:
+                    target_langs = list(dict.fromkeys(parsed))
+            except Exception:
+                pass
+
         for candidate_stage in reversed(stages):
-            if (
-                fields.get(f"{candidate_stage}_state")
-                != StageState.PENDING.value
-            ):
+            is_pending = False
+            for lang in target_langs:
+                st_key = f"{candidate_stage}_state" if lang == "vi" else f"{candidate_stage}_state:{lang}"
+                if fields.get(st_key) == StageState.PENDING.value:
+                    is_pending = True
+                    break
+
+            if not is_pending:
                 continue
             item_id = self._target_item_id_from_candidate(
                 RecoveryCandidate(
@@ -361,7 +382,8 @@ class CandidateBuilder:
     def _target_item_id_from_candidate(
         self, candidate: RecoveryCandidate, stage: str
     ) -> str:
-        schema = QUEUE_ITEM_SCHEMAS.get(stage)
+        base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+        schema = QUEUE_ITEM_SCHEMAS.get(base_stage) or QUEUE_ITEM_SCHEMAS.get(stage)
         if schema is None:
             return candidate.item_id
         if schema.scope.value == "job":
@@ -380,7 +402,8 @@ class CandidateBuilder:
                 raise ValueError(
                     f"chunk_index and segment_index required for stage {stage}"
                 )
-            return f"job:{candidate.job_id}:chunk:{candidate.chunk_index}:segment:{candidate.segment_index}"
+            lang_suffix = f":{candidate.language}" if candidate.language else ""
+            return f"job:{candidate.job_id}:chunk:{candidate.chunk_index}:segment:{candidate.segment_index}{lang_suffix}"
         return candidate.item_id
 
     # ------------------------------------------------------------------

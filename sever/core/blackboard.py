@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Iterable
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 import redis.asyncio as aioredis
@@ -289,7 +290,8 @@ class BlackboardClient:
         Returns:
             ``True`` if the key exists (TTL > 0), ``False`` otherwise.
         """
-        key = inflight_key(stage, item_id)
+        base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+        key = inflight_key(base_stage, item_id)
         exists: int = await self._redis.exists(key)
         return bool(exists)
 
@@ -356,19 +358,26 @@ class BlackboardClient:
             job_id, stage, chunk_index=chunk_index, segment_index=segment_index, language=language
         )
         expected = current.value
-        return await self._cas_hash_field_value(
+        applied = await self._cas_hash_field_value(
             key, field, expected, next_state.value
         )
+        if applied:
+            now_iso = datetime.now(tz=timezone.utc).isoformat()
+            await self._redis.hset(job_key(job_id), "updated_at", now_iso)
+        return applied
 
     async def set_job_fields(self, job_id: str, fields: dict[str, str]) -> None:
         if not fields:
             return
         from sever.core.enums import TERMINAL_JOB_STATUSES
+        from sever.core.transitions import InvalidTransitionError, validate_job_transition
 
-        status: Optional[JobStatus] = None
-        if "status" in fields:
+        # Extract status (if present) for transition-safe write via CAS.
+        # Non-status fields are written as fast-path HSET below.
+        status_raw = fields.get("status")
+        if status_raw is not None:
             try:
-                status = JobStatus(str(fields["status"]))
+                next_status = JobStatus(str(status_raw))
             except ValueError:
                 # Reject before writing. A stage value (e.g. "done") leaking
                 # into the job status field makes get_job_status() return None,
@@ -376,15 +385,43 @@ class BlackboardClient:
                 # the recovery requeue loop. Fail loudly instead of persisting.
                 raise ValueError(
                     f"set_job_fields: refusing to write invalid job status "
-                    f"{fields['status']!r} for job {job_id}"
+                    f"{status_raw!r} for job {job_id}"
                 )
 
-        await self._redis.hset(job_key(job_id), mapping=fields)
-        if status is not None:
-            if status in TERMINAL_JOB_STATUSES:
+            # Read raw status to decide if CAS applies.  Use HSET directly
+            # (not get_job_status) to avoid auto-heal corrupting internal
+            # watcher statuses like "queued".
+            current: JobStatus | None = None
+            raw_current: bytes | None = await self._redis.hget(job_key(job_id), "status")
+            if raw_current is not None:
+                current_val = raw_current.decode() if isinstance(raw_current, bytes) else str(raw_current)
+                try:
+                    current = JobStatus(current_val)
+                except ValueError:
+                    # Raw value is not a valid JobStatus (e.g. "queued" from
+                    # watcher) — treat as None and overwrite directly.
+                    current = None
+
+            if current is not None:
+                validate_job_transition(current, next_status)
+                applied = await self._cas_hash_field_value(
+                    job_key(job_id), "status", current.value, next_status.value
+                )
+                if not applied:
+                    raise InvalidTransitionError(current.value, next_status.value)
+            else:
+                # No existing status or corrupt/unparseable — direct HSET.
+                await self._redis.hset(job_key(job_id), "status", next_status.value)
+
+            if next_status in TERMINAL_JOB_STATUSES:
                 await self._redis.srem(active_jobs_key(), job_id)
             else:
                 await self._redis.sadd(active_jobs_key(), job_id)
+
+        # Write remaining (non-status) fields as fast-path HSET.
+        non_status = {k: v for k, v in fields.items() if k != "status"}
+        if non_status:
+            await self._redis.hset(job_key(job_id), mapping=non_status)
 
     async def heal_corrupt_job_status(self, job_id: str, fields: dict[str, str]) -> JobStatus:
         """Repair an unparseable job ``status`` by inferring it from artifacts.
@@ -401,14 +438,24 @@ class BlackboardClient:
 
         Either result is terminal, so all readers stop resurrecting the job.
         *fields* is the already-decoded job hash. Returns the healed status.
+
+        **Important**: this method bypasses ``set_job_fields`` to avoid infinite
+        recursion — ``get_job_status`` → heal → ``set_job_fields`` → ``get_job_status``
+        → corrupt → heal loop.
         """
+        from sever.core.enums import TERMINAL_JOB_STATUSES
         pipeline_complete = (
             fields.get("publish_state") == StageState.DONE.value
             and fields.get("queued_for_upload") == "true"
             and bool(fields.get("final_video_path"))
         )
         healed = JobStatus.READY_FOR_UPLOAD if pipeline_complete else JobStatus.FAILED
-        await self.set_job_fields(job_id, {"status": healed.value})
+        # Direct HSET to avoid recursion through set_job_fields → get_job_status
+        await self._redis.hset(job_key(job_id), "status", healed.value)
+        if healed in TERMINAL_JOB_STATUSES:
+            await self._redis.srem(active_jobs_key(), job_id)
+        else:
+            await self._redis.sadd(active_jobs_key(), job_id)
         logger.warning(
             "heal_corrupt_job_status: %r → %s for job %s",
             fields.get("status"),
@@ -577,14 +624,14 @@ class BlackboardClient:
             inflight_stage = stage
             if chunk_index is not None and segment_index is not None:
                 if lang != "vi":
-                    inflight_item_id = f"job:{job_id}:chunk:{chunk_index}:segment:{segment_index}:{lang}"
+                    inflight_item_id = f"{job_id}:chunk:{chunk_index}:segment:{segment_index}:{lang}"
                 else:
-                    inflight_item_id = f"job:{job_id}:chunk:{chunk_index}:segment:{segment_index}:vi"
+                    inflight_item_id = f"{job_id}:chunk:{chunk_index}:segment:{segment_index}:vi"
             elif chunk_index is not None:
                 if lang != "vi":
-                    inflight_item_id = f"job:{job_id}:chunk:{chunk_index}:{lang}"
+                    inflight_item_id = f"{job_id}:chunk:{chunk_index}:{lang}"
                 else:
-                    inflight_item_id = f"job:{job_id}:chunk:{chunk_index}:vi"
+                    inflight_item_id = f"{job_id}:chunk:{chunk_index}:vi"
             else:
                 inflight_item_id = job_id
 
@@ -919,23 +966,36 @@ class BlackboardClient:
             ``True`` if renewed, ``False`` if lock was lost or stolen.
         """
         lock_key = f"lock:{name}:{lock_id}"
-        current = await self._redis.get(lock_key)
-        if current is None:
-            return bool(await self._redis.set(lock_key, worker_id, nx=True, ex=ttl))
-        owner = current.decode() if isinstance(current, bytes) else str(current)
-        if owner == worker_id:
-            return bool(await self._redis.expire(lock_key, ttl))
-        return False
+        script = """
+        if redis.call("get", KEYS[1]) == ARGV[1] then
+            return redis.call("expire", KEYS[1], ARGV[2])
+        else
+            return 0
+        end
+        """
+        result = await self._redis.eval(script, 1, lock_key, worker_id, ttl)
+        return bool(result)
 
-    async def release_lock(self, name: str, lock_id: str) -> None:
-        """Release a distributed lock.
+    async def release_lock(self, name: str, lock_id: str, worker_id: str | None = None) -> None:
+        """Release a distributed lock atomically if worker_id matches or is omitted.
 
         Args:
             name: Lock category name.
             lock_id: Unique identifier.
+            worker_id: Current holder expected (optional).
         """
         lock_key = f"lock:{name}:{lock_id}"
-        await self._redis.delete(lock_key)
+        if worker_id is not None:
+            script = """
+            if redis.call("get", KEYS[1]) == ARGV[1] then
+                return redis.call("del", KEYS[1])
+            else
+                return 0
+            end
+            """
+            await self._redis.eval(script, 1, lock_key, worker_id)
+        else:
+            await self._redis.delete(lock_key)
 
     # ------------------------------------------------------------------
     # Atomic stage-state transition (CAS — Compare And Swap)

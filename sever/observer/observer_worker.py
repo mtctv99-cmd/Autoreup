@@ -25,7 +25,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import shutil
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import List
 
 import redis.asyncio as aioredis
@@ -49,11 +51,58 @@ _STUCK_JOB_TIMEOUT_SECONDS = 3600  # 1 hour
 # Minimum interval between repeated alerts for the same stuck job (seconds)
 _STUCK_ALERT_COOLDOWN_SECONDS = 300  # 5 min
 _DEFERRAL_KEY_PREFIX = "observer:deferral:"
+_FAILED_JOB_CLEANUP_AGE_SECONDS = 86400  # 24 hours (1 day)
 
 # Consumer group / consumer name for the event stream.
 _CONSUMER_GROUP = "observer-group"
 _CONSUMER_NAME = "observer-1"
 _STREAM_KEY = "events:pipeline"
+
+
+def _is_safe_job_output_dir(path: Path) -> bool:
+    """Safety check to ensure path is a dedicated job output directory before deleting."""
+    try:
+        resolved = path.resolve()
+        if len(resolved.parts) < 3:
+            return False
+        if resolved in {Path("/"), Path.home(), Path.cwd()}:
+            return False
+        from sever.config.static import get_output_dir
+        allowed_root = Path(get_output_dir()).resolve()
+        return resolved.is_relative_to(allowed_root) or resolved.is_relative_to(Path("/tmp").resolve())
+    except Exception:
+        return False
+
+
+def compute_stuck_timeout(job_fields: dict[str, str]) -> float:
+    """Compute dynamic stuck job timeout based on video duration and workload.
+
+    Baseline: 3600 seconds (1 hour).
+    Dynamically scales with:
+      - Video duration: max(3600, duration * 3.0)
+      - Segment workload: max(3600, render_total_segments * 15)
+    """
+    timeout = float(_STUCK_JOB_TIMEOUT_SECONDS)  # 3600s
+
+    duration_val = job_fields.get("duration")
+    if duration_val:
+        try:
+            dur = float(duration_val)
+            if dur > 0:
+                timeout = max(timeout, dur * 3.0)
+        except (ValueError, TypeError):
+            pass
+
+    segments_val = job_fields.get("render_total_segments")
+    if segments_val:
+        try:
+            segs = int(segments_val)
+            if segs > 0:
+                timeout = max(timeout, float(segs * 15))
+        except (ValueError, TypeError):
+            pass
+
+    return timeout
 
 
 class PipelineObserverWorker(WorkerRuntimeBase):
@@ -138,6 +187,11 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                 await self.observe_event_stream()
             except Exception as exc:  # noqa: BLE001
                 logger.error("observe_event_stream error: %s", exc, exc_info=True)
+
+            try:
+                await self.cleanup_failed_jobs()
+            except Exception as exc:  # noqa: BLE001
+                logger.error("cleanup_failed_jobs error: %s", exc, exc_info=True)
 
             await asyncio.sleep(self._scan_interval)
 
@@ -268,86 +322,84 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                     if not is_active:
                         continue
 
-                    # Read job status and updated_at
-                    status = await self._redis.hget(key, "status")
-                    if status is None:
-                        continue
-                    status_str = status.decode() if isinstance(status, bytes) else status
-
+                    # Read job fields
+                    job_fields = await self._blackboard.get_job_fields(job_id)
+                    status_str = job_fields.get("status")
                     if status_str != "running":
                         continue
 
-                    updated_at = await self._redis.hget(key, "updated_at")
-                    if updated_at is None:
+                    updated_str = job_fields.get("updated_at")
+                    if not updated_str:
                         continue
 
-                    updated_str = updated_at.decode() if isinstance(updated_at, bytes) else updated_at
                     try:
                         last_update = datetime.fromisoformat(updated_str)
+                        if last_update.tzinfo is None:
+                            last_update = last_update.replace(tzinfo=timezone.utc)
                         age = (now - last_update).total_seconds()
                     except (ValueError, TypeError):
                         continue
 
-                    if age > _STUCK_JOB_TIMEOUT_SECONDS:
-                        # Debounce: skip if we alerted this job recently.
-                        now_epoch = now.timestamp()
-                        last = self._stuck_alert_cooldowns.get(job_id, 0.0)
-                        if now_epoch - last < _STUCK_ALERT_COOLDOWN_SECONDS:
-                            logger.debug(
-                                "observe_stuck_jobs: job=%s alert suppressed "
-                                "(%.0fs since last alert)",
-                                job_id, now_epoch - last,
-                            )
-                            continue
-                        self._stuck_alert_cooldowns[job_id] = now_epoch
+                    stuck_timeout = compute_stuck_timeout(job_fields)
+                    deferral_key = f"{_DEFERRAL_KEY_PREFIX}{job_id}"
 
-                        # Increment deferral counter for this job
-                        deferral_key = f"{_DEFERRAL_KEY_PREFIX}{job_id}"
-                        deferral_count = await self._redis.incr(deferral_key)
-                        # Set TTL so counter doesn't live forever after job finishes
-                        await self._redis.expire(deferral_key, 86400)
+                    # If job made progress recently (age <= stuck_timeout), clear any active deferral counter
+                    if age <= stuck_timeout:
+                        if await self._redis.exists(deferral_key):
+                            await self._redis.delete(deferral_key)
+                            self._stuck_alert_cooldowns.pop(job_id, None)
+                        continue
 
-                        if deferral_count > 20:
-                            logger.critical(
-                                "observe_stuck_jobs: job=%s stuck for %.0fs "
-                                "(deferral_count=%d) — auto-failing job",
-                                job_id, age, deferral_count,
-                            )
-                            await self.emit_alert(
-                                "job_stuck_critical",
-                                f"Job {job_id} stuck for {age:.0f}s after {deferral_count} alerts — auto-failing",
-                                {"job_id": job_id, "age_seconds": age, "deferral_count": deferral_count},
-                            )
-                            # Use set_job_status directly on redis since
-                            # BlackboardClient.set_job_status requires current+next (CAS)
-                            # and we don't know current reliably from here.
-                            # Call the blackboard CAS helper — if it fails, job already
-                            # transitioned elsewhere.
-                            await self._blackboard.set_job_status(
-                                job_id, JobStatus.RUNNING, JobStatus.FAILED,
-                            )
-                        elif deferral_count > 5:
-                            logger.warning(
-                                "observe_stuck_jobs: job=%s stuck for %.0fs "
-                                "(deferral_count=%d) — escalated to WARN",
-                                job_id, age, deferral_count,
-                            )
-                            await self.emit_alert(
-                                "job_stuck_warn",
-                                f"Job {job_id} stuck for {age:.0f}s (alert #{deferral_count})",
-                                {"job_id": job_id, "age_seconds": age, "deferral_count": deferral_count},
-                            )
-                        else:
-                            logger.info(
-                                "observe_stuck_jobs: job=%s stuck for %.0fs "
-                                "(deferral_count=%d)",
-                                job_id, age, deferral_count,
-                            )
-                            await self.emit_alert(
-                                "job_stuck",
-                                f"Job {job_id} has been in RUNNING state for {age:.0f}s",
-                                {"job_id": job_id, "age_seconds": age, "deferral_count": deferral_count},
-                            )
+                    # Job exceeded dynamic stuck_timeout without progress
+                    now_epoch = now.timestamp()
+                    last = self._stuck_alert_cooldowns.get(job_id, 0.0)
+                    if now_epoch - last < _STUCK_ALERT_COOLDOWN_SECONDS:
+                        logger.debug(
+                            "observe_stuck_jobs: job=%s alert suppressed "
+                            "(%.0fs since last alert)",
+                            job_id, now_epoch - last,
+                        )
+                        continue
+                    self._stuck_alert_cooldowns[job_id] = now_epoch
+
+                    # Increment deferral counter for this job
+                    deferral_count = await self._redis.incr(deferral_key)
+                    # Set TTL so counter doesn't live forever after job finishes
+                    await self._redis.expire(deferral_key, 86400)
+
+                    if deferral_count > 20:
+                        logger.critical(
+                            "observe_stuck_jobs: job=%s stuck for %.0fs "
+                            "(threshold=%.0fs, deferral_count=%d) — emitting job_stuck_critical alert",
+                            job_id, age, stuck_timeout, deferral_count,
+                        )
+                        await self.emit_alert(
+                            "job_stuck_critical",
+                            f"Job {job_id} stuck for {age:.0f}s (threshold {stuck_timeout:.0f}s) after {deferral_count} alerts",
+                            {"job_id": job_id, "age_seconds": age, "stuck_timeout": stuck_timeout, "deferral_count": deferral_count},
+                        )
+                    elif deferral_count > 5:
+                        logger.warning(
+                            "observe_stuck_jobs: job=%s stuck for %.0fs "
+                            "(threshold=%.0fs, deferral_count=%d) — escalated to WARN",
+                            job_id, age, stuck_timeout, deferral_count,
+                        )
+                        await self.emit_alert(
+                            "job_stuck_warn",
+                            f"Job {job_id} stuck for {age:.0f}s (threshold {stuck_timeout:.0f}s, alert #{deferral_count})",
+                            {"job_id": job_id, "age_seconds": age, "stuck_timeout": stuck_timeout, "deferral_count": deferral_count},
+                        )
+                    else:
+                        logger.info(
+                            "observe_stuck_jobs: job=%s stuck for %.0fs "
+                            "(threshold=%.0fs, deferral_count=%d)",
+                            job_id, age, stuck_timeout, deferral_count,
+                        )
+                        await self.emit_alert(
+                            "job_stuck",
+                            f"Job {job_id} has been in RUNNING state without progress for {age:.0f}s (threshold {stuck_timeout:.0f}s)",
+                            {"job_id": job_id, "age_seconds": age, "stuck_timeout": stuck_timeout, "deferral_count": deferral_count},
+                        )
                 except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "observe_stuck_jobs: error checking job=%s — %s",
@@ -382,7 +434,12 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         for msg_id, event in messages:
             try:
                 if event.status == "failed":
-                    item_id = event.job_id
+                    if event.chunk_index is not None and event.segment_index is not None:
+                        item_id = f"job:{event.job_id}:chunk:{event.chunk_index}:segment:{event.segment_index}"
+                    elif event.chunk_index is not None:
+                        item_id = f"job:{event.job_id}:chunk:{event.chunk_index}"
+                    else:
+                        item_id = event.job_id
                     ikey = inflight_key(event.stage, item_id)
                     still_inflight = await self._redis.exists(ikey)
 
@@ -394,7 +451,7 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                             event.stage,
                         )
                         await self.emit_segment_stuck_event(
-                            item_id=event.job_id,
+                            item_id=item_id,
                             stage=event.stage,
                             job_id=event.job_id,
                         )
@@ -552,3 +609,63 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         logger.warning(
             "emit_worker_timeout_event: worker_id=%s", worker_id
         )
+
+    async def cleanup_failed_jobs(self) -> None:
+        """Scan Redis for jobs in FAILED status older than 24 hours and prune output directories.
+
+        Checks if a job in `FAILED` status has `updated_at` older than 86400s (1 day).
+        If so, safely removes intermediate and output files from disk (e.g. shutil.rmtree)
+        to free disk space.
+        """
+        now = datetime.now(tz=timezone.utc)
+        cursor = 0
+
+        while True:
+            cursor, keys = await self._redis.scan(
+                cursor=cursor, match="job:*", count=100
+            )
+            for raw_key in keys:
+                key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+                if ":chunk:" in key or ":segment:" in key or not key.startswith("job:"):
+                    continue
+
+                job_id = key[4:]
+                try:
+                    job_fields = await self._blackboard.get_job_fields(job_id)
+                    status_str = job_fields.get("status")
+                    if status_str != "failed":
+                        continue
+
+                    updated_str = job_fields.get("updated_at")
+                    if not updated_str:
+                        continue
+
+                    try:
+                        last_update = datetime.fromisoformat(updated_str)
+                        if last_update.tzinfo is None:
+                            last_update = last_update.replace(tzinfo=timezone.utc)
+                        age = (now - last_update).total_seconds()
+                    except (ValueError, TypeError):
+                        continue
+
+                    if age > _FAILED_JOB_CLEANUP_AGE_SECONDS:
+                        output_dir = job_fields.get("output_dir")
+                        if output_dir:
+                            out_path = Path(output_dir)
+                            if out_path.exists() and out_path.is_dir() and _is_safe_job_output_dir(out_path):
+                                try:
+                                    shutil.rmtree(out_path)
+                                    logger.info(
+                                        "cleanup_failed_jobs: pruned output directory for failed job %s (failed %.0fs ago): %s",
+                                        job_id, age, out_path,
+                                    )
+                                except OSError as exc:
+                                    logger.warning(
+                                        "cleanup_failed_jobs: failed to remove output_dir %s for job %s: %s",
+                                        out_path, job_id, exc,
+                                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("cleanup_failed_jobs: error checking job=%s — %s", job_id, exc)
+
+            if cursor == 0:
+                break

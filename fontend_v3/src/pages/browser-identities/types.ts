@@ -1,4 +1,4 @@
-import { apiRequest } from "../../lib/api";
+import type { BrowserProfile as CanonicalBrowserProfile } from "../../lib/types";
 
 export type BrowserProfileType = 'upload' | 'system';
 
@@ -9,17 +9,9 @@ export type ScheduleSettings = {
   max_per_day: number;
 };
 
-export type BrowserProfile = {
-  id: string;
-  name?: string;
-  platform?: string;
-  type?: 'upload' | 'system';
-  group_name?: string;
+export type BrowserProfile = CanonicalBrowserProfile & {
   path?: string;
-  health?: string;
   has_cookies?: boolean;
-  cookies_valid?: boolean;
-  channel_name?: string;
   schedule?: ScheduleSettings | null;
   page_target?: string | null;
   facebook_role?: 'login' | 'page' | string | null;
@@ -27,12 +19,8 @@ export type BrowserProfile = {
   page_id?: string | null;
   page_name?: string | null;
   page_url?: string | null;
-  fanpage_ready?: boolean;
   last_used?: string | null;
   tts_profile_id?: number | string | null;
-  language?: string;
-  voice_id?: string;
-  render_profile_id?: string;
 };
 
 export type IdentityEditorTab = 'general' | 'schedule';

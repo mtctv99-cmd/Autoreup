@@ -37,16 +37,18 @@ def _queue_stage_name(queue_name: str) -> str | None:
     if not queue_name.startswith("queue:"):
         return None
     stage = queue_name.split(":", 1)[1]
-    return stage if stage in QUEUE_ITEM_SCHEMAS else None
+    base_stage = stage.split(":", 1)[0]
+    return base_stage if base_stage in QUEUE_ITEM_SCHEMAS else (stage if stage in QUEUE_ITEM_SCHEMAS else None)
 
 
 def _canonical_queue_item(stage: str | None, item: dict) -> dict:
-    if stage in {"stt", "overlay_chunk"}:
+    base_stage = stage.split(":", 1)[0] if stage and ":" in stage else stage
+    if base_stage in {"stt", "overlay_chunk"}:
         return {
             **item,
             "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}",
         }
-    if stage == "tts":
+    if base_stage == "tts":
         return {
             **item,
             "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}:segment:{item['segment_index']}",

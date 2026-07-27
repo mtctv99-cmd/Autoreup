@@ -62,6 +62,18 @@ class RemoteTTSEngine:
                         f"{base}/api/tts/generate", json=payload, headers=headers
                     )
 
+                    if resp.status_code == 404:
+                        # Fallback to TTS Sever v1 API (/v1/jobs)
+                        v1_payload = {
+                            "text": text,
+                            "voice_path": remote_voice,
+                            "language": language or "vi",
+                            "quality": "thuong",
+                        }
+                        resp = await client.post(
+                            f"{base}/v1/jobs", json=v1_payload, headers=headers
+                        )
+
                     if resp.status_code in (503, 500):
                         retry_count += 1
                         wait = 2 ** retry_count
@@ -79,21 +91,29 @@ class RemoteTTSEngine:
                         logger.error(f"remote_tts: no job_id in response: {body}")
                         return False
 
-                    # Poll for completion via /api/tts/jobs/{job_id}
+                    status_url = body.get("status_url") or f"/api/tts/jobs/{job_id}"
+                    audio_url = body.get("audio_url") or f"/api/tts/jobs/{job_id}/audio"
+
+                    from urllib.parse import urljoin
+                    base_prefix = base.rstrip('/') + '/'
+                    status_full_url = status_url if status_url.startswith(("http://", "https://")) else urljoin(base_prefix, status_url.lstrip('/'))
+                    audio_full_url = audio_url if audio_url.startswith(("http://", "https://")) else urljoin(base_prefix, audio_url.lstrip('/'))
+
+                    # Poll for completion
                     for attempt in range(60):
-                        await asyncio.sleep(3)
+                        await asyncio.sleep(2)
                         status_resp = await client.get(
-                            f"{base}/api/tts/jobs/{job_id}", headers=headers
+                            status_full_url, headers=headers
                         )
                         if status_resp.status_code != 200:
                             continue
 
                         task_data = status_resp.json()
-                        status = task_data.get("status", "").upper()
+                        status = str(task_data.get("status", "")).upper()
 
                         if status in ("SUCCESS", "COMPLETED", "DONE"):
                             audio_resp = await client.get(
-                                f"{base}/api/tts/jobs/{job_id}/audio", headers=headers
+                                audio_full_url, headers=headers
                             )
                             if audio_resp.status_code == 200:
                                 with open(output_path, "wb") as f:

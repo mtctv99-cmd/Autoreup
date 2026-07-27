@@ -1105,9 +1105,6 @@ async def _increment_candidate_retry_count(
 ) -> None:
     # Seed retry_count from candidate value if scope key has a lower value.
     # Rollback carries retry counts across scopes.
-    #
-    # Job-level retry_count is only incremented for JOB-scope recovery.
-    # Segment and chunk recovery must not bump the job counter.
     old_val = int(candidate.retry_count) if candidate.retry_count else 0
     if candidate.segment_index is not None and candidate.chunk_index is not None:
         existing = int(
@@ -1261,9 +1258,10 @@ async def _cleanup_job_rollback(
     target_stage: str,
 ) -> None:
     job_id = candidate.job_id
-    await blackboard.set_job_fields(
-        job_id, {"retry_count": "0", "retry_count_current_stage": "0"}
-    )
+    if target_stage != candidate.stage:
+        await blackboard.set_job_fields(
+            job_id, {"retry_count": "0", "retry_count_current_stage": "0"}
+        )
 
     if target_stage == "audio_chunk":
         await blackboard.clear_job_fields(job_id, ("final_video_path",))
@@ -1349,10 +1347,11 @@ async def _cleanup_chunk_rollback(
     job_id = candidate.job_id
     chunk_index = candidate.chunk_index
 
-    await blackboard.set_chunk_fields(
-        job_id, chunk_index,
-        {"retry_count": "0", "retry_count_current_stage": "0"},
-    )
+    if target_stage != candidate.stage:
+        await blackboard.set_chunk_fields(
+            job_id, chunk_index,
+            {"retry_count": "0", "retry_count_current_stage": "0"},
+        )
 
     if target_stage == "translate":
         await blackboard.clear_chunk_fields(
@@ -1502,6 +1501,7 @@ async def _handle_profile_swap(
             "BilibiliProfileExpiredError because no healthy Bilibili profile is available"
         )
         logger.error(message)
+        await _mark_candidate_terminal_failure(redis, blackboard, candidate, message)
         raise RuntimeError(message)
 
     new_profile_id = str(new_account["id"])

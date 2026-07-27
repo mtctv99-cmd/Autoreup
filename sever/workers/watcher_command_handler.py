@@ -73,12 +73,15 @@ class WatcherCommandHandler:
         args = command.get("args")
         payload = command.get("payload") or {}
 
-        if name == "SCAN" and args:
-            await self._handle_scan(str(args), payload)
+        if name == "SCAN":
+            if args:
+                await self._handle_scan(str(args), payload)
+            else:
+                await self._handle_scan_all()
         elif name == "ADD_SHORT_FILM" and args:
             w = self._worker
             await w._scan_short_film_source(str(args), force=True)
-            await w._drip_short_film_source(str(args))
+            await w._drip_short_film_source(str(args), limit=None)
         elif name == "CREATE_JOB":
             await self._create_job_from_command(payload)
         elif name == "DRIP":
@@ -108,8 +111,9 @@ class WatcherCommandHandler:
         w = self._worker
         await w._redis.srem(playlist_sources_all(), source_id)
         await w._redis.delete(playlist_source_key(source_id))
-        src_queue_key = f"source:queue:{source_id}"
+        src_queue_key = playlist_source_queue_key(source_id)
         await w._redis.delete(src_queue_key)
+        await w._redis.delete(f"source:queue:{source_id}")
         seen_key = f"source:seen:{source_id}"
         await w._redis.delete(seen_key)
         jobs_index_key = watcher_source_jobs_key(source_id)

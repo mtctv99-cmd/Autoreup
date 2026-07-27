@@ -264,13 +264,16 @@ class WatcherWorker(WorkerRuntimeBase):
         # Use secondary index (O(1) per source) instead of scanning entire job:* keyspace.
         jobs_key = watcher_source_jobs_key(source_id)
         job_ids_raw = await self._redis.smembers(jobs_key)
-        # Lazy backfill: if index is empty, scan job:* once to populate it for this source.
-        if not job_ids_raw:
+        # Lazy backfill: if index is empty, only attempt backfill if sentinel key indicates never backfilled
+        backfilled_key = f"watcher:source:{source_id}:backfilled"
+        if not job_ids_raw and not await self._redis.exists(backfilled_key):
             await self._backfill_source_job_index(source_id, jobs_key)
+            await self._redis.set(backfilled_key, "1")
             job_ids_raw = await self._redis.smembers(jobs_key)
         for raw_job_id in job_ids_raw:
-            job_id = raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)
-            data = await self._redis.hgetall(job_key(job_id))
+            raw_str = raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)
+            job_id = raw_str.removeprefix("job:")
+            data = await self._blackboard.get_job_fields(job_id)
             if not data:
                 # Stale index entry — job hash no longer exists; clean up.
                 await self._redis.srem(jobs_key, job_id)
@@ -304,7 +307,8 @@ class WatcherWorker(WorkerRuntimeBase):
                 }
                 job_source = job.get("source_id") or job.get("series_key") or ""
                 if job_source == source_id:
-                    await self._redis.sadd(jobs_key, raw)
+                    clean_id = raw.removeprefix("job:")
+                    await self._redis.sadd(jobs_key, clean_id)
             if cursor == 0:
                 break
 
@@ -669,7 +673,7 @@ class WatcherWorker(WorkerRuntimeBase):
         for raw_item in queued_items:
             video = decode_watcher_video_item(raw_item)
             status = str(video.get("watcher_status") or video.get("status") or "queued").lower()
-            if status != "queued":
+            if status not in {"queued", "blocked"}:
                 rewritten.append(encode_watcher_video_item(video))
                 continue
             if limit is not None and pushed >= limit:

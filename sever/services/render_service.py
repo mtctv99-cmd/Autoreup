@@ -92,6 +92,12 @@ class RenderService:
                 return os.path.exists(output_path)
             logger.error("render_service: ffmpeg failed: %s", stderr.decode(errors="replace"))
         except Exception as exc:
+            if 'proc' in locals() and proc.returncode is None:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
             logger.error("render_service: render error: %s", exc)
         finally:
             if ass_path.exists():
@@ -150,6 +156,12 @@ class RenderService:
                 return os.path.exists(output_path)
             logger.error("render_service: no-transcript render ffmpeg failed: %s", stderr.decode(errors="replace"))
         except Exception as exc:
+            if 'proc' in locals() and proc.returncode is None:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
             logger.error("render_service: no-transcript render error: %s", exc)
         return False
 
@@ -373,9 +385,9 @@ class RenderService:
             return ""
 
         scale = float(logo_config.get("scale", 0.4))
-        opacity = float(logo_config.get("opacity", 0.6))
-        margin_h = int(logo_config.get("margin_h", 20))
-        margin_v = int(logo_config.get("margin_v", 20))
+        opacity = float(logo_config.get("opacity", 0.3))
+        margin_h = int(logo_config.get("margin_h", 10))
+        margin_v = int(logo_config.get("margin_v", 10))
         position = str(logo_config.get("position", "top-right"))
         if position == "top-left":
             overlay_pos = f"{margin_h}:{margin_v}"

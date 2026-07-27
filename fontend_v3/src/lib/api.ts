@@ -242,7 +242,7 @@ function getUploadQueue(params?: QueueParams): Promise<QueueEntry[]> {
 }
 
 function getRenderProfiles(): Promise<unknown[]> {
-  return apiRequest('/api/render-profiles/').then(r => unwrapArray(r, 'render_profiles') as unknown[]);
+  return apiRequest('/api/render-profiles').then(r => unwrapArray(r, 'render_profiles', 'items', 'profiles') as unknown[]);
 }
 
 function getVoices(params?: { engine?: string; language?: string }): Promise<VoiceItem[]> {
@@ -387,44 +387,38 @@ function updateJob(jobId: string, updates: Record<string, unknown>): Promise<unk
 /* ---- Playlists ---- */
 
 function getPlaylists(): Promise<PlaylistItem[]> {
-  return apiRequest('/api/v2/playlists').then(r => unwrapArray(r, 'playlists') as PlaylistItem[]);
+  return v2Request('/api/v2/playlists').then(r => unwrapArray(r, 'playlists') as PlaylistItem[]);
 }
 
 function getPlaylistVideos(playlistId: string): Promise<unknown[]> {
-  return apiRequest(`/api/v2/playlists/${playlistId}/videos?limit=1000`).then(r => unwrapArray(r, 'videos') as unknown[]);
+  return v2Request(`/api/v2/playlists/${playlistId}/videos?limit=1000`).then(r => unwrapArray(r, 'videos') as unknown[]);
 }
 
 function updatePlaylist(id: string, patch: Record<string, unknown>): Promise<unknown> {
-  return apiRequest(`/api/v2/playlists/${id}`, {
-    method: 'PATCH',
-    body: JSON.stringify(patch),
-  });
+  return v2Request(`/api/v2/playlists/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
 }
 
 function rescanPlaylist(id: string): Promise<unknown> {
-  return apiRequest(`/api/v2/playlists/${id}/rescan`, { method: 'POST' });
+  return v2Request(`/api/v2/playlists/${id}/rescan`, { method: 'POST' });
 }
 
 function deletePlaylist(id: string): Promise<void> {
-  return apiRequest(`/api/v2/playlists/${id}`, { method: 'DELETE' }) as Promise<void>;
+  return v2Request(`/api/v2/playlists/${id}`, { method: 'DELETE' }) as Promise<void>;
 }
 
 function reorderPlaylistVideos(id: string, videoIds: string[]): Promise<unknown> {
-  return apiRequest(`/api/v2/playlists/${id}/reorder`, {
+  return v2Request(`/api/v2/playlists/${id}/reorder`, {
     method: 'POST',
     body: JSON.stringify({ video_ids: videoIds }),
   });
 }
 
 function removePlaylistVideo(playlistId: string, videoId: string): Promise<void> {
-  return apiRequest(`/api/v2/playlists/${playlistId}/videos/${videoId}`, { method: 'DELETE' }) as Promise<void>;
+  return v2Request(`/api/v2/playlists/${playlistId}/videos/${videoId}`, { method: 'DELETE' }) as Promise<void>;
 }
 
 function createPlaylist(payload: Record<string, unknown>): Promise<unknown> {
-  return apiRequest('/api/v2/playlists', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return v2Request('/api/v2/playlists', { method: 'POST', body: JSON.stringify(payload) });
 }
 
 /* ---- Short Films ---- */
@@ -538,21 +532,6 @@ function openUploadVideo(channelId: string, jobId: string): void {
   window.open(`/api/upload-queue/open/${encodeURIComponent(channelId)}/${encodeURIComponent(jobId)}`, '_blank');
 }
 
-/* ---- Queue Entry Status Helper ---- */
-
-function normalizeQueueEntryStatus(entry: QueueEntry): string {
-  const raw = entry.queue_status ?? 'unknown';
-  const map: Record<string, string> = {
-    queued: 'pending',
-    uploading: 'uploading',
-    uploaded: 'completed',
-    done: 'completed',
-    error: 'failed',
-    cancelled: 'cancelled',
-  };
-  return map[raw] ?? raw;
-}
-
 /**
  * Standardized settings envelope unwrap. Backend returns {settings: {...}, version: {...}}
  * but some older responses nest it differently. Handles all known shapes.
@@ -622,6 +601,5 @@ export {
   deleteUpload,
   requeueUpload,
   openUploadVideo,
-  normalizeQueueEntryStatus,
   unwrapSettingsResponse,
 };

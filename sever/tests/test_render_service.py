@@ -75,7 +75,7 @@ async def test_overlay_render_blur_region_uses_valid_filter_labels(tmp_path: Pat
     # Blur is applied on the untouched source ([0:v]) BEFORE the reframe, so
     # the detector coordinates stay aligned with the watermark.
     assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
-    assert "[blur0_src]crop=30:12:10:20,boxblur=3:3[blur0_ov]" in filter_complex
+    assert "[blur0_src]crop=30:12:10:20,boxblur=3:2:3:2[blur0_ov]" in filter_complex
     assert "[blur0_base][blur0_ov]overlay=10:20[vsrcblur0]" in filter_complex
     # Radius clamps to the region size; raw sigma 18 must not survive.
     assert "boxblur=18:18" not in filter_complex
@@ -331,7 +331,7 @@ async def test_overlay_render_clamps_blur_radius_to_region_size(tmp_path: Path) 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
     # Radius clamps to min(sigma, w//4, h//4) = min(14, 125, 2) = 2.
-    assert "boxblur=2:2[blur0_ov]" in filter_complex
+    assert "boxblur=2:2:2:2[blur0_ov]" in filter_complex
     assert "boxblur=14:14" not in filter_complex
 
 

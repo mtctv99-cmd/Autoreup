@@ -62,7 +62,10 @@ async def _drain_stale_queue_items(redis: aioredis.Redis) -> int:
                 payload = json.loads(item_str)
             except json.JSONDecodeError:
                 continue
-            retry_count = int(payload.get("retry_count", "0"))
+            try:
+                retry_count = int(payload.get("retry_count", 0))
+            except (ValueError, TypeError):
+                retry_count = 0
             if retry_count > _MAX_CONTROLLED_RETRY:
                 removed = await redis.lrem(qkey, 0, raw)
                 removed_total += removed

@@ -442,21 +442,22 @@ class OverlayRenderService:
             end_s = max(tts_end_s, orig_end_s)
             regions.append((start_s, end_s))
 
-        # Merge overlapping original regions
+        # Merge overlapping original regions or regions separated by less than 400ms gap
+        MIN_GAP_S = 0.4  # Merge silences/gaps under 400ms to eliminate volume pumping/stuttering
         regions.sort(key=lambda r: r[0])
         merged: List[tuple[float, float]] = []
         for start, end in regions:
-            if merged and start <= merged[-1][1]:
+            if merged and (start - merged[-1][1]) <= MIN_GAP_S:
                 merged[-1] = (merged[-1][0], max(merged[-1][1], end))
             else:
                 merged.append((start, end))
 
-        # Add padding, re-merge (padding may create new overlaps)
+        # Add padding, re-merge (padding or < 400ms gaps create continuous ducking spans)
         padded = [(max(0.0, s - PAD), e + PAD) for s, e in merged]
         padded.sort(key=lambda r: r[0])
         merged_padded: List[tuple[float, float]] = []
         for start, end in padded:
-            if merged_padded and start <= merged_padded[-1][1]:
+            if merged_padded and (start - merged_padded[-1][1]) <= MIN_GAP_S:
                 merged_padded[-1] = (merged_padded[-1][0], max(merged_padded[-1][1], end))
             else:
                 merged_padded.append((start, end))
@@ -810,9 +811,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             return "", ""
 
         scale = float(logo_config.get("scale", 0.4))
-        opacity = float(logo_config.get("opacity", 0.6))
-        margin_h = int(logo_config.get("margin_h", 20))
-        margin_v = int(logo_config.get("margin_v", 20))
+        opacity = float(logo_config.get("opacity", 0.3))
+        margin_h = int(logo_config.get("margin_h", 10))
+        margin_v = int(logo_config.get("margin_v", 10))
         position = str(logo_config.get("position", "top-right"))
         if position == "top-left":
             overlay_pos = f"{margin_h}:{margin_v}"
@@ -887,10 +888,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             mute_original = bool(overlay_config.get("mute_original_in_speech", True))
 
             if mute_original:
-                duck_db = float(overlay_config.get("original_audio_duck_db", -50.0))
-                # At/under -50 dB the residual is inaudible, so collapse it to a
-                # hard zero — the original track is fully silenced under speech
-                # instead of merely ducked.
+                duck_db = float(overlay_config.get("original_audio_duck_db", -20.0))
+                # -20dB reduces original audio to 10% (0.1 volume) under speech regions,
+                # retaining background music while removing dominant original vocals.
                 duck_volume = 0.0 if duck_db <= -50.0 else 10 ** (duck_db / 20.0)
                 duck_pad_s = float(overlay_config.get("duck_pad_ms", 500.0)) / 1000.0
                 duck_fade_s = float(overlay_config.get("duck_fade_ms", 150.0)) / 1000.0
@@ -915,9 +915,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             # FIRST, on the untouched source frame. The watermark detector
             # reports coordinates in *source* pixels, so blurring before the
             # portrait reframe (zoom + crop + flip) keeps each box aligned with
-            # what it was detected on. The previous order blurred *after* the
-            # reframe, which shifted the boxes off the watermark and silently
-            # dropped any wide subtitle box that overflowed the target frame.
+            # what it was detected on.
             if isinstance(blur_regions, list) and blur_regions:
                 get_dims = getattr(self._ffmpeg, "get_dimensions", None)
                 if get_dims is not None:
@@ -935,7 +933,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         sigma = int(region.get("sigma", 10))
                     except (TypeError, ValueError):
                         continue
-                    # Clamp to the source frame so FFmpeg never crops out of bounds.
                     if rx < 0:
                         rw += rx
                         rx = 0
@@ -954,24 +951,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         rh = min(rh, src_h - ry)
                     if rw < 2 or rh < 2:
                         continue
-                    sigma = max(0, min(sigma, rw // 4, rh // 4))
+                    blur_r = max(1, min(max(sigma, 6), rw // 4, rh // 4, 10))
                     tag = f"blur{emitted}"
                     nxt = f"[vsrcblur{emitted}]"
                     vis_parts.append(f"{current}split=2[{tag}_base][{tag}_src]")
                     vis_parts.append(
-                        f"[{tag}_src]crop={rw}:{rh}:{rx}:{ry},boxblur={sigma}:{sigma}[{tag}_ov]"
+                        f"[{tag}_src]crop={rw}:{rh}:{rx}:{ry},boxblur={blur_r}:2:{blur_r}:2[{tag}_ov]"
                     )
                     vis_parts.append(f"[{tag}_base][{tag}_ov]overlay={rx}:{ry}{nxt}")
                     current = nxt
                     emitted += 1
                 if emitted:
-                    # Feed the region-blurred source into the reframe chain.
                     video_label_in = current
 
-            # Step 5b: Reframe (zoom + crop + flip), optionally with a blurred
-            # background fill. ``video_label_in`` may now be a filter output
-            # (after region blur), which can only be consumed once, so every
-            # branch is fed via an explicit split.
+            # Step 5b: Reframe (zoom + crop + flip), optionally with a blurred background fill.
             vis_filters: list[str] = []
             manual_crop = self._manual_crop_filter(render_config)
 

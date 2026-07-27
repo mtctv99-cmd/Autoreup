@@ -137,7 +137,9 @@ RETRY_BUDGETS: dict[str, int] = {
 # declaring terminal failure.  Prevents infinite rollback loops when
 # the root cause (e.g. corrupted source video) cannot be fixed by
 # re-running downstream stages.
-MAX_ESCALATION_COUNT = 20
+from sever.config.static import get_max_escalation_count
+
+MAX_ESCALATION_COUNT = get_max_escalation_count()
 
 
 def get_stage_retry_budget(stage: str) -> int:

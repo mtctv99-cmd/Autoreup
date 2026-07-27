@@ -396,16 +396,20 @@ async def _resolve_voice_for_channels(redis, target_channels: list[str] | None) 
 
 
 async def _resolve_render_profile_for_channels(redis, target_channels: list[str] | None) -> str | None:
-    """Resolve a render_profile_id from the first channel profile that has one."""
-    if not target_channels:
-        return None
-    for cid in target_channels:
-        try:
-            target = await get_upload_target(cid)
-            if target and target.get("render_profile_id"):
-                return str(target["render_profile_id"])
-        except Exception:
-            continue
+    """Resolve a render_profile_id from the first channel profile that has one, or fallback to first enabled profile."""
+    if target_channels:
+        for cid in target_channels:
+            try:
+                target = await get_upload_target(cid)
+                if target and target.get("render_profile_id"):
+                    return str(target["render_profile_id"])
+            except Exception:
+                continue
+    from sever.data.db import RenderProfilesDB
+    profiles = RenderProfilesDB.list()
+    for p in profiles:
+        if p.get("enabled", True):
+            return str(p["id"])
     return None
 
 

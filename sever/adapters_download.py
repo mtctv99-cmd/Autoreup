@@ -438,12 +438,20 @@ class DownloadAdapter:
 
                         if stall_elapsed > effective_stall:
                             logger.warning("download: yt-dlp stalled for %.0fs — killing", stall_elapsed)
-                            process.kill()
+                            try:
+                                process.kill()
+                            except ProcessLookupError:
+                                pass
+                            await process.wait()
                             return None
 
                         if elapsed > timeout:
                             logger.warning("download: yt-dlp exceeded timeout %ds — killing", timeout)
-                            process.kill()
+                            try:
+                                process.kill()
+                            except ProcessLookupError:
+                                pass
+                            await process.wait()
                             return None
 
                         try:
@@ -464,6 +472,10 @@ class DownloadAdapter:
                         pass
                     except Exception:
                         logger.exception("download: failed to kill yt-dlp after monitor error output_dir=%s", output_dir)
+                    try:
+                        await process.wait()
+                    except Exception:
+                        pass
                     raise RuntimeError("yt-dlp monitor failed") from exc
             finally:
                 if not stderr_task.done():
@@ -518,7 +530,15 @@ class DownloadAdapter:
                 stderr=asyncio.subprocess.PIPE,
                 env=self._download_tool_env(),
             )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
+            except Exception:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                await proc.wait()
+                raise
             if proc.returncode != 0:
                 raise RuntimeError(
                     f"ffprobe failed for {video_path}: {stderr.decode(errors='replace')[:300]}"
@@ -539,7 +559,15 @@ class DownloadAdapter:
                 stderr=asyncio.subprocess.PIPE,
                 env=self._download_tool_env(),
             )
-            _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
+            try:
+                _stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
+            except Exception:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                await proc.wait()
+                raise
         except FileNotFoundError as exc:
             raise RuntimeError("ffprobe or ffmpeg is required to validate downloaded video duration") from exc
         except asyncio.TimeoutError as exc:

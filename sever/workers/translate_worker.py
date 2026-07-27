@@ -264,12 +264,12 @@ class TranslateWorker(StageWorkerBase):
             )
         # Set job-level translate_state DONE so stage_readiness checks (which read
         # job hash) can verify translate is complete before allowing tts/overlay_chunk.
-        if languages_done:
-            job_fields = {"translate_state": StageState.DONE.value}
-            for lang in languages_done:
-                if lang != "vi":
-                    job_fields[f"translate_state:{lang}"] = StageState.DONE.value
-            await self._blackboard.set_job_fields(output.job_id, job_fields)
+        target_langs = output.languages or ["vi"]
+        job_fields = {"translate_state": StageState.DONE.value}
+        for lang in set(target_langs) | languages_done:
+            if lang != "vi":
+                job_fields[f"translate_state:{lang}"] = StageState.DONE.value
+        await self._blackboard.set_job_fields(output.job_id, job_fields)
         logger.info("translate_worker: persist_done for job %s languages=%s", output.job_id, sorted(languages_done))
 
     async def emit_next(self, output: TranslateOutput) -> None:
@@ -358,7 +358,7 @@ class TranslateWorker(StageWorkerBase):
                 "backoff retry: stage=%s item_id=%s retry=%s delay=%ds",
                 self.stage, item_id, new_retry, delay,
             )
-            asyncio.create_task(self._delayed_enqueue(item, delay))
+            await self._queue_consumer.enqueue(self.queue_name, item)
 
         await self._emit_event(
             event_type="stage_failed",
@@ -376,16 +376,6 @@ class TranslateWorker(StageWorkerBase):
             await self._metrics.record_stage_error(self.stage, type(error).__name__)
         except Exception:
             logger.debug("handle_controlled_error: metrics record failed (non-critical)")
-
-    async def _delayed_enqueue(self, item: dict, delay: int) -> None:
-        await asyncio.sleep(delay)
-        await self._queue_consumer.enqueue(self.queue_name, item)
-
-    async def _mark_stage_running(self, item: dict) -> bool:
-        return True
-
-    async def _mark_stage_done(self, item: dict) -> None:
-        pass
 
     async def _clear_queue_state(self, item: dict) -> None:
         job_id = item["job_id"]

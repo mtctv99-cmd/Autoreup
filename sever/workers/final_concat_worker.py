@@ -143,6 +143,8 @@ class FinalConcatWorker(StageWorkerBase):
         episode_paths = [
             ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", "")
             for ep in episodes
+            if ep.get("status") not in ("failed", "cancelled")
+            and (ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", ""))
         ]
         output_dir.mkdir(parents=True, exist_ok=True)
         success = await self._ffmpeg.concat_videos(episode_paths, output_path, reencode=True)
@@ -178,12 +180,13 @@ class FinalConcatWorker(StageWorkerBase):
             return False
         field = f"final_video_path:{language}" if language != "vi" else "final_video_path"
         return all(
-            episode.get(field) and Path(episode[field]).exists()
+            (episode.get(field) and Path(episode[field]).exists())
+            or (episode.get("status") in ("failed", "cancelled"))
             for episode in episodes
         )
 
     async def _short_film_pending_queue_count(self, series_key: str) -> int:
-        raw_items = await self._blackboard.redis_client.lrange(self._series_queue_key(series_key), 0, -1)
+        raw_items = await self._blackboard.redis_client.lrange(self._series_queue_key(series_key, content_type="short_film"), 0, -1)
         episodes: set[int] = set()
         for raw_item in raw_items:
             text = raw_item.decode() if isinstance(raw_item, bytes) else str(raw_item)
@@ -232,15 +235,15 @@ class FinalConcatWorker(StageWorkerBase):
             return None
 
 
-    def _series_queue_key(self, series_key: str) -> str:
-        if series_key.startswith("sf-"):
+    def _series_queue_key(self, series_key: str, content_type: str = "short_film") -> str:
+        if content_type == "short_film" or series_key.startswith("sf-"):
             return f"source:shortfilm:{series_key}:queue"
         return playlist_source_queue_key(series_key)
 
     async def _persist_short_film_full_series(self, job_id: str, path: str, language: str = "vi") -> None:
         job_data = await self._blackboard.get_job_fields(job_id)
         series_key = job_data.get("series_key") or job_data.get("source_id") or ""
-        if not series_key.startswith("sf-"):
+        if not series_key:
             return
         def _update():
             with get_db() as conn:

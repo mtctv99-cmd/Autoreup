@@ -159,7 +159,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("sever API shutdown complete")
 
 
-app = FastAPI(title="sever API", lifespan=lifespan)
+app = FastAPI(title="sever API", lifespan=lifespan, redirect_slashes=False)
 
 # ---------------------------------------------------------------------------
 # Security middleware
@@ -191,16 +191,20 @@ async def rate_limit_middleware(request: Request, call_next):
 
     hits = _rate_limit_store.setdefault(client_ip, [])
     # prune old entries
-    _rate_limit_store[client_ip] = [t for t in hits if t > window_start]
+    valid_hits = [t for t in hits if t > window_start]
+    if valid_hits:
+        _rate_limit_store[client_ip] = valid_hits
+    else:
+        _rate_limit_store.pop(client_ip, None)
 
-    if len(_rate_limit_store[client_ip]) >= _RATE_LIMIT_REQUESTS:
+    if len(_rate_limit_store.get(client_ip, [])) >= _RATE_LIMIT_REQUESTS:
         return JSONResponse(
             status_code=429,
             content={"detail": "Rate limit exceeded. Try again later."},
             headers={"Retry-After": str(_RATE_LIMIT_WINDOW)},
         )
 
-    _rate_limit_store[client_ip].append(now)
+    _rate_limit_store.setdefault(client_ip, []).append(now)
     return await call_next(request)
 
 
@@ -232,8 +236,8 @@ async def ws_status(websocket: WebSocket):
     from sever.api.services.workers import list_worker_summaries
 
     try:
+        redis = await get_redis()
         while True:
-            redis = await get_redis()
             summaries = await list_worker_summaries(redis)
             data: list[dict[str, object]] = []
             for s in summaries:

@@ -11,3 +11,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: always
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "http://localhost:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

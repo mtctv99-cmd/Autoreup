@@ -73,7 +73,15 @@ class TTSWorker(StageWorkerBase):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+            except Exception:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                await proc.wait()
+                raise
             duration_s = float(stdout.decode().strip())
             return duration_s * 1000.0
         except Exception as exc:
@@ -141,7 +149,10 @@ class TTSWorker(StageWorkerBase):
                 f"No translated segment found for job {job_id} chunk {chunk_index} segment {segment_index}"
             )
 
-        text = segment_data.get(translated_field) or segment_data.get("text", "")
+        if translated_field in segment_data:
+            text = segment_data[translated_field] or ""
+        else:
+            text = segment_data.get("text", "")
 
         job_data = await self._blackboard.get_job_fields(job_id)
 
@@ -214,6 +225,12 @@ class TTSWorker(StageWorkerBase):
                 proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
                 await asyncio.wait_for(proc.communicate(), timeout=30)
             except Exception as e:
+                if 'proc' in locals() and proc.returncode is None:
+                    try:
+                        proc.kill()
+                        await proc.wait()
+                    except Exception:
+                        pass
                 raise RuntimeError("failed to create silent audio") from e
             if getattr(proc, "returncode", 0) != 0 or not Path(stage_input.output_path).exists():
                 raise RuntimeError("failed to create silent audio")
@@ -237,6 +254,32 @@ class TTSWorker(StageWorkerBase):
         )
         
         if not success:
+            from sever.config.static import get_allow_tts_silent_fallback
+            if get_allow_tts_silent_fallback():
+                logger.warning("tts_worker: TTS failed for lang=%s seg=%d — generating silent fallback audio per ALLOW_TTS_SILENT_FALLBACK", stage_input.language, stage_input.segment_index)
+                from sever.config.static import resolve_ffmpeg_path
+                ffmpeg_bin = resolve_ffmpeg_path()
+                try:
+                    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                    await asyncio.wait_for(proc.communicate(), timeout=30)
+                except Exception as e:
+                    if 'proc' in locals() and proc.returncode is None:
+                        try:
+                            proc.kill()
+                            await proc.wait()
+                        except Exception:
+                            pass
+                    raise RuntimeError("failed to create silent fallback audio") from e
+                return TTSOutput(
+                    job_id=stage_input.job_id,
+                    chunk_index=stage_input.chunk_index,
+                    segment_index=stage_input.segment_index,
+                    audio_path=stage_input.output_path,
+                    audio_check_mode="silent_fallback",
+                    trimmed=False,
+                    tts_duration_ms=500.0,
+                    language=stage_input.language,
+                )
             raise RuntimeError(f"TTS generation failed for segment {stage_input.segment_index}")
 
         audio_check_mode = "validated"
@@ -278,6 +321,8 @@ class TTSWorker(StageWorkerBase):
         audio_path_field = f"audio_path:{lang}" if lang != "vi" else "audio_path"
         duration_field = f"tts_duration_ms:{lang}" if lang != "vi" else "tts_duration_ms"
         tts_state_field = f"tts_state:{lang}" if lang != "vi" else "tts_state"
+        check_mode_field = f"tts_audio_check_mode:{lang}" if lang != "vi" else "tts_audio_check_mode"
+        trimmed_field = f"tts_trimmed:{lang}" if lang != "vi" else "tts_trimmed"
 
         await self._blackboard.set_segment_fields(
             output.job_id,
@@ -285,8 +330,8 @@ class TTSWorker(StageWorkerBase):
             output.segment_index,
             {
                 audio_path_field: output.audio_path,
-                "tts_audio_check_mode": output.audio_check_mode,
-                "tts_trimmed": str(output.trimmed).lower(),
+                check_mode_field: output.audio_check_mode,
+                trimmed_field: str(output.trimmed).lower(),
                 duration_field: str(output.tts_duration_ms),
             },
         )
@@ -317,8 +362,9 @@ class TTSWorker(StageWorkerBase):
             logger.info("tts_worker: backing off %ds for %s segment %d:%d (retry=%d)", backoff, job_id, chunk_index, segment_index, retry_count)
             await asyncio.sleep(backoff)
 
-        # 3. If retries exceeded, fallback to silent audio
-        if retry_count >= 5:
+        # 3. If retries exceeded and silent fallback explicitly enabled, fallback to silent audio
+        from sever.config.static import get_allow_tts_silent_fallback
+        if retry_count >= 5 and get_allow_tts_silent_fallback():
             logger.warning(
                 "tts_worker: retry limit (5) exceeded for %s segment %d:%d. Falling back to silent audio.",
                 job_id, chunk_index, segment_index,
@@ -356,6 +402,12 @@ class TTSWorker(StageWorkerBase):
                     proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
                     await asyncio.wait_for(proc.communicate(), timeout=30)
                 except Exception as e:
+                    if 'proc' in locals() and proc.returncode is None:
+                        try:
+                            proc.kill()
+                            await proc.wait()
+                        except Exception:
+                            pass
                     raise RuntimeError("failed to create fallback silent audio") from e
                 if getattr(proc, "returncode", 0) != 0 or not Path(fallback_path).exists():
                     raise RuntimeError("failed to create fallback silent audio")
