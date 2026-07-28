@@ -290,7 +290,6 @@ class FFmpegRunner:
                 "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
                 "-pix_fmt", "yuv420p",
                 "-force_key_frames", "expr:gte(t,n_forced*2)",
-                "-movflags", "+faststart",
                 "-max_muxing_queue_size", "9999",
             ])
             if self.use_gpu and "nvenc" in self.encoder:
@@ -299,6 +298,11 @@ class FFmpegRunner:
                 cmd.extend(["-preset", "veryfast", "-crf", "26"])
             cmd.append(output_path)
             await self._run_command(cmd)
+            # Run faststart separately to avoid "Unable to re-open" bug with
+            # static FFmpeg builds when the output path contains non-ASCII
+            # characters (Vietnamese, CJK).  The in-band -movflags +faststart
+            # flag fails because it needs to re-open the file after encoding.
+            await self._faststart(output_path)
             return True
 
         list_file = Path(tempfile.gettempdir()) / f"sever-concat-{uuid.uuid4().hex}.txt"
@@ -320,6 +324,44 @@ class FFmpegRunner:
                 list_file.unlink()
 
         return True
+
+    async def _faststart(self, path: str) -> None:
+        """Move moov atom to file head so it can be streamed.
+
+        The in-band ``-movflags +faststart`` re-opens the output after encoding,
+        which fails on static FFmpeg builds when the path contains non-ASCII
+        characters (e.g. Vietnamese / CJK titles).  We work around by encoding
+        without +faststart then moving moov with ``qt-faststart`` (bundled with
+        static FFmpeg builds) or FFmpeg's own stream-copy loopback.
+        """
+        # Try qt-faststart first (ships with static FFmpeg builds).
+        qt_fs = Path(self.ffmpeg_path).parent / "qt-faststart"
+        if qt_fs.exists():
+            proc = await asyncio.create_subprocess_exec(
+                str(qt_fs), path, path + ".tmp",
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            rc = await proc.wait()
+            if rc == 0:
+                shutil.move(path + ".tmp", path)
+                return
+            # qt-faststart failed — remove residue
+            Path(path + ".tmp").unlink(missing_ok=True)
+
+        # Fallback: ffmpeg -i out -c copy -movflags +faststart via temp file.
+        tmp = path + ".faststart.mp4"
+        cmd = [self.ffmpeg_path, "-y", "-i", path, "-c", "copy", "-movflags", "+faststart", tmp]
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        rc = await proc.wait()
+        if rc == 0:
+            shutil.move(tmp, path)
+        else:
+            Path(tmp).unlink(missing_ok=True)
 
     @staticmethod
     def _escape_concat_path(path: str) -> str:

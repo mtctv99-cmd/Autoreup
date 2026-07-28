@@ -5,7 +5,9 @@ import json
 import logging
 import re
 import shutil
+import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from sever.core.ffmpeg import FFmpegRunner
@@ -108,10 +110,19 @@ class FinalConcatWorker(StageWorkerBase):
             raise ValueError(f"No overlay chunks for job {stage_input.job_id}")
 
     async def execute_stage(self, stage_input: FinalConcatInput) -> FinalConcatOutput:
+        import tempfile
+
         Path(stage_input.output_path).parent.mkdir(parents=True, exist_ok=True)
-        success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, stage_input.output_path, reencode=True)
+        # FFmpeg -movflags +faststart re-opens the output file at the end to shift
+        # the moov atom.  Paths containing non-ASCII characters (Vietnamese, CJK)
+        # can trigger "Unable to re-open ... output file for shifting data" with
+        # static FFmpeg builds.  Encode to a temp path, then rename.
+        tmp_output = str(Path(tempfile.gettempdir()) / f"sever-concat-{uuid.uuid4().hex}.mp4")
+        success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, tmp_output, reencode=True)
         if not success:
             raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
+
+        shutil.move(tmp_output, stage_input.output_path)
 
         full_series_path = ""
         if stage_input.content_type == "short_film" and stage_input.series_key:
