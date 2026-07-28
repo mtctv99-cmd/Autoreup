@@ -238,6 +238,26 @@ class MetadataWorker(StageWorkerBase):
             target_languages = ["vi"]
 
         source_lang = output.source_language or "zh"
+
+        # Build context from recent titles in same series (up to 10)
+        title_context = None
+        series_key = job_data.get("series_key") or job_data.get("playlist_id") or job_data.get("source_playlist_id")
+        if series_key:
+            try:
+                from sever.core.keys import series_episodes_key, job_key
+                recent_ids = await self._redis.zrevrange(series_episodes_key(series_key), 0, 9)
+                recent = []
+                for rid in recent_ids:
+                    rid = rid.decode() if isinstance(rid, bytes) else rid
+                    t = await self._redis.hget(job_key(rid), "translated_title")
+                    if t:
+                        t = t.decode() if isinstance(t, bytes) else t
+                        recent.append(t)
+                if recent:
+                    title_context = " | ".join(reversed(recent))
+            except Exception:
+                self.logger.debug("failed to build title context for series %s", series_key, exc_info=True)
+
         for lang in target_languages:
             if lang == "vi":
                 fields["translated_title"] = output.translated_title
@@ -246,6 +266,7 @@ class MetadataWorker(StageWorkerBase):
                     output.original_title,
                     source_language=source_lang,
                     target_language=lang,
+                    context=title_context,
                 )
                 fields[f"translated_title:{lang}"] = translated
 

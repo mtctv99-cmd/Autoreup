@@ -131,10 +131,19 @@ function JobListPage() {
     setAddTargets((prev) => prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]);
   }, []);
 
+  const nav = useNavigate();
+
   const handleCreateJob = useCallback(async () => {
     if (!addUrl.trim()) return;
     setSubmitting(true); setError(null); setAddSuccess(null);
     try {
+      // Redirect to Playlists page when type is playlist
+      if (addType === "playlist") {
+        const { createPlaylist } = await import("../../lib/api");
+        await createPlaylist({ url: addUrl.trim(), name: "", source_type: "playlist", active: true });
+        nav("/playlists");
+        return;
+      }
       const payload = {
         source_url: addUrl.trim(), download_type: addType,
         render_profile_id: addProfileId || undefined, voice_id: addVoiceId || undefined,
@@ -216,7 +225,14 @@ function JobListPage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_160px]">
             <div>
               <label className="mb-1 block text-xs font-medium text-content-muted">Source URL</label>
-              <input type="text" value={addUrl} onChange={(e) => setAddUrl(e.target.value)}
+              <input type="text" value={addUrl} onChange={(e) => {
+                setAddUrl(e.target.value);
+                // Auto-detect Bilibili series/playlist URL → switch to Playlist
+                const val = e.target.value.trim();
+                if (/https?:\/\/(www\.)?bilibili\.com\/(video\/)?BV[\w]+.*[?&](p=(\d+|series)|series_id=|season_id=)/i.test(val) || /\/video\/BV[\w]+\/[^?]*\?p=\d+/i.test(val)) {
+                  setAddType("playlist");
+                }
+              }}
                 placeholder="https://www.bilibili.com/video/BV1..."
                 className="w-full rounded-xl border border-border bg-surface px-4 py-2 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
             </div>

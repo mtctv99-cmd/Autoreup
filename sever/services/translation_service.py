@@ -196,14 +196,17 @@ GENERAL RULES:
 def _base_title_prompt(source_lang: str, target_lang: str) -> str:
     rules = LANGUAGE_RULES.get(target_lang, {})
     name = rules.get("name", target_lang.upper())
-    return f"""Translate or summarize the following title from {source_lang.upper()} to {name}.
+    return f"""Translate and compress the following title from {source_lang.upper()} to {name}.
 
 RULES:
-1. Translate the core content accurately. Can trim unnecessary details for brevity.
-2. MAXIMUM 100 CHARACTERS. Concise and impactful.
-3. Proper names → use appropriate transliteration for {name}.
-4. Clean output: the "translated" field is the title text only, no notes.
-5. Output JSON only: [{{"index": 0, "translated": "..."}}]
+1. SUMMARISE the core meaning in AT MOST 80 CHARACTERS. This is a video title —
+   be punchy, not wordy. Drop fluff, keep key nouns and verbs.
+2. Do NOT just truncate or cut characters — rephrase the essence concisely.
+3. Proper names → use natural {name} transliteration or direct meaning translation.
+4. If RECENT TITLES are provided below, use them as context: ensure this title
+   fits the series naming pattern and doesn't repeat the same info.
+5. Clean output: JSON only, no notes, no markdown.
+6. Output format: [{{"index": 0, "translated": "..."}}]
 """
 
 # --- Validator ----------------------------------------------------------------
@@ -556,7 +559,7 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
 
         return "".join(contents) if contents else raw
 
-async def translate_title(title: str, redis: Any | None = None, source_language: str = "zh", target_language: str = "vi") -> str:
+async def translate_title(title: str, redis: Any | None = None, source_language: str = "zh", target_language: str = "vi", context: str | None = None) -> str:
     from sever.adapters import get_shared_translate_tiers
     tier_configs = await get_shared_translate_tiers()
     service = TranslationService(tier_configs=tier_configs or [], redis=redis)
@@ -566,11 +569,11 @@ async def translate_title(title: str, redis: Any | None = None, source_language:
             title_mode=True,
             source_language=source_language,
             target_language=target_language,
+            context=context,
         )
     )
     if not result.success or not result.segments:
         return title
     translated = result.segments[0].translated or title
-    if len(translated) > 100:
-        translated = translated[:100].rsplit(" ", 1)[0].rstrip(",. ;") + "..."
+    # No hard cut — LLM prompt already enforces 80-char limit via summarisation.
     return translated

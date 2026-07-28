@@ -871,11 +871,14 @@ class BlackboardClient:
             audit_key(job_id),
         ]
 
-        # Read series_key before any deletes (job key will be gone after DEL)
+        # Read series_key and output_dir before any deletes (job key will be gone after DEL)
         series_key_val = ""
+        output_dir = ""
         try:
             raw = await self._redis.hget(job_key(job_id), "series_key")
             series_key_val = (raw.decode() if isinstance(raw, bytes) else raw) if raw is not None else ""
+            raw2 = await self._redis.hget(job_key(job_id), "output_dir")
+            output_dir = (raw2.decode() if isinstance(raw2, bytes) else raw2) if raw2 is not None else ""
         except Exception:
             logger.warning("delete_job_cascade: failed to read series_key for %s", job_id, exc_info=True)
 
@@ -912,6 +915,47 @@ class BlackboardClient:
                 logger.warning(
                     "delete_job_cascade: failed to ZREM series episode for %s", job_id, exc_info=True
                 )
+
+        # Remove any stale queue items for this job from pipeline queues
+        try:
+            for s in ("job_init", "metadata", "download", "watermark", "audio_chunk",
+                      "stt", "translate", "tts", "overlay_chunk", "final_concat", "publish"):
+                items = await self._redis.lrange(f"queue:{s}", 0, -1)
+                for item in items:
+                    decoded = item.decode() if isinstance(item, bytes) else item
+                    try:
+                        payload = json.loads(decoded)
+                        if isinstance(payload, dict) and payload.get("job_id") == job_id:
+                            await self._redis.lrem(f"queue:{s}", 0, item)
+                    except (json.JSONDecodeError, TypeError):
+                        if job_id in decoded:
+                            await self._redis.lrem(f"queue:{s}", 0, item)
+        except Exception:
+            logger.debug("delete_job_cascade: failed to clean queue items for %s", job_id, exc_info=True)
+
+        # Remove upload queue artifacts on disk
+        if output_dir:
+            import shutil
+            from pathlib import Path
+            try:
+                out_path = Path(output_dir)
+                if out_path.exists() and out_path.is_dir():
+                    shutil.rmtree(out_path)
+                    logger.info("delete_job_cascade: removed output dir %s for %s", out_path, job_id)
+            except Exception:
+                logger.warning("delete_job_cascade: failed to remove output dir %s for %s", output_dir, job_id, exc_info=True)
+        # Also check upload queue dirs
+        try:
+            uq_root = Path(__file__).resolve().parent.parent.parent / "data" / "upload_queue"
+            if uq_root.exists():
+                for channel_dir in uq_root.iterdir():
+                    for state_dir in ("pending", "done", "uploading", "failed"):
+                        job_dir = channel_dir / state_dir / f"{job_id}_final"
+                        if job_dir.exists():
+                            shutil.rmtree(job_dir)
+                            logger.info("delete_job_cascade: removed upload queue dir %s", job_dir)
+        except Exception:
+            logger.debug("delete_job_cascade: failed to clean upload queue for %s", job_id, exc_info=True)
 
         return deleted
 

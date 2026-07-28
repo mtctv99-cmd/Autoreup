@@ -1,3 +1,4 @@
+import { apiRequest } from "../../lib/api";
 import type { BrowserProfile as CanonicalBrowserProfile } from "../../lib/types";
 
 export type BrowserProfileType = 'upload' | 'system';

@@ -1,5 +1,5 @@
 # Build stage
-FROM node:20.18.0-alpine3.21 AS build
+FROM node:20-alpine AS build
 
 ARG VITE_API_BASE_URL=
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
