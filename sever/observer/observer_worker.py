@@ -626,7 +626,7 @@ class PipelineObserverWorker(WorkerRuntimeBase):
             )
             for raw_key in keys:
                 key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
-                if ":chunk:" in key or ":segment:" in key or not key.startswith("job:"):
+                if ":chunk:" in key or ":segment:" in key or key.endswith(":audit") or not key.startswith("job:"):
                     continue
 
                 job_id = key[4:]
