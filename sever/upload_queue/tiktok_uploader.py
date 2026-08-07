@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import socket
 import time
 from datetime import datetime
 from pathlib import Path
@@ -9,6 +10,12 @@ from typing import Any
 from DrissionPage import ChromiumOptions, ChromiumPage
 
 logger = logging.getLogger(__name__)
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
 
 
 class TikTokManifestUploader:
@@ -63,6 +70,9 @@ class TikTokManifestUploader:
         options.set_argument("--no-default-browser-check")
         options.set_argument("--no-sandbox")
         options.set_argument("--disable-dev-shm-usage")
+        # Chrome ≥150 + DrissionPage 4.x: use set_local_port for CDP discovery.
+        # NOT options.auto_port() — that would override set_user_data_path with a temp dir.
+        options.set_local_port(_find_free_port())
         self.page = ChromiumPage(options)
 
     def _close_page(self) -> None:
@@ -164,7 +174,7 @@ class TikTokManifestUploader:
         if box is None:
             self.logger.warning("TikTok caption box not found")
             return
-        safe_caption = caption[:2200]
+        safe_caption = caption[:4000]
         box.click()
         try:
             box.run_js("this.focus(); document.execCommand('selectAll', false); document.execCommand('delete', false);")

@@ -128,8 +128,8 @@ class FacebookManifestUploader(FacebookUploadHelpers):
         cdp_url = f"http://127.0.0.1:{self._devtools_port}"
         self._browser = pw.chromium.connect_over_cdp(cdp_url)
         contexts = self._browser.contexts
-        context = contexts[0] if contexts else self._browser.new_context()
-        self._page = context.new_page()
+        self._context = contexts[0] if contexts else self._browser.new_context()
+        self._page = self._context.new_page()
 
     def _disconnect(self) -> None:
         if self._page is not None:
@@ -226,15 +226,14 @@ class FacebookManifestUploader(FacebookUploadHelpers):
             return False
 
     def _log_cookie_status(self) -> None:
-        """Log Facebook cookie state for debugging."""
+        """Log Facebook login state for debugging — cookie values intentionally omitted."""
         assert self._page is not None
         try:
-            cookies = self._page.evaluate("""() => {
+            names = self._page.evaluate("""() => {
                 const pairs = document.cookie.split(';').map(c => c.trim().split('='));
-                const fb = pairs.filter(p => ['c_user','xs','datr','fr','sb','wd'].includes(p[0]));
-                return fb.map(p => p[0] + '=' + (p[1]||'').substring(0,12) + '...');
+                return pairs.filter(p => ['c_user','xs','datr','fr','sb','wd'].includes(p[0])).map(p => p[0]);
             }""")
-            self.logger.info("facebook_uploader: FB cookies present: %s", cookies)
+            self.logger.info("facebook_uploader: FB cookies present: %s — %d names", names, len(names) if names else 0)
         except Exception:
             pass
 

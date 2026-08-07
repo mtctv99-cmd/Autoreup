@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 from urllib.request import urlopen
 
 from fastapi import APIRouter, HTTPException
+from fastapi.params import Path as PathParam
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -637,6 +638,12 @@ async def create_provider(request: dict) -> dict:
     if not name:
         return _envelope(success=False, message="Name is required")
 
+    try:
+        allow_private = provider_type.strip().lower() in ("ollama", "copilot", "remote_tts", "openai_compatible")
+        base_url = _validate_base_url(base_url, allow_private=allow_private)
+    except HTTPException as exc:
+        return _envelope(success=False, message=exc.detail)
+
     provider_id = ProvidersDB.create(name, provider_type, base_url, api_key, upsert=True)
     await invalidate_provider_cache()
     return _envelope(data={"id": provider_id}, message="Provider created")
@@ -883,7 +890,9 @@ async def create_render_profile(request: dict) -> dict:
 
 @router.get("/render-profiles/{profile_id}")
 @router.get("/profiles/render/{profile_id}")
-async def get_render_profile(profile_id: str) -> dict:
+async def get_render_profile(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+) -> dict:
     profile = _admin_config_service().get_render_profile_record(profile_id)
     if not isinstance(profile, dict):
         return _envelope(success=False, message="Profile not found")
@@ -894,7 +903,10 @@ async def get_render_profile(profile_id: str) -> dict:
 @router.patch("/profiles/render/{profile_id}")
 @router.put("/render-profiles/{profile_id}")
 @router.put("/profiles/render/{profile_id}")
-async def update_render_profile(profile_id: str, request: dict) -> dict:
+async def update_render_profile(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    request: dict = None,
+) -> dict:
     service = _admin_config_service()
     profile = service.get_render_profile_record(profile_id)
     if not isinstance(profile, dict):
@@ -912,7 +924,9 @@ async def update_render_profile(profile_id: str, request: dict) -> dict:
 
 @router.delete("/render-profiles/{profile_id}")
 @router.delete("/profiles/render/{profile_id}")
-async def delete_render_profile(profile_id: str) -> dict:
+async def delete_render_profile(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+) -> dict:
     service = _admin_config_service()
     if service.get_render_profile_record(profile_id) is None:
         return _envelope(success=False, message="Profile not found")
@@ -987,7 +1001,10 @@ async def create_browser_profile(request: dict) -> dict:
 
 
 @router.put("/profiles/browser/{profile_id}")
-async def update_browser_profile(profile_id: str, request: dict) -> dict:
+async def update_browser_profile(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    request: dict = None,
+) -> dict:
     request = _normalize_facebook_profile_request(request)
     service = _admin_config_service()
     profile = service.get_browser_profile_record(profile_id)
@@ -1010,7 +1027,9 @@ async def update_browser_profile(profile_id: str, request: dict) -> dict:
 
 
 @router.delete("/profiles/browser/{profile_id}")
-async def delete_browser_profile(profile_id: str) -> dict:
+async def delete_browser_profile(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+) -> dict:
     service = _admin_config_service()
     profile = service.get_browser_profile_record(profile_id)
     if profile is None:
@@ -1024,7 +1043,9 @@ async def delete_browser_profile(profile_id: str) -> dict:
 
 
 @router.post("/profiles/browser/{profile_id}/open")
-async def open_browser_profile(profile_id: str) -> dict:
+async def open_browser_profile(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+) -> dict:
     service = _admin_config_service()
     profile = service.get_browser_profile_record(profile_id)
     if profile is None:
@@ -1071,7 +1092,9 @@ async def open_browser_profile(profile_id: str) -> dict:
 
 
 @router.post("/profiles/browser/{profile_id}/facebook-readiness")
-async def check_facebook_readiness(profile_id: str) -> dict:
+async def check_facebook_readiness(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+) -> dict:
     service = _admin_config_service()
     profile = service.get_browser_profile_record(profile_id)
     if profile is None:
@@ -1092,7 +1115,9 @@ async def check_facebook_readiness(profile_id: str) -> dict:
 
 
 @router.post("/profiles/browser/{profile_id}/facebook-pages/scan")
-async def scan_facebook_pages(profile_id: str) -> dict:
+async def scan_facebook_pages(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+) -> dict:
     profile = _admin_config_service().get_browser_profile_record(profile_id)
     if profile is None:
         return _envelope(success=False, message="Profile not found")
@@ -1270,7 +1295,10 @@ async def create_playlist(request: dict) -> dict:
 
 
 @router.patch("/playlists/{playlist_id}")
-async def toggle_playlist(playlist_id: str, request: dict) -> dict:
+async def toggle_playlist(
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    request: dict = None,
+) -> dict:
     """Toggle playlist enabled/disabled."""
     playlist = PlaylistsDB.get(playlist_id)
     if not playlist:
@@ -1283,13 +1311,17 @@ async def toggle_playlist(playlist_id: str, request: dict) -> dict:
 
 
 @router.post("/playlists/{playlist_id}/rescan")
-async def rescan_playlist(playlist_id: str) -> dict:
+async def rescan_playlist(
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+) -> dict:
     """Rescan playlist for new videos."""
     return _envelope(message="Playlist rescanned")
 
 
 @router.delete("/playlists/{playlist_id}")
-async def delete_playlist(playlist_id: str) -> dict:
+async def delete_playlist(
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+) -> dict:
     """Delete a playlist."""
     playlist = PlaylistsDB.get(playlist_id)
     if not playlist:
@@ -1300,7 +1332,9 @@ async def delete_playlist(playlist_id: str) -> dict:
 
 
 @router.get("/playlists/{playlist_id}/videos")
-async def list_playlist_videos(playlist_id: str) -> dict:
+async def list_playlist_videos(
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+) -> dict:
     """List videos in a playlist."""
     playlist = PlaylistsDB.get(playlist_id)
     if not playlist:
@@ -1311,7 +1345,11 @@ async def list_playlist_videos(playlist_id: str) -> dict:
 
 
 @router.patch("/playlists/{playlist_id}/videos/{video_id}")
-async def update_playlist_video(playlist_id: str, video_id: str, request: dict) -> dict:
+async def update_playlist_video(
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    video_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+    request: dict = None,
+) -> dict:
     """Update video config in playlist."""
     video_title = request.get("video_title")
     config = request.get("config")
@@ -1321,7 +1359,10 @@ async def update_playlist_video(playlist_id: str, video_id: str, request: dict) 
 
 
 @router.post("/playlists/{playlist_id}/reorder")
-async def reorder_playlist_videos(playlist_id: str, request: dict) -> dict:
+async def reorder_playlist_videos(
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    request: dict = None,
+) -> dict:
     """Reorder videos in playlist."""
     video_ids = request.get("video_ids", [])
     if video_ids:
@@ -1330,14 +1371,20 @@ async def reorder_playlist_videos(playlist_id: str, request: dict) -> dict:
 
 
 @router.delete("/playlists/{playlist_id}/videos/{video_id}")
-async def remove_playlist_video(playlist_id: str, video_id: str) -> dict:
+async def remove_playlist_video(
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    video_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+) -> dict:
     """Remove video from playlist."""
     PlaylistsDB.remove_video(playlist_id, video_id)
     return _envelope(message="Video removed")
 
 
 @router.post("/playlists/{playlist_id}/videos/{video_id}/reup")
-async def reup_playlist_video(playlist_id: str, video_id: str) -> dict:
+async def reup_playlist_video(
+    playlist_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    video_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+) -> dict:
     """Reup video to platform."""
     return _envelope(message="Video reupped")
 
@@ -1393,7 +1440,10 @@ async def list_upload_queue_entries(
 
 
 @router.get("/upload-queue/open/{channel}/{job}")
-async def open_upload_queue_entry(channel: str, job: str) -> FileResponse:
+async def open_upload_queue_entry(
+    channel: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    job: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+) -> FileResponse:
     entry = find_upload_queue_entry(channel, job)
     if entry is None:
         raise HTTPException(status_code=404, detail="Upload queue entry not found")
@@ -1404,7 +1454,10 @@ async def open_upload_queue_entry(channel: str, job: str) -> FileResponse:
 
 
 @router.get("/upload-queue/thumb/{channel}/{job}")
-async def upload_thumbnail(channel: str, job: str) -> FileResponse:
+async def upload_thumbnail(
+    channel: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    job: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+) -> FileResponse:
     entry = find_upload_queue_entry(channel, job)
     if entry is None:
         raise HTTPException(status_code=404, detail="Upload queue entry not found")
@@ -1423,7 +1476,10 @@ async def upload_thumbnail(channel: str, job: str) -> FileResponse:
 
 
 @router.post("/upload-queue/retry/{channel}/{job}")
-async def retry_upload_queue(channel: str, job: str) -> dict:
+async def retry_upload_queue(
+    channel: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    job: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+) -> dict:
     try:
         entry = move_upload_queue_entry(channel, job, "pending")
     except FileNotFoundError:
@@ -1432,7 +1488,10 @@ async def retry_upload_queue(channel: str, job: str) -> dict:
 
 
 @router.post("/upload-queue/upload-now/{channel}/{job}")
-async def upload_now_queue(channel: str, job: str) -> dict:
+async def upload_now_queue(
+    channel: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    job: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+) -> dict:
     """Set entry to upload_immediately and move to pending.
     Uses ``fcntl.flock`` to prevent the UploadQueueWorker from processing
     the entry while we're modifying it."""
@@ -1463,7 +1522,10 @@ async def upload_now_queue(channel: str, job: str) -> dict:
 
 
 @router.delete("/upload-queue/cancel/{channel}/{job}")
-async def cancel_upload_queue(channel: str, job: str) -> dict:
+async def cancel_upload_queue(
+    channel: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    job: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+) -> dict:
     try:
         entry = move_upload_queue_entry(channel, job, "cancelled")
     except FileNotFoundError:
@@ -1472,7 +1534,10 @@ async def cancel_upload_queue(channel: str, job: str) -> dict:
 
 
 @router.delete("/upload-queue/delete/{channel}/{job}")
-async def delete_upload_queue(channel: str, job: str) -> dict:
+async def delete_upload_queue(
+    channel: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    job: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+) -> dict:
     try:
         entry = delete_upload_queue_entry(channel, job)
     except FileNotFoundError:

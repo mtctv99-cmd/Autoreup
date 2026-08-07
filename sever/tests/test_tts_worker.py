@@ -42,11 +42,13 @@ class _AudioQC:
 
 
 @pytest.mark.asyncio
-async def test_tts_adapter_defaults_to_tiktok_female_voice_when_profile_is_missing() -> None:
+async def test_tts_adapter_defaults_to_local_tiktok_when_profile_is_missing() -> None:
     from sever.adapters_tts import TTSAdapter
 
     config = await TTSAdapter()._get_profile_tts_config("missing-profile")
 
+    # Default voice is settings defaults.voice_id (local TikTok), engine derived
+    # from the voice registry — remote is only used for explicitly remote voices.
     assert config == {"voice_id": "BV074_streaming", "engine": "tiktok"}
 
 
@@ -74,7 +76,9 @@ async def test_tts_worker_loads_only_segment_hash_translated_text(tmp_path: Path
     stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1, "language": "vi"})
 
     assert stage_input.text == "xin chào"
-    assert stage_input.voice_id == "vi"
+    # No job voice_id → falls through to settings defaults.voice_id (local TikTok),
+    # engine derived from the voice registry.
+    assert stage_input.voice_id == "BV074_streaming"
     assert stage_input.engine == "tiktok"
     assert stage_input.output_path == str(tmp_path / "tts" / "chunk_0" / "seg_1_vi.mp3")
 
@@ -99,9 +103,49 @@ async def test_tts_worker_uses_profile_voice_when_job_voice_is_auto(
 
     stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
 
-    # _Adapter mock returns {"voice_id": "vi", "engine": "tiktok"}
-    assert stage_input.voice_id == "vi"
+    # voice='auto' falls through to settings defaults (local TikTok), which
+    # overrides the profile tts config.
+    assert stage_input.voice_id == "BV074_streaming"
     assert stage_input.engine == "tiktok"
+
+    # Same for a job that hits the defaults path (no profile voice, no job voice):
+    # resolves to the local TikTok default, engine derived from the registry.
+    await redis.hset(job_key("job-1"), mapping={"output_dir": str(tmp_path), "profile_id": "missing-profile", "voice_id": "auto"})
+    stage_input2 = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
+    assert stage_input2.voice_id == "BV074_streaming"
+    assert stage_input2.engine == "tiktok"
+
+
+@pytest.mark.asyncio
+async def test_tts_worker_uses_render_profile_id_not_profile_id(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Jobs carry render_profile_id (set by creators); _resolve_tts_config must
+    read it instead of falling to the legacy profile_id field (always '0')."""
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "output_dir": str(tmp_path),
+            "render_profile_id": "remote_ngang_720p",
+            "profile_id": "0",
+        },
+    )
+    await redis.hset(segment_key("job-1", 0, 1), mapping={"translated": "xin chào"})
+    worker = _worker(redis)
+
+    seen: list[str] = []
+
+    async def spy_get_profile_tts_config(profile_id: str):
+        seen.append(profile_id)
+        return {"voice_id": "vi", "engine": "tiktok"}
+
+    worker._adapter._get_profile_tts_config = spy_get_profile_tts_config
+
+    await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
+
+    assert seen == ["remote_ngang_720p"]
 
 
 @pytest.mark.asyncio
@@ -173,10 +217,10 @@ async def test_tts_worker_keeps_profile_engine_when_job_voice_unknown(
 
 @pytest.mark.asyncio
 async def test_tts_worker_fails_empty_text_when_silence_creation_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    async def fail_exec(*args, **kwargs):
-        raise OSError("ffmpeg missing")
+    def fail_silence(*args, **kwargs):
+        raise RuntimeError("pyav encode failed")
 
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", fail_exec)
+    monkeypatch.setattr("sever.workers.tts_worker.write_silent_mp3", fail_silence)
     redis = _FakeRedis()
     await redis.hset(job_key("job-1"), mapping={"output_dir": str(tmp_path), "profile_id": "profile-1"})
     await redis.hset(segment_key("job-1", 0, 1), mapping={"translated": ""})

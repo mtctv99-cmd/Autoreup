@@ -6,13 +6,14 @@ import os
 import platform
 import re
 import shutil
-import subprocess
 import tempfile
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from sever.config.static import get_hwaccel_mode, get_scratch_dir, resolve_ffmpeg_path, resolve_ffprobe_path
 from sever.core.exceptions import FFmpegError, FFmpegTimeoutError
+from sever.core.hwaccel import detect_hwaccel
 
 logger = logging.getLogger(__name__)
 
@@ -22,34 +23,22 @@ class FFmpegRunner:
     def __init__(self, ffmpeg_path: str | None = None, ffprobe_path: str | None = None):
         self.ffmpeg_path = ffmpeg_path or self._default_binary("ffmpeg")
         self.ffprobe_path = ffprobe_path or self._default_binary("ffprobe")
-        self.encoder, self.use_gpu = self._detect_gpu_encoder()
+        self.hwaccel = detect_hwaccel(self.ffmpeg_path, get_hwaccel_mode())
+        self.encoder = self.hwaccel.encoder
+        self.use_gpu = self.hwaccel.use_gpu
 
     @staticmethod
     def _default_binary(name: str) -> str:
-        local_path = Path("data/tools") / name
-        if local_path.exists():
-            return str(local_path.resolve())
-        return name
+        """Resolve the ffmpeg/ffprobe binary.
 
-    def _detect_gpu_encoder(self) -> Tuple[str, bool]:
-        """Detect available GPU encoder."""
-        encoders = [
-            ("h264_nvenc", "cuda"),
-            ("h264_amf", None),
-            ("h264_qsv", None),
-        ]
-        for enc, hwaccel in encoders:
-            try:
-                cmd = [self.ffmpeg_path, "-hide_banner", "-y", "-f", "lavfi", "-i", "color=black:s=64x64:d=0.1", "-c:v", enc, "-f", "null", "-"]
-                if hwaccel:
-                    cmd.insert(1, "-hwaccel")
-                    cmd.insert(2, hwaccel)
-                if subprocess.run(cmd, capture_output=True, timeout=5).returncode == 0:
-                    return enc, True
-            except Exception:
-                logger.debug("ffmpeg: encoder %s not available", enc)
-                continue
-        return "libx264", False
+        Honors SEVER_FFMPEG_PATH / SEVER_FFPROBE_PATH (via static config),
+        then the repo-local tools dir, then PATH.
+        """
+        resolved = resolve_ffmpeg_path() if name == "ffmpeg" else resolve_ffprobe_path()
+        path = Path(resolved)
+        if path.is_file():
+            return str(path.resolve())
+        return name
 
     async def _run_command(self, cmd: List[str], timeout: Optional[float] = None) -> Tuple[bytes, bytes]:
         """Run an FFmpeg/FFprobe command and capture output, raising FFmpegError on failure."""
@@ -198,7 +187,7 @@ class FFmpegRunner:
         try:
             source_path = path
             if Path(path).suffix.lower() == ".mp4":
-                temp_audio = str(Path(tempfile.gettempdir()) / f"sever-silence-{uuid.uuid4().hex}.wav")
+                temp_audio = str(Path(get_scratch_dir()) / f"sever-silence-{uuid.uuid4().hex}.wav")
                 cmd = [self.ffmpeg_path, "-y", "-i", path, "-vn", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", temp_audio]
                 await self._run_command(cmd, timeout=60)
                 source_path = temp_audio
@@ -222,28 +211,47 @@ class FFmpegRunner:
             if temp_audio and Path(temp_audio).exists():
                 Path(temp_audio).unlink()
 
+    def _hw_encoder(self) -> str:
+        """Return the active hardware encoder when it is NVENC, else libx264.
+
+        QSV/VAAPI need device init + hwupload plumbing that only the main
+        overlay render path wires up; legacy helpers stay NVENC-or-CPU.
+        """
+        if self.use_gpu and "nvenc" in self.encoder:
+            return self.encoder
+        return "libx264"
+
+    def _hw_encode_options(self, filter_v: str | None = None) -> tuple[list[str], str | None, str]:
+        """Return ``(pre_flags, filter-with-hwupload, encoder)`` for the active encoder.
+
+        NVENC accepts CPU frames directly; QSV/VAAPI need device init flags
+        plus a ``hwupload`` in the filter chain before their encoder can run.
+        CPU returns the input untouched with libx264.
+        """
+        if not self.use_gpu:
+            return [], filter_v, "libx264"
+        if "nvenc" in self.encoder:
+            return [], filter_v, self.encoder
+        suffix = self.hwaccel.filter_suffix  # ",format=nv12,hwupload"
+        fv = filter_v + suffix if filter_v else suffix.lstrip(",")
+        return list(self.hwaccel.pre_flags), fv, self.encoder
+
     async def convert_to_cfr(self, input_path: str, output_path: str, fps: int = 30) -> bool:
         """Convert variable frame rate to constant frame rate."""
+        pre_flags, filter_v, encoder = self._hw_encode_options()
         cmd = [self.ffmpeg_path, "-y"]
         if self.use_gpu and "nvenc" in self.encoder:
             cmd.extend(["-hwaccel", "cuda"])
-        cmd.extend([
-            "-i", input_path,
-            "-vsync", "cfr", "-r", str(fps),
-            "-c:v", self.encoder,
-            "-c:a", "copy",
-            output_path
-        ])
+        cmd.extend(pre_flags)
+        cmd.extend(["-i", input_path, "-vsync", "cfr", "-r", str(fps)])
+        if filter_v:
+            cmd.extend(["-vf", filter_v])
+        cmd.extend(["-c:v", encoder, "-c:a", "copy", output_path])
         await self._run_command(cmd)
         return True
 
     async def apply_speed(self, input_path: str, speed: float, output_path: str) -> bool:
         """Apply speed factor to both video and audio."""
-        cmd = [self.ffmpeg_path, "-y", "-i", input_path]
-
-        # Video filter
-        cmd.extend(["-filter:v", f"setpts=(PTS-STARTPTS)*{1/speed}"])
-
         # Audio filter (handle nesting for speeds > 2.0 or < 0.5)
         # Standard atempo is [0.5, 2.0]
         a_filter = []
@@ -256,8 +264,13 @@ class FFmpegRunner:
             curr_s /= 0.5
         a_filter.append(f"atempo={curr_s}")
 
+        pre_flags, filter_v, encoder = self._hw_encode_options(
+            f"setpts=(PTS-STARTPTS)*{1/speed}"
+        )
+        cmd = [self.ffmpeg_path, "-y", *pre_flags, "-i", input_path]
+        cmd.extend(["-filter:v", filter_v])
         cmd.extend(["-filter:a", ",".join(a_filter)])
-        cmd.extend(["-c:v", self.encoder, "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", output_path])
+        cmd.extend(["-c:v", encoder, "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", output_path])
 
         await self._run_command(cmd)
         return True
@@ -267,8 +280,16 @@ class FFmpegRunner:
         return await self.apply_speed(input_path, speed, output_path)
 
     async def concat_videos(self, paths: List[str], output_path: str, reencode: bool = False) -> bool:
+        if not paths:
+            logger.error("concat_videos: no input paths")
+            return False
         if reencode:
+            pre_flags, video_out_filter, encoder = self._hw_encode_options("[v]")
             cmd = [self.ffmpeg_path, "-y"]
+            if self.use_gpu and "nvenc" in self.encoder:
+                cmd.extend(["-hwaccel", "cuda"])
+            cmd.extend(pre_flags)
+
             for path in paths:
                 cmd.extend(["-i", path])
 
@@ -282,18 +303,30 @@ class FFmpegRunner:
 
             filter_parts.append("[a]loudnorm=I=-16:LRA=11:TP=-1.5[anorm]")
 
+            if "," in video_out_filter:
+                filter_parts.append(f"{video_out_filter}[vout]")
+                map_v = "[vout]"
+            else:
+                map_v = "[v]"
+
             cmd.extend([
                 "-filter_complex", ";".join(filter_parts),
-                "-map", "[v]",
+                "-map", map_v,
                 "-map", "[anorm]",
-                "-c:v", self.encoder,
+                "-c:v", encoder,
                 "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
-                "-pix_fmt", "yuv420p",
+            ])
+            if not self.use_gpu or "nvenc" in self.encoder:
+                cmd.extend(["-pix_fmt", "yuv420p"])
+
+            cmd.extend([
                 "-force_key_frames", "expr:gte(t,n_forced*2)",
                 "-max_muxing_queue_size", "9999",
             ])
             if self.use_gpu and "nvenc" in self.encoder:
                 cmd.extend(["-preset", "p4", "-cq", "26"])
+            elif self.use_gpu and ("qsv" in self.encoder or "vaapi" in self.encoder):
+                cmd.extend(["-preset", "veryfast", "-global_quality", "26"])
             else:
                 cmd.extend(["-preset", "veryfast", "-crf", "26"])
             cmd.append(output_path)
@@ -305,25 +338,53 @@ class FFmpegRunner:
             await self._faststart(output_path)
             return True
 
-        list_file = Path(tempfile.gettempdir()) / f"sever-concat-{uuid.uuid4().hex}.txt"
-        with list_file.open("w") as f:
-            for p in paths:
-                f.write(f"file '{self._escape_concat_path(str(Path(p).resolve()))}'\n")
-
+        list_file = Path(get_scratch_dir()) / f"sever-concat-{uuid.uuid4().hex}.txt"
         try:
-            cmd = [
-                self.ffmpeg_path, "-y", "-f", "concat", "-safe", "0",
-                "-i", str(list_file),
-                "-c:v", "copy",
-                "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
-                output_path,
-            ]
-            await self._run_command(cmd)
+            await self._concat_stream_copy(paths, output_path, list_file)
+        except Exception as exc:
+            logger.warning("concat stream-copy failed (%s); falling back to re-encode", exc)
+            return await self.concat_videos(paths, output_path, reencode=True)
         finally:
             if list_file.exists():
                 list_file.unlink()
 
+        # Stream copy silently produces broken output when chunk codecs/params
+        # differ; verify the merged duration before accepting it.
+        try:
+            expected = 0.0
+            for path in paths:
+                duration = await self.get_duration(path)
+                if duration <= 0:
+                    raise ValueError(f"cannot read duration for {path}")
+                expected += duration
+            actual = await self.get_duration(output_path)
+            if actual <= 0 or abs(actual - expected) / expected > 0.02:
+                raise ValueError(f"duration mismatch actual={actual:.2f}s expected={expected:.2f}s")
+        except Exception as exc:
+            logger.warning("concat duration verification failed (%s); falling back to re-encode", exc)
+            return await self.concat_videos(paths, output_path, reencode=True)
+
+        await self._faststart(output_path)
         return True
+
+    async def _concat_stream_copy(
+        self,
+        paths: List[str],
+        output_path: str,
+        list_file: Path,
+    ) -> None:
+        """Concatenate already-identical chunks with stream copy (no re-encode)."""
+        with list_file.open("w") as f:
+            for p in paths:
+                f.write(f"file '{self._escape_concat_path(str(Path(p).resolve()))}'\n")
+        cmd = [
+            self.ffmpeg_path, "-y", "-f", "concat", "-safe", "0",
+            "-i", str(list_file),
+            "-c:v", "copy",
+            "-c:a", "copy",
+            output_path,
+        ]
+        await self._run_command(cmd)
 
     async def _faststart(self, path: str) -> None:
         """Move moov atom to file head so it can be streamed.

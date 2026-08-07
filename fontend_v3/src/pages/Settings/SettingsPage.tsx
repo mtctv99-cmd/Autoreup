@@ -574,7 +574,7 @@ function SettingsPage() {
                         <span className="font-semibold text-content">{w.processed ?? 0}</span>
                       </div>
                     </div>
-                    <div className="flex gap-1.5">
+                    <div className="flex flex-wrap gap-1.5 items-center">
                       <Button size="sm" variant="primary" onClick={() => handleSingleWorker(w.name, "start")} disabled={isRunning}>
                         Start
                       </Button>
@@ -584,6 +584,17 @@ function SettingsPage() {
                       <Button size="sm" variant="danger" onClick={() => handleSingleWorker(w.name, "stop")} disabled={!isRunning}>
                         Stop
                       </Button>
+                      <div className="ml-auto flex items-center gap-1">
+                        <span className="text-[10px] text-content-subtle">Scale:</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          defaultValue={w.expected ?? 1}
+                          onBlur={(e) => scaleWorker(w.name, Number(e.target.value))}
+                          className="w-12 rounded border border-border bg-surface px-1.5 py-0.5 text-xs text-content text-center"
+                        />
+                      </div>
                     </div>
                   </div>
                 );

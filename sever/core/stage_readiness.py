@@ -203,7 +203,9 @@ async def choose_artifact_resume_target(
             return ResumeTarget("translate", "job" if chunk_index is None else "chunk", "stt done; resuming from translate", source_stage=stage)
 
         if stage in {"stt", "translate", "tts", "overlay_chunk", "final_concat", "publish"}:
-            return ResumeTarget("stt", "chunk", "video exists, resuming from stt", source_stage=stage)
+            if chunk_index is not None:
+                return ResumeTarget("stt", "chunk", "video exists, resuming from stt", source_stage=stage)
+            return ResumeTarget("audio_chunk", "job", "video exists, resuming from audio_chunk", source_stage=stage)
 
         return ResumeTarget("watermark", "job", "source video exists; resuming from watermark", source_stage=stage)
 

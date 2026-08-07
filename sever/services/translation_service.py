@@ -196,16 +196,16 @@ GENERAL RULES:
 def _base_title_prompt(source_lang: str, target_lang: str) -> str:
     rules = LANGUAGE_RULES.get(target_lang, {})
     name = rules.get("name", target_lang.upper())
-    return f"""Translate and compress the following title from {source_lang.upper()} to {name}.
+    return f"""Dịch và đặt tiêu đề video từ {source_lang.upper()} sang {name}.
 
-RULES:
-1. SUMMARISE the core meaning in AT MOST 80 CHARACTERS. This is a video title —
-   be punchy, not wordy. Drop fluff, keep key nouns and verbs.
-2. Do NOT just truncate or cut characters — rephrase the essence concisely.
-3. Proper names → use natural {name} transliteration or direct meaning translation.
-4. If RECENT TITLES are provided below, use them as context: ensure this title
-   fits the series naming pattern and doesn't repeat the same info.
-5. Clean output: JSON only, no notes, no markdown.
+YÊU CẦU QUAN TRỌNG:
+1. Đặt tên video thật CUỐN HÚT, HẤP DẪN (giật gân, tò mò) để kích thích người xem click, nhưng tuyệt đối KHÔNG ĐƯỢC TRÁI NGHĨA hay làm sai lệch nội dung của video gốc.
+2. Đối với video đơn lẻ (không có danh sách RECENT TITLES ở dưới): Đặt tên thật hay, gọn gàng, tự nhiên và thu hút người xem tiếng Việt.
+3. Đối với Series / Playlist / Short Film (khi có danh sách RECENT TITLES ở dưới làm ngữ cảnh):
+   - Bắt buộc phải đặt tên nhất quán theo đúng định dạng (format) và thứ tự tập (episode number) của các tập trước đó.
+   - Hãy phân tích số tập của tập gần nhất để tăng lên tập tiếp theo (ví dụ các tập trước là "Tập 1", "Tập 2" thì tập này phải là "Tập 3").
+4. CỰC KỲ NGẮN GỌN: Tối đa 80 ký tự. Loại bỏ từ đệm thừa thãi, chỉ giữ lại các động từ/danh từ đắt giá.
+5. Định dạng kết quả đầu ra: Chỉ xuất JSON. Không giải thích, không ghi chú, không markdown.
 6. Output format: [{{"index": 0, "translated": "..."}}]
 """
 

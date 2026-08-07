@@ -49,9 +49,10 @@ def _canonical_queue_item(stage: str | None, item: dict) -> dict:
             "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}",
         }
     if base_stage == "tts":
+        lang = item.get("language") or "vi"
         return {
             **item,
-            "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}:segment:{item['segment_index']}",
+            "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}:segment:{item['segment_index']}:{lang}",
         }
     return item
 
@@ -63,14 +64,15 @@ def _legacy_queue_item_variants(stage: str | None, item: dict) -> list[dict]:
             {**item, "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}"},
         ]
     if stage == "tts":
+        lang = item.get("language") or "vi"
         return [
             {
                 **item,
-                "item_id": f"{item['job_id']}:chunk:{item['chunk_index']}:segment:{item['segment_index']}",
+                "item_id": f"{item['job_id']}:chunk:{item['chunk_index']}:segment:{item['segment_index']}:{lang}",
             },
             {
                 **item,
-                "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}:segment:{item['segment_index']}",
+                "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}:segment:{item['segment_index']}:{lang}",
             },
         ]
     return [item]

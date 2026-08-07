@@ -380,6 +380,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
                             channel_id, series_key, job_id,
                         )
                         continue
+                    # Skip episodes belonging to a different channel — ZSET is
+                    # shared across all channels for the same series but the
+                    # ordering constraint is channel-local.
+                    job_channel = str(job_data.get("channel_id") or "")
+                    if job_channel and job_channel != channel_id:
+                        continue
                     upload_state = str(job_data.get("upload_state") or "")
                     status = str(job_data.get("status") or "")
                     if upload_state in ("done", "uploaded") or status in ("uploaded", "completed", "failed", "cancelled", "upload_failed"):
@@ -435,6 +441,20 @@ class UploadQueueWorker(WorkerRuntimeBase):
         return False
 
     async def _process_entry(self, pending_dir: Path) -> bool:
+        # Write uploading_started_at BEFORE move so crash between move and
+        # manifest update doesn't orphan an unmarked entry in uploading/
+        # (stale recovery would see no timestamp + fresh mtime → 2h deadlock).
+        # Only write when missing so repeated call on move-conflict is idempotent.
+        pre_manifest_path = pending_dir / "manifest.json"
+        pre_manifest = self._read_manifest(pending_dir)
+        now_iso = datetime.now(tz=timezone.utc).isoformat()
+        already_marked = pre_manifest.get("uploading_started_at")
+        if already_marked:
+            now_iso = already_marked
+        else:
+            pre_manifest["uploading_started_at"] = now_iso
+            pre_manifest_path.write_text(json.dumps(pre_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
         uploading_dir = self._move_entry(pending_dir, "uploading")
         if uploading_dir is None:
             return False

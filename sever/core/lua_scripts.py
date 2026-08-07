@@ -33,11 +33,15 @@ return 1
 
 # Remove-then-push for deduplicated enqueue.
 #   KEYS[1]   = redis list key (the stage queue)
-#   ARGV[1]   = serialised JSON payload to enqueue
+#   ARGV[1]   = canonical serialised JSON payload to enqueue
+#   ARGV[2..] = optional legacy serialised variants to also remove
 # Returns the new queue length.
 LUA_ENQUEUE_DEDUP = """
 local key = KEYS[1]
 local val = ARGV[1]
+for i = 2, #ARGV do
+    redis.call('LREM', key, 0, ARGV[i])
+end
 redis.call('LREM', key, 0, val)
 return redis.call('RPUSH', key, val)
 """

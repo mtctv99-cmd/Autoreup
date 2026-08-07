@@ -57,6 +57,10 @@ export function openRealtimeChannel(path: string): WebSocket {
     ws.onclose = (ev) => {
       userOnClose?.(ev);
       if (intentionallyClosed) return;
+      if (ev.code === 4001 || ev.code === 4003 || ev.code === 1008) {
+        console.error(`[WebSocket] Auth failure code ${ev.code}. Stopping reconnect.`);
+        return;
+      }
       const delay = getDelay();
       reconnectTimer = setTimeout(() => connect(), delay);
     };

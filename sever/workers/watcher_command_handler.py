@@ -145,6 +145,17 @@ class WatcherCommandHandler:
             ).lower()
         if payload.get("series_key"):
             fields["series_key"] = str(payload["series_key"])
+        render_profile_id = str(payload.get("render_profile_id") or "")
+        if render_profile_id:
+            from sever.config.runtime_settings import get_render_profile
+            profile_config = await get_render_profile(render_profile_id)
+            if profile_config:
+                fields["render_profile_id"] = render_profile_id
+                if profile_config.get("orientation"):
+                    fields["orientation"] = str(profile_config["orientation"])
+                if profile_config.get("video"):
+                    fields["video_config"] = json.dumps(profile_config["video"])
+                fields["render_config"] = json.dumps(profile_config)
         await w._blackboard.create_job_record(job_id, fields)
         await w._blackboard.enqueue_stage_item(
             "job_init", {"job_id": job_id, "item_id": job_id}

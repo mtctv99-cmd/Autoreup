@@ -15,6 +15,7 @@ from typing import Any
 from sever.adapters_tts import TTSAdapter
 from sever.config.runtime_settings import get_engine_for_voice, get_runtime_settings
 from sever.config.static import resolve_ffprobe_path
+from sever.core.audio_native import write_silent_mp3
 from sever.core.enums import StageState
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
@@ -96,7 +97,10 @@ class TTSWorker(StageWorkerBase):
             return 500.0
 
     async def _resolve_tts_config(self, job_data: dict[str, Any]) -> dict[str, str]:
-        profile_id = job_data.get("profile_id", "0")
+        # Job creators write render_profile_id; profile_id is a legacy field that
+        # older jobs stored. Reading only "profile_id" made every job fall through
+        # to the default voice — the channel's render profile was never consulted.
+        profile_id = job_data.get("render_profile_id") or job_data.get("profile_id") or "0"
         tts_cfg = await self._adapter._get_profile_tts_config(profile_id)
         job_voice_id = (job_data.get("voice_id") or "").strip()
         if job_voice_id and job_voice_id != "auto":
@@ -212,29 +216,19 @@ class TTSWorker(StageWorkerBase):
         if not stage_input.voice_id and not stage_input.engine:
             raise ValueError(f"No TTS voice available for language={stage_input.language}")
 
+    async def _generate_silent_audio(self, output_path: str) -> None:
+        try:
+            await asyncio.to_thread(write_silent_mp3, output_path)
+        except Exception as exc:
+            raise RuntimeError(f"failed to create silent audio: {exc}") from exc
+        if not Path(output_path).exists():
+            raise RuntimeError("failed to create silent audio")
+
     async def execute_stage(self, stage_input: TTSInput) -> TTSOutput:
         if not stage_input.text.strip():
             logger.info("tts_worker: empty text for segment %d:%d, generating silence", 
                         stage_input.chunk_index, stage_input.segment_index)
-            from sever.config.static import resolve_ffmpeg_path
-            ffmpeg_bin = resolve_ffmpeg_path()
-            cmd = [
-                ffmpeg_bin, "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", 
-                "-t", "0.5", "-c:a", "libmp3lame", stage_input.output_path
-            ]
-            try:
-                proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                await asyncio.wait_for(proc.communicate(), timeout=30)
-            except Exception as e:
-                if 'proc' in locals() and proc.returncode is None:
-                    try:
-                        proc.kill()
-                        await proc.wait()
-                    except Exception:
-                        pass
-                raise RuntimeError("failed to create silent audio") from e
-            if getattr(proc, "returncode", 0) != 0 or not Path(stage_input.output_path).exists():
-                raise RuntimeError("failed to create silent audio")
+            await self._generate_silent_audio(stage_input.output_path)
 
             return TTSOutput(
                 job_id=stage_input.job_id,
@@ -253,29 +247,12 @@ class TTSWorker(StageWorkerBase):
             output_path=stage_input.output_path,
             language=stage_input.language,
         )
-        
-        from sever.config.static import resolve_ffmpeg_path
-        ffmpeg_bin = resolve_ffmpeg_path()
-        cmd = [
-            ffmpeg_bin, "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
-            "-t", "0.5", "-c:a", "libmp3lame", stage_input.output_path,
-        ]
 
         if not success:
             from sever.config.static import get_allow_tts_silent_fallback
             if get_allow_tts_silent_fallback():
                 logger.warning("tts_worker: TTS failed for lang=%s seg=%d — generating silent fallback audio per ALLOW_TTS_SILENT_FALLBACK", stage_input.language, stage_input.segment_index)
-                try:
-                    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                    await asyncio.wait_for(proc.communicate(), timeout=30)
-                except Exception as e:
-                    if 'proc' in locals() and proc.returncode is None:
-                        try:
-                            proc.kill()
-                            await proc.wait()
-                        except Exception:
-                            pass
-                    raise RuntimeError("failed to create silent fallback audio") from e
+                await self._generate_silent_audio(stage_input.output_path)
                 return TTSOutput(
                     job_id=stage_input.job_id,
                     chunk_index=stage_input.chunk_index,
@@ -398,25 +375,7 @@ class TTSWorker(StageWorkerBase):
                     tts_dir.mkdir(parents=True, exist_ok=True)
                 fallback_path = str(tts_dir / f"seg_{segment_index}_silent.mp3")
 
-                from sever.config.static import resolve_ffmpeg_path
-                ffmpeg_bin = resolve_ffmpeg_path()
-                cmd = [
-                    ffmpeg_bin, "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
-                    "-t", "0.5", "-c:a", "libmp3lame", fallback_path,
-                ]
-                try:
-                    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                    await asyncio.wait_for(proc.communicate(), timeout=30)
-                except Exception as e:
-                    if 'proc' in locals() and proc.returncode is None:
-                        try:
-                            proc.kill()
-                            await proc.wait()
-                        except Exception:
-                            pass
-                    raise RuntimeError("failed to create fallback silent audio") from e
-                if getattr(proc, "returncode", 0) != 0 or not Path(fallback_path).exists():
-                    raise RuntimeError("failed to create fallback silent audio")
+                await self._generate_silent_audio(fallback_path)
 
                 output = TTSOutput(
                     job_id=job_id,

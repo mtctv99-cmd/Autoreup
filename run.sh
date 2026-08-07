@@ -20,6 +20,7 @@ BACKEND_DEPENDENCIES=(
   requests
   httpx
   aiohttp
+  av
   pydub
   deep-translator
   torch

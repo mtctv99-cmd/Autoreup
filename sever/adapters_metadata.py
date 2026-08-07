@@ -54,7 +54,12 @@ class MetadataAdapter:
 
         original_title = metadata.title or f"video_{stage_input.job_id}"
         target_lang = getattr(stage_input, "target_language", "vi")
-        translated_title = await translate_title(original_title, target_language=target_lang)
+        title_context = getattr(stage_input, "title_context", None)
+        translated_title = await translate_title(
+            original_title,
+            target_language=target_lang,
+            context=title_context
+        )
         safe_title = self._safe_output_title(
             translated_title,
             fallback=f"video_{metadata.video_id or stage_input.job_id}",

@@ -2,6 +2,7 @@ import logging
 import time
 import re
 import json
+import os
 from typing import List, Dict, Optional
 from DrissionPage import ChromiumOptions, ChromiumPage
 from pathlib import Path
@@ -15,12 +16,19 @@ class BilibiliScraperService:
     """
 
     def __init__(self, profile_name: str = "default"):
-        self.profile_dir = str(Path.home() / ".config" / "bilibili_browser" / profile_name)
+        self.profile_name = profile_name
+        self.profile_dir = None
         self.page = None
 
     def _init_browser(self):
         if self.page:
             return
+        import tempfile
+        try:
+            self.profile_dir = tempfile.mkdtemp(prefix=f"bilibili_scraper_{self.profile_name}_")
+        except Exception as e:
+            logger.error("Failed to create temp profile dir: %s", e)
+            raise
         co = ChromiumOptions()
         co.set_user_data_path(self.profile_dir)
         co.set_argument('--headless=new')
@@ -31,6 +39,9 @@ class BilibiliScraperService:
             logger.info("Browser Scraper initialized (Headless)")
         except Exception as e:
             logger.error("Failed to init browser: %s", e)
+            if self.profile_dir and os.path.exists(self.profile_dir):
+                import shutil
+                shutil.rmtree(self.profile_dir, ignore_errors=True)
             raise
 
     def close(self):
@@ -40,6 +51,13 @@ class BilibiliScraperService:
             except Exception:
                 logger.debug("bilibili_scraper: page.quit() failed")
             self.page = None
+        if self.profile_dir and os.path.exists(self.profile_dir):
+            try:
+                import shutil
+                shutil.rmtree(self.profile_dir, ignore_errors=True)
+            except Exception:
+                pass
+            self.profile_dir = None
 
     def get_playlist_videos(self, url: str, max_count: int = 100) -> List[Dict[str, str]]:
         """

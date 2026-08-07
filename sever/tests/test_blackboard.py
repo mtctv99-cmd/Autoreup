@@ -466,13 +466,13 @@ class _FakeScript:
         return 1
 
     async def _enqueue_dedup(self, keys: list[str], args: list[str]) -> int:
-        """Simulate LREM + RPUSH atomically."""
+        """Simulate LREM(all variants) + RPUSH atomically."""
         if len(keys) != 1:
             raise ValueError("enqueue_dedup expects exactly one key")
         key = keys[0]
-        val = args[0]
-        self._redis._lrem_sync(key, 0, val)
-        return await self._redis.rpush(key, val)
+        for val in args:
+            self._redis._lrem_sync(key, 0, val)
+        return await self._redis.rpush(key, args[0])
 
     async def _create_job_fake(self, keys: list[str], args: list[str]) -> int:
         """Fake the create_job Lua script: HSET fields, SADD to sets, ZADD series."""
@@ -1092,6 +1092,59 @@ class TestOperationalWriteHelpers:
 
         queued = [item.decode() for item in await redis.lrange(queue_key("tts"), 0, -1)]
         assert [json.loads(item) for item in queued] == [payload]
+
+    @pytest.mark.asyncio
+    async def test_enqueue_stage_item_dedup_job_prefix_variant(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """translate emits item_id without the ``job:`` prefix; recovery emits it
+        with one. Both encode the same (job,chunk,segment) and must collapse to
+        a single queue item instead of inflating the queue."""
+        payload = {
+            "job_id": "job-1",
+            "item_id": "job-1:chunk:0:segment:1:vi",
+            "chunk_index": 0,
+            "segment_index": 1,
+            "language": "vi",
+        }
+
+        await blackboard.enqueue_stage_item("tts", payload)
+        await blackboard.enqueue_stage_item(
+            "tts",
+            {**payload, "item_id": "job:job-1:chunk:0:segment:1:vi"},
+        )
+
+        queued = [item.decode() for item in await redis_client.lrange(queue_key("tts"), 0, -1)]
+        assert len(queued) == 1
+        # The latest enqueue wins (LREM all variants, then RPUSH current payload).
+        assert json.loads(queued[0])["item_id"] == "job:job-1:chunk:0:segment:1:vi"
+
+    @pytest.mark.asyncio
+    async def test_enqueue_stage_item_does_not_dedup_same_segment_diff_lang(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        """Same (job,chunk,segment) in a different language is a distinct item —
+        the lang suffix must be preserved so multi-lang jobs do not collide."""
+        vi = {
+            "job_id": "job-1",
+            "item_id": "job-1:chunk:0:segment:1:vi",
+            "chunk_index": 0,
+            "segment_index": 1,
+            "language": "vi",
+        }
+        th = {
+            "job_id": "job-1",
+            "item_id": "job-1:chunk:0:segment:1:th",
+            "chunk_index": 0,
+            "segment_index": 1,
+            "language": "th",
+        }
+
+        await blackboard.enqueue_stage_item("tts", vi)
+        await blackboard.enqueue_stage_item("tts", th)
+
+        queued = [item.decode() for item in await redis_client.lrange(queue_key("tts"), 0, -1)]
+        assert len(queued) == 2
 
     @pytest.mark.asyncio
     async def test_manual_retry_marks_failed_stage_retry_scheduled_before_enqueue(

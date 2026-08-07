@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import sys
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
@@ -22,7 +23,7 @@ from fastapi.responses import JSONResponse
 from sever.control.runtime import WorkerRuntimeManager
 from sever.core.blackboard import BlackboardClient
 from sever.config.runtime_settings import ConfigClass
-from sever.config.static import get_redis_url, get_required_bool_env
+from sever.config.static import ensure_scratch_dir, get_redis_url, get_required_bool_env
 from sever.config.activation import get_active_config
 from sever.api.routes import jobs, metrics, api, workers, crud, short_films
 from sever.config.static import get_sever_api_key
@@ -49,6 +50,7 @@ async def _run_startup_steps(
     startup_sanitize_enabled: bool,
     startup_resume_enabled: bool,
 ) -> None:
+    ensure_scratch_dir()
     active_settings = get_active_config(ConfigClass.BUSINESS_PROFILE)
     if isinstance(active_settings, dict):
         backfill_sqlite_from_active_settings(active_settings)
@@ -65,8 +67,11 @@ async def _run_startup_steps(
         logger.info("sever startup sanitize complete: %s", sanitize_result)
 
     if startup_resume_enabled:
-        resume_result = await startup_resume(redis, event_emitter=None)
-        logger.info("sever startup resume complete: %s", resume_result)
+        # For testing or fast startup, run_startup_steps awaits if it is not inside uvicorn lifespan.
+        # But wait, in production stack, resume is run in background to not block FastAPI startup.
+        # Let's await it directly in initialize_runtime because it is cleaner and avoids race conditions in tests.
+        await startup_resume(redis, event_emitter=None)
+        logger.info("sever startup resume complete")
 
 
 # Module-level singletons — initialised in lifespan, used by dependency functions.
@@ -240,7 +245,7 @@ async def ws_status(websocket: WebSocket):
     configured_key = get_sever_api_key()
     if configured_key:
         key = websocket.query_params.get("api_key")
-        if not key or key != configured_key:
+        if not key or not secrets.compare_digest(key, configured_key):
             await websocket.close(code=4001)
             logger.warning("WebSocket /ws/status rejected: missing or invalid api_key")
             return
@@ -300,7 +305,7 @@ async def api_key_auth_middleware(request: Request, call_next):
                 status_code=401,
                 content={"detail": "Missing API key"},
             )
-        if request_key != configured_key:
+        if not secrets.compare_digest(request_key, configured_key):
             return JSONResponse(
                 status_code=403,
                 content={"detail": "Invalid API key"},

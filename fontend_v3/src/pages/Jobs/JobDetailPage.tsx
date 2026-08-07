@@ -15,7 +15,7 @@ import {
   AlertCircle,
 } from "../../lib/icons";
 import { safeHref } from "../../lib/url-safety";
-import { getJobDetail, getJobAudit, cancelJob, deleteJob, toVietnamTime } from "../../lib/api";
+import { getJobDetail, getJobAudit, cancelJob, deleteJob, retryJob, toVietnamTime } from "../../lib/api";
 import type { JobDetailResponse, AuditRecord } from "../../lib/types";
 import ConfirmDialog from "../../components/ConfirmDialog";
 
@@ -24,7 +24,6 @@ const STAGE_ORDER = [
   "job_init",
   "metadata",
   "download",
-  "watermark",
   "audio_chunk",
   "stt",
   "translate",
@@ -179,6 +178,19 @@ function JobDetailPage() {
       setActionLoading(false);
     }
   }, [jobId, navigate]);
+
+  const handleRetry = useCallback(async () => {
+    if (!jobId) return;
+    setActionLoading(true);
+    try {
+      await retryJob(jobId);
+      fetchAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Retry failed");
+    } finally {
+      setActionLoading(false);
+    }
+  }, [jobId, fetchAll]);
 
   /* ── Loading ── */
   if (loading && !job) {
@@ -346,6 +358,17 @@ function JobDetailPage() {
       <Card inset className="space-y-3">
         <CardTitle>Actions</CardTitle>
         <div className="flex flex-wrap items-center gap-2">
+          {["failed", "cancelled"].includes(job.status) && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleRetry}
+              disabled={actionLoading}
+            >
+              <RefreshCw weight="bold" className="h-3.5 w-3.5" />
+              Retry Job
+            </Button>
+          )}
           <Button
             variant="danger"
             size="sm"

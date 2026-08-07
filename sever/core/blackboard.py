@@ -769,14 +769,47 @@ class BlackboardClient:
             raise ValueError(f"Unsupported queue stage: {stage}")
         validate_queue_item(stage, payload)
         serialized = json.dumps(payload, sort_keys=True)
+        args = [serialized]
+        # tts: dedup across item_id formats encoding the same (job,chunk,segment)
+        # but differing in the "job:" prefix and language suffix — translate
+        # emits "{job}:chunk:{c}:segment:{s}:vi" (no prefix, +lang), recovery
+        # emits "job:{job}:chunk:{c}:segment:{s}" (+prefix, -lang). Without this
+        # the two callers enqueue two copies of one segment and the queue inflates
+        # (LUA only removes byte-identical JSON).
+        if stage == "tts":
+            variant = self._tts_item_variant(payload)
+            if variant is not None:
+                args.append(json.dumps(variant, sort_keys=True))
         key = queue_key(stage)
-        queue_length = await self._enqueue_dedup(keys=[key], args=[serialized])
+        queue_length = await self._enqueue_dedup(keys=[key], args=args)
         logger.debug(
             "queue enqueued: stage=%s item_id=%s",
             stage,
             payload.get("item_id", "<unknown>"),
         )
         return int(queue_length)
+
+    @staticmethod
+    def _tts_item_variant(payload: dict[str, Any]) -> dict[str, Any] | None:
+        """Return a payload encoding the same tts segment with the alternate
+        item_id form (``job:`` prefix toggled), or ``None`` when the item_id
+        cannot be normalised.
+
+        The same (job,chunk,segment) reaches the queue in two shapes:
+          translate   -> "{job}:chunk:{c}:segment:{s}:{lang}"   (no prefix, +lang)
+          recovery    -> "job:{job}:chunk:{c}:segment:{s}:{lang}" (+prefix, +lang)
+        Dedup must collapse both to one item so the queue never holds two
+        copies of one segment. We toggle the "job:" prefix; the language suffix
+        is kept so distinct-language items for one segment stay separate.
+        """
+        item_id = payload.get("item_id", "")
+        if not isinstance(item_id, str) or ":chunk:" not in item_id or ":segment:" not in item_id:
+            return None
+        if item_id.startswith("job:"):
+            alternate = item_id[len("job:"):]
+        else:
+            alternate = "job:" + item_id
+        return {**payload, "item_id": alternate}
 
     async def create_inflight(
         self,

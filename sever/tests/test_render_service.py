@@ -223,7 +223,7 @@ async def test_overlay_render_keeps_blur_when_region_fits_target_frame(tmp_path:
 
 
 @pytest.mark.asyncio
-async def test_overlay_render_forces_cpu_encoder_and_maps_nvenc_preset(tmp_path: Path) -> None:
+async def test_overlay_render_standardizes_output_and_maps_nvenc_preset_on_cpu(tmp_path: Path) -> None:
     calls: list[list[str]] = []
 
     class _Runner:
@@ -258,6 +258,94 @@ async def test_overlay_render_forces_cpu_encoder_and_maps_nvenc_preset(tmp_path:
     assert render_cmd[render_cmd.index("-crf") + 1] == "26"
     assert render_cmd[render_cmd.index("-b:a") + 1] == "160k"
     assert "-cq" not in render_cmd
+    # Standardized chunk output: AAC 44.1kHz stereo, yuv420p, 30fps CFR.
+    assert render_cmd[render_cmd.index("-ar") + 1] == "44100"
+    assert render_cmd[render_cmd.index("-ac") + 1] == "2"
+    assert render_cmd[render_cmd.index("-r") + 1] == "30"
+    assert render_cmd[render_cmd.index("-pix_fmt") + 1] == "yuv420p"
+
+
+@pytest.mark.asyncio
+async def test_overlay_render_uses_nvenc_when_runner_detects_it(tmp_path: Path) -> None:
+    from sever.core.hwaccel import HWAccelConfig
+
+    calls: list[list[str]] = []
+
+    class _Runner:
+        ffmpeg_path = "ffmpeg"
+        hwaccel = HWAccelConfig.for_encoder("h264_nvenc")
+
+        async def _run_command(self, cmd: list[str], timeout: int) -> None:
+            calls.append(cmd)
+
+    service = OverlayRenderService(_Runner())
+    await service._render_single_pass(
+        source_video="/tmp/source.mp4",
+        segments=[
+            {
+                "abs_start_ms": 0,
+                "abs_end_ms": 1000,
+                "tts_path": "/tmp/tts.mp3",
+                "tts_duration_ms": 500,
+                "translated_text": "xin chào",
+            }
+        ],
+        output_path=str(tmp_path / "out.mp4"),
+        render_config={
+            "background_blur": False,
+            "encoder": {"preset": "p4", "crf": 26, "audio_bitrate": "160k", "fps": 30},
+        },
+        total_duration_ms=1000,
+    )
+
+    render_cmd = calls[-1]
+    assert render_cmd[render_cmd.index("-c:v") + 1] == "h264_nvenc"
+    assert render_cmd[render_cmd.index("-preset") + 1] == "p4"
+    assert render_cmd[render_cmd.index("-cq") + 1] == "26"
+    assert "-crf" not in render_cmd
+    assert render_cmd[render_cmd.index("-pix_fmt") + 1] == "yuv420p"
+
+
+@pytest.mark.asyncio
+async def test_overlay_render_qsv_injects_device_flags_and_hwupload(tmp_path: Path) -> None:
+    from sever.core.hwaccel import HWAccelConfig
+
+    calls: list[list[str]] = []
+
+    class _Runner:
+        ffmpeg_path = "ffmpeg"
+        hwaccel = HWAccelConfig.for_encoder("h264_qsv")
+
+        async def _run_command(self, cmd: list[str], timeout: int) -> None:
+            calls.append(cmd)
+
+    service = OverlayRenderService(_Runner())
+    await service._render_single_pass(
+        source_video="/tmp/source.mp4",
+        segments=[
+            {
+                "abs_start_ms": 0,
+                "abs_end_ms": 1000,
+                "tts_path": "/tmp/tts.mp3",
+                "tts_duration_ms": 500,
+                "translated_text": "xin chào",
+            }
+        ],
+        output_path=str(tmp_path / "out.mp4"),
+        render_config={
+            "background_blur": False,
+            "encoder": {"preset": "p4", "crf": 26, "audio_bitrate": "160k", "fps": 30},
+        },
+        total_duration_ms=1000,
+    )
+
+    render_cmd = calls[-1]
+    assert render_cmd[render_cmd.index("-init_hw_device") + 1] == "qsv=hw"
+    assert render_cmd[render_cmd.index("-c:v") + 1] == "h264_qsv"
+    assert render_cmd[render_cmd.index("-global_quality") + 1] == "26"
+    assert "-pix_fmt" not in render_cmd
+    filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
+    assert filter_complex.endswith(",format=nv12,hwupload[video_out]")
 
 
 @pytest.mark.asyncio

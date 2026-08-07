@@ -53,6 +53,7 @@ class MetadataInput:
     platform: str
     profile_name: str
     target_language: str = "vi"
+    title_context: Optional[str] = None
 
 
 @dataclass
@@ -120,6 +121,25 @@ class MetadataWorker(StageWorkerBase):
         # translated_title chính luôn là "vi" nếu có, fallback về ngôn ngữ đầu
         target_lang = "vi" if "vi" in target_languages else (target_languages[0] if target_languages else "vi")
 
+        # Build context from recent titles in same series (up to 10)
+        title_context = None
+        series_key = job_data.get("series_key") or job_data.get("playlist_id") or job_data.get("source_playlist_id")
+        if series_key:
+            try:
+                from sever.core.keys import series_episodes_key, job_key
+                recent_ids = await self.redis.zrevrange(series_episodes_key(series_key), 0, 9)
+                recent = []
+                for rid in recent_ids:
+                    rid = rid.decode() if isinstance(rid, bytes) else rid
+                    t = await self.redis.hget(job_key(rid), "translated_title")
+                    if t:
+                        t = t.decode() if isinstance(t, bytes) else t
+                        recent.append(t)
+                if recent:
+                    title_context = " | ".join(reversed(recent))
+            except Exception:
+                logger.debug("failed to build title context for series %s", series_key, exc_info=True)
+
         return MetadataInput(
             job_id=job_id,
             video_url=video_url,
@@ -128,6 +148,7 @@ class MetadataWorker(StageWorkerBase):
             platform=platform,
             profile_name=profile_name,
             target_language=target_lang,
+            title_context=title_context,
         )
 
     async def validate_preconditions(self, stage_input: MetadataInput) -> None:
@@ -245,18 +266,18 @@ class MetadataWorker(StageWorkerBase):
         if series_key:
             try:
                 from sever.core.keys import series_episodes_key, job_key
-                recent_ids = await self._redis.zrevrange(series_episodes_key(series_key), 0, 9)
+                recent_ids = await self.redis.zrevrange(series_episodes_key(series_key), 0, 9)
                 recent = []
                 for rid in recent_ids:
                     rid = rid.decode() if isinstance(rid, bytes) else rid
-                    t = await self._redis.hget(job_key(rid), "translated_title")
+                    t = await self.redis.hget(job_key(rid), "translated_title")
                     if t:
                         t = t.decode() if isinstance(t, bytes) else t
                         recent.append(t)
                 if recent:
                     title_context = " | ".join(reversed(recent))
             except Exception:
-                self.logger.debug("failed to build title context for series %s", series_key, exc_info=True)
+                logger.debug("failed to build title context for series %s", series_key, exc_info=True)
 
         for lang in target_languages:
             if lang == "vi":

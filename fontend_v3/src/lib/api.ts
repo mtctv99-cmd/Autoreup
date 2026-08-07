@@ -364,6 +364,13 @@ function getJobAudit(jobId: string): Promise<AuditRecord[]> {
   return v2Request<AuditRecord[]>(`/api/v2/jobs/${jobId}/audit`);
 }
 
+function retryJob(jobId: string, reason?: string): Promise<unknown> {
+  return v2Request(`/api/v2/jobs/${jobId}/retry`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
 function retryJobStage(jobId: string, stage: string, itemId: string, chunkIndex?: number, segmentIndex?: number, reason?: string): Promise<unknown> {
   return v2Request(`/api/v2/jobs/${jobId}/retry`, {
     method: 'POST',
@@ -572,6 +579,7 @@ export {
   statusTone,
   statusClassName,
   getJobAudit,
+  retryJob,
   retryJobStage,
   updateJob,
   getPlaylists,

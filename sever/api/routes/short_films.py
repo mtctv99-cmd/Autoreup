@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path
 from pydantic import AnyUrl, BaseModel, Field
 
 from sever.api.schemas import ApiResponse, ok
@@ -87,6 +87,8 @@ async def create_short_film(
     request: ShortFilmCreateRequest,
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[Dict[str, Any]]:
+    from sever.api.routes.api import _validate_source_url
+    await _validate_source_url(str(request.url))
     return ok(await create_short_film_source(
         redis,
         url=request.url,
@@ -126,14 +128,16 @@ async def list_short_films(redis: aioredis.Redis = Depends(_get_redis)) -> ApiRe
 
 @router.get("/short-films/{source_id}/jobs")
 async def list_short_film_jobs(
-    source_id: str,
+    source_id: str = Path(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[Dict[str, Any]]:
     jobs = await _short_film_jobs(redis, source_id)
     return ok({"source_id": source_id, "jobs": jobs, "progress": _progress_summary(jobs)})
 
 @router.delete("/short-films/{source_id}")
-async def delete_short_film(source_id: str) -> ApiResponse[Dict[str, Any]]:
+async def delete_short_film(
+    source_id: str = Path(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+) -> ApiResponse[Dict[str, Any]]:
     def _delete():
         with get_db() as conn:
             conn.execute("DELETE FROM short_film_sources WHERE id = ?", (source_id,))

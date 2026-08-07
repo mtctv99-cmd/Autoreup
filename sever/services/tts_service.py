@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 from sever.config.static import (
     get_project_root,
+    get_scratch_dir,
     resolve_ffmpeg_path,
 )
 
@@ -170,7 +171,7 @@ class TikTokTTSEngine:
         if len(parts) == 1:
             return await self._generate_part(parts[0], voice_id, output_path)
 
-        temp_paths = [str(Path(tempfile.gettempdir()) / f"sever-tts-{uuid.uuid4().hex}.mp3") for _ in parts]
+        temp_paths = [str(Path(get_scratch_dir()) / f"sever-tts-{uuid.uuid4().hex}.mp3") for _ in parts]
         try:
             for part, temp_path in zip(parts, temp_paths):
                 if not await self._generate_part(part, voice_id, temp_path):
@@ -197,6 +198,7 @@ class TikTokTTSEngine:
             lease = await self._session_pool.acquire(session_ids)
             if lease is None:
                 logger.warning("tiktok_tts: no available session lease; waiting before retry")
+                attempt += 1
                 await asyncio.sleep(1)
                 continue
 
@@ -372,7 +374,7 @@ class TTSService:
         engine = voice_config.get("engine", "tiktok")
         
         # If remote_tts, it handles generation via task polling directly in RemoteTTSEngine
-        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+        with tempfile.NamedTemporaryFile(dir=str(get_scratch_dir()), suffix=".mp3", delete=False) as tmp:
             tmp_path = tmp.name
         
         try:

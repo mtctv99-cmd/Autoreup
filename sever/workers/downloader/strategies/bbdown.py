@@ -151,23 +151,22 @@ class BBDownStrategy(BaseDownloadStrategy):
             if selected_page:
                 cmd.extend(["--select-page", selected_page])
 
-            # Add cookies if exist — write cookie header to temp file, pass file path to -c
+            # Add cookies if exist — pass cookie header directly to -c
             if os.path.exists(cookies_path):
                 cookie_header = _to_cookie_header(cookies_path)
                 if cookie_header:
-                    cookie_file = tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False)
-                    cookie_file.write(cookie_header)
-                    cookie_file.close()
-                    cookie_file_name = cookie_file.name
-                    cmd.extend(['-c', cookie_file.name])
+                    cmd.extend(['-c', cookie_header])
                 else:
                     self.logger.warning("  ⚠️ Cookie file found but parsed empty, continue without cookie header")
 
             self.logger.info("  Executing BBDown...")
+            env = dict(os.environ)
+            env["DOTNET_SYSTEM_NET_DISABLEIPV6"] = "1"
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE,
+                env=env
             )
 
             # Smart timeout monitoring
@@ -233,9 +232,3 @@ class BBDownStrategy(BaseDownloadStrategy):
                     shutil.rmtree(temp_dir)
             except Exception:
                 logger.debug("bbdown: temp dir cleanup failed")
-            # Cleanup cookie temp file
-            if cookie_file_name:
-                try:
-                    os.unlink(cookie_file_name)
-                except Exception:
-                    logger.debug("bbdown: cookie temp file unlink failed")

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from sever.config.static import get_scratch_dir
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import playlist_source_queue_key
 from sever.data.db import get_db
@@ -110,15 +111,13 @@ class FinalConcatWorker(StageWorkerBase):
             raise ValueError(f"No overlay chunks for job {stage_input.job_id}")
 
     async def execute_stage(self, stage_input: FinalConcatInput) -> FinalConcatOutput:
-        import tempfile
-
         Path(stage_input.output_path).parent.mkdir(parents=True, exist_ok=True)
         # FFmpeg -movflags +faststart re-opens the output file at the end to shift
         # the moov atom.  Paths containing non-ASCII characters (Vietnamese, CJK)
         # can trigger "Unable to re-open ... output file for shifting data" with
         # static FFmpeg builds.  Encode to a temp path, then rename.
-        tmp_output = str(Path(tempfile.gettempdir()) / f"sever-concat-{uuid.uuid4().hex}.mp4")
-        success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, tmp_output, reencode=True)
+        tmp_output = str(Path(get_scratch_dir()) / f"sever-concat-{uuid.uuid4().hex}.mp4")
+        success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, tmp_output, reencode=False)
         if not success:
             raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
 
@@ -158,7 +157,7 @@ class FinalConcatWorker(StageWorkerBase):
             and (ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", ""))
         ]
         output_dir.mkdir(parents=True, exist_ok=True)
-        success = await self._ffmpeg.concat_videos(episode_paths, output_path, reencode=True)
+        success = await self._ffmpeg.concat_videos(episode_paths, output_path, reencode=False)
         if not success:
             logger.error("final_concat: short film series concat failed for %s", stage_input.series_key)
             return ""

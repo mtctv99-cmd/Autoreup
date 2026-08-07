@@ -242,16 +242,46 @@ class TTSAdapter:
         return [ok for _, ok in results]
 
     async def _get_profile_tts_config(self, profile_id: str) -> dict[str, Any]:
-        from sever.config.runtime_settings import get_profile, get_runtime_settings
+        from sever.config.runtime_settings import (
+            get_engine_for_voice,
+            get_profile,
+            get_render_profile,
+            get_runtime_settings,
+        )
+        from sever.data.db import BrowserProfilesDB
+
+        # 1. Check if the profile_id is a Browser Profile (Channel) in DB
+        bp = BrowserProfilesDB.get(profile_id)
+        if bp:
+            config = bp.get("config") or {}
+            voice_id = (config.get("voice_id") or "").strip()
+            render_profile_id = (config.get("render_profile_id") or "").strip()
+
+            # If channel specifies custom voice (other than auto), use it
+            if voice_id and voice_id != "auto":
+                engine = await get_engine_for_voice(voice_id) or "tiktok"
+                return {"voice_id": voice_id, "engine": engine}
+
+            # If voice is auto or empty, resolve from the channel's Render Profile
+            if render_profile_id:
+                return await self._get_profile_tts_config(render_profile_id)
 
         profile = await get_profile(profile_id)
+        if not profile:
+            # settings.profiles is often empty (config snapshot carries no
+            # per-profile entries). Fall back to the DB render profile, which is
+            # the real authority for tts.voice_id/engine on each channel.
+            profile = await get_render_profile(profile_id)
         if not profile:
             # Check settings defaults before hardcoded fallback.
             settings = await get_runtime_settings()
             defaults = settings.get("defaults") if isinstance(settings.get("defaults"), dict) else {}
             default_voice_id = (defaults.get("voice_id") or "").strip()
             if default_voice_id:
-                return {"voice_id": default_voice_id, "engine": "tiktok"}
+                return {
+                    "voice_id": default_voice_id,
+                    "engine": await get_engine_for_voice(default_voice_id) or "tiktok",
+                }
             return {"voice_id": "BV074_streaming", "engine": "tiktok"}
 
         tts_cfg = profile.get("tts", {})
@@ -264,6 +294,10 @@ class TTSAdapter:
             default_voice_id = (defaults.get("voice_id") or "").strip()
             if default_voice_id:
                 voice_id = default_voice_id
+        if not engine:
+            # Derive engine from the voice registry so a remote: prefix voice
+            # routes to remote_tts even when the profile omits engine.
+            engine = await get_engine_for_voice(voice_id) or "tiktok"
         return {
             "voice_id": voice_id or "BV074_streaming",
             "engine": engine or "tiktok",

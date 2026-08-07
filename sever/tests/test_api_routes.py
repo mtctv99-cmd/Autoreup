@@ -2188,6 +2188,8 @@ async def test_run_startup_steps_preserves_sanitize_then_resume_order(monkeypatc
         startup_resume_enabled=True,
     )
 
+    # startup_resume is run as a background task, await pending tasks to record order
+    await asyncio.sleep(0)
     assert calls == ["sanitize", "resume"]
 
 

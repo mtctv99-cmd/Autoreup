@@ -8,12 +8,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
+
+from sever.config.static import resolve_ffmpeg_path
+from sever.core.audio_native import decode_audio, write_wav
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import StageState
-from sever.config.static import resolve_ffmpeg_path
-
-from pydub import AudioSegment  # type: ignore
-AudioSegment.converter = resolve_ffmpeg_path()
 
 logger = logging.getLogger(__name__)
 
@@ -39,20 +39,20 @@ class AudioChunkService:
 
         audio_path = await self._resolve_audio_source(video_path, vocals_path, output_dir)
 
-        audio = await asyncio.to_thread(AudioSegment.from_wav, audio_path)
-        total_duration = len(audio) / 1000.0
-        
+        audio, sample_rate = await asyncio.to_thread(decode_audio, audio_path)
+        total_duration = audio.shape[0] / sample_rate
+
         logger.info(
             "audio_chunk_service: job_id=%s total_duration=%.1fs",
             job_id, total_duration
         )
 
-        silence_points = await asyncio.to_thread(self._detect_silence_points, audio)
+        silence_points = await asyncio.to_thread(self._detect_silence_points, audio, sample_rate)
         split_points = self._find_best_split_points(silence_points, total_duration)
         num_chunks = len(split_points) - 1
-        
+
         chunk_paths = await asyncio.to_thread(
-            self._split_audio_chunks, audio, split_points, output_dir
+            self._split_audio_chunks, audio, sample_rate, split_points, output_dir
         )
         video_source_path = background_video_path if background_video_path and Path(background_video_path).exists() else video_path
         video_chunk_paths = await self._split_video_chunks(video_source_path, split_points, output_dir)
@@ -147,11 +147,27 @@ class AudioChunkService:
         proc = await asyncio.create_subprocess_exec(
             *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
         )
-        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
-        
+        try:
+            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
+        except Exception:
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
+            raise
+        finally:
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
+
         if proc.returncode != 0:
             raise RuntimeError(f"FFmpeg error: {stderr.decode()}")
-            
+
         return audio_path
 
     def _find_downloaded_audio(self, directory: Path) -> Path | None:
@@ -174,21 +190,47 @@ class AudioChunkService:
             return str(local_ffmpeg)
         return "ffmpeg"
 
-    def _detect_silence_points(self, audio: Any) -> list[dict]:
-        from pydub.silence import detect_nonsilent  # type: ignore
-        silence_thresh = audio.dBFS - _SILENCE_THRESH_OFFSET
-        nonsilent_ranges = detect_nonsilent(
-            audio, min_silence_len=_MIN_SILENCE_LEN_MS, silence_thresh=silence_thresh
-        )
+    def _detect_silence_points(self, audio: np.ndarray, sample_rate: int) -> list[dict]:
+        window = max(1, int(_MIN_SILENCE_LEN_MS / 1000.0 * sample_rate))
+        if audio.shape[0] == 0:
+            return []
+        mono = audio.mean(axis=1) if audio.ndim > 1 else audio
+
+        # Threshold is fixed dB below the average level, mirroring the old
+        # pydub path (silence_thresh = audio.dBFS - offset).
+        rms = float(np.sqrt(np.mean(mono ** 2)))
+        if rms <= 0:
+            return []
+        threshold_db = 20.0 * np.log10(max(rms, 1e-9)) - _SILENCE_THRESH_OFFSET
+        threshold_lin = 10 ** (threshold_db / 20.0)
+
+        # Mark non-silent windows (window RMS >= threshold), then derive the
+        # silence gaps between them.
+        nonsilent: list[tuple[int, int]] = []
+        start: int | None = None
+        n = mono.shape[0]
+        pos = 0
+        while pos < n:
+            chunk = mono[pos : pos + window]
+            chunk_rms = float(np.sqrt(np.mean(chunk ** 2))) if chunk.size else 0.0
+            if chunk_rms >= threshold_lin:
+                if start is None:
+                    start = pos
+            elif start is not None:
+                nonsilent.append((start, pos))
+                start = None
+            pos += window
+        if start is not None:
+            nonsilent.append((start, n))
 
         silence_points = []
-        for i in range(len(nonsilent_ranges) - 1):
-            silence_start = nonsilent_ranges[i][1] / 1000.0
-            silence_end = nonsilent_ranges[i + 1][0] / 1000.0
+        for i in range(len(nonsilent) - 1):
+            silence_start = nonsilent[i][1] / sample_rate
+            silence_end = nonsilent[i + 1][0] / sample_rate
             if (silence_end - silence_start) > 0.5:
                 silence_points.append({
                     "time": (silence_start + silence_end) / 2,
-                    "duration": silence_end - silence_start
+                    "duration": silence_end - silence_start,
                 })
         return silence_points
 
@@ -214,12 +256,13 @@ class AudioChunkService:
             split_points.append(total_duration)
         return split_points
 
-    def _split_audio_chunks(self, audio: Any, split_points: list[float], output_dir: str) -> list[str]:
+    def _split_audio_chunks(self, audio: np.ndarray, sample_rate: int, split_points: list[float], output_dir: str) -> list[str]:
         paths = []
         for i in range(len(split_points) - 1):
-            start, end = int(split_points[i] * 1000), int(split_points[i + 1] * 1000)
+            start = int(split_points[i] * sample_rate)
+            end = int(split_points[i + 1] * sample_rate)
             chunk_path = os.path.join(output_dir, f"audio_chunk_{i}.wav")
-            audio[start:end].export(chunk_path, format="wav")
+            write_wav(chunk_path, audio[start:end], sample_rate)
             paths.append(chunk_path)
         return paths
 
@@ -251,7 +294,23 @@ class AudioChunkService:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
+            try:
+                _, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
+            except Exception:
+                if proc.returncode is None:
+                    try:
+                        proc.kill()
+                        await proc.wait()
+                    except Exception:
+                        pass
+                raise
+            finally:
+                if proc.returncode is None:
+                    try:
+                        proc.kill()
+                        await proc.wait()
+                    except Exception:
+                        pass
             if proc.returncode != 0:
                 raise RuntimeError(f"FFmpeg video chunk error: {stderr.decode()}")
             paths.append(chunk_path)

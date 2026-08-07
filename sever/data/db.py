@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -126,36 +127,41 @@ CREATE TABLE IF NOT EXISTS short_film_sources (
 );
 """
 
-_connection: sqlite3.Connection | None = None
+_db_initialized = False
+_db_lock = threading.Lock()
+
+
+def _init_db_schema() -> None:
+    global _db_initialized
+    if _db_initialized:
+        return
+    with _db_lock:
+        if _db_initialized:
+            return
+        _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(_DB_PATH))
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=5000")
+            conn.executescript(_INIT_SQL)
+            _seed_default_tts_voices(conn)
+            conn.commit()
+            logger.info("SQLite database initialized at %s", _DB_PATH)
+        finally:
+            conn.close()
+        _db_initialized = True
 
 
 def _get_connection() -> sqlite3.Connection:
-    global _connection
-    if _connection is None:
-        _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        _connection = sqlite3.connect(str(_DB_PATH), check_same_thread=False)
-        _connection.row_factory = sqlite3.Row
-        _connection.execute("PRAGMA foreign_keys = ON")
-        _connection.execute("PRAGMA journal_mode=WAL")
-        _connection.execute("PRAGMA busy_timeout=5000")
-
-        # Ensure tables exist
-        _connection.executescript(_INIT_SQL)
-        
-        # Legacy migration: rename bilibili_cookies to bilibili_accounts if needed
-        try:
-            _connection.execute("SELECT count(*) FROM bilibili_cookies")
-            logger.info("Migrating bilibili_cookies to bilibili_accounts...")
-            # This is a destructive migration if schemas differ wildly, 
-            # but since v2 is new, we'll just drop and recreate or try to migrate.
-            # For now, let's just ensure bilibili_accounts exists (done by executescript)
-        except sqlite3.OperationalError:
-            pass
-            
-        _seed_default_tts_voices(_connection)
-        _connection.commit()
-        logger.info("SQLite database initialized at %s", _DB_PATH)
-    return _connection
+    _init_db_schema()
+    conn = sqlite3.connect(str(_DB_PATH))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
 
 
 def _seed_default_tts_voices(conn: sqlite3.Connection) -> None:
@@ -174,10 +180,8 @@ def _seed_default_tts_voices(conn: sqlite3.Connection) -> None:
 
 
 def _close_connection() -> None:
-    global _connection
-    if _connection is not None:
-        _connection.close()
-        _connection = None
+    global _db_initialized
+    _db_initialized = False
 
 
 @contextmanager
@@ -186,7 +190,7 @@ def get_db() -> Generator[sqlite3.Connection, None, None]:
     try:
         yield conn
     finally:
-        pass
+        conn.close()
 
 
 def now_iso() -> str:

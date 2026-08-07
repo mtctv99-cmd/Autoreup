@@ -13,6 +13,7 @@ from typing import Optional
 
 import redis.asyncio as aioredis
 
+from sever.config.static import ensure_scratch_dir
 from sever.core.event_emitter import EventEmitter
 from sever.startup.resume import startup_resume
 from sever.startup.sanitize import startup_sanitize
@@ -33,6 +34,9 @@ async def run_startup(
         Combined summary dict with keys:
         deleted_workers, deleted_inflight, deleted_locks, resumed_items, failed_items
     """
+    scratch_dir = ensure_scratch_dir()
+    logger.info("run_startup: scratch dir ready at %s", scratch_dir)
+
     try:
         sanitize_summary = await startup_sanitize(redis)
     except Exception as exc:

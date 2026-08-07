@@ -427,6 +427,7 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
             # RAM Optimization: Disable images to save RAM and bandwidth
             co.set_argument('--blink-settings=imagesEnabled=false')
 
+            temp_profile = None
             try:
                 page = ChromiumPage(co)
             except Exception as launch_err:
@@ -434,7 +435,13 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
                 _cleanup_zombie_browser_for_port(debug_port, self.logger)
                 retry_port = _find_available_debug_port(exclude={debug_port})
                 co.set_local_port(retry_port)
-                self.logger.info(f"  🔁 Retrying browser launch on port {retry_port}")
+                import tempfile
+                try:
+                    temp_profile = tempfile.mkdtemp(prefix="bilibili_downloader_")
+                    co.set_user_data_path(temp_profile)
+                    self.logger.info(f"  🔁 Retrying browser launch on port {retry_port} with temporary profile: {temp_profile}")
+                except Exception as temp_err:
+                    self.logger.error(f"  Failed to create temp profile: {temp_err}")
                 page = ChromiumPage(co)
 
             try:
@@ -510,6 +517,9 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
 
             finally:
                 page.quit()
+                if temp_profile and os.path.exists(temp_profile):
+                    import shutil
+                    shutil.rmtree(temp_profile, ignore_errors=True)
 
             # Debug: Show captured URLs
             self.logger.info(f"  📊 Captured {len(all_media_urls)} media URLs total")

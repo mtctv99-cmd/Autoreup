@@ -670,6 +670,10 @@ class WatcherWorker(WorkerRuntimeBase):
                 render_profile_id = default_rp
             if not target_channels:
                 target_channels = default_tc
+        profile_config: dict[str, Any] = {}
+        if render_profile_id:
+            from sever.config.runtime_settings import get_render_profile
+            profile_config = await get_render_profile(render_profile_id)
         for raw_item in queued_items:
             video = decode_watcher_video_item(raw_item)
             status = str(video.get("watcher_status") or video.get("status") or "queued").lower()
@@ -710,6 +714,12 @@ class WatcherWorker(WorkerRuntimeBase):
                 "render_profile_id": render_profile_id,
                 "target_channels": json.dumps(target_channels),
             })
+            if profile_config:
+                if profile_config.get("orientation"):
+                    fields["orientation"] = str(profile_config["orientation"])
+                if profile_config.get("video"):
+                    fields["video_config"] = json.dumps(profile_config["video"])
+                fields["render_config"] = json.dumps(profile_config)
             if voice_id:
                 fields["voice_id"] = voice_id
             await self._blackboard.create_job_record(job_id, fields)

@@ -686,6 +686,7 @@ async def _scan_scope(
     stages: Sequence[str],
     handler,
     event_emitter: Optional[EventEmitter],
+    active_job_ids: set[str] | None = None,
 ) -> tuple[int, int, int]:
     resumed_items = 0
     failed_items = 0
@@ -693,20 +694,17 @@ async def _scan_scope(
     cursor = 0
 
     while True:
-        cursor, keys = await redis.scan(cursor=cursor, match=pattern, count=200)
+        cursor, keys = await redis.scan(cursor=cursor, match=pattern, count=500)
 
         for raw_key in keys:
             key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
             if not _matches_scan_scope(pattern, key):
                 continue
-            if hasattr(redis, "type"):
-                key_type = await redis.type(key)
-                if isinstance(key_type, bytes):
-                    key_type = key_type.decode()
-                if key_type != "hash":
-                    continue
             job_id = _job_id_from_scanned_key(key)
             if job_id is None:
+                continue
+            if active_job_ids is not None and job_id not in active_job_ids:
+                skipped_orphan_items += 1
                 continue
             if not await _job_is_resumable_authority(redis, job_id):
                 skipped_orphan_items += 1
@@ -844,7 +842,7 @@ async def startup_resume(
     redis: aioredis.Redis,
     event_emitter: Optional[EventEmitter],
 ) -> dict:
-    """Scan all ownership scopes and requeue interrupted work.
+    """Scan active/authoritative jobs and requeue interrupted work.
 
     Returns:
         {"resumed_items": N, "failed_items": N}
@@ -853,23 +851,125 @@ async def startup_resume(
     failed_items = 0
     skipped_orphan_items = 0
 
-    scans = (
-        ("job:*", JOB_STAGES, _handle_job),
-        ("job:*:chunk:*", CHUNK_STAGES, _handle_chunk),
-        ("job:*:chunk:*:segment:*", SEGMENT_STAGES, _handle_segment),
+    raw_active = await redis.smembers("jobs:active")
+    raw_all = await redis.smembers("jobs:all")
+    active_job_ids = (
+        {(k.decode() if isinstance(k, bytes) else k) for k in raw_active | raw_all}
+        if (raw_active or raw_all)
+        else set()
     )
 
-    for pattern, stages, handler in scans:
-        resumed, failed, skipped_orphan = await _scan_scope(
-            redis,
-            pattern=pattern,
-            stages=stages,
-            handler=handler,
-            event_emitter=event_emitter,
+    if not active_job_ids:
+        # Fast path: no active jobs in set, scan Redis generally
+        scans = (
+            ("job:*", JOB_STAGES, _handle_job),
+            ("job:*:chunk:*", CHUNK_STAGES, _handle_chunk),
+            ("job:*:chunk:*:segment:*", SEGMENT_STAGES, _handle_segment),
         )
-        resumed_items += resumed
-        failed_items += failed
-        skipped_orphan_items += skipped_orphan
+        for pattern, stages, handler in scans:
+            resumed, failed, skipped_orphan = await _scan_scope(
+                redis,
+                pattern=pattern,
+                stages=stages,
+                handler=handler,
+                event_emitter=event_emitter,
+            )
+            resumed_items += resumed
+            failed_items += failed
+            skipped_orphan_items += skipped_orphan
+    else:
+        # 1. Direct O(1) Pipeline lookup for job-level hashes
+        pipe = redis.pipeline()
+        job_id_list = list(active_job_ids)
+        for jid in job_id_list:
+            pipe.hgetall(f"job:{jid}")
+        job_hashes = await pipe.execute()
+
+        resumable_job_ids = []
+        for jid, raw_fields in zip(job_id_list, job_hashes):
+            if not raw_fields:
+                continue
+            fields = {
+                (k.decode() if isinstance(k, bytes) else k): (
+                    v.decode() if isinstance(v, bytes) else v
+                )
+                for k, v in raw_fields.items()
+            }
+            key = f"job:{jid}"
+            if not await _job_is_resumable_authority(redis, jid):
+                skipped_orphan_items += 1
+                continue
+
+            status = fields.get("status", "")
+            if status in {JobStatus.RUNNING.value, JobStatus.INTERRUPTED.value, JobStatus.PENDING.value}:
+                resumable_job_ids.append(jid)
+
+            for stage in JOB_STAGES:
+                stage_state = _lang_state(fields, f"{stage}_state")
+                if stage_state not in {
+                    StageState.RUNNING.value,
+                    StageState.RETRY_SCHEDULED.value,
+                    StageState.FAILED.value,
+                }:
+                    continue
+                try:
+                    did_resume = await _handle_job(redis, key, stage, fields, event_emitter)
+                    if did_resume:
+                        resumed_items += 1
+                except Exception as exc:
+                    logger.error("startup_resume: error resuming job %s stage=%s — %s", key, stage, exc, exc_info=True)
+                    failed_items += 1
+
+        # 2. Pipeline-accelerated target scan only for active/resumable jobs (chunk & segment stages)
+        for jid in resumable_job_ids:
+            cur = 0
+            while True:
+                cur, keys = await redis.scan(cursor=cur, match=f"job:{jid}:*", count=5000)
+                sub_keys = [k.decode() if isinstance(k, bytes) else k for k in keys if b":chunk:" in k]
+                if sub_keys:
+                    spipe = redis.pipeline()
+                    for sk in sub_keys:
+                        spipe.hgetall(sk)
+                    sub_hashes = await spipe.execute()
+                    for sk, raw_sf in zip(sub_keys, sub_hashes):
+                        if not raw_sf:
+                            continue
+                        sf = {
+                            (rk.decode() if isinstance(rk, bytes) else rk): (
+                                rv.decode() if isinstance(rv, bytes) else rv
+                            )
+                            for rk, rv in raw_sf.items()
+                        }
+                        if ":segment:" in sk:
+                            for stage in SEGMENT_STAGES:
+                                if sf.get(f"{stage}_state") in {
+                                    StageState.RUNNING.value,
+                                    StageState.RETRY_SCHEDULED.value,
+                                    StageState.FAILED.value,
+                                }:
+                                    try:
+                                        did_resume = await _handle_segment(redis, sk, stage, sf, event_emitter)
+                                        if did_resume:
+                                            resumed_items += 1
+                                    except Exception as exc:
+                                        logger.error("startup_resume: error resuming segment %s stage=%s — %s", sk, stage, exc, exc_info=True)
+                                        failed_items += 1
+                        else:
+                            for stage in CHUNK_STAGES:
+                                if sf.get(f"{stage}_state") in {
+                                    StageState.RUNNING.value,
+                                    StageState.RETRY_SCHEDULED.value,
+                                    StageState.FAILED.value,
+                                }:
+                                    try:
+                                        did_resume = await _handle_chunk(redis, sk, stage, sf, event_emitter)
+                                        if did_resume:
+                                            resumed_items += 1
+                                    except Exception as exc:
+                                        logger.error("startup_resume: error resuming chunk %s stage=%s — %s", sk, stage, exc, exc_info=True)
+                                        failed_items += 1
+                if cur == 0:
+                    break
 
     logger.info(
         "startup_resume: complete — resumed=%d failed=%d skipped_orphan=%d",

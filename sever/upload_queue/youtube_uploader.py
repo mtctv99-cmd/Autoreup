@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import socket
 import time
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +15,13 @@ from sever.config.static import get_youtube_headless_mode
 from sever.upload_queue.youtube_upload_helpers import YouTubeUploadHelpers
 
 logger = logging.getLogger(__name__)
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
 
 YOUTUBE_CONFIRM_TIMEOUT_SECONDS = 30 * 60
 YOUTUBE_PROCESSING_FALLBACK_SECONDS = 1800
@@ -93,6 +101,9 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
         options.set_argument("--no-default-browser-check")
         options.set_argument("--no-sandbox")
         options.set_argument("--disable-dev-shm-usage")
+        # Chrome ≥150 + DrissionPage 4.x: use set_local_port for CDP discovery.
+        # NOT options.auto_port() — that would override set_user_data_path with a temp dir.
+        options.set_local_port(_find_free_port())
         if get_youtube_headless_mode():
             options.headless(True)
             options.set_argument("--headless=new")

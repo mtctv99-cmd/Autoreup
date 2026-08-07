@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
+from sever.config.static import get_scratch_dir
 from sever.core.ffmpeg import FFmpegRunner
 
 logger = logging.getLogger(__name__)
@@ -92,7 +93,7 @@ class WatermarkVisionService:
     async def _extract_frames(self, video_path: str, timestamps: list[float]) -> list[Path]:
         paths: list[Path] = []
         for timestamp in timestamps:
-            path = Path(tempfile.gettempdir()) / f"sever-watermark-frame-{uuid.uuid4().hex}.jpg"
+            path = Path(get_scratch_dir()) / f"sever-watermark-frame-{uuid.uuid4().hex}.jpg"
             cmd = [
                 self._ffmpeg.ffmpeg_path,
                 "-hide_banner",

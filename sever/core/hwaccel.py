@@ -1,0 +1,146 @@
+"""Hardware acceleration detection and FFmpeg flag construction.
+
+Probes available H.264 encoders (NVENC -> Intel QSV -> VAAPI) and builds the
+FFmpeg flags needed to offload encoding to the iGPU/GPU. Falls back to
+libx264 when no hardware encoder is available or ``SEVER_HWACCEL=off``.
+"""
+
+from __future__ import annotations
+
+import functools
+import logging
+import subprocess
+from dataclasses import dataclass
+from typing import Tuple
+
+logger = logging.getLogger(__name__)
+
+# Render profiles use NVENC-style p1..p7 preset names; map them onto the
+# software preset vocabulary when the active encoder is not NVENC.
+_NVENC_TO_SOFTWARE_PRESETS = {
+    "p1": "ultrafast",
+    "p2": "superfast",
+    "p3": "veryfast",
+    "p4": "veryfast",
+    "p5": "medium",
+    "p6": "slow",
+    "p7": "slower",
+}
+
+# iGPU encoders first: the NVIDIA GPU is reserved for other workloads
+# (STT/demucs CUDA), so NVENC is only used when no iGPU is available or
+# SEVER_HWACCEL=nvenc is set explicitly.
+_ENCODER_ORDER = ("h264_qsv", "h264_vaapi", "h264_nvenc")
+_VAAPI_DEVICE = "/dev/dri/renderD128"
+
+
+@dataclass(frozen=True)
+class HWAccelConfig:
+    """Resolved hardware-acceleration state for one FFmpeg encoder."""
+
+    encoder: str = "libx264"
+    use_gpu: bool = False
+    # Flags that must appear before the first ``-i`` (device init, hwaccel).
+    pre_flags: Tuple[str, ...] = ()
+    # Filter-chain suffix (e.g. hwupload) appended after CPU filters.
+    filter_suffix: str = ""
+
+    @classmethod
+    def cpu(cls) -> "HWAccelConfig":
+        return cls()
+
+    @classmethod
+    def for_encoder(cls, encoder: str) -> "HWAccelConfig":
+        if encoder == "h264_nvenc":
+            return cls(encoder=encoder, use_gpu=True)
+        if encoder == "h264_qsv":
+            return cls(
+                encoder=encoder,
+                use_gpu=True,
+                # Encode-only offload: decode stays on CPU so arbitrary input
+                # codecs keep working; hwupload moves frames to the iGPU.
+                pre_flags=("-init_hw_device", "qsv=hw", "-filter_hw_device", "hw"),
+                filter_suffix=",format=nv12,hwupload",
+            )
+        if encoder == "h264_vaapi":
+            return cls(
+                encoder=encoder,
+                use_gpu=True,
+                pre_flags=("-init_hw_device", f"vaapi=hw:{_VAAPI_DEVICE}", "-filter_hw_device", "hw"),
+                filter_suffix=",format=nv12,hwupload",
+            )
+        return cls()
+
+
+def _probe_prefix(encoder: str) -> tuple[str, ...]:
+    """Device-init flags needed to actually exercise the encoder in a probe."""
+    if encoder == "h264_qsv":
+        return ("-init_hw_device", "qsv=hw", "-filter_hw_device", "hw")
+    if encoder == "h264_vaapi":
+        return ("-init_hw_device", f"vaapi=hw:{_VAAPI_DEVICE}", "-filter_hw_device", "hw")
+    return ()
+
+
+def _encoder_available(ffmpeg_path: str, encoder: str) -> bool:
+    cmd = [
+        ffmpeg_path,
+        "-hide_banner",
+        "-y",
+        *_probe_prefix(encoder),
+        "-f", "lavfi",
+        "-i", "color=black:s=320x320:d=0.1",
+    ]
+    # QSV/VAAPI encoders require hardware frames; upload in the probe too.
+    # NVENC rejects the lavfi rgb source, so convert to yuv420p for it.
+    if encoder in ("h264_qsv", "h264_vaapi"):
+        cmd.extend(["-vf", "format=nv12,hwupload"])
+    elif encoder == "h264_nvenc":
+        cmd.extend(["-pix_fmt", "yuv420p"])
+    cmd.extend(["-c:v", encoder, "-f", "null", "-"])
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=5).returncode == 0
+    except Exception:
+        logger.debug("hwaccel: encoder %s probe failed", encoder)
+        return False
+
+
+@functools.lru_cache(maxsize=16)
+def detect_hwaccel(ffmpeg_path: str = "ffmpeg", mode: str = "auto") -> HWAccelConfig:
+    """Detect the best available hardware encoder.
+
+    ``mode`` is one of ``auto``, ``off``, ``nvenc``, ``qsv``, ``vaapi``.
+    Unknown modes fall back to ``auto``.
+    """
+    if mode == "off":
+        return HWAccelConfig.cpu()
+    if mode == "auto":
+        order = _ENCODER_ORDER
+    elif mode in _ENCODER_ORDER:
+        order = (mode,)
+    elif mode in ("nvenc", "qsv", "vaapi"):
+        order = (f"h264_{mode}",)
+    else:
+        logger.warning("hwaccel: unknown mode %r; falling back to auto", mode)
+        order = _ENCODER_ORDER
+    for encoder in order:
+        if _encoder_available(ffmpeg_path, encoder):
+            logger.info("hwaccel: using %s", encoder)
+            return HWAccelConfig.for_encoder(encoder)
+    logger.info("hwaccel: no hardware encoder found; using libx264")
+    return HWAccelConfig.cpu()
+
+
+def normalize_preset(encoder: str, preset: str) -> str:
+    """Map NVENC p1..p7 preset names onto the active encoder's vocabulary."""
+    if encoder == "h264_nvenc":
+        return preset
+    return _NVENC_TO_SOFTWARE_PRESETS.get(preset, preset)
+
+
+def build_encode_flags(encoder: str, preset: str, crf: str) -> Tuple[str, ...]:
+    """Build encoder-specific quality flags for the given encoder."""
+    if encoder == "h264_nvenc":
+        return ("-preset", preset, "-cq", crf)
+    if encoder in ("h264_qsv", "h264_vaapi"):
+        return ("-preset", preset, "-global_quality", crf)
+    return ("-preset", preset, "-crf", crf)

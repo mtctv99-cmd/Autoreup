@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
+import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -190,6 +193,65 @@ def get_models_dir() -> Path:
 
 def get_tools_dir() -> Path:
     return get_data_dir() / "tools"
+
+def get_hwaccel_mode() -> str:
+    """Return SEVER_HWACCEL mode: auto|off|nvenc|qsv|vaapi (default auto)."""
+    mode = os.getenv("SEVER_HWACCEL", "auto").strip().lower()
+    if mode not in {"auto", "off", "nvenc", "qsv", "vaapi"}:
+        logger.warning("invalid SEVER_HWACCEL=%r; falling back to auto", mode)
+        return "auto"
+    return mode
+
+
+_SCRATCH_MIN_FREE_BYTES = 512 * 1024 * 1024
+_STALE_SCRATCH_AGE_SECONDS = 3600
+
+
+def _scratch_usable(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        if not os.access(path, os.W_OK | os.X_OK):
+            return False
+        return shutil.disk_usage(path).free >= _SCRATCH_MIN_FREE_BYTES
+    except OSError:
+        return False
+
+
+def get_scratch_dir() -> Path:
+    """Return the ephemeral scratch dir for intermediate media files.
+
+    Prefers ``SEVER_SCRATCH_DIR``, then ``/dev/shm`` (RAM disk) when writable
+    with enough free space, then the system temp dir. Callers must only use it
+    for short-lived intermediates; long-lived artifacts stay in ``output_dir``.
+    """
+    override = os.getenv("SEVER_SCRATCH_DIR", "").strip()
+    if override:
+        candidate = Path(override).expanduser()
+        if _scratch_usable(candidate):
+            return candidate
+        logger.warning("get_scratch_dir: SEVER_SCRATCH_DIR=%s not usable; ignoring", override)
+    shm = Path("/dev/shm/sever_v2/tmp")
+    if _scratch_usable(shm):
+        return shm
+    fallback = Path(tempfile.gettempdir()) / "sever_v2" / "tmp"
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
+def ensure_scratch_dir() -> Path:
+    """Create the scratch dir and remove stale entries from previous runs."""
+    scratch = get_scratch_dir()
+    now = time.time()
+    for entry in scratch.iterdir():
+        try:
+            if now - entry.stat().st_mtime > _STALE_SCRATCH_AGE_SECONDS:
+                if entry.is_dir():
+                    shutil.rmtree(entry, ignore_errors=True)
+                else:
+                    entry.unlink(missing_ok=True)
+        except OSError:
+            continue
+    return scratch
 
 
 def use_docker_browsers() -> bool:

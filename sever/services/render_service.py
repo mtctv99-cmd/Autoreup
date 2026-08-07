@@ -3,11 +3,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import tempfile
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from sever.config.static import get_scratch_dir
 from sever.core.ffmpeg import FFmpegRunner
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ class RenderService:
                 speed_ratio = self._speed_ratio(video_duration, audio_duration, sync_config)
             subtitle_duration = audio_duration
 
-        ass_path = Path(tempfile.gettempdir()) / f"sever-subtitle-{uuid.uuid4().hex}.ass"
+        ass_path = Path(get_scratch_dir()) / f"sever-subtitle-{uuid.uuid4().hex}.ass"
         self._create_ass_file(subtitle_text, subtitle_duration, str(ass_path), render_config)
 
         filter_complex = self._build_filter_complex(str(ass_path), speed_ratio, render_config)
@@ -200,7 +200,7 @@ class RenderService:
         return max(min_speed, min(max_speed, video_active / tts_active))
 
     def _target_dimensions(self, config: Dict[str, Any]) -> tuple[int, int]:
-        output_scale = int(config.get("output_scale", 480))
+        output_scale = int(config.get("output_scale", 720))
         orientation = str(config.get("orientation", "horizontal"))
         if orientation == "vertical":
             target_w, target_h = output_scale, int(output_scale * 16 / 9)

@@ -238,7 +238,7 @@ function PlaylistsPage() {
       await createPlaylist({
         url: addUrl.trim(),
         profile_id: addProfileId || undefined,
-        channel_id: addChannelId || undefined,
+        target_channels: addChannelId ? [addChannelId] : [],
         series_title_reuse: addSeriesReuse,
         source_type: addSourceType,
       });
@@ -558,6 +558,7 @@ function PlaylistsPage() {
                       <span className="text-[10px] text-content-subtle">
                         {p.video_count ?? 0} videos
                         {p.pending_count ? ` (${p.pending_count} pending)` : ""}
+                        {p.last_scan ? ` · Scanned: ${toVietnamTime(p.last_scan)}` : ""}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">

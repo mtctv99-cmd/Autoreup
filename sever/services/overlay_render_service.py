@@ -10,13 +10,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import tempfile
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from sever.config.static import get_scratch_dir
 from sever.core.ffmpeg import FFmpegRunner
+from sever.core.hwaccel import HWAccelConfig, build_encode_flags, normalize_preset
 
 logger = logging.getLogger(__name__)
 
@@ -212,7 +213,7 @@ class OverlayRenderService:
             return await self._build_tts_track_batch(entries, total_duration_ms, output_path)
 
         # Multi-stage mixing for large segment counts
-        temp_dir = Path(tempfile.gettempdir()) / f"sever-tts-mix-{uuid.uuid4().hex}"
+        temp_dir = Path(get_scratch_dir()) / f"sever-tts-mix-{uuid.uuid4().hex}"
         temp_dir.mkdir(parents=True, exist_ok=True)
 
         try:
@@ -727,7 +728,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     @staticmethod
     def _target_dimensions(config: dict[str, Any]) -> tuple[int, int]:
-        output_scale = int(config.get("output_scale", 480))
+        output_scale = int(config.get("output_scale", 720))
         orientation = str(config.get("orientation", "horizontal"))
         if orientation == "vertical":
             target_w, target_h = output_scale, int(output_scale * 16 / 9)
@@ -842,7 +843,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         total_duration_ms: float,
     ) -> bool:
         """Execute a single-pass overlay render for the entire video."""
-        temp_dir = Path(tempfile.gettempdir()) / f"sever-overlay-{uuid.uuid4().hex}"
+        temp_dir = Path(get_scratch_dir()) / f"sever-overlay-{uuid.uuid4().hex}"
         temp_dir.mkdir(parents=True, exist_ok=True)
 
         tts_track_path = str(temp_dir / "tts_track.wav")
@@ -1026,30 +1027,35 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             preset = str(encoder_conf.get("preset") or "medium")
             crf = str(encoder_conf.get("crf") or "18")
             audio_bitrate = str(encoder_conf.get("audio_bitrate") or "192k")
-            fps = encoder_conf.get("fps")
+            fps = int(round(float(encoder_conf.get("fps") or 30)))
 
-            # Force CPU encoding — map NVENC presets to x264 equivalents
-            nvenc_to_x264 = {"p1": "ultrafast", "p2": "superfast", "p3": "veryfast", "p4": "veryfast", "p5": "medium", "p6": "slow", "p7": "slower"}
-            actual_encoder = "libx264"
-            actual_preset = nvenc_to_x264.get(preset, preset)
+            hw = getattr(self._ffmpeg, "hwaccel", None) or HWAccelConfig.cpu()
+            preset = normalize_preset(hw.encoder, preset)
+            if hw.filter_suffix:
+                # Hardware upload must run after all CPU filters (ASS burn-in).
+                filter_complex = filter_complex.replace("[video_out]", hw.filter_suffix + "[video_out]")
 
             cmd = [
                 self._ffmpeg.ffmpeg_path,
                 "-hide_banner",
                 "-y",
+                *hw.pre_flags,
                 "-i", source_video,
                 "-i", tts_track_path,
                 "-filter_complex", filter_complex,
                 "-map", "[video_out]",
                 "-map", "[audio_out]",
-                "-c:v", actual_encoder,
-                "-preset", actual_preset,
-                "-crf", crf,
+                "-c:v", hw.encoder,
+                *build_encode_flags(hw.encoder, preset, crf),
                 "-c:a", "aac",
                 "-b:a", audio_bitrate,
+                "-ar", "44100",
+                "-ac", "2",
+                "-r", str(fps),
             ]
-            if fps:
-                cmd.extend(["-r", str(fps)])
+            if not hw.filter_suffix:
+                cmd.append("-pix_fmt")
+                cmd.append("yuv420p")
             cmd.extend([
                 "-t", f"{total_duration_ms / 1000.0:.3f}",
                 "-movflags", "+faststart",
@@ -1080,7 +1086,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         range from the source video, then concatenates losslessly.
         """
         chunk_size = 50
-        temp_dir = Path(tempfile.gettempdir()) / f"sever-overlay-chunked-{uuid.uuid4().hex}"
+        temp_dir = Path(get_scratch_dir()) / f"sever-overlay-chunked-{uuid.uuid4().hex}"
         temp_dir.mkdir(parents=True, exist_ok=True)
 
         try:
