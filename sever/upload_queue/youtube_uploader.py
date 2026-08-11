@@ -47,9 +47,21 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
             path = Path(video_path)
             if not path.is_file():
                 raise FileNotFoundError(f"Upload video missing: {video_path}")
+            privacy = self._normalize_privacy(metadata.get("privacy"))
+            title = str(metadata.get("title") or "").strip()
             self._open_page()
             if not self._open_studio():
                 raise RuntimeError("YouTube Studio is not available or account is not logged in")
+            if title:
+                existing = self._video_already_uploaded(str(path.resolve()), title)
+                if existing:
+                    self.logger.info("YouTube upload: video already uploaded — skipping re-upload")
+                    return {
+                        **existing,
+                        "platform": "youtube",
+                        "privacy": privacy,
+                        "timestamp": datetime.now().isoformat(),
+                    }
             if not self._open_upload_dialog():
                 raise RuntimeError("YouTube upload dialog could not be opened")
             if not self._upload_file(str(path.resolve())):
@@ -61,8 +73,9 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
             if getattr(self, '_upload_completed_during_advance', False):
                 self.logger.info("YouTube upload: upload completed during advance — skipping visibility and publish")
                 video_url = self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
+                if not video_url:
+                    raise RuntimeError("YouTube upload completed but video URL could not be confirmed")
             else:
-                privacy = self._normalize_privacy(metadata.get("privacy"))
                 if not self._set_visibility(privacy):
                     raise RuntimeError("YouTube visibility could not be selected")
                 video_url = self._publish_and_confirm() or self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
@@ -131,6 +144,61 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
                 return True
             time.sleep(1)
         return False
+
+    def _video_already_uploaded(self, video_path: str, title: str) -> dict[str, Any] | None:
+        """Best-effort dedup: check whether a video with this title already exists.
+
+        Makes retries idempotent after a publish succeeded but confirmation
+        timed out. Best-effort: any failure (network, DOM drift) returns None
+        and the upload proceeds.
+        """
+        if self.page is None:
+            return None
+        try:
+            self.page.get("https://studio.youtube.com/videos", timeout=30)
+        except Exception:
+            self.logger.debug("YouTube dedup: could not navigate to videos list")
+            return None
+        # Let the list render, then search the exact title within ytcp-video rows.
+        script = r"""
+        return (() => {
+            const title = arguments[0];
+            let row = null;
+            for (const node of document.querySelectorAll('ytcp-video-row, ytcp-video, ytcp-video-list-item')) {
+                const text = (node.innerText || node.textContent || '');
+                if (text.includes(title)) { row = node; break; }
+            }
+            if (!row) return null;
+            const match = (row.innerText || '').match(/(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=([\w-]+)|youtu\.be\/([\w-]+))/);
+            return match ? `https://youtu.be/${match[1] || match[2]}` : 'row';
+        })()
+        """
+        try:
+            found = self.page.run_js(script, title)
+        except Exception:
+            self.logger.debug("YouTube dedup: videos list check failed")
+            return None
+        if not found:
+            return None
+        url = found if str(found).startswith("https://") else None
+        return {
+            "ok": True,
+            "status": "published",
+            "url": url or "https://studio.youtube.com/videos",
+            "note": "already-uploaded",
+        }
+
+    def _videos_page_url(self) -> str | None:
+        if self.page is None:
+            return None
+        url = self._share_dialog_url()
+        if url:
+            return url
+        current_url = str(getattr(self.page, "url", "") or "")
+        match = re.search(r"studio\.youtube\.com/video/([^/?]+)", current_url)
+        if match:
+            return f"https://youtu.be/{match.group(1)}"
+        return None
 
     def _open_upload_dialog(self) -> bool:
         assert self.page is not None
@@ -303,7 +371,8 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
                 boxes = self.page.eles("#textbox")
                 if len(boxes) >= 2:
                     desc_box = boxes[1]
-            self._input(desc_box, description, "description")
+            if not self._input(desc_box, description, "description"):
+                self.logger.warning("YouTube description box not found — description not filled (not publish-critical)")
 
         thumbnail_path = metadata.get("thumbnail_path")
         if thumbnail_path and Path(str(thumbnail_path)).is_file():
@@ -329,12 +398,20 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
     def _on_studio_home(self) -> bool:
         """Check if we're back on YouTube Studio main page (upload dialog closed)."""
         assert self.page is not None
+        try:
+            url = str(getattr(self.page, "url", "") or "").lower()
+            if "studio.youtube.com" in url:
+                dialog = self.page.ele("ytcp-uploads-dialog", timeout=0.2)
+                if not dialog or not self._element_visible(dialog):
+                    return True
+        except Exception:
+            pass
         script = """
         return (() => {
             const text = (document.body?.innerText || '').toLowerCase();
-            const hasStudioUI = !!document.querySelector('ytcp-entity-page, ytcp-navigation-drawer, #studio-sidebar');
+            const hasStudioUI = !!document.querySelector('ytcp-entity-page, ytcp-navigation-drawer, #studio-sidebar, ytcp-app-shell, #sidebar, ytcp-header');
             const hasUploadDialog = !!document.querySelector('ytcp-uploads-dialog, tp-yt-paper-dialog');
-            return hasStudioUI && !hasUploadDialog;
+            return (hasStudioUI || window.location.href.includes('studio.youtube.com')) && !hasUploadDialog;
         })()
         """
         try:
@@ -347,6 +424,12 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
         self._upload_completed_during_advance = False
         # Increase attempts to 10 to handle multiple intermediate steps (Ad Suitability, Checks, etc.)
         for i in range(10):
+            # The trust-tiers wizard ("Bạn đã có quyền sử dụng tính năng này rồi")
+            # silently drops the upload while the dialog closes — that is a
+            # failure, not a completed upload.
+            if self._already_granted_wizard_present():
+                self.logger.warning("YouTube upload: already-granted wizard dropped the upload during advance")
+                return False
             # If upload dialog is gone and we're on Studio home, upload is complete
             if self._on_studio_home():
                 self.logger.info("YouTube upload: dialog closed, upload completed (no visibility step needed)")
@@ -356,17 +439,14 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
                 return True
             # YouTube sometimes shows a "Features granted" popup that blocks the Next button
             self._dismiss_already_granted_popup()
-            if not self._click_first(("ytcp-button#next-button", "#next-button", "text:Next", "text:Tiếp"), "next"):
-                # If Next button not found AND dialog is gone, upload is done
-                if self._on_studio_home():
-                    self.logger.info("YouTube upload: no Next button and dialog closed — upload completed")
-                    self._upload_completed_during_advance = True
-                    return True
-                return False
-            self.logger.info("YouTube upload: advancing to visibility (attempt %d/10)", i + 1)
+            if self._click_first(("ytcp-button#next-button", "#next-button", "text:Next", "text:Tiếp"), "next"):
+                self.logger.info("YouTube upload: advancing to visibility (attempt %d/10)", i + 1)
             time.sleep(6) # Increased wait for step transition
         deadline = time.time() + 30
         while time.time() < deadline:
+            if self._already_granted_wizard_present():
+                self.logger.warning("YouTube upload: already-granted wizard dropped the upload during advance")
+                return False
             if self._on_studio_home():
                 self._upload_completed_during_advance = True
                 return True

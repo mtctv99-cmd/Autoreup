@@ -54,20 +54,29 @@ class FacebookUploadHelpers:
 
     # ── popup management ─────────────────────────────────────────────────────
 
-    def _dismiss_all_popups(self) -> None:
-        """Dismiss generic dialogs with close/done/skip buttons."""
+    def _dismiss_all_popups(self, allow_publish_cancel: bool = True) -> None:
+        """Dismiss generic dialogs with close/done/skip buttons.
+
+        When ``allow_publish_cancel`` is False (publish in flight), the
+        close-family buttons (Xong/Đóng/Close/Done) are skipped — clicking
+        them on the publish confirmation/processing dialog cancels the
+        publish. Only skip-family buttons (Bỏ qua/Skip/Để sau/Later) are
+        dismissed.
+        """
         assert self._page is not None
         try:
             self._page.evaluate(
-                """() => {
+                """(allowPublishCancel) => {
               document.querySelectorAll('[role="dialog"] [role="button"], [role="dialog"] button').forEach(el => {
                 const t = (el.innerText || '').trim();
-                if (t === 'Xong' || t === 'Đóng' || t === 'Close' || t === 'Done' ||
-                    t === 'Bỏ qua' || t === 'Skip' || t === 'Để sau' || t === 'Later') {
+                const skipFamily = t === 'Bỏ qua' || t === 'Skip' || t === 'Để sau' || t === 'Later';
+                const closeFamily = t === 'Xong' || t === 'Đóng' || t === 'Close' || t === 'Done';
+                if (skipFamily || (allowPublishCancel && closeFamily)) {
                   try { el.click(); } catch(e) {}
                 }
               });
-            }"""
+            }""",
+                allow_publish_cancel,
             )
         except Exception:
             pass
@@ -88,36 +97,14 @@ class FacebookUploadHelpers:
                 pass
 
     def _dismiss_processing_notification(self) -> None:
-        """Dismiss post-publish notification popup."""
-        self._dismiss_all_popups()
-        time.sleep(1)
-        for label in ("Xong", "Đóng", "Close", "Done"):
-            btn = self._find_button(label)
-            if btn is not None:
-                try:
-                    btn.click()
-                    self.logger.info(
-                        "facebook_uploader: dismissed post-publish popup: %s", label
-                    )
-                    return
-                except Exception:
-                    pass
-        # JS fallback
-        try:
-            assert self._page is not None
-            self._page.evaluate(
-                """() => {
-              document.querySelectorAll('[role="dialog"] [role="button"], [role="dialog"] button').forEach(el => {
-                const t = (el.innerText || '').trim();
-                if (t === 'Xong' || t === 'Đóng' || t === 'Done' || t === 'Close') {
-                  try { el.click(); } catch(e) {}
-                }
-              });
-            }"""
-            )
-        except Exception:
-            pass
-        self._dismiss_all_popups()
+        """Dismiss non-cancelling popups around publish.
+
+        The publish confirmation/processing dialog carries a Đóng/Close
+        button that cancels an in-flight publish, so the close-family is
+        never auto-clicked here — publish success is verified separately via
+        the post URL (see ``_wait_publish_success``).
+        """
+        self._dismiss_all_popups(allow_publish_cancel=False)
 
     # ── upload progress wait helpers ─────────────────────────────────────────
 
@@ -126,7 +113,13 @@ class FacebookUploadHelpers:
     ) -> str | None:
         """Wait for Facebook to confirm the publish action completed.
 
-        Returns the published post URL if detected, otherwise None.
+        Success requires a REAL post URL (``/posts/``, ``/reel/`` or
+        ``/videos/`` path) or a page leave from the reels composer to
+        ``business.facebook.com``. In-flight body markers such as "đang xử
+        lý"/"đang tải lên"/"bản nháp đã được lưu" are NOT success — the post
+        is still not published, and treating it as done deletes the source
+        video with no retry possible. Returns the published post URL if
+        detected, otherwise None.
         """
         page = self._page
         if page is None:
@@ -146,57 +139,26 @@ class FacebookUploadHelpers:
                         "facebook_uploader: publish confirmed — left composer page"
                     )
                     logged_wait = True
-                return self._extract_post_url(page_target) or current_url
+                post_url = self._extract_post_url(page_target)
+                if post_url:
+                    return post_url
+                return current_url
 
-            try:
-                body = page.locator("body").inner_text() or ""
-                lower_body = body.lower()
-                success_markers = [
-                    "đã đăng",
-                    "đã chia sẻ",
-                    "đang xử lý",
-                    "đang tải lên",
-                    "published",
-                    "shared",
-                    "processing",
-                    "uploaded successfully",
-                    "bản nháp đã được lưu",
-                    "draft saved",
-                ]
-                if any(marker in lower_body for marker in success_markers):
-                    if not logged_wait:
-                        self.logger.info(
-                            "facebook_uploader: publish confirmed via body text marker"
-                        )
-                        logged_wait = True
-                    return self._extract_post_url(page_target)
-            except Exception:
-                pass
-
-            try:
-                has_publish_btn = (
-                    self._find_button(
-                        "Đăng lên",
-                        "Đăng",
-                        "Chia sẻ ngay",
-                        "Publish",
-                        "Share now",
+            post_url = self._extract_post_url(page_target)
+            if post_url:
+                if not logged_wait:
+                    self.logger.info(
+                        "facebook_uploader: publish confirmed — post URL: %s",
+                        post_url,
                     )
-                    is not None
-                )
-                if not has_publish_btn and "reels_composer" in current_url:
-                    if not logged_wait:
-                        self.logger.info(
-                            "facebook_uploader: publish button disappeared — processing"
-                        )
-                        logged_wait = True
-            except Exception:
-                pass
+                    logged_wait = True
+                return post_url
 
+            self._dismiss_all_popups(allow_publish_cancel=False)
             time.sleep(1)
 
         self.logger.warning(
-            "facebook_uploader: publish wait timeout (%ds) — proceeding anyway",
+            "facebook_uploader: publish wait timeout (%ds) — publish not confirmed",
             timeout_seconds,
         )
         return None
@@ -204,7 +166,13 @@ class FacebookUploadHelpers:
     # ── preview / upload state checks ────────────────────────────────────────
 
     def _has_video_preview(self) -> bool:
-        """Detect whether FB composer already has a video (draft or completed upload)."""
+        """Detect whether FB composer already has a video (draft or completed upload).
+
+        Only a real ``<video>`` element (width > 100) or a complete upload
+        state (progressbar at 100% + Next button) counts. Canvas elements and
+        body-text phrases are not previews — they occur on upload screens
+        with no video attached.
+        """
         assert self._page is not None
         try:
             videos = self._page.locator("video").all()
@@ -217,37 +185,11 @@ class FacebookUploadHelpers:
                     pass
         except Exception:
             pass
-        try:
-            canvases = self._page.locator("canvas").all()
-            for c in canvases:
-                try:
-                    box = c.bounding_box()
-                    if box is not None and box["width"] > 200 and box["height"] > 100:
-                        return True
-                except Exception:
-                    pass
-        except Exception:
-            pass
         if (
             self._upload_progress_100()
             and self._find_button("Tiếp", "Next") is not None
         ):
             return True
-        try:
-            body = self._page.locator("body").inner_text() or ""
-            if any(
-                phrase in body
-                for phrase in (
-                    "đã tải lên",
-                    "video đã chọn",
-                    "video uploaded",
-                    "video added",
-                    "upload complete",
-                )
-            ):
-                return True
-        except Exception:
-            pass
         return False
 
     def _upload_progress_100(self) -> bool:

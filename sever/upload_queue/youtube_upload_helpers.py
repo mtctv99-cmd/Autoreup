@@ -309,4 +309,5 @@ class YouTubeUploadHelpers:
             ),
             timeout=3,
         )
-        self._input(tag_input, ",".join(str(tag) for tag in tags), "tags")
+        if not self._input(tag_input, ",".join(str(tag) for tag in tags), "tags"):
+            self.logger.warning("YouTube tags input not found — tags not filled")

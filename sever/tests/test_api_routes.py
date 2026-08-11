@@ -646,21 +646,26 @@ async def test_facebook_profile_without_page_target_becomes_login_identity(
     monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
     monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
 
-    await crud.create_browser_profile(
-        {
-            "id": "e8216bf3",
-            "name": "e8216bf3",
-            "platform": "facebook",
-            "type": "upload",
-            "profile_path": "data/browser_profiles/e8216bf3",
-        }
-    )
+    from sever.data.db import BrowserProfilesDB
 
-    listed = await crud.list_browser_profiles()
-    profile = next(item for item in listed["data"]["upload_profiles"] if item["id"] == "e8216bf3")
+    try:
+        await crud.create_browser_profile(
+            {
+                "id": "e8216bf3",
+                "name": "e8216bf3",
+                "platform": "facebook",
+                "type": "upload",
+                "profile_path": "data/browser_profiles/e8216bf3",
+            }
+        )
 
-    assert profile["facebook_role"] == "login"
-    assert profile["fanpage_ready"] is False
+        listed = await crud.list_browser_profiles()
+        profile = next(item for item in listed["data"]["upload_profiles"] if item["id"] == "e8216bf3")
+
+        assert profile["facebook_role"] == "login"
+        assert profile["fanpage_ready"] is False
+    finally:
+        BrowserProfilesDB.delete("e8216bf3")
 
 
 @pytest.mark.asyncio
@@ -672,23 +677,28 @@ async def test_facebook_login_readiness_does_not_require_page_target(
     monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
     monkeypatch.setattr(crud, "read_facebook_session_from_browser_profile", lambda *args, **kwargs: "c_user=1")
 
-    await crud.create_browser_profile(
-        {
-            "id": "e8216bf3",
-            "name": "e8216bf3",
-            "platform": "facebook",
-            "type": "upload",
-            "facebook_role": "login",
-            "profile_path": "data/browser_profiles/e8216bf3",
-        }
-    )
+    from sever.data.db import BrowserProfilesDB
 
-    response = await crud.check_facebook_readiness("e8216bf3")
+    try:
+        await crud.create_browser_profile(
+            {
+                "id": "e8216bf3",
+                "name": "e8216bf3",
+                "platform": "facebook",
+                "type": "upload",
+                "facebook_role": "login",
+                "profile_path": "data/browser_profiles/e8216bf3",
+            }
+        )
 
-    assert response["success"] is True
-    assert response["data"]["status"] == "login_ready"
-    assert response["data"]["logged_in"] is True
-    assert response["data"]["page_ready"] is False
+        response = await crud.check_facebook_readiness("e8216bf3")
+
+        assert response["success"] is True
+        assert response["data"]["status"] == "login_ready"
+        assert response["data"]["logged_in"] is True
+        assert response["data"]["page_ready"] is False
+    finally:
+        BrowserProfilesDB.delete("e8216bf3")
 
 
 @pytest.mark.asyncio
@@ -699,25 +709,30 @@ async def test_facebook_page_target_created_from_scan_is_fanpage_ready(
     monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
     monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
 
-    await crud.create_browser_profile(
-        {
-            "id": "mtc-page",
-            "name": "MTC",
-            "platform": "facebook",
-            "type": "upload",
-            "facebook_role": "page",
-            "parent_profile_id": "e8216bf3",
-            "page_id": "61565768766719",
-            "page_name": "MTC",
-            "page_url": "https://www.facebook.com/61565768766719",
-            "page_target": "61565768766719",
-        }
-    )
+    from sever.data.db import BrowserProfilesDB
 
-    listed = await crud.list_browser_profiles()
-    profile = next(item for item in listed["data"]["upload_profiles"] if item["id"] == "mtc-page")
+    try:
+        await crud.create_browser_profile(
+            {
+                "id": "mtc-page",
+                "name": "MTC",
+                "platform": "facebook",
+                "type": "upload",
+                "facebook_role": "page",
+                "parent_profile_id": "e8216bf3",
+                "page_id": "61565768766719",
+                "page_name": "MTC",
+                "page_url": "https://www.facebook.com/61565768766719",
+                "page_target": "61565768766719",
+            }
+        )
 
-    assert profile["fanpage_ready"] is True
+        listed = await crud.list_browser_profiles()
+        profile = next(item for item in listed["data"]["upload_profiles"] if item["id"] == "mtc-page")
+
+        assert profile["fanpage_ready"] is True
+    finally:
+        BrowserProfilesDB.delete("mtc-page")
 
 
 def test_normalize_facebook_page_candidates_rejects_facebook_system_routes() -> None:
@@ -755,6 +770,8 @@ async def test_open_facebook_page_target_reuses_login_browser_profile(
     monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
     monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
 
+    from sever.data.db import BrowserProfilesDB
+
     queued_commands: list[dict] = []
 
     async def fake_enqueue(command: dict) -> None:
@@ -762,35 +779,39 @@ async def test_open_facebook_page_target_reuses_login_browser_profile(
 
     monkeypatch.setattr(crud, "enqueue_browser_controller_command", fake_enqueue)
 
-    await crud.create_browser_profile(
-        {
-            "id": "fb-login",
-            "name": "FB Login",
-            "platform": "facebook",
-            "type": "upload",
-            "facebook_role": "login",
-            "profile_path": "data/browser_profiles/fb-login",
-        }
-    )
-    await crud.create_browser_profile(
-        {
-            "id": "fb-page-news",
-            "name": "News Page",
-            "platform": "facebook",
-            "type": "upload",
-            "facebook_role": "page",
-            "parent_profile_id": "fb-login",
-            "page_target": "news.page",
-        }
-    )
+    try:
+        await crud.create_browser_profile(
+            {
+                "id": "fb-login",
+                "name": "FB Login",
+                "platform": "facebook",
+                "type": "upload",
+                "facebook_role": "login",
+                "profile_path": "data/browser_profiles/fb-login",
+            }
+        )
+        await crud.create_browser_profile(
+            {
+                "id": "fb-page-news",
+                "name": "News Page",
+                "platform": "facebook",
+                "type": "upload",
+                "facebook_role": "page",
+                "parent_profile_id": "fb-login",
+                "page_target": "news.page",
+            }
+        )
 
-    opened = await crud.open_browser_profile("fb-page-news")
+        opened = await crud.open_browser_profile("fb-page-news")
 
-    assert opened["success"] is True
-    assert opened["data"]["profile_path"] == "data/browser_profiles/fb-login"
-    assert queued_commands[0]["profile_id"] == "fb-page-news"
-    assert queued_commands[0]["profile_path"] == "data/browser_profiles/fb-login"
-    assert queued_commands[0]["open_url"] == "https://www.facebook.com/news.page"
+        assert opened["success"] is True
+        assert opened["data"]["profile_path"] == "data/browser_profiles/fb-login"
+        assert queued_commands[0]["profile_id"] == "fb-page-news"
+        assert queued_commands[0]["profile_path"] == "data/browser_profiles/fb-login"
+        assert queued_commands[0]["open_url"] == "https://www.facebook.com/news.page"
+    finally:
+        BrowserProfilesDB.delete("fb-page-news")
+        BrowserProfilesDB.delete("fb-login")
 
 
 def test_facebook_browser_profile_open_url_accepts_page_handle() -> None:
@@ -878,51 +899,61 @@ def test_facebook_readiness_reader_returns_none_with_only_c_user(tmp_path) -> No
 
 
 def test_facebook_readiness_reader_prefers_devtools_when_available(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from sever.services import browser_profile_sessions as bps
+
     profile_path = tmp_path / "fb-main"
     _create_chrome_cookies_db(profile_path, [("c_user", "sqlite-user", b"")])
-    monkeypatch.setattr(crud, "read_facebook_session_from_devtools", lambda port: "devtools-user")
+    monkeypatch.setattr(bps, "_read_facebook_session_from_devtools", lambda port: "devtools-user")
 
-    assert crud.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) == "devtools-user"
+    assert bps.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) == "devtools-user"
 
 
 def test_facebook_readiness_reader_falls_back_to_sqlite_when_devtools_unavailable(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from sever.services import browser_profile_sessions as bps
+
     profile_path = tmp_path / "fb-main"
     _create_chrome_cookies_db(
         profile_path,
         [("c_user", "12345", b""), ("xs", "session-xs", b"")],
     )
-    monkeypatch.setattr(crud, "read_facebook_session_from_devtools", lambda port: None)
+    monkeypatch.setattr(bps, "_read_facebook_session_from_devtools", lambda port: None)
 
-    assert crud.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) == "12345"
+    assert bps.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) == "12345"
 
 
 def test_facebook_readiness_reader_returns_none_when_cookie_value_is_encrypted_only(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from sever.services import browser_profile_sessions as bps
+
     profile_path = tmp_path / "fb-main"
     _create_chrome_cookies_db(
         profile_path,
         [("c_user", "12345", b""), ("xs", "", b"v10\x80\x81")],
     )
-    monkeypatch.setattr(crud, "read_facebook_session_from_devtools", lambda port: None)
+    monkeypatch.setattr(bps, "_read_facebook_session_from_devtools", lambda port: None)
 
-    assert crud.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) is None
+    assert bps.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) is None
 
 
 def test_facebook_readiness_reader_returns_none_without_both_required_sqlite_cookies(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from sever.services import browser_profile_sessions as bps
+
     profile_path = tmp_path / "fb-main"
     _create_chrome_cookies_db(profile_path, [("xs", "session-xs", b"")])
-    monkeypatch.setattr(crud, "read_facebook_session_from_devtools", lambda port: None)
+    monkeypatch.setattr(bps, "_read_facebook_session_from_devtools", lambda port: None)
 
-    assert crud.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) is None
+    assert bps.read_facebook_session_from_browser_profile(str(profile_path), devtools_port=9333) is None
 
 
 def test_facebook_readiness_reader_returns_truthy_marker_with_c_user_and_xs(tmp_path) -> None:
+    from sever.services import browser_profile_sessions as bps
+
     profile_path = tmp_path / "fb-main"
     _create_chrome_cookies_db(
         profile_path,
         [("c_user", "12345", b""), ("xs", "session-xs", b"")],
     )
 
-    assert crud.read_facebook_session_from_browser_profile(str(profile_path)) == "12345"
+    assert bps.read_facebook_session_from_browser_profile(str(profile_path)) == "12345"
 
 
 def test_facebook_browser_profile_devtools_port_is_deterministic() -> None:
@@ -937,9 +968,12 @@ def test_browser_process_manager_includes_remote_debugging_port(monkeypatch: pyt
     monkeypatch.setattr("sever.browser_controller.worker.shutil.which", lambda name: "/usr/bin/google-chrome" if name == "google-chrome" else None)
     monkeypatch.setattr("sever.browser_controller.worker.subprocess.Popen", lambda cmd, **kwargs: commands.append(cmd))
 
-    (tmp_path / "Default").mkdir()
+    profile_path = tmp_path / "fb-main"
+    (profile_path / "Default").mkdir(parents=True)
     port = crud.browser_profile_devtools_port("fb-main")
-    BrowserProfileProcessManager().open_profile("fb-main", str(tmp_path), "https://www.facebook.com", port)
+    manager = BrowserProfileProcessManager()
+    manager._browser_profiles_root = lambda: tmp_path.resolve()
+    manager.open_profile("fb-main", str(profile_path), "https://www.facebook.com", port)
 
     assert any(arg.startswith("--remote-debugging-port=") for arg in commands[0])
     assert "--remote-allow-origins=*" in commands[0]
@@ -948,6 +982,8 @@ def test_browser_process_manager_includes_remote_debugging_port(monkeypatch: pyt
 
 
 def test_facebook_devtools_reader_returns_none_when_target_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.services import browser_profile_sessions as bps
+
     class _Response:
         def __enter__(self):
             return self
@@ -958,12 +994,18 @@ def test_facebook_devtools_reader_returns_none_when_target_missing(monkeypatch: 
         def read(self):
             return b"[]"
 
-    monkeypatch.setattr(crud, "urlopen", lambda *args, **kwargs: _Response())
+    class _FakeRequests:
+        @staticmethod
+        def get(url, timeout=1):
+            return _Response()
 
-    assert crud.read_facebook_session_from_devtools(9333) is None
+    monkeypatch.setitem(__import__("sys").modules, "requests", _FakeRequests())
+
+    assert bps._read_facebook_session_from_devtools(9333) is None
 
 
 def test_facebook_devtools_reader_returns_c_user_when_both_cookies_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.services import browser_profile_sessions as bps
     class _Response:
         def __enter__(self):
             return self
@@ -975,6 +1017,9 @@ def test_facebook_devtools_reader_returns_c_user_when_both_cookies_present(monke
             return json.dumps([
                 {"url": "https://www.facebook.com/", "webSocketDebuggerUrl": "ws://127.0.0.1/devtools/page/1"}
             ]).encode()
+
+        def json(self):
+            return json.loads(self.read())
 
     class _FakeSocket:
         def send(self, payload: str) -> None:
@@ -1004,13 +1049,19 @@ def test_facebook_devtools_reader_returns_c_user_when_both_cookies_present(monke
             assert url == "ws://127.0.0.1/devtools/page/1"
             return _FakeSocket()
 
-    monkeypatch.setattr(crud, "urlopen", lambda *args, **kwargs: _Response())
+    class _FakeRequests:
+        @staticmethod
+        def get(url, timeout=1):
+            return _Response()
+
+    monkeypatch.setitem(__import__("sys").modules, "requests", _FakeRequests())
     monkeypatch.setitem(__import__("sys").modules, "websocket", _FakeWebSocketModule())
 
-    assert crud.read_facebook_session_from_devtools(9333) == "12345"
+    assert bps._read_facebook_session_from_devtools(9333) == "12345"
 
 
 def test_facebook_devtools_reader_returns_none_without_both_cookies(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.services import browser_profile_sessions as bps
     class _Response:
         def __enter__(self):
             return self
@@ -1022,6 +1073,9 @@ def test_facebook_devtools_reader_returns_none_without_both_cookies(monkeypatch:
             return json.dumps([
                 {"url": "https://www.facebook.com/", "webSocketDebuggerUrl": "ws://127.0.0.1/devtools/page/1"}
             ]).encode()
+
+        def json(self):
+            return json.loads(self.read())
 
     class _FakeSocket:
         def send(self, payload: str) -> None:
@@ -1038,10 +1092,15 @@ def test_facebook_devtools_reader_returns_none_without_both_cookies(monkeypatch:
         def create_connection(url: str, timeout: int = 2):
             return _FakeSocket()
 
-    monkeypatch.setattr(crud, "urlopen", lambda *args, **kwargs: _Response())
+    class _FakeRequests:
+        @staticmethod
+        def get(url, timeout=1):
+            return _Response()
+
+    monkeypatch.setitem(__import__("sys").modules, "requests", _FakeRequests())
     monkeypatch.setitem(__import__("sys").modules, "websocket", _FakeWebSocketModule())
 
-    assert crud.read_facebook_session_from_devtools(9333) is None
+    assert bps._read_facebook_session_from_devtools(9333) is None
 
 
 def test_facebook_readiness_detects_missing_session_cookie(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
@@ -1105,31 +1164,36 @@ def test_facebook_readiness_keeps_plain_upload_profile_login_ready_with_session_
 async def test_facebook_readiness_endpoint_updates_profile_health(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
     monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
-    created = await crud.create_browser_profile(
-        {
-            "id": "fb-main",
-            "name": "Facebook Page",
-            "platform": "facebook",
-            "type": "upload",
-            "facebook_role": "page",
-            "parent_profile_id": "fb-login",
-            "page_id": "123456",
-            "page_target": "example.page",
-        }
-    )
-    assert created["success"] is True
-    monkeypatch.setattr(crud, "read_facebook_session_from_browser_profile", lambda path, devtools_port=None: "cookie-value")
-    response = await crud.check_facebook_readiness("fb-main")
-    assert response["success"] is True
-    assert response["data"]["status"] == "login_ready"
-    assert response["data"]["logged_in"] is True
-    assert response["data"]["page_target_configured"] is True
-    assert response["data"]["page_ready"] is True
-    listed = await crud.list_browser_profiles()
-    profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "fb-main")
-    assert profile["health"] == "healthy"
-    assert profile["cookies_valid"] is True
-    assert profile["fanpage_ready"] is True
+    from sever.data.db import BrowserProfilesDB
+
+    try:
+        created = await crud.create_browser_profile(
+            {
+                "id": "fb-main",
+                "name": "Facebook Page",
+                "platform": "facebook",
+                "type": "upload",
+                "facebook_role": "page",
+                "parent_profile_id": "fb-login",
+                "page_id": "123456",
+                "page_target": "example.page",
+            }
+        )
+        assert created["success"] is True
+        monkeypatch.setattr(crud, "read_facebook_session_from_browser_profile", lambda path, devtools_port=None: "cookie-value")
+        response = await crud.check_facebook_readiness("fb-main")
+        assert response["success"] is True
+        assert response["data"]["status"] == "login_ready"
+        assert response["data"]["logged_in"] is True
+        assert response["data"]["page_target_configured"] is True
+        assert response["data"]["page_ready"] is True
+        listed = await crud.list_browser_profiles()
+        profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "fb-main")
+        assert profile["health"] == "healthy"
+        assert profile["cookies_valid"] is True
+        assert profile["fanpage_ready"] is True
+    finally:
+        BrowserProfilesDB.delete("fb-main")
 
 
 @pytest.mark.asyncio
@@ -1137,24 +1201,29 @@ async def test_list_browser_profiles_preserves_persisted_facebook_fanpage_ready(
     monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
     monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
 
-    created = await crud.create_browser_profile(
-        {
-            "id": "fb-preserve",
-            "name": "Facebook Preserve",
-            "platform": "facebook",
-            "type": "upload",
-            "page_target": "example.page",
-            "fanpage_ready": False,
-        }
-    )
+    from sever.data.db import BrowserProfilesDB
 
-    assert created["success"] is True
+    try:
+        created = await crud.create_browser_profile(
+            {
+                "id": "fb-preserve",
+                "name": "Facebook Preserve",
+                "platform": "facebook",
+                "type": "upload",
+                "page_target": "example.page",
+                "fanpage_ready": False,
+            }
+        )
 
-    listed = await crud.list_browser_profiles()
-    profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "fb-preserve")
+        assert created["success"] is True
 
-    assert profile["page_target"] == "example.page"
-    assert profile["fanpage_ready"] is False
+        listed = await crud.list_browser_profiles()
+        profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "fb-preserve")
+
+        assert profile["page_target"] == "example.page"
+        assert profile["fanpage_ready"] is False
+    finally:
+        BrowserProfilesDB.delete("fb-preserve")
 
 
 def test_normalize_facebook_page_candidates_deduplicates_and_extracts_targets() -> None:
@@ -1282,6 +1351,133 @@ async def test_scan_facebook_pages_returns_normalized_candidates(monkeypatch: py
 
 
 @pytest.mark.asyncio
+async def test_request_facebook_login_enqueues_open_command(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from sever.data.db import BrowserProfilesDB
+
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+
+    sent: list[dict] = []
+
+    async def fake_enqueue(command: dict) -> None:
+        sent.append(command)
+
+    monkeypatch.setattr(crud, "enqueue_browser_controller_command", fake_enqueue)
+
+    try:
+        BrowserProfilesDB.upsert(
+            "fb-login",
+            "FB Login",
+            platform="facebook",
+            type="upload",
+            config={"facebook_role": "login", "profile_path": "data/browser_profiles/fb-login"},
+        )
+
+        response = await crud.request_facebook_login("fb-login")
+
+        assert response["success"] is True
+        assert len(sent) == 1
+        command = sent[0]
+        assert command["action"] == "open"
+        assert command["profile_id"] == "fb-login"
+        assert command["facebook_login_wait"] is True
+        assert command["open_url"] == "https://www.facebook.com"
+        assert command["platform"] == "facebook"
+        assert response["data"]["wait_seconds"] == 180
+    finally:
+        BrowserProfilesDB.delete("fb-login")
+
+
+@pytest.mark.asyncio
+async def test_request_facebook_login_rejects_page_profile(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from sever.data.db import BrowserProfilesDB
+
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+
+    try:
+        BrowserProfilesDB.upsert(
+            "fb-page",
+            "FB Page",
+            platform="facebook",
+            type="upload",
+            config={"facebook_role": "page", "parent_profile_id": "fb-login", "page_target": "news.page"},
+        )
+
+        response = await crud.request_facebook_login("fb-page")
+
+        assert response["success"] is False
+        assert "login" in response["message"].lower()
+    finally:
+        BrowserProfilesDB.delete("fb-page")
+
+
+@pytest.mark.asyncio
+async def test_save_facebook_pages_creates_page_profiles(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from sever.data.db import BrowserProfilesDB
+
+    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
+    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
+
+    try:
+        BrowserProfilesDB.upsert(
+            "fb-login",
+            "FB Login",
+            platform="facebook",
+            type="upload",
+            config={"facebook_role": "login", "profile_path": "data/browser_profiles/fb-login"},
+        )
+
+        response = await crud.save_facebook_pages(
+            "fb-login",
+            {
+                "pages": [
+                    {"name": "News Page", "url": "https://www.facebook.com/news.page"},
+                    {"name": "Other Page", "url": "https://www.facebook.com/profile.php?id=98765"},
+                    {"name": "Dup Page", "url": "https://www.facebook.com/news.page?ref=dup"},
+                ]
+            },
+        )
+
+        assert response["success"] is True
+        assert response["data"]["saved"] == [
+            {
+                "id": "news.page",
+                "page_id": "news.page",
+                "page_name": "News Page",
+                "page_url": "https://www.facebook.com/news.page",
+                "page_target": "news.page",
+            },
+            {
+                "id": "98765",
+                "page_id": "98765",
+                "page_name": "Other Page",
+                "page_url": "https://www.facebook.com/profile.php?id=98765",
+                "page_target": "98765",
+            },
+        ]
+
+        page_profile = BrowserProfilesDB.get("news.page")
+        assert page_profile is not None
+        config = page_profile["config"]
+        assert config["facebook_role"] == "page"
+        assert config["parent_profile_id"] == "fb-login"
+        assert config["page_target"] == "news.page"
+        assert config["fanpage_ready"] is True
+
+        # Re-save same pages → no duplicates
+        response2 = await crud.save_facebook_pages(
+            "fb-login",
+            {"pages": [{"name": "News Page", "url": "https://www.facebook.com/news.page"}]},
+        )
+        assert response2["data"]["saved"] == []
+    finally:
+        BrowserProfilesDB.delete("fb-login")
+        BrowserProfilesDB.delete("news.page")
+        BrowserProfilesDB.delete("98765")
+
+
+@pytest.mark.asyncio
 async def test_browser_profile_create_update_list_preserves_facebook_page_metadata(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
@@ -1289,38 +1485,43 @@ async def test_browser_profile_create_update_list_preserves_facebook_page_metada
     monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
     monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
 
-    created = await crud.create_browser_profile(
-        {
-            "id": "fb-page",
-            "name": "Facebook Page",
-            "platform": "facebook",
-            "type": "upload",
-            "facebook_role": "page",
-            "parent_profile_id": "fb-login",
-            "page_id": "123456",
-            "page_name": "Example Page",
-            "page_url": "https://www.facebook.com/example.page",
-            "page_target": "example.page",
-        }
-    )
+    from sever.data.db import BrowserProfilesDB
 
-    assert created["success"] is True
+    try:
+        created = await crud.create_browser_profile(
+            {
+                "id": "fb-page",
+                "name": "Facebook Page",
+                "platform": "facebook",
+                "type": "upload",
+                "facebook_role": "page",
+                "parent_profile_id": "fb-login",
+                "page_id": "123456",
+                "page_name": "Example Page",
+                "page_url": "https://www.facebook.com/example.page",
+                "page_target": "example.page",
+            }
+        )
 
-    listed = await crud.list_browser_profiles()
-    profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "fb-page")
+        assert created["success"] is True
 
-    assert profile["facebook_role"] == "page"
-    assert profile["parent_profile_id"] == "fb-login"
-    assert profile["page_id"] == "123456"
-    assert profile["page_name"] == "Example Page"
-    assert profile["page_url"] == "https://www.facebook.com/example.page"
-    assert profile["page_target"] == "example.page"
-    assert profile["config"]["facebook_role"] == "page"
-    assert profile["config"]["parent_profile_id"] == "fb-login"
-    assert profile["config"]["page_id"] == "123456"
-    assert profile["config"]["page_name"] == "Example Page"
-    assert profile["config"]["page_url"] == "https://www.facebook.com/example.page"
-    assert profile["config"]["page_target"] == "example.page"
+        listed = await crud.list_browser_profiles()
+        profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "fb-page")
+
+        assert profile["facebook_role"] == "page"
+        assert profile["parent_profile_id"] == "fb-login"
+        assert profile["page_id"] == "123456"
+        assert profile["page_name"] == "Example Page"
+        assert profile["page_url"] == "https://www.facebook.com/example.page"
+        assert profile["page_target"] == "example.page"
+        assert profile["config"]["facebook_role"] == "page"
+        assert profile["config"]["parent_profile_id"] == "fb-login"
+        assert profile["config"]["page_id"] == "123456"
+        assert profile["config"]["page_name"] == "Example Page"
+        assert profile["config"]["page_url"] == "https://www.facebook.com/example.page"
+        assert profile["config"]["page_target"] == "example.page"
+    finally:
+        BrowserProfilesDB.delete("fb-page")
 
 
 @pytest.mark.asyncio
@@ -1340,30 +1541,36 @@ async def test_tiktok_upload_profile_create_also_creates_linked_tts_account(
 
     monkeypatch.setattr(crud.TikTokAccountDB, "add", fake_add)
 
-    created = await crud.create_browser_profile(
-        {
-            "id": "tt-main",
-            "name": "TikTok Main",
-            "platform": "tiktok",
-            "type": "upload",
-            "sessionid": "sid-123",
-            "profile_path": "/profiles/tt-main",
-        }
-    )
-    listed = await crud.list_browser_profiles()
-    listed_profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "tt-main")
+    from sever.data.db import BrowserProfilesDB
 
-    assert created["data"] == {"id": "tt-main"}
-    assert created_tts_accounts == [
-        {
-            "name": "TikTok Main",
-            "data": {"sessionid": "sid-123", "browser_profile_id": "tt-main"},
-            "group_name": "tts_pool",
-        }
-    ]
-    assert listed_profile["config"]["tts_profile_id"] == 42
-    assert listed_profile["tts_profile_id"] == 42
-    assert listed_profile["profile_path"] == "/profiles/tt-main"
+    try:
+        created = await crud.create_browser_profile(
+            {
+                "id": "tt-main",
+                "name": "TikTok Main",
+                "platform": "tiktok",
+                "type": "upload",
+                "sessionid": "sid-123",
+                "profile_path": "/profiles/tt-main",
+            }
+        )
+        listed = await crud.list_browser_profiles()
+        listed_profile = next(profile for profile in listed["data"]["upload_profiles"] if profile["id"] == "tt-main")
+
+        assert created["data"] == {"id": "tt-main"}
+        # sessionid từ API body bị bỏ (planting vector) — chỉ browser sync mới ghi sessionid
+        assert created_tts_accounts == [
+            {
+                "name": "TikTok Main",
+                "data": {"browser_profile_id": "tt-main"},
+                "group_name": "tts_pool",
+            }
+        ]
+        assert listed_profile["config"]["tts_profile_id"] == 42
+        assert listed_profile["tts_profile_id"] == 42
+        assert listed_profile["profile_path"] == "/profiles/tt-main"
+    finally:
+        BrowserProfilesDB.delete("tt-main")
 
 
 @pytest.mark.asyncio
@@ -1392,18 +1599,23 @@ async def test_tiktok_upload_profile_create_syncs_session_from_browser_profile(
     )
     monkeypatch.setattr(crud, "read_tiktok_session_from_browser_profile", lambda profile_path, **kwargs: "sid-from-profile")
 
-    await crud.create_browser_profile(
-        {
-            "id": "tt-main",
-            "name": "TikTok Main",
-            "platform": "tiktok",
-            "type": "upload",
-            "profile_path": str(tmp_path / "tt-main"),
-        }
-    )
+    from sever.data.db import BrowserProfilesDB
 
-    assert created_accounts[42]["data"] == {"browser_profile_id": "tt-main"}
-    assert updated_accounts == [(42, {"browser_profile_id": "tt-main", "sessionid": "sid-from-profile"})]
+    try:
+        await crud.create_browser_profile(
+            {
+                "id": "tt-main",
+                "name": "TikTok Main",
+                "platform": "tiktok",
+                "type": "upload",
+                "profile_path": str(tmp_path / "tt-main"),
+            }
+        )
+
+        assert created_accounts[42]["data"] == {"browser_profile_id": "tt-main"}
+        assert updated_accounts == [(42, {"browser_profile_id": "tt-main", "sessionid": "sid-from-profile"})]
+    finally:
+        BrowserProfilesDB.delete("tt-main")
 
 
 @pytest.mark.asyncio
@@ -1414,6 +1626,8 @@ async def test_tiktok_browser_open_syncs_session_to_linked_tts_account(
     monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
     monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
     monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
+
+    from sever.data.db import BrowserProfilesDB
 
     queued_commands: list[dict] = []
 
@@ -1462,6 +1676,8 @@ async def test_tiktok_browser_open_syncs_session_to_linked_tts_account(
         (42, {"browser_profile_id": "tt-main", "sessionid": "sid-from-browser"})
     ]
 
+    BrowserProfilesDB.delete("tt-main")
+
 
 def test_browser_profile_devtools_port_is_stable_per_profile() -> None:
     assert crud.browser_profile_devtools_port("tt-main") == crud.browser_profile_devtools_port("tt-main")
@@ -1481,7 +1697,9 @@ def test_browser_process_manager_allows_devtools_origin(
     profile_path = tmp_path / "tt-main"
     (profile_path / "Default").mkdir(parents=True)
     port = crud.browser_profile_devtools_port("tt-main")
-    BrowserProfileProcessManager().open_profile(
+    manager = BrowserProfileProcessManager()
+    manager._browser_profiles_root = lambda: tmp_path.resolve()
+    manager.open_profile(
         "tt-main",
         str(profile_path),
         "https://www.tiktok.com/upload",

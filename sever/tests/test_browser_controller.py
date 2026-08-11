@@ -66,6 +66,7 @@ def test_process_manager_launches_browser_with_profile_and_devtools(monkeypatch:
     profile_path = tmp_path / "tt-main"
     (profile_path / "Default").mkdir(parents=True)
     manager = BrowserProfileProcessManager()
+    manager._browser_profiles_root = lambda: tmp_path.resolve()
     launched = manager.open_profile(
         profile_id="tt-main",
         profile_path=str(profile_path),
@@ -100,6 +101,7 @@ def test_process_manager_refuses_missing_profile_path(monkeypatch: pytest.Monkey
 
     missing = tmp_path / "missing-profile"
     manager = BrowserProfileProcessManager()
+    manager._browser_profiles_root = lambda: tmp_path.resolve()
 
     manager.open_profile("tt-main", str(missing), "https://www.tiktok.com/upload", 45745)
 
@@ -123,7 +125,9 @@ def test_process_manager_does_not_force_password_store(monkeypatch: pytest.Monke
     monkeypatch.setattr("sever.browser_controller.worker.shutil.which", lambda name: "/usr/bin/chromium" if name == "chromium" else None)
     monkeypatch.setattr("sever.browser_controller.worker.subprocess.Popen", fake_popen)
 
-    BrowserProfileProcessManager().open_profile("tt-main", str(profile_path), "https://www.tiktok.com/upload", 45745)
+    manager = BrowserProfileProcessManager()
+    manager._browser_profiles_root = lambda: tmp_path.resolve()
+    manager.open_profile("tt-main", str(profile_path), "https://www.tiktok.com/upload", 45745)
 
     assert "--password-store=basic" not in launches[0]["args"]
 
@@ -145,6 +149,7 @@ def test_process_manager_reuses_alive_profile_process(monkeypatch: pytest.Monkey
     profile_path = tmp_path / "tt-main"
     (profile_path / "Default").mkdir(parents=True)
     manager = BrowserProfileProcessManager()
+    manager._browser_profiles_root = lambda: tmp_path.resolve()
     first = manager.open_profile("tt-main", str(profile_path), "https://www.tiktok.com/upload", 45745)
     second = manager.open_profile("tt-main", str(profile_path), "https://www.tiktok.com/upload", 45745)
 
@@ -168,6 +173,7 @@ def test_process_manager_closes_one_profile(monkeypatch: pytest.MonkeyPatch, tmp
     (tt_path / "Default").mkdir(parents=True)
     (fb_path / "Default").mkdir(parents=True)
     manager = BrowserProfileProcessManager()
+    manager._browser_profiles_root = lambda: tmp_path.resolve()
     first = manager.open_profile("tt-main", str(tt_path), "https://www.tiktok.com/upload", 45745)
     second = manager.open_profile("fb-main", str(fb_path), "https://www.facebook.com", 45746)
 
@@ -201,6 +207,7 @@ def test_process_manager_kills_profile_process_group_when_terminate_times_out(
     profile_path = tmp_path / "fb-main"
     (profile_path / "Default").mkdir(parents=True)
     manager = BrowserProfileProcessManager()
+    manager._browser_profiles_root = lambda: tmp_path.resolve()
     manager.open_profile("fb-main", str(profile_path), "https://www.facebook.com", 45746)
 
     assert manager.close_profile("fb-main") is True

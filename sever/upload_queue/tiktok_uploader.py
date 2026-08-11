@@ -28,9 +28,22 @@ class TikTokManifestUploader:
 
     def upload(self, video_path: str, metadata: dict[str, Any]) -> dict[str, Any]:
         try:
+            caption = str(metadata.get("caption") or metadata.get("title") or "").strip()
             self._open_page()
             if not self._ensure_upload_page():
                 raise RuntimeError("TikTok upload page is not available or account is not logged in")
+            if caption:
+                existing = self._post_already_uploaded(caption)
+                if existing:
+                    self.logger.info("TikTok upload: post already uploaded — skipping re-upload")
+                    return {
+                        "ok": True,
+                        "platform": "tiktok",
+                        "status": "published",
+                        "url": "https://www.tiktok.com/tiktokstudio/content",
+                        "note": "already-uploaded",
+                        "timestamp": datetime.now().isoformat(),
+                    }
             if not self._upload_file(video_path):
                 raise RuntimeError("TikTok file input was not found or upload did not start")
             if not self._wait_until_post_ready():
@@ -167,12 +180,56 @@ class TikTokManifestUploader:
                 continue
         return None
 
+    def _post_already_uploaded(self, caption: str) -> bool:
+        """Best-effort dedup: check the content list for a post with this caption.
+
+        Makes retries idempotent after a publish succeeded but confirmation
+        timed out. Best-effort: any failure (network, DOM drift) returns False
+        and the upload proceeds.
+        """
+        if self.page is None:
+            return False
+        try:
+            self.page.get("https://www.tiktok.com/tiktokstudio/content")
+        except Exception:
+            self.logger.debug("TikTok dedup: could not navigate to content list")
+            return False
+        time.sleep(5)
+        self._dismiss_all_popups()
+        target = self._target()
+        for selector in (
+            "xpath://div[@data-e2e='video-card']//span[contains(@data-e2e, 'video_desc')]",
+            "xpath://span[@data-e2e='video_desc']",
+            "xpath://div[contains(@data-e2e, 'video_desc')]",
+        ):
+            try:
+                items = target.eles(selector, timeout=2)
+            except Exception:
+                continue
+            if not items:
+                continue
+            for item in items:
+                try:
+                    text = str(getattr(item, "text", "") or "").strip()
+                except Exception:
+                    continue
+                if text and text == caption:
+                    return True
+                if caption and caption in text:
+                    return True
+        return False
+
     def _fill_caption(self, caption: str) -> None:
         if not caption.strip():
             return
         box = self._caption_box()
         if box is None:
-            self.logger.warning("TikTok caption box not found")
+            # One retry after popups: a dialog can cover the caption box.
+            self._dismiss_all_popups()
+            time.sleep(3)
+            box = self._caption_box()
+        if box is None:
+            self.logger.warning("TikTok caption box not found — caption not filled (cosmetic)")
             return
         safe_caption = caption[:4000]
         box.click()
@@ -288,14 +345,11 @@ class TikTokManifestUploader:
             "xpath://div[@role='dialog']//button[contains(text(), 'Check')]",
             "xpath://div[@role='dialog']//button[contains(text(), 'OK')]",
             "xpath://div[@role='dialog']//button[contains(text(), 'Got it')]",
-            "xpath://div[@role='dialog']//button[contains(text(), 'Đăng')]",
-            "xpath://div[@role='dialog']//button[contains(text(), 'Post')]",
-            "xpath://div[@role='dialog']//button[contains(text(), 'Post now')]",
-            "xpath://div[@role='dialog']//button[contains(text(), 'Đăng ngay')]",
+            # NOTE: publish-confirm buttons (Đăng/Post/Post now/Đăng ngay) are
+            # deliberately NOT here — clicking them would confirm the publish.
+            # The explicit confirm-loop in _click_post handles them.
             "xpath://div[@role='dialog']//button[contains(text(), 'Đồng ý')]",
             "xpath://div[@role='dialog']//button[contains(text(), 'Agree')]",
-            "xpath://div[@role='dialog']//button[contains(text(), 'Cancel')]",
-            "xpath://div[@role='dialog']//button[contains(text(), 'Hủy')]",
         ):
             try:
                 btn = self.page.ele(selector, timeout=0.3)
@@ -352,7 +406,6 @@ class TikTokManifestUploader:
                 "text:Upload another video", "text:Tải lên video khác",
                 "text:Posted", "text:Đã đăng",
                 "text:Đăng thành công", "text:Posted successfully",
-                "text:Video is being posted",
             ):
                 if target.ele(selector, timeout=0.1):
                     return True

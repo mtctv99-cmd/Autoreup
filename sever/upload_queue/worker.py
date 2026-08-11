@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 from typing import Any
 
 import redis.asyncio as aioredis
@@ -31,6 +32,13 @@ logger = logging.getLogger(__name__)
 
 STALE_UPLOADING_TIMEOUT_SECONDS = 2 * 60 * 60
 _MAX_UPLOAD_RETRY_COUNT = 5
+# Base TTL for the SETNX browser-profile reservation. Uploads can take
+# 10-30 min (FB waits 10 min, YT 30 min, TikTok 20 min), so 5 min is not
+# enough: the key could expire mid-upload and a second worker would grab
+# the same profile. A background task re-expires it every 60s while the
+# upload runs, so this value is only a safety net for a crashed worker.
+PROFILE_RESERVATION_TTL_SECONDS = 30 * 60
+_RESERVATION_REFRESH_SECONDS = 60
 
 UploadCallable = Callable[[dict[str, Any]], dict[str, Any] | Awaitable[dict[str, Any]]]
 UploaderClass = type[TikTokManifestUploader] | type[YouTubeManifestUploader] | type[FacebookManifestUploader]
@@ -127,6 +135,60 @@ def _manifest_metadata(manifest: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _facebook_keep_alive_ping_sync(devtools_port: int) -> None:
+    """Visit facebook.com via CDP websocket to keep the FB session alive.
+
+    Blocking websocket work — call via ``asyncio.to_thread`` from async code.
+    """
+    import urllib.request
+    import websocket
+    ws_url = f"http://127.0.0.1:{devtools_port}/json"
+    with urllib.request.urlopen(ws_url, timeout=5) as resp:
+        pages = json.loads(resp.read().decode("utf-8"))
+    fb_page = next((p for p in pages if "facebook.com" in p.get("url", "")), None)
+    if not fb_page:
+        return
+    ws = websocket.create_connection(fb_page["webSocketDebuggerUrl"], timeout=5)
+    try:
+        ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": "https://www.facebook.com"}}))
+        ws.recv()
+    finally:
+        ws.close()
+
+
+def _verify_facebook_login_sync(profile_id: str, devtools_port: int) -> bool:
+    """Check the browser has a valid Facebook session by looking for c_user cookie.
+
+    Blocking CDP websocket work — call via ``asyncio.to_thread`` from async code.
+    """
+    import urllib.request
+    import websocket as _ws
+    try:
+        ws_url = f"http://127.0.0.1:{devtools_port}/json"
+        with urllib.request.urlopen(ws_url, timeout=5) as resp:
+            pages = json.loads(resp.read().decode("utf-8"))
+        # Find a facebook page tab and verify c_user cookie exists
+        for p in pages:
+            url = p.get("url", "")
+            if "facebook.com" not in url or "login" in url.lower() or "checkpoint" in url.lower():
+                continue
+            # Verify c_user cookie via CDP Network.getCookies
+            ws_debug_url = p.get("webSocketDebuggerUrl")
+            if ws_debug_url:
+                ws = _ws.create_connection(ws_debug_url, timeout=5)
+                ws.send(json.dumps({"id": 1, "method": "Network.getCookies", "params": {}}))
+                resp_raw = ws.recv()
+                ws.close()
+                resp_json = json.loads(resp_raw)
+                cookies = resp_json.get("result", {}).get("cookies", [])
+                if any(c.get("name") == "c_user" and c.get("value", "").isdigit() for c in cookies):
+                    return True
+        return False
+    except Exception:
+        logger.warning("upload_queue: fb login check failed (network)", exc_info=True)
+        return False
+
+
 class UploadQueueWorker(WorkerRuntimeBase):
     def __init__(
         self,
@@ -187,7 +249,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     processed += 1
                 continue
 
-        # Phase 2: Process Pending
+        # Phase 2: Process Pending — collect one eligible entry per channel,
+        # then run the uploads CONCURRENTLY across channels. A slow upload on
+        # one channel (e.g. TikTok 20 min) no longer blocks the whole fleet;
+        # ``busy_channels`` still guarantees at most one upload per channel.
+        pending_dirs: list[Path] = []
         for entry_dir, manifest in manifests:
             if entry_dir.parent.name != "pending":
                 continue
@@ -211,12 +277,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 )
                 continue
 
-            if await self._process_entry(entry_dir):
-                processed += 1
-                busy_channels.add(channel_id)
-                # We can process multiple items in one cycle as long as they are
-                # for DIFFERENT channels. This significantly improves throughput
-                # and prevents one stuck channel from blocking the whole queue.
+            pending_dirs.append(entry_dir)
+            busy_channels.add(channel_id)
+
+        results = await asyncio.gather(*(self._process_entry(d) for d in pending_dirs))
+        processed += sum(1 for r in results if r)
 
         return processed
 
@@ -259,6 +324,14 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return False
         manifest["last_error"] = "stale uploading recovered, requeued to pending"
         manifest.pop("uploading_started_at", None)
+        # Spend a retry slot when the entry actually moves, like
+        # ``_recover_failed_entry`` — an upload that keeps dying mid-flight
+        # (OOM / CDP hang) must exhaust retries instead of looping forever.
+        try:
+            retry_count = int(manifest.get("upload_retry_count", 0))
+        except (TypeError, ValueError):
+            retry_count = 0
+        manifest["upload_retry_count"] = str(retry_count + 1)
         try:
             (entry_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         except (OSError, ValueError):
@@ -278,7 +351,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
         return True
 
     def _recover_failed_entry(self, entry_dir: Path, manifest: dict[str, Any]) -> bool:
-        retry_count = int(manifest.get("upload_retry_count", 0))
+        try:
+            retry_count = int(manifest.get("upload_retry_count", 0))
+        except (TypeError, ValueError):
+            retry_count = 0
         if retry_count >= _MAX_UPLOAD_RETRY_COUNT:
             already_logged = str(manifest.get("retry_exhausted") or "").lower() == "true"
             if not already_logged:
@@ -303,7 +379,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # Move first; only spend a retry slot when the entry actually leaves
         # ``failed/`` for ``pending/``. Otherwise a long-running move conflict
         # would burn the retry budget every 10s without a real upload attempt.
-        pending_dir = self._move_entry(entry_dir, "pending")
+        pending_dir = self._move_or_rename_conflict(entry_dir, "pending")
         if pending_dir is None:
             return False
         manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
@@ -374,7 +450,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     job_id = raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)
                     job_data = await self._blackboard.get_job_fields(job_id)
                     if not job_data:
-                        await self._redis.zrem(zkey, raw_job_id)
+                        await self._redis.zrem(zkey, job_id)
                         logger.warning(
                             "upload_queue: pruned ghost episode from ordering ZSET — chan=%s series=%s job=%s reason=missing_job",
                             channel_id, series_key, job_id,
@@ -388,8 +464,45 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         continue
                     upload_state = str(job_data.get("upload_state") or "")
                     status = str(job_data.get("status") or "")
-                    if upload_state in ("done", "uploaded") or status in ("uploaded", "completed", "failed", "cancelled", "upload_failed"):
+                    if upload_state in ("done", "uploaded") or status in ("uploaded", "completed"):
                         continue
+                    # Channel-scoping gap: if the ZSET entry belongs to ANOTHER
+                    # channel, a manifest on disk for this (series, episode)
+                    # must NOT satisfy ``has_manifest`` for the checking
+                    # channel — otherwise channel A's manifest unblocks channel
+                    # B's ghost forever. Only treat a same-channel manifest as
+                    # present; a cross-channel one is not enough, so skip the
+                    # entry entirely (its own channel's check will see it).
+                    same_channel_manifest = any(
+                        str(other.get("channel_id") or "") == channel_id
+                        for _, other in manifests
+                        if str(other.get("series_key") or "") == series_key
+                        and _parse_episode_number(other.get("episode_number")) == _parse_episode_number(job_data.get("episode_number"))
+                    )
+                    if job_channel and not same_channel_manifest and job_channel != channel_id:
+                        continue
+
+                    # Stale UPLOADING ghost: the upload worker crashed after
+                    # setting the job to UPLOADING (status+upload_state both
+                    # "uploading") but the manifest never landed (or the entry
+                    # dir was deleted). Treat it as terminal once older than
+                    # the stale window, like the failed/cancelled branch —
+                    # otherwise the ZSET blocks the channel forever. Keep
+                    # blocking while the upload is fresh (a live upload is
+                    # legitimately earlier).
+                    if upload_state == "uploading":
+                        timestamp = job_data.get("uploaded_at") or job_data.get("updated_at")
+                        started_at = _parse_datetime(timestamp)
+                        if started_at is not None and datetime.now(tz=timezone.utc) - started_at > timedelta(
+                            seconds=STALE_UPLOADING_TIMEOUT_SECONDS
+                        ):
+                            await self._redis.zrem(zkey, job_id)
+                            logger.info(
+                                "upload_queue: pruned stale uploading ghost from ZSET — chan=%s series=%s ep=%s job=%s",
+                                channel_id, series_key, job_data.get("episode_number", "?"), job_id
+                            )
+                            continue
+
                     # This earlier episode is not yet uploaded — check whether
                     # it has any filesystem manifest at all. If not, block.
                     has_manifest = any(
@@ -402,7 +515,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         # GHOST EPISODE: Job is in ZSET and not DONE/UPLOADED, but
                         # has no manifest on disk.
                         if status in ("failed", "cancelled", "upload_failed"):
-                            await self._redis.zrem(zkey, raw_job_id)
+                            await self._redis.zrem(zkey, job_id)
                             logger.info(
                                 "upload_queue: auto-pruned terminal failure ghost from ZSET — chan=%s series=%s ep=%s job=%s status=%s",
                                 channel_id, series_key, job_data.get("episode_number", "?"), job_id, status
@@ -422,7 +535,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         # empty and status not ready_for_upload), it's a ghost that
                         # will never produce a manifest. Prune it to prevent deadlock.
                         if not upload_state and status not in ("ready_for_upload", "queued_for_upload", "uploading"):
-                            await self._redis.zrem(zkey, raw_job_id)
+                            await self._redis.zrem(zkey, job_id)
                             logger.info(
                                 "upload_queue: auto-pruned pre-publish ghost from ZSET — chan=%s series=%s ep=%s job=%s status=%s",
                                 channel_id, series_key, job_data.get("episode_number", "?"), job_id, status
@@ -447,6 +560,36 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # Only write when missing so repeated call on move-conflict is idempotent.
         pre_manifest_path = pending_dir / "manifest.json"
         pre_manifest = self._read_manifest(pending_dir)
+
+        # Reserve the browser profile BEFORE moving to uploading/. A busy
+        # profile must leave the entry untouched in pending/ so it retries next
+        # cycle without consuming a retry. Crash after reserve is harmless: the
+        # SETNX reservation key self-expires (TTL 300s) and the entry stays in
+        # pending/ — no orphan in uploading/ can occur.
+        profile_id = _manifest_browser_profile_id(pre_manifest)
+        if profile_id:
+            try:
+                reserved = await self._reserve_browser_profile(profile_id, pre_manifest)
+            except Exception:
+                logger.warning("upload_queue: profile reservation check failed for %s", profile_id, exc_info=True)
+                reserved = False
+            if not reserved:
+                # Profile busy — entry stays pending, retried next cycle when
+                # the profile frees, WITHOUT consuming an upload retry.
+                pre_manifest.pop("uploading_started_at", None)
+                pre_manifest["last_error"] = "profile busy, waiting"
+                try:
+                    pre_manifest_path.write_text(
+                        json.dumps(pre_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+                    )
+                except OSError:
+                    pass
+                logger.info(
+                    "upload_queue: browser profile %s busy — entry %s stays pending",
+                    profile_id, pending_dir.name,
+                )
+                return False
+
         now_iso = datetime.now(tz=timezone.utc).isoformat()
         already_marked = pre_manifest.get("uploading_started_at")
         if already_marked:
@@ -477,32 +620,59 @@ class UploadQueueWorker(WorkerRuntimeBase):
         try:
             await self._set_job_upload_state(manifest, "uploading")
 
-            # Reserve browser profile before opening to avoid leaking a browser process
-            if profile_id and not await self._reserve_browser_profile(profile_id, manifest):
-                result = {"ok": False, "platform": manifest.get("platform"), "error": "Browser profile is busy"}
-            else:
-                try:
-                    if profile_id and str(manifest.get("platform") or "").lower() == "facebook":
-                        parent_id = _resolve_facebook_parent_id(manifest)
-                        if parent_id:
-                            profile_path = _resolve_facebook_profile_path(parent_id)
-                            devtools_port = browser_profile_devtools_port(parent_id)
-                            open_url = "https://www.facebook.com"
-                            page_target = str(manifest.get("page_target") or "").strip()
-                            if page_target:
-                                if page_target.startswith(("http://", "https://")):
+            # Per-platform browser lifecycle (see _close_browser_profile):
+            # Facebook keeps its login browser alive for the next upload;
+            # TikTok/YouTube self-launch their own browser per upload, so a
+            # controller-managed browser must be closed after the upload.
+            # Only close browsers we actually started: one pre-opened by the
+            # API/session-sync (already listening before our upload) is not
+            # ours to kill — just release the reservation.
+            browser_was_running = await self._browser_was_running_before(profile_id)
+            platform = str(manifest.get("platform") or "").lower()
+            keep_alive = platform == "facebook" or browser_was_running
+            refresh_task: asyncio.Task | None = None
+            try:
+                if profile_id and platform == "facebook":
+                    parent_id = _resolve_facebook_parent_id(manifest)
+                    if parent_id:
+                        profile_path = _resolve_facebook_profile_path(parent_id)
+                        devtools_port = browser_profile_devtools_port(parent_id)
+                        open_url = "https://www.facebook.com"
+                        page_target = str(manifest.get("page_target") or "").strip()
+                        if page_target:
+                            if page_target.startswith(("http://", "https://")):
+                                parsed_host = (urlparse(page_target).hostname or "").lower()
+                                if parsed_host in {
+                                    "facebook.com",
+                                    "www.facebook.com",
+                                    "m.facebook.com",
+                                    "m.business.facebook.com",
+                                    "business.facebook.com",
+                                }:
                                     open_url = page_target
-                                else:
-                                    open_url = f"https://www.facebook.com/{page_target.lstrip('/')}"
-                            await self._ensure_browser_open(
-                                parent_id, profile_path, devtools_port, open_url, platform="facebook"
-                            )
+                            elif ".." not in page_target and "//" not in page_target:
+                                open_url = f"https://www.facebook.com/{page_target.lstrip('/')}"
+                        await self._ensure_browser_open(
+                            parent_id, profile_path, devtools_port, open_url, platform="facebook"
+                        )
 
-                    raw_result = self._uploader(manifest)
-                    result = await raw_result if inspect.isawaitable(raw_result) else raw_result
-                finally:
-                    if profile_id:
-                        await self._close_browser_profile(profile_id)
+                # Hold the reservation for the whole upload: refresh the
+                # SETNX key every minute so a long upload (10-30 min) can
+                # never expire it and let a second worker reserve the same
+                # profile mid-upload.
+                refresh_task = asyncio.create_task(self._keep_reservation_alive(profile_id))
+
+                raw_result = self._uploader(manifest)
+                result = await raw_result if inspect.isawaitable(raw_result) else raw_result
+            finally:
+                if refresh_task is not None:
+                    refresh_task.cancel()
+                    try:
+                        await refresh_task
+                    except asyncio.CancelledError:
+                        pass
+                if profile_id:
+                    await self._close_browser_profile(profile_id, keep_alive=keep_alive)
         except Exception as exc:
             result = {"ok": False, "platform": manifest.get("platform"), "error": str(exc)}
 
@@ -543,10 +713,36 @@ class UploadQueueWorker(WorkerRuntimeBase):
         target_dir = channel_dir / target_status / source_dir.name
         target_dir.parent.mkdir(parents=True, exist_ok=True)
         if target_dir.exists():
-            self._mark_move_conflict(source_dir, target_dir)
-            return None
+            if target_status == "done":
+                timestamp_name = f"{source_dir.name}_{int(time.time())}"
+                target_dir = channel_dir / target_status / timestamp_name
+            if target_dir.exists():
+                self._mark_move_conflict(source_dir, target_dir)
+                return None
         shutil.move(str(source_dir), str(target_dir))
         return target_dir
+
+    def _move_or_rename_conflict(self, source_dir: Path, target_status: str) -> Path | None:
+        """Move *source_dir* into *target_status*, resolving slot collisions.
+
+        First attempt goes to the plain slot; if a fresh entry already occupies
+        it (e.g. re-publish raced the retry), rename the stale source with a
+        timestamp suffix and retry once. Without this the failed entry would
+        sit behind ``move_conflict`` forever while the fresh pending/{name}
+        uploads, and the retry budget never burns for the stale copy.
+        """
+        target_dir = self._move_entry(source_dir, target_status)
+        if target_dir is not None:
+            return target_dir
+        timestamp_name = f"{source_dir.name}_{int(time.time())}"
+        renamed = source_dir.rename(source_dir.parent / timestamp_name)
+        try:
+            return self._move_entry(renamed, target_status)
+        except Exception:
+            logger.warning(
+                "upload_queue: rename-retry move failed for %s -> %s", renamed, target_status
+            )
+            return None
 
     def _mark_move_conflict(self, source_dir: Path, target_dir: Path) -> None:
         """Mark a pending entry whose target slot is already occupied.
@@ -619,34 +815,41 @@ class UploadQueueWorker(WorkerRuntimeBase):
     ) -> None:
         """Ensure a login browser is running for the given profile before upload."""
         keep_alive_key = f"sv2:browser:keep_alive:{profile_id}"
-        if _check_port(devtools_port):
+        if await asyncio.to_thread(_check_port, devtools_port):
             logger.info("upload_queue: browser %s already running on port %d", profile_id, devtools_port)
-            # Periodic session keep-alive: visit FB every 30 min to prevent server-side expiry
-            now = time.time()
-            last_keep_alive_raw = await self._redis.get(keep_alive_key)
-            last_keep_alive = float(last_keep_alive_raw) if last_keep_alive_raw else 0
-            if platform == "facebook" and (now - last_keep_alive) > 1800:  # 30 min
-                logger.info("upload_queue: refreshing FB session keep-alive for %s", profile_id)
-                try:
-                    import aiohttp
-                    ws_url = f"http://127.0.0.1:{devtools_port}/json"
-                    async with aiohttp.ClientSession() as session:
-                        async with session.get(ws_url) as resp:
-                            pages = await resp.json()
-                    fb_page = next((p for p in pages if "facebook.com" in p.get("url","")), None)
-                    if fb_page:
-                        import websocket
-                        ws = websocket.create_connection(fb_page["webSocketDebuggerUrl"], timeout=5)
-                        try:
-                            ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": "https://www.facebook.com"}}))
-                            ws.recv()
-                        finally:
-                            ws.close()
+            # Stale browser detection: the deterministic per-profile port may
+            # still be listening from an orphaned Chrome (controller crashed,
+            # or the process outlived its session). A stale browser's FB
+            # session is expired, so uploading into it would fail. When the
+            # port is already listening, verify the login FIRST — only fall
+            # through to the open path after the port has been freed.
+            stale = platform == "facebook" and await self._browser_stale_on_port(profile_id, devtools_port)
+            if stale:
+                logger.warning(
+                    "upload_queue: browser %s on port %d is stale (no valid FB session) — closing and reopening",
+                    profile_id, devtools_port,
+                )
+                await self._close_browser_on_port(profile_id, devtools_port)
+                # Continue to the open path below; the port is free (or will
+                # be within 15s) so the pending open command starts fresh.
+            else:
+                if platform == "facebook":
+                    logger.info("upload_queue: fb-main Facebook login verified")
+                # Periodic session keep-alive: visit FB every 30 min to prevent
+                # server-side expiry. Only for a live, valid browser.
+                now = time.time()
+                last_keep_alive_raw = await self._redis.get(keep_alive_key)
+                last_keep_alive = float(last_keep_alive_raw) if last_keep_alive_raw else 0
+                if platform == "facebook" and (now - last_keep_alive) > 1800:  # 30 min
+                    logger.info("upload_queue: refreshing FB session keep-alive for %s", profile_id)
+                    try:
+                        # Blocking CDP websocket ping — run in a worker thread.
+                        await asyncio.to_thread(_facebook_keep_alive_ping_sync, devtools_port)
                         await self._redis.set(keep_alive_key, str(now))
                         logger.info("upload_queue: FB session keep-alive refreshed for %s", profile_id)
-                except Exception as exc:
-                    logger.warning("upload_queue: FB keep-alive ping failed: %s", exc)
-            return
+                    except Exception as exc:
+                        logger.warning("upload_queue: FB keep-alive ping failed: %s", exc)
+                return
 
         await self._redis.rpush(
             browser_controller_commands_key(),
@@ -666,7 +869,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # Wait up to 30s for browser to start
         deadline = time.time() + 30
         while time.time() < deadline:
-            if _check_port(devtools_port):
+            if await asyncio.to_thread(_check_port, devtools_port):
                 logger.info("upload_queue: browser %s started on port %d", profile_id, devtools_port)
                 break
             await asyncio.sleep(0.5)
@@ -682,44 +885,26 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 logger.info("upload_queue: fb-main Facebook login verified")
 
     async def _verify_facebook_login(self, profile_id: str, devtools_port: int) -> bool:
-        """Check the browser has a valid Facebook session by looking for c_user cookie."""
-        import aiohttp
-        import websocket as _ws
-        try:
-            ws_url = f"http://127.0.0.1:{devtools_port}/json"
-            async with aiohttp.ClientSession() as session:
-                async with session.get(ws_url) as resp:
-                    pages = await resp.json()
-            # Find a facebook page tab and verify c_user cookie exists
-            for p in pages:
-                url = p.get("url", "")
-                if "facebook.com" not in url or "login" in url.lower() or "checkpoint" in url.lower():
-                    continue
-                # Verify c_user cookie via CDP Network.getCookies
-                ws_debug_url = p.get("webSocketDebuggerUrl")
-                if ws_debug_url:
-                    ws = _ws.create_connection(ws_debug_url, timeout=5)
-                    ws.send(json.dumps({"id": 1, "method": "Network.getCookies", "params": {}}))
-                    resp_raw = ws.recv()
-                    ws.close()
-                    resp_json = json.loads(resp_raw)
-                    cookies = resp_json.get("result", {}).get("cookies", [])
-                    if any(c.get("name") == "c_user" and c.get("value", "").isdigit() for c in cookies):
-                        return True
-            return False
-        except Exception:
-            logger.warning("upload_queue: fb login check failed (network)", exc_info=True)
-            return False
+        """Check the browser has a valid Facebook session by looking for c_user cookie.
 
-    async def _reserve_browser_profile(self, profile_id: str, manifest: dict[str, Any]) -> bool:
+        The CDP websocket calls are blocking — run in a worker thread so the
+        event loop is not stalled for the upload duration.
+        """
+        return await asyncio.to_thread(_verify_facebook_login_sync, profile_id, devtools_port)
+
+    async def _reserve_browser_profile(
+        self, profile_id: str, manifest: dict[str, Any], *, ttl_seconds: int = PROFILE_RESERVATION_TTL_SECONDS
+    ) -> bool:
         """Atomically reserve a browser profile using SETNX (prevents TOCTOU race).
 
         Uses a dedicated Redis key ``sv2:profiles:browser:{id}:reserved_by`` with
-        TTL=300s so stale reservations auto-expire without needing reclamation logic.
+        TTL so stale reservations auto-expire without needing reclamation logic.
+        The base TTL (30 min) only covers a crashed worker: while an upload
+        runs, ``_keep_reservation_alive`` re-expires the key every 60s.
         """
         reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
         instance_id = f"{manifest.get('job_id', 'upload_queue')}:{uuid.uuid4().hex[:8]}"
-        acquired = await self._redis.set(reservation_key, instance_id, nx=True, ex=300)
+        acquired = await self._redis.set(reservation_key, instance_id, nx=True, ex=ttl_seconds)
         if not acquired:
             logger.debug("upload_queue: profile %s already reserved by another worker", profile_id)
             return False
@@ -738,10 +923,48 @@ class UploadQueueWorker(WorkerRuntimeBase):
         )
         return True
 
-    async def _release_browser_profile(self, profile_id: str) -> None:
-        """Release the profile reservation — only delete if we still own it."""
-        key = browser_profile_key(profile_id)
-        reservation_key = f"{key}:reserved_by"
+    async def _keep_reservation_alive(self, profile_id: str) -> None:
+        """Re-expire the reservation key while the upload runs.
+
+        Refreshes every ``_RESERVATION_REFRESH_SECONDS`` but only when we still
+        own the key (Lua ownership check), so a crashed worker's reservation
+        still expires naturally and never gets resurrected by a stale loop.
+        """
+        reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
+        lua = """
+        if redis.call('get', KEYS[1]) == ARGV[1] then
+            redis.call('expire', KEYS[1], ARGV[2])
+            return 1
+        end
+        return 0
+        """
+        token = self._active_reservation_tokens.get(profile_id)
+        if not token:
+            return
+        while True:
+            await asyncio.sleep(_RESERVATION_REFRESH_SECONDS)
+            try:
+                await self._redis.eval(lua, 1, reservation_key, token, PROFILE_RESERVATION_TTL_SECONDS)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.debug("upload_queue: reservation refresh failed for profile %s", profile_id, exc_info=True)
+
+    async def _close_browser_profile(self, profile_id: str, *, keep_alive: bool = False) -> None:
+        """Release the profile reservation; close the browser unless kept alive.
+
+        Per-platform lifecycle: Facebook keeps its login browser running so the
+        session persists across uploads (``keep_alive=True``, current behavior
+        — reservation deleted, browser untouched). TikTok/YouTube self-launch
+        their own browser per upload with the same user-data-dir, so a
+        controller-managed browser left running on the profile's deterministic
+        devtools port would make the next launch fail with a "profile in use"
+        singleton conflict — those profiles must be closed after the upload.
+        """
+        token = self._active_reservation_tokens.pop(profile_id, None)
+        if not token:
+            return
+        reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
         lua = """
         if redis.call('get', KEYS[1]) == ARGV[1] then
             redis.call('del', KEYS[1])
@@ -749,22 +972,21 @@ class UploadQueueWorker(WorkerRuntimeBase):
         end
         return 0
         """
-        token = self._active_reservation_tokens.pop(profile_id, None)
-        if token:
-            try:
-                await self._redis.eval(lua, 1, reservation_key, token)
-            except Exception:
-                logger.debug("upload_queue: failed to release profile %s reservation", profile_id, exc_info=True)
-
-        await self._redis.hset(
-            key,
-            mapping={
-                "browser_state": "running",
-                "browser_reserved_by": "",
-                "browser_reserved_at": "",
-                "browser_last_seen_at": datetime.now(tz=timezone.utc).isoformat(),
-            },
-        )
+        try:
+            await self._redis.eval(lua, 1, reservation_key, token)
+        except Exception:
+            pass
+        if keep_alive:
+            await self._redis.hset(
+                browser_profile_key(profile_id),
+                mapping={
+                    "browser_state": "running",
+                    "browser_reserved_by": "",
+                    "browser_reserved_at": "",
+                    "browser_last_seen_at": datetime.now(tz=timezone.utc).isoformat(),
+                },
+            )
+            return
         await self._redis.rpush(
             browser_controller_commands_key(),
             json.dumps({
@@ -773,33 +995,62 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 "requested_by": "upload_queue",
             }, ensure_ascii=False),
         )
-
-    async def _close_browser_profile(self, profile_id: str) -> None:
-        # Keep browser alive — only release reservation, don't close.
-        # Browser stays running so Facebook session persists across uploads.
-        # Also delete the SETNX reservation key if owned.
-        reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
-        token = self._active_reservation_tokens.pop(profile_id, None)
-        if token:
-            lua = """
-            if redis.call('get', KEYS[1]) == ARGV[1] then
-                redis.call('del', KEYS[1])
-                return 1
-            end
-            return 0
-            """
-            try:
-                await self._redis.eval(lua, 1, reservation_key, token)
-            except Exception:
-                pass
+        # Browser controller sets browser_state=closed on close; also clear the
+        # reservation fields here in case the controller is not running.
         await self._redis.hset(
             browser_profile_key(profile_id),
             mapping={
-                "browser_state": "running",
+                "browser_state": "closed",
                 "browser_reserved_by": "",
                 "browser_reserved_at": "",
                 "browser_last_seen_at": datetime.now(tz=timezone.utc).isoformat(),
             },
+        )
+
+    async def _browser_was_running_before(self, profile_id: str) -> bool:
+        """True when a browser for this profile was already listening before our upload.
+
+        The deterministic per-profile devtools port may be occupied by a
+        browser the API/session-sync opened (user-driven). We only close
+        browsers we started ourselves — a pre-opened one is not ours to kill.
+        """
+        if not profile_id:
+            return False
+        try:
+            port = browser_profile_devtools_port(profile_id)
+        except Exception:
+            return False
+        return await asyncio.to_thread(_check_port, port)
+
+    async def _browser_stale_on_port(self, profile_id: str, devtools_port: int) -> bool:
+        """True when the browser on the port has no valid Facebook login.
+
+        A port still listening with a dead session means an orphaned/stale
+        browser (controller crashed, Chrome outlived its session) — uploading
+        into it would fail. Reopening the profile dir is only safe after the
+        stale process has been closed.
+        """
+        return not await self._verify_facebook_login(profile_id, devtools_port)
+
+    async def _close_browser_on_port(self, profile_id: str, devtools_port: int) -> None:
+        """Close the browser occupying the port and wait until it frees it."""
+        await self._redis.rpush(
+            browser_controller_commands_key(),
+            json.dumps({
+                "action": "close",
+                "profile_id": profile_id,
+                "requested_by": "upload_queue",
+            }, ensure_ascii=False),
+        )
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            if not await asyncio.to_thread(_check_port, devtools_port):
+                logger.info("upload_queue: stale browser %s closed, port %d freed", profile_id, devtools_port)
+                return
+            await asyncio.sleep(0.5)
+        logger.warning(
+            "upload_queue: stale browser %s still holds port %d after 15s — continuing anyway",
+            profile_id, devtools_port,
         )
 
     async def _set_job_upload_state(
@@ -929,7 +1180,10 @@ def _entry_video_path(entry_dir: Path, manifest: dict[str, Any]) -> Path | None:
 
 def _parse_episode_number(value: Any) -> int | None:
     try:
-        return int(str(value))
+        val_str = str(value).strip()
+        if "." in val_str:
+            return int(float(val_str))
+        return int(val_str)
     except (TypeError, ValueError):
         return None
 

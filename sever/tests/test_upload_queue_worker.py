@@ -230,7 +230,7 @@ def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(uploader, "_ensure_page", lambda: calls.append("connect"))
     monkeypatch.setattr(uploader, "_navigate_composer", lambda page_target: calls.append(("composer", page_target)) or True)
-    monkeypatch.setattr(uploader, "_has_video_preview", lambda: False)
+    monkeypatch.setattr(uploader, "_current_video_matches", lambda path: calls.append(("video_matches", path)) or False)
     monkeypatch.setattr(uploader, "_upload_file", lambda path: calls.append(("file", path)) or True)
     monkeypatch.setattr(uploader, "_wait_upload_ready", lambda: calls.append("wait_upload"))
     monkeypatch.setattr(uploader, "_fill_caption", lambda caption: calls.append(("caption", caption)))
@@ -238,6 +238,7 @@ def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(uploader, "_click_share_tab", lambda: calls.append("share_tab") or True)
     monkeypatch.setattr(uploader, "_ensure_share_to_feed_enabled", lambda: calls.append("feed_toggle"))
     monkeypatch.setattr(uploader, "_click_blue_publish_button", lambda: calls.append("publish") or True)
+    monkeypatch.setattr(uploader, "_wait_publish_success", lambda page_target, timeout_seconds: calls.append("wait_publish") or "https://www.facebook.com/reel/123")
     monkeypatch.setattr(uploader, "_dismiss_processing_notification", lambda: calls.append("dismiss_processing"))
     monkeypatch.setattr(uploader, "_disconnect", lambda: calls.append("disconnect"))
 
@@ -246,15 +247,18 @@ def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPat
     assert result["ok"] is True
     assert result["status"] == "published"
     assert result["page_target"] == "428356633693202"
+    assert result["url"] == "https://www.facebook.com/reel/123"
     assert calls == [
         "connect",
         ("composer", "428356633693202"),
+        ("video_matches", str(video_path.resolve())),
         ("file", str(video_path.resolve())),
         "wait_upload",
         ("caption", "Caption text #tag1 #tag2"),
         "share_tab",
         "feed_toggle",
         "publish",
+        "wait_publish",
         "dismiss_processing",
         "disconnect",
     ]
@@ -965,6 +969,16 @@ def test_entry_video_path_returns_none_when_only_json_files_exist(tmp_path: Path
 
     assert _entry_video_path(entry_dir, {"video_path": "/old/location/video.mp4"}) is None
 
+
+def test_parse_episode_number_handles_floats_and_integers() -> None:
+    from sever.upload_queue.worker import _parse_episode_number
+
+    assert _parse_episode_number("1") == 1
+    assert _parse_episode_number("1.0") == 1
+    assert _parse_episode_number(2.5) == 2
+    assert _parse_episode_number("invalid") is None
+    assert _parse_episode_number(None) is None
+
 @pytest.mark.asyncio
 async def test_upload_queue_worker_processes_due_manifests_sequentially(tmp_path: Path) -> None:
     redis = _FakeRedis()
@@ -998,7 +1012,7 @@ async def test_upload_queue_worker_processes_due_manifests_sequentially(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_upload_queue_worker_reserves_and_keeps_browser_profile_alive(tmp_path: Path) -> None:
+async def test_upload_queue_worker_reserves_and_closes_browser_profile_after_upload(tmp_path: Path) -> None:
     redis = _FakeRedis()
     base = tmp_path / "upload_queue"
     entry_dir = _write_manifest(base)
@@ -1020,9 +1034,15 @@ async def test_upload_queue_worker_reserves_and_keeps_browser_profile_alive(tmp_
 
     assert processed == 1
     assert observed_states == [b"reserved"]
+    # Non-Facebook platforms self-launch their own browser per upload, so the
+    # reservation must be released AND the browser closed (profile-dir
+    # singleton conflict otherwise).
     state = await redis.hgetall(browser_profile_key("fb-main"))
-    assert state[b"browser_state"] == b"running"
+    assert state[b"browser_state"] == b"closed"
     assert state[b"browser_reserved_by"] == b""
+    queued = await redis.lrange("sv2:browser-controller:commands", 0, -1)
+    commands = [json.loads(item.decode()) for item in queued]
+    assert any(cmd.get("action") == "close" and cmd.get("profile_id") == "fb-main" for cmd in commands)
 
 
 @pytest.mark.asyncio
@@ -1042,6 +1062,10 @@ async def test_upload_queue_worker_reuses_facebook_parent_browser_before_upload(
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     monkeypatch.setattr("sever.upload_queue.worker.browser_profile_devtools_port", lambda profile_id: 40435)
     monkeypatch.setattr("sever.upload_queue.worker._check_port", lambda port: True)
+    # The pre-opened browser has a valid FB session — must NOT be treated as
+    # stale (no close/reopen command) and must NOT be closed after the upload
+    # (it was not started by us).
+    monkeypatch.setattr(UploadQueueWorker, "_verify_facebook_login", lambda self, profile_id, devtools_port: True)
 
     async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
         return {"ok": True, "platform": "facebook", "url": "https://example.test/video"}
@@ -1051,6 +1075,9 @@ async def test_upload_queue_worker_reuses_facebook_parent_browser_before_upload(
     processed = await worker.process_once()
 
     assert processed == 1
+    state = await redis.hgetall(browser_profile_key("fb-main"))
+    assert state[b"browser_state"] == b"running"
+    assert state[b"browser_reserved_by"] == b""
     queued = await redis.lrange("sv2:browser-controller:commands", 0, -1)
     commands = [json.loads(item.decode()) for item in queued]
     assert commands == []
@@ -1075,6 +1102,69 @@ async def test_upload_queue_browser_open_command_preserves_platform(monkeypatch:
     queued = await redis.lrange("sv2:browser-controller:commands", 0, -1)
     commands = [json.loads(item.decode()) for item in queued]
     assert commands[0]["platform"] == "tiktok"
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_browser_open_replaces_stale_fb_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A listening port with a dead FB session is an orphaned browser: close it,
+    then reopen. Regression for the deterministic-port orphan (L2)."""
+    redis = _FakeRedis()
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
+    # Port states: listening (initial) -> freed after close -> listening after reopen.
+    checks = iter([True, False, True])
+    monkeypatch.setattr("sever.upload_queue.worker._check_port", lambda port: next(checks, True))
+    monkeypatch.setattr(
+        UploadQueueWorker, "_verify_facebook_login",
+        lambda self, profile_id, devtools_port: asyncio.sleep(0) or False,
+    )
+
+    await worker._ensure_browser_open(
+        "fb-main",
+        str(tmp_path / "profiles" / "fb-main"),
+        40435,
+        "https://www.facebook.com",
+        platform="facebook",
+    )
+
+    queued = await redis.lrange("sv2:browser-controller:commands", 0, -1)
+    commands = [json.loads(item.decode()) for item in queued]
+    assert [c.get("action") for c in commands] == ["close", "open"]
+    assert commands[1]["profile_id"] == "fb-main"
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_refreshes_reservation_during_upload(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The reservation key must be re-expired while a long upload runs, so a
+    second worker can never grab the profile mid-upload (H6)."""
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base)
+    manifest_path = entry_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["browser_profile_id"] = "fb-main"
+    manifest["profile_path"] = str(tmp_path / "profiles" / "fb-main")
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    reservation_key = f"{browser_profile_key('fb-main')}:reserved_by"
+    # Short base TTL + fast refresh: if the refresh loop ran, the key is still
+    # alive at the end of a sleep longer than the base TTL; without it the key
+    # would have expired mid-upload.
+    monkeypatch.setattr("sever.upload_queue.worker.PROFILE_RESERVATION_TTL_SECONDS", 0.2)
+    monkeypatch.setattr("sever.upload_queue.worker._RESERVATION_REFRESH_SECONDS", 0.05)
+    ttl_during: list[int] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        await asyncio.sleep(0.3)  # longer than the base TTL
+        ttl_during.append(await redis.ttl(reservation_key))
+        return {"ok": True, "platform": "tiktok"}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 1
+    assert ttl_during and ttl_during[0] > 0, "reservation must be refreshed during the upload"
+    # Reservation released (and browser closed) after the upload.
+    assert await redis.get(reservation_key) is None
 
 
 @pytest.mark.asyncio
@@ -1105,7 +1195,7 @@ async def test_upload_queue_worker_moves_facebook_login_failure_to_failed(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_upload_queue_worker_keeps_browser_profile_alive_after_upload_failure(tmp_path: Path) -> None:
+async def test_upload_queue_worker_closes_browser_profile_after_upload_failure(tmp_path: Path) -> None:
     redis = _FakeRedis()
     base = tmp_path / "upload_queue"
     entry_dir = _write_manifest(base)
@@ -1124,7 +1214,7 @@ async def test_upload_queue_worker_keeps_browser_profile_alive_after_upload_fail
 
     assert processed == 1
     state = await redis.hgetall(browser_profile_key("fb-main"))
-    assert state[b"browser_state"] == b"running"
+    assert state[b"browser_state"] == b"closed"
     assert state[b"browser_reserved_by"] == b""
 
 
@@ -1151,13 +1241,181 @@ async def test_upload_queue_worker_skips_upload_when_browser_profile_is_busy(tmp
 
     processed = await worker.process_once()
 
-    assert processed == 1
+    # Entry stays pending — profile busy must not burn a retry or move to
+    # failed/uploading. It is retried next cycle when the profile frees.
+    assert processed == 0
     assert uploads == []
-    failed_manifest = base / "channel-1" / "failed" / "job-1_final" / "manifest.json"
-    stored_manifest = json.loads(failed_manifest.read_text(encoding="utf-8"))
-    assert "Browser profile is busy" in stored_manifest["last_error"]
+    pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
+    assert pending_manifest.exists()
+    stored_manifest = json.loads(pending_manifest.read_text(encoding="utf-8"))
+    assert stored_manifest["last_error"] == "profile busy, waiting"
+    assert "uploading_started_at" not in stored_manifest
+    assert stored_manifest.get("upload_retry_count") is None
     state = await redis.hgetall(browser_profile_key("fb-main"))
     assert state[b"browser_reserved_by"] == b"other-job"
+
+    # Second cycle: still pending, no retry consumed, no upload attempt.
+    processed = await worker.process_once()
+    assert processed == 0
+    assert uploads == []
+    assert pending_manifest.exists()
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_requeues_stale_uploading_entry_with_retry_count(tmp_path: Path) -> None:
+    """Stale-uploading recovery must spend a retry slot like failed recovery.
+
+    Regression: an upload dying mid-flight (OOM / CDP hang) used to requeue
+    without incrementing upload_retry_count, looping forever and never
+    exhausting retries.
+    """
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base)
+    uploading_dir = base / "channel-1" / "uploading" / entry_dir.name
+    uploading_dir.parent.mkdir(parents=True)
+    entry_dir.rename(uploading_dir)
+    manifest_path = uploading_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["status"] = "uploading"
+    manifest["uploading_started_at"] = (datetime.now(tz=timezone.utc) - timedelta(hours=3)).isoformat()
+    manifest["video_path"] = str((uploading_dir / "video.mp4").absolute())
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+    await worker.process_once()
+
+    pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
+    stored = json.loads(pending_manifest.read_text(encoding="utf-8"))
+    assert stored["status"] == "pending"
+    assert stored["upload_retry_count"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_recover_failed_entry_renames_on_move_conflict(tmp_path: Path) -> None:
+    """A failed retry racing a fresh pending/{name} must not stall forever.
+
+    Regression: retry move failed→pending hit the occupied target slot and the
+    entry sat in failed/ behind move_conflict forever, retry budget never
+    burning. The stale copy now gets a timestamp suffix and moves to pending.
+    """
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+
+    # Fresh pending entry occupies the plain slot (re-publish raced the retry).
+    fresh = _write_manifest(base, job_id="job-1")
+    fresh_manifest_path = fresh / "manifest.json"
+    fresh_manifest = json.loads(fresh_manifest_path.read_text(encoding="utf-8"))
+    fresh_manifest["status"] = "pending"
+    fresh_manifest_path.write_text(json.dumps(fresh_manifest), encoding="utf-8")
+
+    # Stale failed entry for the same job.
+    failed_dir = base / "channel-1" / "failed" / "job-1_final"
+    failed_dir.mkdir(parents=True)
+    manifest = {
+        "job_id": "job-1",
+        "channel_id": "channel-1",
+        "platform": "tiktok",
+        "status": "failed",
+        "upload_retry_count": "1",
+        "upload_immediately": True,
+    }
+    (failed_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+    moved = worker._recover_failed_entry(failed_dir, manifest)
+
+    assert moved is True
+    # Fresh entry untouched in pending.
+    assert fresh.exists()
+    # Stale copy renamed with timestamp suffix and moved to pending.
+    pending_entries = [d for d in (base / "channel-1" / "pending").iterdir() if d.is_dir()]
+    assert len(pending_entries) == 2
+    renamed = next(d for d in pending_entries if d.name.startswith("job-1_final_"))
+    stored = json.loads((renamed / "manifest.json").read_text(encoding="utf-8"))
+    assert stored["upload_retry_count"] == "2"
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_prunes_stale_uploading_ghost_from_zset(tmp_path: Path) -> None:
+    """A stale UPLOADING ZSET entry with no manifest must not block the channel.
+
+    Regression: the upload worker crashed after setting the job to UPLOADING
+    but no manifest ever landed in uploading/ — the ZSET check treated the
+    entry as non-terminal and blocked the channel forever.
+    """
+    redis = _FakeRedis()
+    from sever.core.keys import job_key
+    # Stale job in UPLOADING (older than STALE_UPLOADING_TIMEOUT_SECONDS).
+    stale_ts = (datetime.now(tz=timezone.utc) - timedelta(hours=3)).isoformat()
+    await redis.hset(job_key("job-1"), mapping={
+        "status": "uploading", "upload_state": "uploading", "updated_at": stale_ts,
+    })
+    await redis.zadd("series:series-1:episodes", {"job-1": 1})
+
+    base = tmp_path / "upload_queue"
+    episode_2 = _write_manifest(base, job_id="episode-2")
+    manifest_path = episode_2 / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["series_key"] = "series-1"
+    manifest["episode_number"] = 2
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    uploads: list[str] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(str(manifest["job_id"]))
+        return {"ok": True}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    # Ghost pruned from ZSET — episode 2 uploads instead of blocking forever.
+    assert processed == 1
+    assert uploads == ["episode-2"]
+    remaining = await redis.zrangebyscore("series:series-1:episodes", "-inf", "10")
+    assert remaining == []
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_blocks_on_fresh_uploading_zset_entry(tmp_path: Path) -> None:
+    """A FRESH UPLOADING ZSET entry (manifest landed on disk) must still block.
+
+    A live upload is legitimately earlier — do not prune it from the ZSET.
+    """
+    redis = _FakeRedis()
+    from sever.core.keys import job_key
+    now_ts = datetime.now(tz=timezone.utc).isoformat()
+    await redis.hset(job_key("job-1"), mapping={
+        "status": "uploading", "upload_state": "uploading", "updated_at": now_ts,
+    })
+    await redis.zadd("series:series-1:episodes", {"job-1": 1})
+
+    base = tmp_path / "upload_queue"
+    episode_2 = _write_manifest(base, job_id="episode-2")
+    manifest_path = episode_2 / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["series_key"] = "series-1"
+    manifest["episode_number"] = 2
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    uploads: list[str] = []
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        uploads.append(str(manifest["job_id"]))
+        return {"ok": True}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    processed = await worker.process_once()
+
+    assert processed == 0
+    assert uploads == []
+    remaining = await redis.zrangebyscore("series:series-1:episodes", "-inf", "10")
+    assert remaining == [b"job-1"]
 
 
 @pytest.mark.asyncio

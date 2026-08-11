@@ -47,11 +47,11 @@ class FacebookManifestUploader(FacebookUploadHelpers):
                 self._screenshot("composer_unavailable")
                 raise RuntimeError("Facebook fanpage upload page is not available or account is not logged in")
 
-            # Step 1 — upload video file if not already present (draft page)
-            if self._has_video_preview():
-                self.logger.info("facebook_uploader: video already present, skipping file upload")
-            elif not self._upload_file(str(path.resolve())):
-                raise RuntimeError("Facebook file chooser did not accept the upload video")
+            # Step 1 — upload video file; only skip when the draft preview
+            # already matches the current manifest video
+            if not self._current_video_matches(str(path.resolve())):
+                if not self._upload_file(str(path.resolve())):
+                    raise RuntimeError("Facebook file chooser did not accept the upload video")
             self._wait_upload_ready()
 
             # Step 2 — fill caption
@@ -75,11 +75,13 @@ class FacebookManifestUploader(FacebookUploadHelpers):
                 self._screenshot("publish_button_not_found")
                 raise RuntimeError("Facebook share/publish button not found or not clickable")
 
-            # Step 6.1 — wait for publish to actually process before closing tab
-            # Facebook often shows a processing/success state after clicking publish
+            # Step 6.1 — wait for publish to actually process before closing tab.
+            # Publish success requires a REAL post URL or leaving the composer;
+            # in-flight markers ("đang xử lý", "bản nháp đã được lưu", ...) are not proof.
             published_url = self._wait_publish_success(page_target, timeout_seconds=15)
 
-            # Step 7 — dismiss post-publish notification popup
+            # Step 7 — dismiss non-cancelling popups (never auto-closes the
+            # publish confirmation dialog — that would cancel the publish)
             self._dismiss_processing_notification()
 
             # If no post URL was extracted yet, wait 20s and retry extraction
@@ -91,11 +93,14 @@ class FacebookManifestUploader(FacebookUploadHelpers):
                 if published_url:
                     self.logger.info("facebook_uploader: post URL found after 20s wait: %s", published_url)
 
+            if not published_url:
+                raise RuntimeError("Facebook publish could not be confirmed")
+
             return {
                 "ok": True,
                 "platform": "facebook",
                 "status": "published",
-                "url": published_url or self._upload_url(page_target),
+                "url": published_url,
                 "page_target": page_target,
                 "timestamp": datetime.now().isoformat(),
             }
@@ -244,6 +249,40 @@ class FacebookManifestUploader(FacebookUploadHelpers):
         return f"{BUSINESS_REELS_COMPOSER_URL}?ref=biz_web_home_create_reel&page_id={target}&context_ref=HOME"
 
     # ── file upload ────────────────────────────────────────────────────────
+
+    def _current_video_matches(self, video_path: str) -> bool:
+        """Return True only when the composer draft already holds THIS video.
+
+        Compares the draft video source filename against the manifest video
+        basename. If the src is a blob: URL (Playwright/FB in-page object
+        URL) with no poster/name info, the draft was created moments ago by
+        our own flow, so treat it as matching rather than looping on re-upload.
+        """
+        assert self._page is not None
+        try:
+            src = self._page.locator("video[src]").first.get_attribute("src") or ""
+        except Exception:
+            src = ""
+        try:
+            poster = self._page.locator("video").first.get_attribute("poster") or ""
+        except Exception:
+            poster = ""
+        target = Path(video_path).name
+        self.logger.info("facebook_uploader: draft video src=%s poster=%s target=%s",
+                         src[:120], poster[:120], target)
+        if src.startswith("blob:"):
+            if not poster:
+                return True
+            if target in poster:
+                return True
+            self.logger.info("facebook_uploader: draft poster does not match manifest video — re-uploading")
+            return False
+        if not src:
+            return False
+        if Path(src).name == target:
+            return True
+        self.logger.info("facebook_uploader: draft video differs from manifest video — re-uploading")
+        return False
 
     def _upload_file(self, video_path: str) -> bool:
         assert self._page is not None
@@ -433,7 +472,7 @@ class FacebookManifestUploader(FacebookUploadHelpers):
 
             time.sleep(2)
 
-        self.logger.warning("facebook_uploader: upload wait timeout (%d min) — proceeding anyway", timeout_seconds // 60)
+        raise RuntimeError("Facebook video upload did not complete in time")
 
 
     # ── caption ────────────────────────────────────────────────────────────
@@ -583,7 +622,7 @@ class FacebookManifestUploader(FacebookUploadHelpers):
         page = self._page
         deadline = time.time() + 60
         while time.time() < deadline:
-            self._dismiss_all_popups()
+            self._dismiss_all_popups(allow_publish_cancel=False)
             try:
                 clicked = page.evaluate("""() => {
                   const candidates = document.querySelectorAll(
