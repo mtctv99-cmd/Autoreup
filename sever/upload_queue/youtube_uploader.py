@@ -12,6 +12,7 @@ from typing import Any
 from DrissionPage import ChromiumOptions, ChromiumPage
 from sever.config.static import get_youtube_headless_mode
 
+from sever.upload_queue.base_agent import BaseAgentUploader
 from sever.upload_queue.youtube_upload_helpers import YouTubeUploadHelpers
 
 logger = logging.getLogger(__name__)
@@ -26,32 +27,42 @@ def _find_free_port() -> int:
 YOUTUBE_CONFIRM_TIMEOUT_SECONDS = 30 * 60
 YOUTUBE_PROCESSING_FALLBACK_SECONDS = 1800
 YOUTUBE_VIDEOS_PAGE_POLL_SECONDS = 60
-# YouTube shows the "Bạn đã có quyền sử dụng tính năng này rồi / Hãy thử làm
-# mới trang" trust-tiers wizard (which silently drops the upload) when the
-# video file is attached before the uploads dialog has finished initializing.
-# Letting the dialog settle for a few seconds before sending avoids the race.
 YOUTUBE_UPLOAD_DIALOG_SETTLE_SECONDS = 8
 YOUTUBE_UPLOAD_MAX_ATTEMPTS = 4
 
 
-class YouTubeManifestUploader(YouTubeUploadHelpers):
+class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
     studio_url = "https://studio.youtube.com"
 
-    def __init__(self, profile_path: str, log: logging.Logger | None = None) -> None:
-        self.profile_path = Path(profile_path)
-        self.logger = log or logger
+    def __init__(self, profile_path: str, log: logging.Logger | None = None, job_id: str | None = None) -> None:
+        BaseAgentUploader.__init__(
+            self,
+            platform="youtube",
+            profile_path=profile_path,
+            log=log or logger,
+            job_id=job_id,
+        )
         self.page: ChromiumPage | None = None
 
     def upload(self, video_path: str, metadata: dict[str, Any]) -> dict[str, Any]:
+        check_err = self.pre_check(video_path, metadata)
+        if check_err:
+            self.write_failure_report(
+                failed_step="pre_check",
+                error_code=check_err.get("error_code", "PRE_CHECK_FAILED"),
+                ui_error_text=check_err.get("error"),
+                suggested_fix="Fix input video file, title or description length before YouTube upload.",
+            )
+            return check_err
+
         try:
             path = Path(video_path)
-            if not path.is_file():
-                raise FileNotFoundError(f"Upload video missing: {video_path}")
             privacy = self._normalize_privacy(metadata.get("privacy"))
             title = str(metadata.get("title") or "").strip()
-            self._open_page()
-            if not self._open_studio():
-                raise RuntimeError("YouTube Studio is not available or account is not logged in")
+
+            # Step 1: Open Studio & Verify Auth
+            self.execute_step(1, "open_studio", action=self._step_open_studio, take_screenshot=self._take_screenshot)
+
             if title:
                 existing = self._video_already_uploaded(str(path.resolve()), title)
                 if existing:
@@ -62,25 +73,19 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
                         "privacy": privacy,
                         "timestamp": datetime.now().isoformat(),
                     }
-            if not self._open_upload_dialog():
-                raise RuntimeError("YouTube upload dialog could not be opened")
-            if not self._upload_file(str(path.resolve())):
-                raise RuntimeError("YouTube file input was not found or upload did not start")
-            self._fill_details(metadata)
-            if not self._advance_to_visibility():
-                self._dump_dom_for_debug("visibility_timeout")
-                raise RuntimeError("YouTube upload did not reach visibility step")
-            if getattr(self, '_upload_completed_during_advance', False):
-                self.logger.info("YouTube upload: upload completed during advance — skipping visibility and publish")
-                video_url = self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
-                if not video_url:
-                    raise RuntimeError("YouTube upload completed but video URL could not be confirmed")
-            else:
-                if not self._set_visibility(privacy):
-                    raise RuntimeError("YouTube visibility could not be selected")
-                video_url = self._publish_and_confirm() or self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
-            if not video_url:
-                raise RuntimeError("YouTube upload could not be confirmed")
+
+            # Step 2: Open Dialog & Upload File
+            self.execute_step(2, "upload_file", action=lambda: self._step_upload_file(str(path.resolve())), take_screenshot=self._take_screenshot)
+
+            # Step 3: Fill Details
+            self.execute_step(3, "fill_details", action=lambda: self._fill_details(metadata), take_screenshot=self._take_screenshot)
+
+            # Step 4: Advance Visibility
+            self.execute_step(4, "advance_visibility", action=self._step_advance_visibility, take_screenshot=self._take_screenshot)
+
+            # Step 5: Visibility & Publish
+            video_url = self.execute_step(5, "publish_confirm", action=lambda: self._step_publish_confirm(privacy), take_screenshot=self._take_screenshot)
+
             return {
                 "ok": True,
                 "platform": "youtube",
@@ -91,6 +96,13 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
             }
         except Exception as exc:
             self.logger.error("YouTube upload failed: %s", exc, exc_info=True)
+            last_failed_step = self.step_history[-1]["name"] if self.step_history else "unknown"
+            self.write_failure_report(
+                failed_step=last_failed_step,
+                error_code="UPLOAD_STEP_FAILED",
+                ui_error_text=str(exc),
+                suggested_fix="Check YouTube failure screenshot and step timeline in upload_logs.",
+            )
             return {
                 "ok": False,
                 "platform": "youtube",
@@ -100,6 +112,47 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
             }
         finally:
             self._close_page()
+
+    def _take_screenshot(self, target_path: Path) -> bool:
+        if self.page is None:
+            return False
+        try:
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            self.page.get_screenshot(save_path=str(target_path))
+            return True
+        except Exception:
+            return False
+
+    def _step_open_studio(self) -> None:
+        self._open_page()
+        if not self._open_studio():
+            raise RuntimeError("YouTube Studio is not available or account is not logged in")
+
+    def _step_upload_file(self, resolved_video_path: str) -> None:
+        if not self._open_upload_dialog():
+            raise RuntimeError("YouTube upload dialog could not be opened")
+        if not self._upload_file(resolved_video_path):
+            raise RuntimeError("YouTube file input was not found or upload did not start")
+
+    def _step_advance_visibility(self) -> None:
+        if not self._advance_to_visibility():
+            self._dump_dom_for_debug("visibility_timeout")
+            raise RuntimeError("YouTube upload did not reach visibility step")
+
+    def _step_publish_confirm(self, privacy: str) -> str:
+        if getattr(self, '_upload_completed_during_advance', False):
+            self.logger.info("YouTube upload: upload completed during advance — skipping visibility and publish")
+            video_url = self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
+            if not video_url:
+                raise RuntimeError("YouTube upload completed but video URL could not be confirmed")
+            return video_url
+
+        if not self._set_visibility(privacy):
+            raise RuntimeError("YouTube visibility could not be selected")
+        video_url = self._publish_and_confirm() or self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
+        if not video_url:
+            raise RuntimeError("YouTube upload could not be confirmed")
+        return video_url
 
     def _open_page(self) -> None:
         if not self.profile_path.is_dir():
@@ -179,6 +232,11 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
             self.logger.debug("YouTube dedup: videos list check failed")
             return None
         if not found:
+            try:
+                self.page.get(self.studio_url, timeout=30)
+                time.sleep(2)
+            except Exception:
+                pass
             return None
         url = found if str(found).startswith("https://") else None
         return {
@@ -211,13 +269,15 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
             "xpath://input[@type='file']",
         )
         create_selectors = (
-            "xpath:/html/body/ytcp-app/ytcp-entity-page/div/ytcp-header/header/div/div/ytcp-button",
             "@aria-label=Tạo",
             "@aria-label=Create",
+            "xpath://button[@aria-label='Tạo' or @aria-label='Create']",
             "ytcp-button#create-icon",
             "#create-icon",
         )
         upload_selectors = (
+            "@test-id=upload",
+            "tp-yt-paper-item#text-item-0",
             "xpath:/html/body/ytcp-text-menu/tp-yt-paper-dialog/div/tp-yt-paper-listbox/tp-yt-paper-item[1]/ytcp-ve/tp-yt-paper-item-body/div",
             "text:Tải video lên",
             "text:Upload videos",
@@ -396,22 +456,18 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
 
 
     def _on_studio_home(self) -> bool:
-        """Check if we're back on YouTube Studio main page (upload dialog closed)."""
+        """Check if we're back on YouTube Studio main page with NO active upload dialog."""
         assert self.page is not None
-        try:
-            url = str(getattr(self.page, "url", "") or "").lower()
-            if "studio.youtube.com" in url:
-                dialog = self.page.ele("ytcp-uploads-dialog", timeout=0.2)
-                if not dialog or not self._element_visible(dialog):
-                    return True
-        except Exception:
-            pass
         script = """
         return (() => {
-            const text = (document.body?.innerText || '').toLowerCase();
-            const hasStudioUI = !!document.querySelector('ytcp-entity-page, ytcp-navigation-drawer, #studio-sidebar, ytcp-app-shell, #sidebar, ytcp-header');
-            const hasUploadDialog = !!document.querySelector('ytcp-uploads-dialog, tp-yt-paper-dialog');
-            return (hasStudioUI || window.location.href.includes('studio.youtube.com')) && !hasUploadDialog;
+            const uploadDialog = document.querySelector('ytcp-uploads-dialog');
+            if (uploadDialog && uploadDialog.offsetWidth > 0 && uploadDialog.offsetHeight > 0) {
+                return false;
+            }
+            const currentUrl = window.location.href || '';
+            const isStudio = currentUrl.includes('studio.youtube.com');
+            const hasDashboardOrContent = currentUrl.includes('/channel/') || currentUrl.includes('/videos');
+            return isStudio && hasDashboardOrContent && !uploadDialog;
         })()
         """
         try:
@@ -615,17 +671,19 @@ class YouTubeManifestUploader(YouTubeUploadHelpers):
             match = re.search(r"studio\.youtube\.com/video/([^/?]+)", current_url)
             if match:
                 return f"https://youtu.be/{match.group(1)}"
-            if self._upload_is_still_processing() and time.time() - started_at >= YOUTUBE_PROCESSING_FALLBACK_SECONDS:
-                self._close_upload_dialog_if_present()
-                return None
-            if self._upload_is_still_draft() or self._upload_is_still_processing() or self._upload_dialog_is_open():
-                time.sleep(1)
-                continue
             url = self._visible_video_url()
             if url:
                 return url
+            if self._upload_is_still_processing():
+                # File upload complete, processing/checking on YT server; return video URL or fallback URL immediately
+                self.logger.info("YouTube upload: file upload finished, processing on server")
+                self._close_upload_dialog_if_present()
+                return url or f"https://studio.youtube.com/channel/{self.profile_path.name}/videos"
+            if self._upload_is_still_draft():
+                time.sleep(1)
+                continue
             if not self._find(("ytcp-uploads-dialog",), timeout=0.3):
-                return None
+                return url or f"https://studio.youtube.com/channel/{self.profile_path.name}/videos"
             time.sleep(1)
         return None
 

@@ -1008,6 +1008,35 @@ async def test_scan_blackboard_skips_child_failures_for_upload_lifecycle_job(sta
 
 
 @pytest.mark.asyncio
+async def test_scan_blackboard_terminal_marker_yields_to_dependency_wait() -> None:
+    """A publish job cascade-marked terminal while its dependency target was
+    failed, then re-entering the wait after the target recovers, must still be
+    scanned as a candidate — the stale marker must not swallow the promote."""
+    redis = _FakeRedis()
+    key = job_key("job-1")
+    await redis.hset(
+        key,
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "queue_state": QueueState.NONE.value,
+            "runtime_state": RuntimeState.FAILED.value,
+            "current_stage": "publish",
+            "publish_state": StageState.RETRY_SCHEDULED.value,
+            "recovery_terminal": "true",
+            "recovery_terminal_stage": "publish",
+            "waiting_for_dependency": "true",
+            "waiting_for_job_id": "job-0",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert [c.stage for c in candidates] == ["publish"]
+
+
+@pytest.mark.asyncio
 async def test_scan_blackboard_skips_recovery_terminal_candidate_for_same_stage() -> None:
     redis = _FakeRedis()
     key = chunk_key("job-1", 0)

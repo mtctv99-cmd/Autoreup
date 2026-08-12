@@ -24,15 +24,17 @@ Usage::
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import List, Optional
 
 import redis.asyncio as aioredis
 
 from sever.core.blackboard import BlackboardClient
-from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, SEGMENT_STAGES
+from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, QUEUE_ITEM_SCHEMAS, SEGMENT_STAGES
 from sever.core.event_emitter import EventEmitter
 from sever.core.ffmpeg import FFmpegRunner
+from sever.core.keys import queue_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.recovery.candidate_builder import (
     CandidateBuilder,
@@ -82,6 +84,67 @@ class RecoveryWorker(WorkerRuntimeBase):
         self._event_emitter = event_emitter
         self._scan_interval = scan_interval
         self._ffmpeg = FFmpegRunner()
+        # Cache of queue item_ids, refreshed once per scan cycle. Without it
+        # every candidate calls queue_contains_item → LRANGE of the full
+        # queue (31k+ tts items) → O(N×M) per cycle — the worker spins at
+        # ~100% CPU and never completes a scan.
+        self._queue_cache: dict[str, set[str]] = {}
+        self._active_jobs: set[str] = set()
+        self._all_jobs: set[str] = set()
+
+    def _cached_job_is_active(self, job_id: str) -> bool:
+        return job_id in self._active_jobs
+
+    def _cached_job_is_authoritative(self, job_id: str) -> bool:
+        return job_id in self._all_jobs
+
+    async def _cached_queue_contains(self, stage: str, item_id: str) -> bool:
+        """O(1) queue membership from the per-cycle snapshot."""
+        base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+        ids = self._queue_cache.get(base_stage)
+        if ids is None:
+            return False
+        if item_id in ids:
+            return True
+        if item_id.startswith("job:") and item_id[len("job:"):] in ids:
+            return True
+        if not item_id.startswith("job:") and "job:" + item_id in ids:
+            return True
+        # tts queue items carry a ``:lang`` suffix (``...:segment:22:vi``)
+        # while recovery builds item_ids from the raw segment key (no
+        # suffix). Match the prefix so an item that IS queued is not
+        # mistaken for missing and re-enqueued every cycle.
+        if item_id in ids:
+            return True
+        for i in ids:
+            if i.startswith(item_id + ":"):
+                return True
+        return False
+
+    async def _refresh_queue_cache(self) -> None:
+        """Snapshot every stage queue's item_ids into a set for this cycle.
+
+        item_ids are normalised by stripping the ``:lang`` suffix, so a check
+        for ``job:x:chunk:1:segment:2`` also matches ``...:segment:2:vi``.
+        """
+        self._queue_cache = {}
+        for base_stage in QUEUE_ITEM_SCHEMAS:
+            raw_items = await self._redis.lrange(queue_key(base_stage), 0, -1)
+            ids: set[str] = set()
+            for raw_item in raw_items:
+                item = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
+                try:
+                    payload = json.loads(item)
+                except json.JSONDecodeError:
+                    continue
+                item_id = str(payload.get("item_id") or "")
+                if not item_id:
+                    continue
+                ids.add(item_id)
+                ids.add(item_id.split(":", 1)[1] if item_id.startswith("job:") else "job:" + item_id)
+                if ":segment:" in item_id:
+                    ids.add(item_id.rsplit(":", 1)[0])
+            self._queue_cache[base_stage] = ids
 
     @property
     def _builder(self) -> CandidateBuilder:
@@ -240,6 +303,22 @@ class RecoveryWorker(WorkerRuntimeBase):
             List of :class:`RecoveryCandidate` objects.
         """
         candidates: List[RecoveryCandidate] = []
+
+        # Snapshot queues once per cycle — candidates consult the cache via
+        # the injected queue-lookup instead of LRANGE-ing a 31k-item queue
+        # per candidate.
+        await self._refresh_queue_cache()
+        self._builder.queue_lookup = self._cached_queue_contains
+        try:
+            self._active_jobs = await self._blackboard.get_active_job_ids()
+            self._all_jobs = await self._blackboard.get_all_job_ids()
+            self._builder.job_is_active = self._cached_job_is_active
+            self._builder.job_is_authoritative = self._cached_job_is_authoritative
+        except TypeError:
+            # Test doubles that stub individual methods may not provide the
+            # bulk job-set readers — fall back to per-call membership checks.
+            self._builder.job_is_active = None
+            self._builder.job_is_authoritative = None
 
         for pattern, stages, matcher in (
             ("job:*", JOB_STAGES, _JOB_KEY_RE),

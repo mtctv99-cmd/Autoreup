@@ -154,6 +154,42 @@ class FacebookUploadHelpers:
                     logged_wait = True
                 return post_url
 
+            # Check for success dialog — "Bài viết của bạn đã được chia sẻ"
+            try:
+                success = page.evaluate("""() => {
+                  const body = document.body.innerText || '';
+                  return body.includes('đã được chia sẻ') || body.includes('has been shared')
+                    || body.includes('đã đăng') || body.includes('has been posted');
+                }""")
+                if success:
+                    self.logger.info("facebook_uploader: publish confirmed — success dialog detected")
+                    # Click OK to dismiss, then return current URL as success
+                    try:
+                        ok_btn = page.get_by_role("button", name="OK").first
+                        if ok_btn.is_visible(timeout=2000):
+                            ok_btn.click()
+                    except Exception:
+                        pass
+                    return current_url if "reels_composer" not in current_url else f"https://business.facebook.com/latest/reels?asset_id={page_target}"
+            except Exception:
+                pass
+
+            # Check for account verification / CAPTCHA blocking publish
+            try:
+                blocked = page.evaluate("""() => {
+                  const body = document.body.innerText || '';
+                  return body.includes('Xác minh tài khoản') || body.includes('Verify your account')
+                    || body.includes('xác minh rằng bạn là người thật')
+                    || body.includes('quét mã QR');
+                }""")
+                if blocked:
+                    self.logger.error(
+                        "facebook_uploader: BLOCKED — account verification required (QR scan from mobile Facebook app)"
+                    )
+                    return None  # Signal to caller: verification blocking publish
+            except Exception:
+                pass
+
             self._dismiss_all_popups(allow_publish_cancel=False)
             time.sleep(1)
 
@@ -217,7 +253,12 @@ class FacebookUploadHelpers:
     # ── page navigation / content helpers ────────────────────────────────────
 
     def _is_on_share_tab(self) -> bool:
-        """Check whether the composer is on the Share tab."""
+        """Check whether the composer is on the Share tab.
+
+        Requires a publish button to be visible — body-text-only checks
+        produce false positives from sidebar nav items (e.g. 'Chia sẻ lên tin'
+        contains 'chia sẻ ngay' as a substring).
+        """
         assert self._page is not None
         try:
             url = self._page.url.lower()
@@ -229,11 +270,12 @@ class FacebookUploadHelpers:
                 )
                 is not None
             )
-            has_next = self._find_button("Tiếp", "Next") is not None
-            if has_publish and not has_next:
+            if has_publish:
                 return True
+            # Exact match only — substring "chia sẻ ngay" matches sidebar's
+            # "Chia sẻ lên tin" which is NOT the Share tab content.
             body = self._body_text().lower()
-            if any(m in body for m in ("chia sẻ ngay", "lên lịch", "lưu làm bản nháp")):
+            if any(m in body for m in ("đăng lên", "chia sẻ ngay", "lên lịch", "lưu làm bản nháp")):
                 return True
         except Exception:
             pass

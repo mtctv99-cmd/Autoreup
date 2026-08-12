@@ -6,6 +6,7 @@ module-level constants and shared queue helpers used by ``RecoveryExecutor``.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -83,6 +84,8 @@ async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
     return False
 
 
+
+
 async def remove_queue_item(redis, stage: str, item_id: str) -> int:
     base_stage = stage.split(":", 1)[0] if ":" in stage else stage
     queue_name = queue_key(base_stage)
@@ -141,6 +144,32 @@ class CandidateBuilder:
         self._redis = redis
         self._blackboard = blackboard
         self._ffmpeg = ffmpeg
+        # Optional per-scan-cycle queue membership hook (set by
+        # RecoveryWorker). When absent, fall back to the O(N) live check —
+        # used by tests and direct builder usage.
+        self.queue_lookup = None
+
+    async def _queue_contains(self, stage: str, item_id: str) -> bool:
+        """Queue membership through the per-cycle snapshot when installed."""
+        lookup = getattr(self, "queue_lookup", None)
+        if lookup is not None:
+            return await lookup(stage, item_id)
+        return await queue_contains_item(self._redis, stage, item_id)
+
+    async def _job_active(self, job_id: str) -> bool:
+        """jobs:active membership through the per-cycle snapshot when installed."""
+        hook = getattr(self, "job_is_active", None)
+        if hook is not None:
+            result = hook(job_id)
+            return await result if asyncio.iscoroutine(result) else result
+        return await self._blackboard.job_is_active(job_id)
+
+    async def _job_authoritative(self, job_id: str) -> bool:
+        hook = getattr(self, "job_is_authoritative", None)
+        if hook is not None:
+            result = hook(job_id)
+            return await result if asyncio.iscoroutine(result) else result
+        return await self._blackboard.job_is_authoritative(job_id)
 
     # ------------------------------------------------------------------
     # Terminal status helpers
@@ -307,6 +336,13 @@ class CandidateBuilder:
     # ------------------------------------------------------------------
 
     def _queue_gap_cooldown_active(self, fields: dict[str, str]) -> bool:
+        # The cooldown gates on the timestamp alone. Previously it also
+        # required queue_state=queued — but a worker pops the item (clearing
+        # queue_state) and the recovery pass right after re-enqueued it while
+        # the worker was still processing, since the item looked "missing".
+        # A stale timestamp only delays a genuine worker hang by up to 60s
+        # (heartbeat expiry still detects it); that cost is far lower than
+        # the requeue storm caused by the old gate.
         try:
             recovered_at = float(
                 fields.get("queue_gap_recovered_at", "0") or 0
@@ -460,8 +496,8 @@ class CandidateBuilder:
         else:
             return None
 
-        if not await self._blackboard.job_is_active(job_id):
-            if not await self._blackboard.job_is_authoritative(job_id):
+        if not await self._job_active(job_id):
+            if not await self._job_authoritative(job_id):
                 logger.debug(
                     "scan_blackboard: skipping orphan job key=%s job_id=%s",
                     key,
@@ -569,6 +605,11 @@ class CandidateBuilder:
         if (
             fields.get("recovery_terminal") == "true"
             and terminal_stage
+            # A publish job waiting on a series-order dependency carries a
+            # cascade terminal marker from when its target was failed. Once the
+            # target recovers, recovery must promote the job — the stale marker
+            # must not swallow the candidate before the dependency branch.
+            and not (terminal_stage == "publish" and fields.get("waiting_for_dependency") == "true")
         ):
             await remove_queue_item(self._redis, terminal_stage, key)
             await clear_queued_state_for_key(
@@ -630,8 +671,8 @@ class CandidateBuilder:
                 if chunk_index is None and segment_index is None
                 else key
             )
-            if not await queue_contains_item(
-                self._redis, stage or stages[-1], stale_item_id
+            if not await self._queue_contains(
+                stage or stages[-1], stale_item_id
             ):
                 await clear_queued_state_for_key(
                     self._blackboard, job_id, chunk_index, segment_index
@@ -706,6 +747,10 @@ class CandidateBuilder:
         if (
             fields.get("recovery_terminal") == "true"
             and fields.get("recovery_terminal_stage") == stage
+            # Same exemption as the pre-stage gate: a publish job in a
+            # series-order dependency wait must survive its stale cascade
+            # terminal marker so recovery can promote it.
+            and not (stage == "publish" and fields.get("waiting_for_dependency") == "true")
         ):
             await remove_queue_item(self._redis, stage, key)
             await clear_queued_state_for_key(
@@ -720,9 +765,7 @@ class CandidateBuilder:
         )
 
         if queue_state == QueueState.QUEUED:
-            if await queue_contains_item(
-                self._redis, stage, item_id
-            ):
+            if await self._queue_contains(stage, item_id):
                 await self._mark_interrupted_job_running(job_id)
                 return None
             queue_state = QueueState.NONE

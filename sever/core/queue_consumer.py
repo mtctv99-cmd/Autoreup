@@ -43,6 +43,13 @@ def _queue_stage_name(queue_name: str) -> str | None:
 
 def _canonical_queue_item(stage: str | None, item: dict) -> dict:
     base_stage = stage.split(":", 1)[0] if stage and ":" in stage else stage
+    # ``retry_count`` is only diagnostics (workers read the counter from the
+    # durable hash, never from the queue payload). Producers attach it at
+    # different times (nack path vs recovery requeue), so two serialisations
+    # of the same item differ byte-wise and survive the byte-exact LREM dedup
+    # — the same segment ends up queued twice and gets TTS'd twice. Strip it
+    # at the queue boundary so every producer emits the identical payload.
+    item = {k: v for k, v in item.items() if k != "retry_count"}
     if base_stage in {"stt", "overlay_chunk"}:
         return {
             **item,
@@ -174,7 +181,10 @@ class QueueConsumerBase:
         stage = _queue_stage_name(queue_name)
         if stage is not None:
             validate_queue_item(stage, item)
-        serialised = json.dumps(item)
+        # Canonicalise like enqueue so the LPUSHed copy is byte-identical to
+        # the normal copy and the next enqueue's LREM dedup removes it.
+        item = _canonical_queue_item(stage, item)
+        serialised = json.dumps(item, sort_keys=True)
         await self._redis.lpush(queue_name, serialised)
         logger.warning(
             "nack: re-enqueued item to front of %s: %s",

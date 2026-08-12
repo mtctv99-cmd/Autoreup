@@ -80,6 +80,8 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (RECOVERY_WORKER_PATH, "execute_recovery", "RecoveryWorker", "set"),
     (RECOVERY_WORKER_PATH, "execute_recovery", "RecoveryWorker", "delete"),
     (REPO_ROOT / "startup" / "sanitize.py", "_scan_and_delete", None, "delete"),
+    (REPO_ROOT / "startup" / "resume.py", "startup_resume", None, "set"),
+    (REPO_ROOT / "startup" / "resume.py", "startup_resume", None, "delete"),
     (REPO_ROOT / "api" / "routes" / "crud.py", "enqueue_browser_controller_command", None, "rpush"),
     (REPO_ROOT / "api" / "routes" / "crud.py", "delete_browser_profile", None, "delete"),
     (REPO_ROOT / "api" / "routes" / "crud.py", "delete_browser_profile", None, "srem"),

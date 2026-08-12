@@ -192,29 +192,18 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
     Returns:
         A :class:`ClassifierDecision` describing what to do.
     """
-    # ── Recovery-terminal marker ──────────────────────────────────────
-    if input.recovery_terminal:
-        return ClassifierDecision(
-            ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
-            input.stage,
-            f"recovery_terminal=true for stage {input.stage} — removing stale queue item and skipping",
-        )
-
     # ── Dependency wait (e.g. publish series order) ────────────────────
     # The publish worker writes ``waiting_for_dependency=true`` when an
     # earlier series episode has not finished uploading yet. Recovery is
     # responsible for promoting the job back into ``queue:publish`` once the
     # dependency is satisfied — workers must not sleep-and-requeue.
     #
-    # This branch must run BEFORE the terminal-job branch because publish
-    # jobs in the defer state typically still carry ``job_status="completed"``
-    # (pipeline finished, only upload is pending). Without this ordering,
-    # terminal-job SKIP would short-circuit the promote signal forever.
-    #
-    # Scope guard: the waiting flag lives on the job hash (which all stages
-    # share), so we must restrict the branch to the writer's stage. Only the
-    # publish worker writes ``waiting_for_dependency`` today; other stages on
-    # the same job follow normal classification.
+    # This branch must run BEFORE both the recovery-terminal and terminal-job
+    # branches. A job that was cascade-marked terminal (recovery_terminal=true)
+    # while its dependency target was failed, then re-enters the wait once the
+    # target recovers: the stale terminal marker must not swallow the promote
+    # signal. Without this ordering, publish jobs stuck in the wait stay
+    # permanently dead even after their dependency completes.
     if input.waiting_for_dependency and input.stage == "publish":
         target_status = (input.dependency_target_status or "").lower()
         target_id = input.waiting_for_job_id or "<unknown>"
@@ -244,6 +233,14 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
                 f"waiting for dependency target {target_id} "
                 f"(status={target_status or 'unknown'}) — skipping"
             ),
+        )
+
+    # ── Recovery-terminal marker ──────────────────────────────────────
+    if input.recovery_terminal:
+        return ClassifierDecision(
+            ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
+            input.stage,
+            f"recovery_terminal=true for stage {input.stage} — removing stale queue item and skipping",
         )
 
     # ── Terminal job ──────────────────────────────────────────────────

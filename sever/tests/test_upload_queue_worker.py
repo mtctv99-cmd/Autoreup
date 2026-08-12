@@ -571,7 +571,7 @@ def test_tiktok_uploader_closes_browser_after_success(monkeypatch: pytest.Monkey
     monkeypatch.setattr(uploader, "_click_post", lambda: True)
     monkeypatch.setattr(uploader, "_close_page", lambda: closed.append(True))
 
-    result = uploader.upload(str(tmp_path / "video.mp4"), {"caption": "Caption"})
+    result = uploader.upload(str(tmp_path / "video.mp4"), {"caption": "Caption", "_skip_file_check": True})
 
     assert result["ok"] is True
     assert closed == [True]
@@ -585,7 +585,7 @@ def test_tiktok_uploader_closes_browser_after_failure(monkeypatch: pytest.Monkey
     monkeypatch.setattr(uploader, "_ensure_upload_page", lambda: False)
     monkeypatch.setattr(uploader, "_close_page", lambda: closed.append(True))
 
-    result = uploader.upload(str(tmp_path / "video.mp4"), {"caption": "Caption"})
+    result = uploader.upload(str(tmp_path / "video.mp4"), {"caption": "Caption", "_skip_file_check": True})
 
     assert result["ok"] is False
     assert closed == [True]
@@ -707,7 +707,12 @@ def test_youtube_upload_success_waits_while_upload_dialog_is_open(monkeypatch: p
             return None
 
         def run_js(self, script: str):
+            # _share_dialog_url checks ytcp-video-share-dialog → None (dialog not visible)
             if "ytcp-video-share-dialog" in script:
+                return None
+            # _visible_video_url scans body/inputs/anchors for a youtu.be URL
+            # → None (URL not yet visible on the upload page while dialog is open)
+            if "innerText" in script or "querySelectorAll" in script:
                 return None
             return "https://youtu.be/pending123"
 
@@ -781,6 +786,9 @@ def test_youtube_upload_success_ignores_visible_url_while_draft_is_present(monke
 
         def run_js(self, script: str):
             if "ytcp-video-share-dialog" in script:
+                return None
+            # _visible_video_url scans body/inputs/anchors → None (URL not visible yet)
+            if "innerText" in script or "querySelectorAll" in script:
                 return None
             return "https://youtu.be/draft123"
 

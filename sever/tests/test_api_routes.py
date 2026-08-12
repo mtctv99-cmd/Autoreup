@@ -977,7 +977,7 @@ def test_browser_process_manager_includes_remote_debugging_port(monkeypatch: pyt
 
     assert any(arg.startswith("--remote-debugging-port=") for arg in commands[0])
     assert "--remote-allow-origins=*" in commands[0]
-    assert "--password-store=basic" not in commands[0]
+    assert "--password-store=basic" in commands[0]
     assert "--disable-features=LockProfileCookieDatabase" in commands[0]
 
 
@@ -1713,6 +1713,7 @@ def test_browser_process_manager_allows_devtools_origin(
             f"--remote-debugging-port={port}",
             "--remote-allow-origins=*",
             "--disable-features=LockProfileCookieDatabase",
+            "--password-store=basic",
             "--no-first-run",
             "--new-window",
             "https://www.tiktok.com/upload",

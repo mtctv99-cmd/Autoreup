@@ -65,6 +65,38 @@ def test_recovery_terminal_cleanup() -> None:
     assert d.decision_type == ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE
 
 
+def test_recovery_terminal_yields_to_dependency_promote() -> None:
+    """A publish job cascade-marked terminal while its dependency was failed
+    must still be promoted once the dependency target recovers. The stale
+    recovery_terminal marker alone must not swallow the promote signal."""
+    d = classify(_input(
+        stage="publish",
+        scope="job",
+        job_status="running",
+        stage_state="retry_scheduled",
+        recovery_terminal=True,
+        waiting_for_dependency=True,
+        waiting_for_reason="series_order",
+        waiting_for_job_id="episode-1",
+        dependency_target_status="running",
+    ))
+    assert d.decision_type == ClassifierDecisionType.SKIP
+
+    d = classify(_input(
+        stage="publish",
+        scope="job",
+        job_status="running",
+        stage_state="retry_scheduled",
+        recovery_terminal=True,
+        waiting_for_dependency=True,
+        waiting_for_reason="series_order",
+        waiting_for_job_id="episode-1",
+        dependency_target_status="uploaded",
+    ))
+    assert d.decision_type == ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY
+    assert d.stage == "publish"
+
+
 def test_artifact_missing_rolls_back_to_same_owner_stage() -> None:
     d = classify(_input(
         stage="tts",

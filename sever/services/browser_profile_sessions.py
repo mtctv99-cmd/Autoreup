@@ -67,6 +67,109 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
 
 
 
+def _read_facebook_session_from_devtools(port: int) -> str | None:
+    """Read c_user/xs cookies from a live Chromium DevTools endpoint."""
+    try:
+        import requests
+        import websocket
+    except ImportError:
+        return None
+
+    try:
+        pages = requests.get(f"http://127.0.0.1:{port}/json", timeout=1).json()
+    except Exception:
+        logger.debug("browser_profile_sessions: FB DevTools unavailable on port %s", port)
+        return None
+
+    websocket_url = None
+    for target in pages if isinstance(pages, list) else []:
+        candidate_url = str(target.get("url") or "")
+        if candidate_url.startswith("https://www.facebook.com"):
+            websocket_url = target.get("webSocketDebuggerUrl")
+            if websocket_url:
+                break
+        if websocket_url is None and target.get("webSocketDebuggerUrl"):
+            websocket_url = target.get("webSocketDebuggerUrl")
+    if not websocket_url:
+        return None
+
+    ws = None
+    try:
+        ws = websocket.create_connection(websocket_url, timeout=2)
+        ws.send(json.dumps({
+            "id": 1,
+            "method": "Network.getCookies",
+            "params": {"urls": ["https://www.facebook.com/"]},
+        }))
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            response = json.loads(ws.recv())
+            if response.get("id") != 1:
+                continue
+            cookies = response.get("result", {}).get("cookies", [])
+            required = {
+                str(cookie.get("name") or ""): str(cookie.get("value") or "")
+                for cookie in cookies
+                if str(cookie.get("name") or "") in {"c_user", "xs"}
+            }
+            if required.get("c_user") and required.get("xs"):
+                return required["c_user"]
+            return None
+    except Exception as exc:
+        logger.debug("browser_profile_sessions: FB DevTools cookie read failed on port %s: %s", port, exc)
+        return None
+    finally:
+        if ws is not None:
+            ws.close()
+
+
+def read_facebook_session_from_browser_profile(profile_path: str, devtools_port: int | None = None) -> str | None:
+    """Return the Facebook ``c_user`` value when the profile carries a
+    valid session (both ``c_user`` and ``xs`` must exist), else None.
+
+    Tries the live DevTools endpoint first when *devtools_port* is set,
+    then falls back to the on-disk cookie DB.
+    """
+    if devtools_port is not None:
+        session_cookie = _read_facebook_session_from_devtools(devtools_port)
+        if session_cookie:
+            return session_cookie
+
+    cookie_db = Path(profile_path) / "Default" / "Cookies"
+    if not cookie_db.exists():
+        return None
+
+    try:
+        conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
+        try:
+            rows = conn.execute(
+                "SELECT name, value, encrypted_value FROM cookies "
+                "WHERE host_key LIKE ? AND name IN (?, ?)",
+                ("%facebook.com", "c_user", "xs"),
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        logger.warning("browser_profile_sessions: failed to read FB cookies from %s: %s", cookie_db, exc)
+        return None
+
+    required: dict[str, str] = {}
+    for name, value, encrypted_value in rows:
+        cookie_name = str(name)
+        if isinstance(value, str) and value:
+            required[cookie_name] = value
+            continue
+        if isinstance(encrypted_value, bytes) and encrypted_value:
+            decrypted = _decrypt_chrome_cookie(encrypted_value)
+            if decrypted:
+                required[cookie_name] = decrypted
+            continue
+
+    if required.get("c_user") and required.get("xs"):
+        return required["c_user"]
+    return None
+
+
 def read_tiktok_session_from_browser_profile(profile_path: str, devtools_port: int | None = None) -> str | None:
     if devtools_port is not None:
         session_id = _read_tiktok_session_from_devtools(devtools_port)
@@ -157,10 +260,13 @@ def _decrypt_chrome_cookie(encrypted_value: bytes) -> str | None:
         logger.warning("chrome_cookie_sync: cryptography package is required to decrypt Chrome cookies")
         return None
 
+    payload = encrypted_value[3:]
+    if not payload or len(payload) % 16 != 0:
+        return None
     key = hashlib.pbkdf2_hmac("sha1", b"peanuts", b"saltysalt", 1, dklen=16)
     iv = b" " * 16
     decryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
-    decrypted = decryptor.update(encrypted_value[3:]) + decryptor.finalize()
+    decrypted = decryptor.update(payload) + decryptor.finalize()
     pad = decrypted[-1]
     if pad < 1 or pad > 16:
         return None

@@ -106,14 +106,21 @@ async def default_upload_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
                 "platform": "tiktok",
                 "error": f"TikTok browser profile is not upload-ready: {browser_profile_id or profile_path}",
             }
+    job_id = str(manifest.get("job_id") or manifest.get("id") or "").strip()
+    kwargs: dict[str, Any] = {}
+    if job_id:
+        kwargs["job_id"] = job_id
     if platform == "facebook":
         parent_id = _resolve_facebook_parent_id(manifest)
         if parent_id:
             profile_path = _resolve_facebook_profile_path(parent_id)
             devtools_port = browser_profile_devtools_port(parent_id)
         logger.info("upload_queue: facebook uploader profile_path=%s devtools_port=%s parent_id=%s", profile_path, devtools_port, parent_id)
-        uploader = uploader_class(profile_path, logger, devtools_port=devtools_port)
-    else:
+        if devtools_port:
+            kwargs["devtools_port"] = devtools_port
+    try:
+        uploader = uploader_class(profile_path, logger, **kwargs)
+    except TypeError:
         uploader = uploader_class(profile_path, logger)
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(None, uploader.upload, str(manifest.get("video_path") or ""), _manifest_metadata(manifest))
@@ -282,6 +289,13 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
         results = await asyncio.gather(*(self._process_entry(d) for d in pending_dirs))
         processed += sum(1 for r in results if r)
+
+        # Cleanup old upload logs (>7 days)
+        try:
+            from sever.upload_queue.base_agent import BaseAgentUploader
+            BaseAgentUploader.cleanup_old_logs(max_age_days=7)
+        except Exception:
+            pass
 
         return processed
 
@@ -600,6 +614,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
         uploading_dir = self._move_entry(pending_dir, "uploading")
         if uploading_dir is None:
+            # Move failed — release the profile reservation so other uploads
+            # on this profile are not blocked for the full 30min TTL.
+            if profile_id:
+                await self._close_browser_profile(profile_id, keep_alive=True)
             return False
 
         manifest_path = uploading_dir / "manifest.json"

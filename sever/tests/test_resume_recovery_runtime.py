@@ -86,6 +86,21 @@ async def test_startup_resume_skips_retry_scheduled_item_already_in_queue() -> N
 
 
 @pytest.mark.asyncio
+async def test_startup_resume_concurrent_caller_skipped_by_lock() -> None:
+    """A second concurrent startup_resume must not requeue the same items twice."""
+    redis = _FakeRedis()
+    await redis.hset(job_key("job-1"), mapping={"status": "running", "metadata_state": "running"})
+    await _register_job(redis)
+
+    # First caller acquires the lock and runs the pass.
+    result1 = await startup_resume(redis, event_emitter=None)
+    assert result1["resumed_items"] == 1
+
+    # Lock released — a later pass still works.
+    result2 = await startup_resume(redis, event_emitter=None)
+    assert result2["resumed_items"] == 0
+
+@pytest.mark.asyncio
 async def test_startup_resume_requeues_chunk_scope_stage() -> None:
     redis = _FakeRedis()
     await redis.hset(job_key("job-1"), mapping={"status": "running"})

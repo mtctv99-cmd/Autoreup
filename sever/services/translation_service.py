@@ -196,17 +196,18 @@ GENERAL RULES:
 def _base_title_prompt(source_lang: str, target_lang: str) -> str:
     rules = LANGUAGE_RULES.get(target_lang, {})
     name = rules.get("name", target_lang.upper())
-    return f"""Dịch và đặt tiêu đề video từ {source_lang.upper()} sang {name}.
+    return f"""Dịch và chuẩn hóa tiêu đề video/phim từ {source_lang.upper()} sang {name}.
 
-YÊU CẦU QUAN TRỌNG:
-1. Đặt tên video thật CUỐN HÚT, HẤP DẪN (giật gân, tò mò) để kích thích người xem click, nhưng tuyệt đối KHÔNG ĐƯỢC TRÁI NGHĨA hay làm sai lệch nội dung của video gốc.
-2. Đối với video đơn lẻ (không có danh sách RECENT TITLES ở dưới): Đặt tên thật hay, gọn gàng, tự nhiên và thu hút người xem tiếng Việt.
-3. Đối với Series / Playlist / Short Film (khi có danh sách RECENT TITLES ở dưới làm ngữ cảnh):
-   - Bắt buộc phải đặt tên nhất quán theo đúng định dạng (format) và thứ tự tập (episode number) của các tập trước đó.
-   - Hãy phân tích số tập của tập gần nhất để tăng lên tập tiếp theo (ví dụ các tập trước là "Tập 1", "Tập 2" thì tập này phải là "Tập 3").
-4. CỰC KỲ NGẮN GỌN: Tối đa 80 ký tự. Loại bỏ từ đệm thừa thãi, chỉ giữ lại các động từ/danh từ đắt giá.
-5. Định dạng kết quả đầu ra: Chỉ xuất JSON. Không giải thích, không ghi chú, không markdown.
-6. Output format: [{{"index": 0, "translated": "..."}}]
+QUY TẮC CỐ ĐỊNH:
+1. CHỈ DỊCH ĐÚNG TÊN GỐC CỦA BỘ PHIM / SERIES / SHORT FILM. KHÔNG dịch tên riêng từng tập lẻ, KHÔNG tự bịa nội dung hay thêm các câu giật gân/clickbait (như "xem cực đã", "ám ảnh", "bí ẩn lộ diện").
+2. LOẠI BỎ TOÀN BỘ CÁC TỪ RỪỜM RÀ HOẶC FULL BỘ: "trọn bộ", "full bộ", "miễn phí", "xem full", "tập cuối", "tập 1-100", "không che", "bản chuẩn", v.v.
+3. ĐỊNH DẠNG ĐẦU RA YÊU CẦU:
+   - Nếu có số tập: Format bắt buộc là "[Tên Phim Dịch] - Tập [Số tập]" (ví dụ: "Đêm Luân Hồi - Tập 10").
+   - Nếu là video lẻ không có số tập: Chỉ lấy đúng tên phim (ví dụ: "Thanh Mai Là Kẻ Trộm Tim").
+4. KHI CÓ DANH SÁCH RECENT TITLES KÈM THEO:
+   - Giữ nguyên Tên Phim đã dịch của các tập trước đó trong RECENT TITLES.
+   - Chỉ tăng số tập tương ứng lên (ví dụ: tập trước là "Tập 10" thì tập này tự động là "Tập 11").
+5. CHỈ XUẤT JSON. Không giải thích, không ghi chú: [{{"index": 0, "translated": "..."}}]
 """
 
 # --- Validator ----------------------------------------------------------------
@@ -423,7 +424,9 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
         try:
-            async with aiohttp.ClientSession() as session:
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=60)
+            ) as session:
                 async with session.post(base, json=payload, headers=headers) as resp:
                     if resp.status in RATE_LIMIT_STATUSES:
                         await self._start_tier_cooldown(tier_name, duration=120)

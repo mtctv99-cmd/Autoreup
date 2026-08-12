@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -224,9 +225,36 @@ class TTSWorker(StageWorkerBase):
         if not Path(output_path).exists():
             raise RuntimeError("failed to create silent audio")
 
+    @staticmethod
+    def _is_effect_text(text: str) -> bool:
+        """True for non-empty text that contains no real speech (beeps, music cues,
+        pure punctuation/emoji). Such segments get silent audio instead of driving
+        TTS into a <1KB file that fails QC (file_too_small) and exhausts retries."""
+        stripped = text.strip()
+        if not stripped:
+            return False
+        # CJK "beep" transcriptions: 滴滴 / 滴， / 哼哼 / 嗯
+        if re.fullmatch(r"[滴嘀哔哼嗯啊呃哦，,。.\s…!！?？·、]*", stripped):
+            return True
+        # Vietnamese transliteration of effects (translated from CJK originals):
+        # "Tít tít" (beep), "Hừ" (grunt), "Xì xì" (hiss), "Ầm" (boom).
+        # Match only when EVERY word is an effect word — a real sentence always
+        # contains a non-effect word, so it can never be misclassified.
+        effect_words = {
+            "tít", "tit", "hừ", "hu", "hô", "ho", "ầm", "am",
+            "xì", "xi", "bíp", "bip", "beep", "boom",
+        }
+        words = re.findall(r"[a-zàáảãạèéẻẽẹìíỉĩịòóỏõọùúủũụýỳỷỹỵăắằẳẵặâấầẩẫậêếềểễệôốồổỗộơớờởỡợưứừửữựđ]+", stripped.lower())
+        if words and all(w in effect_words for w in words):
+            return True
+        # No speech characters at all (punctuation/emoji only)
+        if not re.search(r"[\w一-鿿]", stripped):
+            return True
+        return False
+
     async def execute_stage(self, stage_input: TTSInput) -> TTSOutput:
-        if not stage_input.text.strip():
-            logger.info("tts_worker: empty text for segment %d:%d, generating silence", 
+        if not stage_input.text.strip() or self._is_effect_text(stage_input.text):
+            logger.info("tts_worker: empty/effect text for segment %d:%d, generating silence",
                         stage_input.chunk_index, stage_input.segment_index)
             await self._generate_silent_audio(stage_input.output_path)
 

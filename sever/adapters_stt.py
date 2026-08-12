@@ -320,9 +320,9 @@ class STTAdapter:
     # Merge fragmented short segments back together so TTS gets natural phrases
     # instead of single-character snippets. A neighbour is merged only when the
     # silence gap is small and the combined phrase stays within target limits.
-    _MERGE_MAX_GAP_MS = 700
-    _MERGE_TARGET_SECONDS = 6.0
-    _MERGE_MAX_CHARS = 42
+    _MERGE_MAX_GAP_MS = 350
+    _MERGE_TARGET_SECONDS = 8.0
+    _MERGE_MAX_CHARS = 45
     _MERGE_SHORT_DURATION = 1.2
     _MERGE_SHORT_CHARS = 6
 

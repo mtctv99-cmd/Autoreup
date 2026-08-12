@@ -293,7 +293,17 @@ class BlackboardClient:
         base_stage = stage.split(":", 1)[0] if ":" in stage else stage
         key = inflight_key(base_stage, item_id)
         exists: int = await self._redis.exists(key)
-        return bool(exists)
+        if exists:
+            return True
+        # Workers claim tts items with a language-suffixed item_id
+        # (``job:{id}:chunk:{c}:segment:{s}:vi``, see queue_consumer) while
+        # recovery builds item_ids from the raw segment hash key (no suffix).
+        # Without this fallback every live segment looks stale to recovery and
+        # the queue-gap path re-enqueues it while its worker is still running.
+        if base_stage == "tts" and not item_id.endswith(":vi"):
+            if await self._redis.exists(inflight_key(base_stage, f"{item_id}:vi")):
+                return True
+        return False
 
     # ------------------------------------------------------------------
     # Write helpers

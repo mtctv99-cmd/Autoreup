@@ -10,6 +10,7 @@ from typing import Any
 
 from playwright.sync_api import sync_playwright, Page, Browser
 
+from sever.upload_queue.base_agent import BaseAgentUploader
 from sever.upload_queue.facebook_upload_helpers import FacebookUploadHelpers
 
 logger = logging.getLogger(__name__)
@@ -20,10 +21,25 @@ CDP_SELENIUM_UPLOAD_THRESHOLD_BYTES = 50 * 1024 * 1024
 BUSINESS_REELS_COMPOSER_URL = "https://business.facebook.com/latest/reels_composer/"
 
 
-class FacebookManifestUploader(FacebookUploadHelpers):
-    def __init__(self, profile_path: str, log: logging.Logger | None = None, *, devtools_port: int | None = None) -> None:
-        self.profile_path = Path(profile_path)
-        self.logger = log or logger
+def _caption_text(metadata: dict[str, Any]) -> str:
+    caption = str(metadata.get("caption") or metadata.get("description") or metadata.get("title") or "").strip()
+    hashtags = metadata.get("hashtags") or metadata.get("tags") or []
+    if not isinstance(hashtags, list):
+        hashtags = [hashtags]
+    tags = [f"#{str(tag).lstrip('#').strip()}" for tag in hashtags if str(tag).strip()]
+    combined = " ".join(part for part in [caption] + tags if part).strip()
+    return combined[:CAPTION_LIMIT]
+
+
+class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
+    def __init__(self, profile_path: str, log: logging.Logger | None = None, *, devtools_port: int | None = None, job_id: str | None = None) -> None:
+        BaseAgentUploader.__init__(
+            self,
+            platform="facebook",
+            profile_path=profile_path,
+            log=log or logger,
+            job_id=job_id,
+        )
         self._devtools_port = devtools_port
         self._playwright: Any = None
         self._browser: Browser | None = None
@@ -33,68 +49,34 @@ class FacebookManifestUploader(FacebookUploadHelpers):
     # ── public entrypoint ──────────────────────────────────────────────────
 
     def upload(self, video_path: str, metadata: dict[str, Any]) -> dict[str, Any]:
+        check_err = self.pre_check(video_path, metadata)
+        if check_err:
+            self.write_failure_report(
+                failed_step="pre_check",
+                error_code=check_err.get("error_code", "PRE_CHECK_FAILED"),
+                ui_error_text=check_err.get("error"),
+                suggested_fix="Fix video file, page target, or caption length before Facebook upload.",
+            )
+            return check_err
+
         try:
             path = Path(video_path)
-            if not path.is_file():
-                raise FileNotFoundError(f"Upload video missing: {video_path}")
             page_target = str(metadata.get("page_target") or "").strip()
-            if not page_target:
-                raise RuntimeError("Facebook Page Target is required for fanpage upload")
 
-            self._ensure_page()
+            # Step 1: Connect & Navigate Composer
+            self.execute_step(1, "navigate_composer", action=lambda: self._step_navigate_composer(page_target), take_screenshot=self._take_screenshot)
 
-            if not self._navigate_composer(page_target):
-                self._screenshot("composer_unavailable")
-                raise RuntimeError("Facebook fanpage upload page is not available or account is not logged in")
+            # Step 2: Upload File
+            self.execute_step(2, "upload_file", action=lambda: self._step_upload_file(str(path.resolve())), take_screenshot=self._take_screenshot)
 
-            # Step 1 — upload video file; only skip when the draft preview
-            # already matches the current manifest video
-            if not self._current_video_matches(str(path.resolve())):
-                if not self._upload_file(str(path.resolve())):
-                    raise RuntimeError("Facebook file chooser did not accept the upload video")
-            self._wait_upload_ready()
+            # Step 3: Fill Caption & Thumbnail
+            self.execute_step(3, "fill_details", action=lambda: self._step_fill_details(metadata), take_screenshot=self._take_screenshot)
 
-            # Step 2 — fill caption
-            self._fill_caption(_caption_text(metadata))
+            # Step 4: Click Share Tab
+            self.execute_step(4, "share_tab", action=self._step_share_tab, take_screenshot=self._take_screenshot)
 
-            # Step 3 — upload thumbnail if provided
-            thumbnail_path = str(metadata.get("thumbnail_path") or "").strip()
-            if thumbnail_path and Path(thumbnail_path).is_file():
-                self._upload_thumbnail(thumbnail_path)
-
-            # Step 4 — click "Chia sẻ" step indicator (skip 2 unreliable Next buttons)
-            if not self._click_share_tab():
-                self._screenshot("share_tab_stuck")
-                raise RuntimeError("Facebook Share tab not reachable")
-
-            # Step 5 — toggle "Chia sẻ lên tin của bạn" ON
-            self._ensure_share_to_feed_enabled()
-
-            # Step 6 — click blue "Chia sẻ" publish button
-            if not self._click_blue_publish_button():
-                self._screenshot("publish_button_not_found")
-                raise RuntimeError("Facebook share/publish button not found or not clickable")
-
-            # Step 6.1 — wait for publish to actually process before closing tab.
-            # Publish success requires a REAL post URL or leaving the composer;
-            # in-flight markers ("đang xử lý", "bản nháp đã được lưu", ...) are not proof.
-            published_url = self._wait_publish_success(page_target, timeout_seconds=15)
-
-            # Step 7 — dismiss non-cancelling popups (never auto-closes the
-            # publish confirmation dialog — that would cancel the publish)
-            self._dismiss_processing_notification()
-
-            # If no post URL was extracted yet, wait 20s and retry extraction
-            # Facebook sometimes needs extra time before the post URL appears in the page
-            if not published_url:
-                self.logger.info("facebook_uploader: no post URL yet, waiting 20s before retrying...")
-                time.sleep(20)
-                published_url = self._extract_post_url(page_target)
-                if published_url:
-                    self.logger.info("facebook_uploader: post URL found after 20s wait: %s", published_url)
-
-            if not published_url:
-                raise RuntimeError("Facebook publish could not be confirmed")
+            # Step 5: Publish & Confirm
+            published_url = self.execute_step(5, "publish_confirm", action=lambda: self._step_publish_confirm(page_target), take_screenshot=self._take_screenshot)
 
             return {
                 "ok": True,
@@ -106,6 +88,13 @@ class FacebookManifestUploader(FacebookUploadHelpers):
             }
         except Exception as exc:
             self.logger.error("Facebook upload failed: %s", exc, exc_info=True)
+            last_failed_step = self.step_history[-1]["name"] if self.step_history else "unknown"
+            self.write_failure_report(
+                failed_step=last_failed_step,
+                error_code="UPLOAD_STEP_FAILED",
+                ui_error_text=str(exc),
+                suggested_fix="Check Facebook failure screenshot and step timeline in upload_logs.",
+            )
             return {
                 "ok": False,
                 "platform": "facebook",
@@ -115,6 +104,53 @@ class FacebookManifestUploader(FacebookUploadHelpers):
             }
         finally:
             self._disconnect()
+
+    def _take_screenshot(self, target_path: Path) -> bool:
+        if self._page is None:
+            return False
+        try:
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            self._page.screenshot(path=str(target_path))
+            return True
+        except Exception:
+            return False
+
+    def _step_navigate_composer(self, page_target: str) -> None:
+        self._ensure_page()
+        if not self._navigate_composer(page_target):
+            raise RuntimeError("Facebook fanpage upload page is not available or account is not logged in")
+
+    def _step_upload_file(self, resolved_video_path: str) -> None:
+        if not self._current_video_matches(resolved_video_path):
+            if not self._upload_file(resolved_video_path):
+                raise RuntimeError("Facebook file chooser did not accept the upload video")
+        self._wait_upload_ready()
+
+    def _step_fill_details(self, metadata: dict[str, Any]) -> None:
+        self._fill_caption(_caption_text(metadata))
+        thumbnail_path = str(metadata.get("thumbnail_path") or "").strip()
+        if thumbnail_path and Path(thumbnail_path).is_file():
+            self._upload_thumbnail(thumbnail_path)
+
+    def _step_share_tab(self) -> None:
+        if not self._click_share_tab():
+            raise RuntimeError("Facebook Share tab not reachable")
+        self._ensure_share_to_feed_enabled()
+
+    def _step_publish_confirm(self, page_target: str) -> str:
+        if not self._click_blue_publish_button():
+            raise RuntimeError("Facebook share/publish button not found or not clickable")
+        # Facebook shows a confirmation popup ("Đăng"/"Share") after the first click
+        self._click_publish_confirmation_popup()
+        published_url = self._wait_publish_success(page_target, timeout_seconds=30)
+        self._dismiss_processing_notification()
+        if not published_url:
+            self.logger.info("facebook_uploader: no post URL yet, waiting 20s before retrying...")
+            time.sleep(20)
+            published_url = self._extract_post_url(page_target)
+        if not published_url:
+            raise RuntimeError("Facebook publish could not be confirmed")
+        return published_url
 
     # ── Playwright connect / disconnect ─────────────────────────────────────
 
@@ -126,7 +162,10 @@ class FacebookManifestUploader(FacebookUploadHelpers):
                 user_data_dir=str(self.profile_path),
                 channel="chrome",
                 headless=False,
-                args=["--disable-blink-features=AutomationControlled"],
+                args=[
+                    "--disable-blink-features=AutomationControlled",
+                    "--password-store=basic",
+                ],
             )
             self._page = self._context.new_page()
             return
@@ -171,16 +210,12 @@ class FacebookManifestUploader(FacebookUploadHelpers):
         assert self._page is not None
         page = self._page
 
-        if self._devtools_port is not None:
-            if not self._verify_fb_session():
-                self.logger.info("facebook_uploader: refreshing Facebook session...")
-                page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
-                self._wait_page_load()
-                time.sleep(3)
-                if not self._verify_fb_session():
-                    self.logger.warning("facebook_uploader: Facebook session expired, cannot recover")
-                    return False
-                self.logger.info("facebook_uploader: Facebook session refreshed")
+        # Refresh session via main facebook.com before navigating directly to Business Suite composer
+        if not self._verify_fb_session():
+            self.logger.info("facebook_uploader: refreshing Facebook session via www.facebook.com...")
+            page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
+            self._wait_page_load()
+            time.sleep(3)
 
         url = self._upload_url(page_target)
         page.goto(url, timeout=30000, wait_until="domcontentloaded")
@@ -566,27 +601,64 @@ class FacebookManifestUploader(FacebookUploadHelpers):
             return ""
 
     def _click_share_step_indicator(self) -> bool:
+        """Click the Share step indicator in the composer's step bar.
+
+        Strategy order:
+        1. [aria-label] or [data-testid] with exact 'Chia sẻ'/'Share'
+        2. Step-indicator container div (short text, no sidebar match)
+        3. First 'Chia sẻ' div[tabindex] click + verify publish buttons appear
+        """
         assert self._page is not None
         page = self._page
+
+        # Strategy 1: precise aria-label / data-testid on the step indicator
+        for sel in [
+            '[aria-label="Chia sẻ"]', '[aria-label="Share"]',
+            '[data-testid*="share"]', '[data-testid*="step"][data-testid*="4"]',
+        ]:
+            try:
+                loc = page.locator(sel).first
+                if loc.is_visible(timeout=300):
+                    loc.click()
+                    return True
+            except Exception:
+                pass
+
+        # Strategy 2: div[tabindex] with SHORT text containing "Chia sẻ" —
+        # sidebar elements have longer text ("Chia sẻ lên tin", "Chia sẻ lên trang")
         try:
-            # Strategy: find div[tabindex] with exact text "Chia sẻ" / "Share"
-            el = page.locator('div[tabindex]').filter(has_text="Chia sẻ").first
-            el_share = page.locator('div[tabindex]').filter(has_text="Share").first
-            try:
-                if el.is_visible():
-                    el.click()
-                    return True
-            except Exception:
-                pass
-            try:
-                if el_share.is_visible():
-                    el_share.click()
-                    return True
-            except Exception:
-                pass
-            return False
+            el = page.evaluate("""() => {
+              for (const el of document.querySelectorAll('div[tabindex]')) {
+                const text = (el.innerText || '').trim();
+                if ((text === 'Chia sẻ' || text === 'Share') && el.getBoundingClientRect().width > 0) {
+                  el.scrollIntoView({block: 'center', behavior: 'instant'});
+                  el.click();
+                  return true;
+                }
+              }
+              return false;
+            }""")
+            if el:
+                self.logger.info("facebook_uploader: clicked Share step indicator via exact-match div[tabindex]")
+                return True
         except Exception:
-            return False
+            pass
+
+        # Strategy 3: Playwright click + verify publish buttons appear
+        try:
+            for label in ("Chia sẻ", "Share"):
+                loc = page.locator(f'div[tabindex]:has-text("{label}")').first
+                if loc.is_visible(timeout=500):
+                    loc.click()
+                    time.sleep(2)
+                    # Verify we moved to Share tab by checking for publish buttons
+                    if self._is_on_share_tab():
+                        return True
+                    self.logger.warning("facebook_uploader: clicked '%s' but not on Share tab — sidebar element?", label)
+        except Exception:
+            pass
+
+        return False
 
     # ── publish actions ─────────────────────────────────────────────────────
 
@@ -614,15 +686,85 @@ class FacebookManifestUploader(FacebookUploadHelpers):
             self.logger.info("facebook_uploader: share-to-feed check failed: %s", exc)
 
     def _click_blue_publish_button(self) -> bool:
-        """Find and click the publish button on the Share tab. Uses JS to find any
-        visible button/menuitem whose text matches known FB publish labels and whose
-        computed background-color is a blue shade (FB frequently tweaks the exact
-        hex, so we match a range)."""
+        """Find and click the publish button on the Share tab.
+
+        Uses Playwright locator clicks (browser-level events that React
+        catches) as primary strategy, with a JS ``el.click()`` fallback.
+        JS ``dispatchEvent`` does NOT work here — Facebook uses React event
+        delegation and native DOM events don't reach the synthetic handlers.
+        """
         assert self._page is not None
         page = self._page
         deadline = time.time() + 60
+        attempt = 0
         while time.time() < deadline:
+            attempt += 1
             self._dismiss_all_popups(allow_publish_cancel=False)
+
+            # Strategy 1: JS find exact text + Playwright click (best combo)
+            # JS finds the button by exact text content, Playwright dispatches
+            # real browser-level events that React synthetic handlers catch.
+            try:
+                found = page.evaluate("""() => {
+                  const labelSet = new Set(['chia sẻ','đăng','share','publish','đăng lên','chia sẻ ngay','share now']);
+                  const candidates = document.querySelectorAll(
+                    'div[role="button"], div[tabindex], button, [role="button"]'
+                  );
+                  for (const el of candidates) {
+                    const text = (el.innerText || '').trim().toLowerCase();
+                    if (!labelSet.has(text)) continue;
+                    const rect = el.getBoundingClientRect();
+                    if (rect.width === 0 || rect.height === 0) continue;
+                    el.scrollIntoView({block: 'center', behavior: 'instant'});
+                    // Return a Playwright-friendly selector for the element
+                    if (el.id) return {selector: '#' + CSS.escape(el.id), text: text};
+                    // Build a unique path-based selector
+                    const path = [];
+                    let cur = el;
+                    while (cur && cur !== document.body) {
+                      let seg = cur.tagName.toLowerCase();
+                      if (cur.id) { seg = '#' + CSS.escape(cur.id); path.unshift(seg); break; }
+                      const parent = cur.parentElement;
+                      if (parent) {
+                        const siblings = Array.from(parent.children).filter(c => c.tagName === cur.tagName);
+                        if (siblings.length > 1) seg += ':nth-of-type(' + (siblings.indexOf(cur) + 1) + ')';
+                      }
+                      path.unshift(seg);
+                      cur = cur.parentElement;
+                    }
+                    return {selector: path.join(' > '), text: text};
+                  }
+                  return null;
+                }""")
+                if found:
+                    selector = found["selector"]
+                    text = found["text"]
+                    loc = page.locator(selector).first
+                    loc.click(timeout=5000)
+                    self.logger.info(
+                        "facebook_uploader: clicked blue publish button via Playwright+JS '%s' (selector=%s)",
+                        text, selector[:80],
+                    )
+                    return True
+            except Exception:
+                pass
+
+            # Strategy 2: Playwright locator on [role="button"] divs with has_text
+            try:
+                for label in ("Chia sẻ", "Đăng lên", "Chia sẻ ngay", "Share now",
+                              "Đăng", "Share", "Publish"):
+                    loc = page.locator(f'[role="button"]:has-text("{label}")').first
+                    if loc.is_visible(timeout=300):
+                        loc.click(timeout=5000)
+                        self.logger.info(
+                            "facebook_uploader: clicked blue publish button via role-div '%s'",
+                            label,
+                        )
+                        return True
+            except Exception:
+                pass
+
+            # Strategy 3: JS find + native el.click() (last resort)
             try:
                 clicked = page.evaluate("""() => {
                   const candidates = document.querySelectorAll(
@@ -632,39 +774,125 @@ class FacebookManifestUploader(FacebookUploadHelpers):
                   for (const el of candidates) {
                     const text = (el.innerText || '').trim().toLowerCase();
                     if (!labelSet.has(text)) continue;
-                    const bg = getComputedStyle(el).backgroundColor;
-                    const match = bg.match(/^rgb\\((\\d+),\\s*(\\d+),\\s*(\\d+)\\)$/);
-                    if (!match) continue;
-                    const r = parseInt(match[1]), g = parseInt(match[2]), b = parseInt(match[3]);
-                    if (!(b > 150 && b > g + 30 && b > r + 30)) continue;
                     const rect = el.getBoundingClientRect();
                     if (rect.width === 0 || rect.height === 0) continue;
                     el.scrollIntoView({block: 'center', behavior: 'instant'});
-                    const cx = rect.left + rect.width / 2;
-                    const cy = rect.top + rect.height / 2;
-                    const opts = {bubbles: true, cancelable: true, clientX: cx, clientY: cy, view: window};
-                    el.dispatchEvent(new PointerEvent('pointerover', opts));
-                    el.dispatchEvent(new PointerEvent('pointerenter', opts));
-                    el.dispatchEvent(new PointerEvent('pointerdown', opts));
-                    el.dispatchEvent(new MouseEvent('mousedown', opts));
-                    el.dispatchEvent(new PointerEvent('pointerup', opts));
-                    el.dispatchEvent(new MouseEvent('mouseup', opts));
-                    el.dispatchEvent(new MouseEvent('click', opts));
-                    try { el.focus(); } catch(e2) {}
-                    try { el.click(); } catch(e2) {}
+                    el.click();
+                    return text;
+                  }
+                  return false;
+                }""")
+                if clicked:
+                    self.logger.info(
+                        "facebook_uploader: clicked blue publish button via JS el.click() '%s'",
+                        clicked,
+                    )
+                    return True
+            except Exception:
+                pass
+
+            if attempt <= 2:
+                # Log what's visible on first attempts for debugging
+                try:
+                    body_snippet = page.evaluate("""() => {
+                      const btns = document.querySelectorAll(
+                        'div[role="button"], button, [role="menuitem"]');
+                      return Array.from(btns).slice(0, 20).map(
+                        b => b.innerText.trim().substring(0, 40)
+                      ).filter(Boolean).join(' | ');
+                    }""")
+                    self.logger.info(
+                        "facebook_uploader: publish button search attempt %d — visible buttons: %s",
+                        attempt, body_snippet[:300],
+                    )
+                except Exception:
+                    pass
+            time.sleep(2)
+
+        self.logger.warning("facebook_uploader: blue publish button not found after 60s")
+        return False
+
+    def _click_publish_confirmation_popup(self) -> None:
+        """After the blue publish button is clicked, Facebook shows a confirmation
+        popup with a 'Đăng'/'Share' button. Click it to finalize the publish.
+
+        The popup may appear in various containers (dialog, presentation,
+        modal overlay) or as a floating element. The button color varies
+        (blue, red/orange) across FB revisions, so we do NOT filter by color.
+        """
+        if self._page is None:
+            return
+        page = self._page
+        self.logger.info("facebook_uploader: looking for publish confirmation popup (url=%s)", page.url[:120])
+        # Wait up to 20s for the popup to appear
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            # Check for success dialog first — "Bài viết của bạn đã been shared"
+            try:
+                success_text = page.evaluate("""() => {
+                  const body = document.body.innerText || '';
+                  return body.includes('đã được chia sẻ') || body.includes('has been shared')
+                    || body.includes('đã đăng') || body.includes('has been posted');
+                }""")
+                if success_text:
+                    self.logger.info("facebook_uploader: publish success dialog detected — clicking OK")
+                    # Click the OK button to dismiss success dialog
+                    try:
+                        ok_btn = page.get_by_role("button", name="OK").first
+                        if ok_btn.is_visible(timeout=2000):
+                            ok_btn.click()
+                    except Exception:
+                        pass
+                    return
+            except Exception:
+                pass
+            # If page navigated away from composer, publish succeeded
+            try:
+                cur = page.url.lower()
+                if "reels_composer" not in cur and "business.facebook.com" in cur:
+                    self.logger.info("facebook_uploader: publish confirmed — left composer (url=%s)", page.url[:120])
+                    return
+            except Exception:
+                pass
+            # Strategy 1: broad JS scan — find ANY clickable element with matching text
+            try:
+                clicked = page.evaluate("""() => {
+                  const labelSet = new Set(['đăng', 'share', 'đăng lên', 'chia sẻ ngay', 'share now', 'post', 'đăng bài']);
+                  // Scan all clickable candidates across the whole page
+                  const candidates = document.querySelectorAll(
+                    'div[role="button"], span, button, a, [role="menuitem"]'
+                  );
+                  for (const el of candidates) {
+                    const text = (el.innerText || el.getAttribute('aria-label') || '').trim().toLowerCase();
+                    if (!labelSet.has(text)) continue;
+                    const rect = el.getBoundingClientRect();
+                    if (rect.width === 0 || rect.height === 0) continue;
+                    // Must be on-screen (not scrolled out of view)
+                    if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
+                    el.scrollIntoView({block: 'center', behavior: 'instant'});
+                    el.click();
                     return true;
                   }
                   return false;
                 }""")
                 if clicked:
-                    self.logger.info("facebook_uploader: clicked blue publish button")
-                    return True
+                    self.logger.info("facebook_uploader: clicked publish confirmation popup")
+                    return
             except Exception:
                 pass
-            time.sleep(2)
-
-        self.logger.warning("facebook_uploader: blue publish button not found after 60s")
-        return False
+            # Strategy 2: Playwright locator fallback
+            try:
+                for label in ("Đăng", "Share", "Đăng lên", "Chia sẻ ngay", "Share now"):
+                    loc = page.get_by_role("button", name=label).first
+                    if loc.is_visible(timeout=500):
+                        loc.click()
+                        self.logger.info("facebook_uploader: clicked publish confirmation popup via locator '%s'", label)
+                        return
+            except Exception:
+                pass
+            self.logger.debug("facebook_uploader: confirmation popup iteration done, url=%s", page.url[:120])
+            time.sleep(1)
+        self.logger.info("facebook_uploader: no publish confirmation popup found (may not be needed)")
 
     # ── dismiss / cleanup ──────────────────────────────────────────────────
 
@@ -708,12 +936,3 @@ class FacebookManifestUploader(FacebookUploadHelpers):
             except Exception:
                 pass
         return None
-
-
-def _caption_text(metadata: dict[str, Any]) -> str:
-    caption = str(metadata.get("caption") or metadata.get("title") or "").strip()
-    hashtags = metadata.get("hashtags") or metadata.get("tags") or []
-    if not isinstance(hashtags, list):
-        hashtags = [hashtags]
-    tags = [f"#{str(tag).lstrip('#').strip()}" for tag in hashtags if str(tag).strip()]
-    return " ".join(part for part in [caption] + tags if part).strip()

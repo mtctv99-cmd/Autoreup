@@ -455,3 +455,34 @@ async def test_f5_tts_missing_dependency_fails_clearly(monkeypatch: pytest.Monke
 
 
 
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("滴，滴滴滴，滴滴滴，滴滴滴，滴滴", True),
+        ("滴滴滴滴滴滴滴滴滴滴滴滴", True),
+        ("滴滴，滴滴滴，滴滴滴，滴滴滴滴，", True),
+        ("哼哼", True),
+        ("……", True),
+        ("♪", True),
+        ("Tôi là một câu thật", False),
+        ("滴答滴答，雨在下", False),
+        ("beep", True),
+        # Vietnamese transliteration of CJK beeps (real production failures)
+        ("Tít, tít tít tít, tít tít tít, tít tít tít, tít tít", True),
+        ("Tít tít tít tít tít tít tít tít tít tít tít tít", True),
+        ("Tít tít, tít tít tít, tít tít tít, tít tít tít tít,", True),
+        ("Hừ", True),
+        ("Hừ hừ", True),
+        # Real Vietnamese sentences must never be misclassified
+        ("Tôi là một câu thật", False),
+        ("Tít và trò chơi", False),
+        ("", False),
+        ("   ", False),
+    ],
+)
+def test_is_effect_text(text: str, expected: bool) -> None:
+    from sever.workers.tts_worker import TTSWorker
+
+    assert TTSWorker._is_effect_text(text) is expected

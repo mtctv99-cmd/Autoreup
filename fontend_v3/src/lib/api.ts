@@ -1,5 +1,5 @@
 import type {
-  AuditRecord, BrowserProfile, Job, JobDetailResponse,
+  AuditRecord, BrowserProfile, FacebookPageCandidate, Job, JobDetailResponse,
   LogEntry, PlaylistItem, QueueEntry, QueueStats,
   SettingsHistoryItem, ShortFilmItem, TierTestResult,
   TranslationTierConfig, UploadProfile, VoiceItem, WorkerInfo,
@@ -474,6 +474,38 @@ function openBrowserProfile(id: string): Promise<unknown> {
   return apiRequest(`/api/profiles/browser/${id}/open`, { method: 'POST' });
 }
 
+function loginFacebookProfile(id: string): Promise<unknown> {
+  return apiRequest(`/api/profiles/browser/${id}/facebook-login`, { method: 'POST' });
+}
+
+function checkFacebookReadiness(id: string): Promise<{ logged_in: boolean; status: string }> {
+  return apiRequest(`/api/profiles/browser/${id}/facebook-readiness`, { method: 'POST' }).then(
+    r => {
+      const data = (r as Record<string, unknown>)?.data as Record<string, unknown> | undefined;
+      return {
+        logged_in: !!data?.logged_in,
+        status: String(data?.status ?? ''),
+      };
+    },
+  );
+}
+
+function scanFacebookPages(id: string): Promise<{ pages: FacebookPageCandidate[] }> {
+  return apiRequest(`/api/profiles/browser/${id}/facebook-pages/scan`, { method: 'POST' }).then(
+    r => {
+      const data = (r as Record<string, unknown>)?.data as Record<string, unknown> | undefined;
+      return { pages: ((data?.pages ?? []) as FacebookPageCandidate[]) ?? [] };
+    },
+  );
+}
+
+function saveFacebookPages(id: string, pages: FacebookPageCandidate[]): Promise<unknown> {
+  return apiRequest(`/api/profiles/browser/${id}/facebook-pages/save`, {
+    method: 'POST',
+    body: JSON.stringify({ pages }),
+  });
+}
+
 /* ---- Metrics & Settings ---- */
 
 function getMetrics(): Promise<unknown> {
@@ -599,6 +631,10 @@ export {
   updateBrowserProfile,
   deleteBrowserProfile,
   openBrowserProfile,
+  loginFacebookProfile,
+  checkFacebookReadiness,
+  scanFacebookPages,
+  saveFacebookPages,
   getMetrics,
   getSettingsHistory,
   rollbackSettings,

@@ -14,14 +14,17 @@ Routes:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
+import shutil
 import sqlite3
 import time
 import uuid
 from pathlib import Path
 from typing import Optional
+import re
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from urllib.request import urlopen
 
@@ -44,6 +47,7 @@ from sever.config.activation import activate_config
 from sever.adapters_tts import invalidate_provider_cache
 from sever.data.db import (
     BilibiliAccountDB,
+    BrowserProfilesDB,
     PlaylistsDB,
     ProvidersDB,
     RenderProfilesDB,
@@ -54,12 +58,14 @@ from sever.data.db import (
 )
 from sever.services.admin_config import AdminConfigService
 from sever.services.upload_schedule import apply_default_schedule
-from sever.core.keys import browser_controller_commands_key
+from sever.core.keys import browser_controller_commands_key, browser_profile_key, browser_profiles_all_key
 from sever.services.translation_service import LANGUAGE_RULES
 from sever.services.browser_profile_sessions import (
     browser_profile_devtools_port,
+    read_facebook_session_from_browser_profile,
     read_tiktok_session_from_browser_profile,
 )
+from sever.services.facebook_playwright import scan_facebook_pages_with_playwright
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +127,28 @@ def _default_browser_profile_path(profile_id: str) -> str:
     return str(Path("data/browser_profiles") / profile_id)
 
 
+FACEBOOK_HOSTS = {"facebook.com", "www.facebook.com", "m.facebook.com", "m.business.facebook.com", "business.facebook.com"}
+
+# Ký tự cho phép trong profile id / fb page target (không có "/", "\", "..")
+_SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,128}$")
+
+
+def _normalize_page_target(target: object) -> str:
+    """Chuẩn hoá page_target: chỉ giữ URL facebook.com hoặc id/handle sạch (SSRF guard)."""
+    raw = str(target or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith(("http://", "https://")):
+        host = (urlparse(raw).hostname or "").lower()
+        if host in FACEBOOK_HOSTS:
+            return raw
+        return ""
+    stripped = raw.strip("/")
+    if any(token in stripped for token in ("..", "http:", "https:", "//", "\\", "/")):
+        return ""
+    return stripped
+
+
 def _normalize_facebook_profile_request(request: dict) -> dict:
     if str(request.get("platform") or "").lower() != "facebook":
         return request
@@ -135,164 +163,12 @@ def _normalize_facebook_profile_request(request: dict) -> dict:
 def browser_profile_open_url(profile: dict) -> str:
     platform = str(profile.get("platform") or "").lower()
     if platform == "facebook":
-        page_target = str(profile.get("page_target") or "").strip()
+        page_target = _normalize_page_target(profile.get("page_target"))
         if page_target.startswith(("http://", "https://")):
-            parsed = urlparse(page_target)
-            host = (parsed.hostname or "").lower()
-            if host in {"facebook.com", "www.facebook.com", "m.facebook.com"}:
-                return page_target
-            return "https://www.facebook.com"
+            return page_target
         if page_target:
-            return f"https://www.facebook.com/{page_target.lstrip('/')}"
+            return f"https://www.facebook.com/{page_target}"
     return BROWSER_PROFILE_OPEN_URLS.get(platform, "about:blank")
-
-
-def _try_decrypt_cookie_value(encrypted_value: bytes) -> str | None:
-    """Attempt to decrypt a Chromium-encrypted cookie value.
-
-    Uses the Linux password (v10) and ``peanuts`` fallback for keyring-less
-    configurations (headless/VPS), both common with Chromium v20+.
-    """
-    try:
-        from Crypto.Cipher import AES
-    except ImportError:
-        return None
-    if not encrypted_value:
-        return None
-    data = bytes(encrypted_value)
-    prefix = b"v10"
-    if not data.startswith(prefix):
-        prefix = b"v11"
-        if not data.startswith(prefix):
-            return None
-    # Strip prefix (3 bytes) and 12-byte nonce; rest is ciphertext + GCM tag
-    payload = data[len(prefix):]
-    if len(payload) < 12 + 16:
-        return None
-    nonce = payload[:12]
-    ciphertext_with_tag = payload[12:]
-    # Password candidates: session keyring, then static 'peanuts' fallback
-    import hashlib
-    candidates: list[bytes] = []
-    try:
-        import secretstorage  # type: ignore[import-untyped]
-        bus = secretstorage.dbus_init()
-        collection = secretstorage.get_default_collection(bus)
-        if collection.is_locked():
-            collection.unlock()
-        for item in collection.search_items({"application": "chromium"}):
-            secret = item.get_secret()
-            key = hashlib.pbkdf2_hmac("sha1", secret, b"saltysalt", 1, dklen=16)
-            candidates.append(key)
-    except Exception:
-        logger.debug("crud: Chrome keychain read failed, using fallback key")
-    candidates.append(hashlib.pbkdf2_hmac("sha1", b"peanuts", b"saltysalt", 1, dklen=16))
-    for key in candidates:
-        try:
-            cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
-            plain = cipher.decrypt_and_verify(ciphertext_with_tag[:-16], ciphertext_with_tag[-16:])
-            return plain.decode("utf-8", errors="replace")
-        except Exception:
-            continue  # Expected: key mismatch on decryption, try next candidate
-    return None
-
-
-def read_facebook_session_from_devtools(devtools_port: int) -> str | None:
-    endpoint = f"http://127.0.0.1:{int(devtools_port)}/json"
-    try:
-        with urlopen(endpoint, timeout=2) as response:
-            targets = json.loads(response.read().decode("utf-8"))
-    except Exception:
-        logger.debug("Facebook DevTools endpoint unavailable on port %s", devtools_port, exc_info=True)
-        return None
-
-    websocket_url = None
-    for target in targets if isinstance(targets, list) else []:
-        candidate_url = str(target.get("url") or "")
-        if candidate_url.startswith("https://www.facebook.com"):
-            websocket_url = target.get("webSocketDebuggerUrl")
-            if websocket_url:
-                break
-        if websocket_url is None and target.get("webSocketDebuggerUrl"):
-            websocket_url = target.get("webSocketDebuggerUrl")
-    if not websocket_url:
-        return None
-
-    try:
-        import websocket  # type: ignore
-    except Exception:
-        logger.debug("websocket-client unavailable for Facebook DevTools cookie read", exc_info=True)
-        return None
-
-    try:
-        ws = websocket.create_connection(websocket_url, timeout=2)
-        try:
-            ws.send(json.dumps({
-                "id": 1,
-                "method": "Network.getCookies",
-                "params": {"urls": ["https://www.facebook.com/"]},
-            }))
-            while True:
-                raw_message = ws.recv()
-                message = json.loads(raw_message)
-                if message.get("id") != 1:
-                    continue
-                cookies = message.get("result", {}).get("cookies", [])
-                required_cookies = {
-                    str(cookie.get("name") or ""): str(cookie.get("value") or "")
-                    for cookie in cookies
-                    if str(cookie.get("name") or "") in {"c_user", "xs"}
-                }
-                if required_cookies.get("c_user") and required_cookies.get("xs"):
-                    return required_cookies["c_user"]
-                return None
-        finally:
-            ws.close()
-    except Exception:
-        logger.debug("Failed to read Facebook cookies via DevTools on port %s", devtools_port, exc_info=True)
-        return None
-
-
-def read_facebook_session_from_browser_profile(profile_path: str, devtools_port: int | None = None) -> str | None:
-    if devtools_port is not None:
-        session_cookie = read_facebook_session_from_devtools(devtools_port)
-        if session_cookie:
-            return session_cookie
-    cookies_path = Path(profile_path) / "Default" / "Cookies"
-    if not cookies_path.is_file():
-        return None
-
-    query = (
-        "SELECT name, value, encrypted_value FROM cookies "
-        "WHERE host_key LIKE ? AND name IN (?, ?)"
-    )
-    try:
-        connection = sqlite3.connect(f"file:{cookies_path}?mode=ro", uri=True)
-        try:
-            cursor = connection.execute(query, ("%facebook.com", "c_user", "xs"))
-            rows = cursor.fetchall()
-        finally:
-            connection.close()
-    except sqlite3.Error:
-        logger.exception("Failed to read Facebook session cookie from %s", cookies_path)
-        return None
-
-    required_cookies: dict[str, str] = {}
-    for name, value, encrypted_value in rows:
-        cookie_name = str(name)
-        if isinstance(value, str) and value:
-            required_cookies[cookie_name] = value
-            continue
-        if isinstance(encrypted_value, bytes) and encrypted_value:
-            # Chromium v20+ encrypts sensitive cookies; try OS keyring decryption
-            decrypted = _try_decrypt_cookie_value(encrypted_value)
-            if decrypted:
-                required_cookies[cookie_name] = decrypted
-            continue
-
-    if required_cookies.get("c_user") and required_cookies.get("xs"):
-        return required_cookies["c_user"]
-    return None
 
 
 def _clean_facebook_page_url(url: str) -> tuple[str, str] | None:
@@ -332,6 +208,31 @@ def _clean_facebook_page_url(url: str) -> tuple[str, str] | None:
         "settings",
         "stories",
         "watch",
+        # non-page nav/shortcut links a DevTools DOM sweep picks up
+        "onthisday",
+        "saved",
+        "privacy",
+        "policies",
+        "business",
+        "share",
+        "latest",
+        "find-friends",
+        "groups/feed",
+        "ad_campaign",
+        "ad_center",
+        "bookmarks",
+        "contact-us",
+        "legal",
+        "help",
+        # notification/alert permalinks a Pages-manager sweep picks up
+        "afad",
+        "permalink",
+        "permalink.php",
+        "login_alerts",
+        "activity_log",
+        "notifications",
+        "story.php",
+        "watch",
     }
     if path_parts[0].lower() in system_routes:
         return None
@@ -344,14 +245,27 @@ def normalize_facebook_page_candidates(candidates: list[dict[str, object]]) -> l
     normalized: list[dict[str, str]] = []
     seen_targets: set[str] = set()
     for candidate in candidates:
-        cleaned = _clean_facebook_page_url(str(candidate.get("url") or ""))
+        cleaned = _clean_facebook_page_url(str(candidate.get("url") or candidate.get("page_url") or ""))
         if cleaned is None:
-            continue
+            page_target = str(candidate.get("page_target") or candidate.get("page_id") or "").strip()
+            if not page_target:
+                continue
+            cleaned = (
+                page_target,
+                f"https://www.facebook.com/profile.php?id={quote(page_target)}"
+                if page_target.isdigit()
+                else f"https://www.facebook.com/{quote(page_target, safe='')}",
+            )
         page_target, page_url = cleaned
+        raw_name = str(candidate.get("name") or candidate.get("page_name") or "").strip()
+        # avatar-caption duplicates ("Ảnh đại diện của X") — drop, keep the
+        # plain page link whose name is the page's own title.
+        if raw_name.startswith(("Ảnh đại diện của", "Avatar of")):
+            continue
+        page_name = raw_name or page_target
         if page_target in seen_targets:
             continue
         seen_targets.add(page_target)
-        page_name = str(candidate.get("name") or page_target).strip() or page_target
         normalized.append(
             {
                 "page_id": page_target,
@@ -364,6 +278,23 @@ def normalize_facebook_page_candidates(candidates: list[dict[str, object]]) -> l
 
 
 def scan_facebook_pages_from_browser(profile: dict) -> list[dict[str, str]]:
+    """Scan Facebook pages owned by the profile.
+
+    Primary path: Playwright against the profile directory (auto-navigates
+    the "your pages" surfaces). Fallback: DevTools DOM scan of a tab the
+    user already has open. Returns raw ``[{name, url}]`` candidates.
+    """
+    profile_path = str(
+        profile.get("profile_path") or profile.get("path")
+        or _default_browser_profile_path(str(profile.get("id") or ""))
+    )
+    candidates = asyncio.run(
+        scan_facebook_pages_with_playwright(profile_path, headless=True)
+    )
+    if candidates:
+        logger.info("crud: facebook page scan via playwright found %d pages", len(candidates))
+        return candidates
+
     profile_id = str(profile.get("id") or "")
     devtools_port = int(profile.get("devtools_port") or browser_profile_devtools_port(profile_id))
     endpoint = f"http://127.0.0.1:{devtools_port}/json"
@@ -375,19 +306,60 @@ def scan_facebook_pages_from_browser(profile: dict) -> list[dict[str, str]]:
         return []
 
     websocket_url = None
+    pages_tab_url = None
     for target in targets if isinstance(targets, list) else []:
         candidate_url = str(target.get("url") or "")
         if "facebook.com" in candidate_url and target.get("webSocketDebuggerUrl"):
-            websocket_url = target["webSocketDebuggerUrl"]
-            break
+            if "your_pages" in candidate_url or "category=your_pages" in candidate_url:
+                websocket_url = target["webSocketDebuggerUrl"]
+                break
+            if pages_tab_url is None:
+                pages_tab_url = target["webSocketDebuggerUrl"]
     if websocket_url is None:
-        return []
+        # Home feed tab open — navigate it to the pages manager instead of
+        # sweeping the feed (feed anchors are user posts, not pages).
+        if pages_tab_url is not None:
+            websocket_url = pages_tab_url
+        else:
+            # No facebook tab open — open the "your pages" manager in a new tab.
+            try:
+                request = urlopen(
+                    f"http://127.0.0.1:{devtools_port}/json/new?{quote('https://www.facebook.com/pages/?category=your_pages', safe='')}",
+                    timeout=5,
+                )
+                new_target = json.loads(request.read().decode("utf-8"))
+                websocket_url = str(new_target.get("webSocketDebuggerUrl") or "")
+                if not websocket_url:
+                    return []
+            except Exception:
+                logger.debug("Facebook DevTools new-tab unavailable on port %s", devtools_port, exc_info=True)
+                return []
+        try:
+            time.sleep(8)  # let the pages manager render
+        except Exception:
+            pass
 
     try:
         import websocket  # type: ignore
     except Exception:
         logger.debug("websocket-client unavailable for Facebook Page scan", exc_info=True)
         return []
+
+    # Navigate the tab to the pages manager (only when it wasn't already there)
+    try:
+        nav_ws = websocket.create_connection(websocket_url, timeout=2)
+        nav_ws.send(json.dumps({
+            "id": 1,
+            "method": "Page.navigate",
+            "params": {"url": "https://www.facebook.com/pages/?category=your_pages"},
+        }))
+        nav_ws.close()
+    except Exception:
+        logger.debug("Facebook page manager navigation failed on port %s", devtools_port, exc_info=True)
+    try:
+        time.sleep(8)  # let the pages manager render
+    except Exception:
+        pass
 
     expression = """
 (() => Array.from(document.querySelectorAll('a[href]')).map((anchor) => ({
@@ -943,8 +915,21 @@ async def delete_render_profile(
 def _browser_profile_config(request: dict, existing: dict | None = None) -> dict:
     config = dict(existing.get("config") if existing and isinstance(existing.get("config"), dict) else {})
     for key in BROWSER_PROFILE_CONFIG_FIELDS:
-        if key in request:
-            config[key] = request[key]
+        if key not in request:
+            continue
+        value = request[key]
+        if key == "page_target" or key == "page_url" or key == "page_id":
+            normalized = _normalize_page_target(value)
+            if normalized != str(value or "").strip():
+                logger.warning(
+                    "crud: page target %r rejected/cleaned (key=%s) — only facebook.com URLs or plain ids/handles allowed",
+                    value, key,
+                )
+            if key == "page_url" and normalized.startswith("http://"):
+                # page_url lưu dạng full URL — facebook host đã được chặn ở trên
+                pass
+            value = normalized
+        config[key] = value
     return apply_default_schedule(config)
 
 
@@ -957,13 +942,17 @@ def _create_linked_tiktok_tts_account(profile_id: str, request: dict) -> int | N
         return request["tts_profile_id"]
 
     session_id = request.get("sessionid") or request.get("session_id")
-    data = {"browser_profile_id": profile_id}
     if session_id:
-        data["sessionid"] = session_id
+        # Không lưu sessionid từ API body (planting vector) — session chỉ được
+        # ghi khi browser controller sync từ chính browser profile đã mở.
+        logger.warning(
+            "crud: ignoring sessionid in create request body for tts profile %s — sessionid must come from browser sync",
+            profile_id,
+        )
 
     return TikTokAccountDB.add(
         request.get("name") or request.get("channel_name") or profile_id,
-        data,
+        {"browser_profile_id": profile_id},
         group_name="tts_pool",
     )
 
@@ -981,6 +970,8 @@ async def list_browser_profiles(type: Optional[str] = None) -> dict:
 async def create_browser_profile(request: dict) -> dict:
     request = _normalize_facebook_profile_request(request)
     profile_id = request.get("id") or str(uuid.uuid4())[:8]
+    if not _SAFE_ID_RE.match(str(profile_id)) or ".." in str(profile_id):
+        return _envelope(success=False, message="Invalid profile id")
     profile_config = _browser_profile_config(
         {"profile_path": _default_browser_profile_path(profile_id), **request}
     )
@@ -1002,7 +993,7 @@ async def create_browser_profile(request: dict) -> dict:
 
 @router.put("/profiles/browser/{profile_id}")
 async def update_browser_profile(
-    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_.-]+$", max_length=128),
     request: dict = None,
 ) -> dict:
     request = _normalize_facebook_profile_request(request)
@@ -1028,23 +1019,70 @@ async def update_browser_profile(
 
 @router.delete("/profiles/browser/{profile_id}")
 async def delete_browser_profile(
-    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_.-]+$", max_length=128),
 ) -> dict:
     service = _admin_config_service()
     profile = service.get_browser_profile_record(profile_id)
     if profile is None:
         return _envelope(success=False, message="Profile not found")
 
+    if (
+        str(profile.get("platform") or "").lower() == "facebook"
+        and (profile.get("config") or {}).get("facebook_role") == "login"
+    ):
+        children = [
+            p for p in BrowserProfilesDB.list()
+            if str((p.get("config") or {}).get("parent_profile_id") or "") == profile_id
+        ]
+        if children:
+            return _envelope(
+                success=False,
+                message=(
+                    "Không thể xoá profile đăng nhập này vì còn "
+                    f"{len(children)} Page đang dùng nó ({', '.join(str(c.get('name') or c['id']) for c in children[:5])}). "
+                    "Xoá các Page trước."
+                ),
+            )
+
     if str(profile.get("platform") or "").lower() == "tiktok" and profile.get("tts_profile_id") is not None:
         TikTokAccountDB.delete(int(profile["tts_profile_id"]))
 
     service.delete_browser_profile(profile_id)
+
+    # Sync-remove Redis projection + folder, else stale keys/folders linger
+    try:
+        redis = getattr(router, "redis", None)
+        if redis is None:
+            from sever.api.app import get_redis
+
+            redis = await get_redis()
+        await redis.delete(browser_profile_key(profile_id))
+        await redis.srem(browser_profiles_all_key(), profile_id)
+    except Exception as exc:
+        logger.warning("delete_browser_profile: redis cleanup failed for %s: %s", profile_id, exc)
+
+    profile_path = str((profile.get("config") or {}).get("profile_path") or f"data/browser_profiles/{profile_id}")
+    if os.path.isdir(profile_path):
+        try:
+            base = Path("data/browser_profiles").resolve()
+            target = Path(profile_path).resolve()
+            is_profile_dir = (target / "Default").is_dir() or target.name == profile_id
+            if target == base or base not in target.parents or not is_profile_dir:
+                logger.warning(
+                    "delete_browser_profile: refusing to delete path outside data/browser_profiles: %s",
+                    profile_path,
+                )
+            else:
+                shutil.rmtree(profile_path)
+        except Exception as exc:
+            logger.warning("delete_browser_profile: could not remove profile dir %s: %s", profile_path, exc)
+
     return _envelope(message="Browser profile deleted")
 
 
 @router.post("/profiles/browser/{profile_id}/open")
 async def open_browser_profile(
-    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_.-]+$", max_length=128),
 ) -> dict:
     service = _admin_config_service()
     profile = service.get_browser_profile_record(profile_id)
@@ -1093,7 +1131,7 @@ async def open_browser_profile(
 
 @router.post("/profiles/browser/{profile_id}/facebook-readiness")
 async def check_facebook_readiness(
-    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_.-]+$", max_length=128),
 ) -> dict:
     service = _admin_config_service()
     profile = service.get_browser_profile_record(profile_id)
@@ -1116,7 +1154,7 @@ async def check_facebook_readiness(
 
 @router.post("/profiles/browser/{profile_id}/facebook-pages/scan")
 async def scan_facebook_pages(
-    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_.-]+$", max_length=128),
 ) -> dict:
     profile = _admin_config_service().get_browser_profile_record(profile_id)
     if profile is None:
@@ -1158,6 +1196,129 @@ async def scan_facebook_pages(
             "message": f"Tìm thấy {len(pages)} Facebook Page.",
             "pages": pages,
         }
+    )
+
+
+@router.post("/profiles/browser/{profile_id}/facebook-login")
+async def request_facebook_login(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_.-]+$", max_length=128),
+) -> dict:
+    """Mở browser profile và chờ user đăng nhập Facebook (poll cookie tối đa 180s)."""
+    service = _admin_config_service()
+    profile = service.get_browser_profile_record(profile_id)
+    if profile is None:
+        return _envelope(success=False, message="Profile not found")
+    if str(profile.get("platform") or "").lower() != "facebook":
+        return _envelope(success=False, message="Profile này không phải Facebook profile.")
+    if str(profile.get("facebook_role") or "").lower() != "login":
+        return _envelope(success=False, message="Chỉ login từ Facebook login identity profile.")
+
+    profile = flatten_browser_profile(profile)
+    profile_path = profile.get("profile_path") or profile.get("path") or _default_browser_profile_path(profile_id)
+    devtools_port = int(profile.get("devtools_port") or browser_profile_devtools_port(profile_id))
+
+    await enqueue_browser_controller_command(
+        {
+            "command_id": str(uuid.uuid4()),
+            "action": "open",
+            "profile_id": profile_id,
+            "platform": "facebook",
+            "profile_path": profile_path,
+            "open_url": "https://www.facebook.com",
+            "devtools_port": devtools_port,
+            "requested_at": time.time(),
+            "requested_by": "api",
+            "facebook_login_wait": True,
+        }
+    )
+    return _envelope(
+        message="Browser mở — vui lòng đăng nhập Facebook trong cửa sổ trình duyệt.",
+        data={
+            "profile_id": profile_id,
+            "profile_path": profile_path,
+            "devtools_port": devtools_port,
+            "wait_seconds": 180,
+        },
+    )
+
+
+@router.post("/profiles/browser/{profile_id}/facebook-pages/save")
+async def save_facebook_pages(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_.-]+$", max_length=128),
+    request: dict = None,
+) -> dict:
+    """Lưu các Page tìm được thành browser profile fanpage (con của login identity)."""
+    service = _admin_config_service()
+    login_profile = service.get_browser_profile_record(profile_id)
+    if login_profile is None:
+        return _envelope(success=False, message="Profile not found")
+    if str(login_profile.get("platform") or "").lower() != "facebook":
+        return _envelope(success=False, message="Profile này không phải Facebook profile.")
+    if str(login_profile.get("facebook_role") or "").lower() != "login":
+        return _envelope(success=False, message="Chỉ lưu Page từ Facebook login identity profile.")
+
+    raw_pages = request.get("pages") if isinstance(request, dict) else None
+    if not isinstance(raw_pages, list) or not raw_pages:
+        return _envelope(success=False, message="Danh sách pages rỗng. Quét Pages trước.")
+
+    pages = normalize_facebook_page_candidates(raw_pages)
+    if not pages:
+        return _envelope(success=False, message="Không có Page hợp lệ trong danh sách.")
+
+    created: list[dict] = []
+    for page in pages:
+        page_target = page["page_target"]
+        existing = service.get_browser_profile_record(page_target)
+        if existing is not None:
+            # profile exists but name is still the raw id — backfill the page name
+            old_name = str(existing.get("name") or "")
+            if old_name == page_target:
+                cfg = dict(existing.get("config") or {})
+                cfg["page_name"] = page["page_name"]
+                service.save_browser_profile(
+                    {
+                        "id": page_target,
+                        "name": page["page_name"],
+                        "platform": "facebook",
+                        "type": "upload",
+                        "config": cfg,
+                    }
+                )
+            continue
+        page_profile_id = page_target
+        service.save_browser_profile(
+            {
+                "id": page_profile_id,
+                "name": page["page_name"],
+                "platform": "facebook",
+                "type": "upload",
+                "config": {
+                    "facebook_role": "page",
+                    "parent_profile_id": profile_id,
+                    "page_target": page_target,
+                    "page_name": page["page_name"],
+                    "page_url": page["page_url"],
+                    "page_id": page["page_id"],
+                    "profile_path": str(Path("data/browser_profiles") / page_profile_id),
+                    "fanpage_ready": True,
+                    "has_cookies": True,
+                    "cookies_valid": True,
+                },
+            }
+        )
+        created.append(
+            {
+                "id": page_profile_id,
+                "page_id": page["page_id"],
+                "page_name": page["page_name"],
+                "page_url": page["page_url"],
+                "page_target": page_target,
+            }
+        )
+
+    return _envelope(
+        message=f"Đã lưu {len(created)} Facebook Page.",
+        data={"saved": created},
     )
 
 

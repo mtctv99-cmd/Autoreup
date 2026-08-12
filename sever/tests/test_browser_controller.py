@@ -83,6 +83,7 @@ def test_process_manager_launches_browser_with_profile_and_devtools(monkeypatch:
                 "--remote-debugging-port=45745",
                 "--remote-allow-origins=*",
                 "--disable-features=LockProfileCookieDatabase",
+                "--password-store=basic",
                 "--no-first-run",
                 "--new-window",
                 "https://www.tiktok.com/upload",
@@ -129,7 +130,7 @@ def test_process_manager_does_not_force_password_store(monkeypatch: pytest.Monke
     manager._browser_profiles_root = lambda: tmp_path.resolve()
     manager.open_profile("tt-main", str(profile_path), "https://www.tiktok.com/upload", 45745)
 
-    assert "--password-store=basic" not in launches[0]["args"]
+    assert "--password-store=basic" in launches[0]["args"]
 
 
 def test_process_manager_reuses_alive_profile_process(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

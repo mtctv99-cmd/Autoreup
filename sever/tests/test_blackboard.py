@@ -1067,6 +1067,35 @@ class TestOperationalWriteHelpers:
         assert [json.loads(item) for item in queued] == [second_payload]
 
     @pytest.mark.asyncio
+    async def test_enqueue_stage_item_deduplicates_across_job_prefix_forms(
+        self, blackboard: BlackboardClient, redis_client: _FakeRedis
+    ) -> None:
+        # translate emits "{job}:chunk:{c}:segment:{s}:{lang}" (no prefix),
+        # recovery emits "job:{job}:chunk:{c}:segment:{s}:{lang}" (with prefix).
+        # The variant toggle must collapse both to a single queued item.
+        translate_payload = {
+            "job_id": "job-1",
+            "chunk_index": 0,
+            "segment_index": 1,
+            "item_id": "job-1:chunk:0:segment:1:vi",
+            "language": "vi",
+        }
+        recovery_payload = {
+            "job_id": "job-1",
+            "chunk_index": 0,
+            "segment_index": 1,
+            "item_id": "job:job-1:chunk:0:segment:1:vi",
+            "language": "vi",
+        }
+
+        await blackboard.enqueue_stage_item("tts", translate_payload)
+        length = await blackboard.enqueue_stage_item("tts", recovery_payload)
+
+        queued = [item.decode() for item in await redis_client.lrange(queue_key("tts"), 0, -1)]
+        assert length == 1
+        assert [json.loads(item) for item in queued] == [recovery_payload]
+
+    @pytest.mark.asyncio
     async def test_enqueue_stage_item_rejects_invalid_payload(
         self, blackboard: BlackboardClient
     ) -> None:

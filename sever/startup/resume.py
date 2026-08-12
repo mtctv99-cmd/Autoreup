@@ -838,15 +838,40 @@ async def _handle_segment(
     )
 
 
+_STARTUP_RESUME_LOCK_KEY = "sv2:startup_resume:lock"
+_STARTUP_RESUME_LOCK_TTL = 300
+
 async def startup_resume(
     redis: aioredis.Redis,
     event_emitter: Optional[EventEmitter],
 ) -> dict:
     """Scan active/authoritative jobs and requeue interrupted work.
 
+    Guarded by a SETNX lock so concurrent callers (run_stack's supervisor task
+    and the uvicorn lifespan both call initialize_runtime -> startup_resume)
+    cannot requeue the same items twice.
+
     Returns:
         {"resumed_items": N, "failed_items": N}
     """
+    acquired = await redis.set(
+        _STARTUP_RESUME_LOCK_KEY, "1", nx=True, ex=_STARTUP_RESUME_LOCK_TTL
+    )
+    if not acquired:
+        logger.info(
+            "startup_resume: lock held by concurrent caller — skipping duplicate pass"
+        )
+        return {"resumed_items": 0, "failed_items": 0, "skipped_orphan_items": 0}
+
+    try:
+        return await _startup_resume_locked(redis, event_emitter)
+    finally:
+        await redis.delete(_STARTUP_RESUME_LOCK_KEY)
+
+async def _startup_resume_locked(
+    redis: aioredis.Redis,
+    event_emitter: Optional[EventEmitter],
+) -> dict:
     resumed_items = 0
     failed_items = 0
     skipped_orphan_items = 0

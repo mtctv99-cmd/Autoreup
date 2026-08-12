@@ -78,6 +78,11 @@ export interface BrowserProfile {
   type?: string;
   facebook_role?: string;
   fanpage_ready?: boolean;
+  parent_profile_id?: string;
+  page_id?: string;
+  page_name?: string;
+  page_url?: string;
+  page_target?: string;
   schedule?: { times?: string[]; max_per_day?: number } | null;
   health?: string;
   cookies_valid?: boolean;
@@ -87,6 +92,15 @@ export interface BrowserProfile {
   language?: string;
   voice_id?: string;
   render_profile_id?: string;
+}
+
+export interface FacebookPageCandidate {
+  name: string;
+  url: string;
+  page_id?: string;
+  page_name?: string;
+  page_target?: string;
+  page_url?: string;
 }
 
 export interface SettingsHistoryItem {

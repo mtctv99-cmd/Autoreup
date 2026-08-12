@@ -794,3 +794,50 @@ async def test_translate_worker_handle_controlled_error_does_not_silently_keep_c
     for fields in chunk_writes:
         translated_blob = fields.get("translated_segments", "")
         assert "你好" not in translated_blob, "must not silently store Chinese as translation"
+
+
+@pytest.mark.asyncio
+async def test_translate_worker_marks_empty_chunk_translate_done() -> None:
+    """An empty chunk (no STT segments) must still be marked translate_state=done.
+
+    Otherwise overlay_chunk readiness for that chunk never passes and the job
+    deadlocks at final_concat (see production incident 124ad803).
+    """
+    from sever.core.enums import StageState
+
+    class _Adapter:
+        async def get_translator(self):
+            raise AssertionError("should not translate empty chunk")
+
+        def to_translation_batch(self, segments, history, context):
+            raise AssertionError("should not build batch for empty chunk")
+
+    set_calls: list[tuple] = []
+
+    @staticmethod
+    async def fake_set_chunk_fields(job_id, chunk_index, fields):
+        set_calls.append((job_id, chunk_index, fields))
+
+    worker = TranslateWorker.__new__(TranslateWorker)
+    worker._adapter = _Adapter()
+    worker._blackboard = type(
+        "Blackboard",
+        (),
+        {
+            "get_job_fields": AsyncMock(return_value={}),
+            "get_chunk_fields": AsyncMock(return_value={"translate_state": "pending", "segments": "[]"}),
+            "set_chunk_fields": fake_set_chunk_fields,
+            "redis_client": type("Redis", (), {"get": AsyncMock(return_value=None)})(),
+        },
+    )()
+
+    output = await worker.execute_stage(
+        type(
+            "Input",
+            (),
+            {"job_id": "job-1", "chunks": [{"chunk_index": 3, "segments": []}], "context": None, "target_languages": ["vi"], "source_language": "zh"},
+        )()
+    )
+
+    assert output.chunks == []
+    assert ("job-1", 3, {"translate_state": StageState.DONE.value}) in set_calls

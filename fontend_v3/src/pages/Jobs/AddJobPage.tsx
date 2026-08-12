@@ -24,7 +24,10 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 
 /* ── Target channel card ── */
 function TargetCard({ profile, selected, onToggle }: { profile: UploadProfile; selected: boolean; onToggle: (id: string) => void }) {
-  const hasTarget = profile.platform?.toLowerCase() !== "facebook" || Boolean(profile.facebook_role || profile?.fanpage_ready);
+  const hasTarget =
+    profile.platform?.toLowerCase() !== "facebook" ||
+    profile.facebook_role === "page" ||
+    profile.fanpage_ready === true;
   return (
     <button type="button" onClick={() => hasTarget && onToggle(profile.id)} disabled={!hasTarget}
       className={`relative flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${

@@ -180,6 +180,11 @@ class TranslateWorker(StageWorkerBase):
 
                 if not segments:
                     logger.info("translate_worker: skip empty chunk %d for job %s", ci, stage_input.job_id)
+                    translate_state_field = f"translate_state:{lang}" if lang != "vi" else "translate_state"
+                    await self._blackboard.set_chunk_fields(
+                        stage_input.job_id, ci,
+                        {translate_state_field: StageState.DONE.value},
+                    )
                     continue
 
                 history = prev_translated[-20:] if prev_translated else []

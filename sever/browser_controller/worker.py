@@ -14,7 +14,10 @@ from typing import Any
 from sever.core.keys import browser_controller_commands_key, browser_profile_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.data.db import TikTokAccountDB
-from sever.services.browser_profile_sessions import read_tiktok_session_from_browser_profile
+from sever.services.browser_profile_sessions import (
+    read_facebook_session_from_browser_profile,
+    read_tiktok_session_from_browser_profile,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -22,11 +25,28 @@ logger = logging.getLogger(__name__)
 class BrowserProfileProcessManager:
     def __init__(self) -> None:
         self._processes: dict[str, subprocess.Popen] = {}
+        # Root dir cho phép launch browser profile (confinement). Tests có thể
+        # override để dùng tmp_path.
+        self._browser_profiles_root = lambda: Path("data/browser_profiles").resolve()
 
     def open_profile(self, profile_id: str, profile_path: str, open_url: str, devtools_port: int):
         existing = self._processes.get(profile_id)
         if existing is not None and existing.poll() is None:
             return existing
+
+        base = self._browser_profiles_root()
+        try:
+            profile_dir = Path(profile_path).resolve()
+        except Exception:
+            profile_dir = None
+        if profile_dir is None or base not in profile_dir.parents:
+            raise RuntimeError(
+                f"Refusing to open browser profile outside data/browser_profiles: {profile_path}"
+            )
+
+        url = str(open_url or "about:blank").strip()
+        if not url.startswith(("http://", "https://", "about:blank")):
+            raise RuntimeError(f"Refusing to open browser with disallowed URL scheme: {url}")
 
         profile_dir = Path(profile_path)
         if not profile_dir.is_dir():
@@ -51,9 +71,10 @@ class BrowserProfileProcessManager:
                 f"--remote-debugging-port={devtools_port}",
                 "--remote-allow-origins=*",
                 "--disable-features=LockProfileCookieDatabase",
+                "--password-store=basic",
                 "--no-first-run",
                 "--new-window",
-                open_url,
+                url,
             ],
             start_new_session=True,
         )
@@ -128,6 +149,8 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             return
         if action == "open":
             await self._handle_open(command, profile_id)
+        elif action == "facebook_login_wait":
+            await self._handle_facebook_login_wait(command, profile_id)
         elif action == "reserve":
             await self._handle_reserve(command, profile_id)
         elif action == "release":
@@ -184,6 +207,11 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         )
         if session_sync_state == "pending" and str(command.get("platform") or "").lower() == "tiktok":
             self._poll_task = asyncio.create_task(self.poll_tiktok_session_sync(command), name=f"{self.worker_id}:tiktok-session-sync:{profile_id}")
+        if command.get("facebook_login_wait"):
+            asyncio.create_task(
+                self._handle_facebook_login_wait(command, profile_id),
+                name=f"{self.worker_id}:facebook-login-wait:{profile_id}",
+            )
 
     async def _handle_reserve(self, command: dict[str, Any], profile_id: str) -> None:
         key = browser_profile_key(profile_id)
@@ -250,6 +278,41 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             if state == "failed":
                 return False
         return False
+
+    async def _handle_facebook_login_wait(self, command: dict[str, Any], profile_id: str) -> None:
+        """Wait for the user to log in to Facebook in the opened browser.
+
+        Polls c_user/xs cookies (up to 180s), then records the result on
+        the profile hash so the API can report it.
+        """
+        key = browser_profile_key(profile_id)
+        await self.redis.hset(
+            key,
+            mapping={
+                "facebook_login_state": "waiting",
+                "browser_last_seen_at": str(time.time()),
+            },
+        )
+        attempts = int(command.get("timeout_seconds") or 180) // 2
+        logged_in = False
+        for attempt in range(max(attempts, 1)):
+            if attempt > 0:
+                await asyncio.sleep(2)
+            session_cookie = read_facebook_session_from_browser_profile(
+                str(command.get("profile_path") or ""),
+                devtools_port=int(command.get("devtools_port") or 0),
+            )
+            if session_cookie:
+                logged_in = True
+                break
+        await self.redis.hset(
+            key,
+            mapping={
+                "facebook_login_state": "logged_in" if logged_in else "timeout",
+                "facebook_logged_in_at": str(time.time()) if logged_in else "",
+                "browser_last_seen_at": str(time.time()),
+            },
+        )
 
     def _sync_tiktok_session(self, command: dict[str, Any]) -> str:
         if str(command.get("platform") or "").lower() != "tiktok":

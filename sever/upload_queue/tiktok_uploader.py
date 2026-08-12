@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import logging
 import socket
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from DrissionPage import ChromiumOptions, ChromiumPage
+
+from sever.config.static import get_upload_agent_enabled
+from sever.upload_queue.base_agent import BaseAgentUploader
 
 logger = logging.getLogger(__name__)
 
@@ -18,39 +22,88 @@ def _find_free_port() -> int:
         return s.getsockname()[1]
 
 
-class TikTokManifestUploader:
+class TikTokManifestUploader(BaseAgentUploader):
     upload_url = "https://www.tiktok.com/tiktokstudio/upload"
 
-    def __init__(self, profile_path: str, log: logging.Logger | None = None) -> None:
-        self.profile_path = Path(profile_path)
-        self.logger = log or logger
+    def __init__(self, profile_path: str, log: logging.Logger | None = None, job_id: str | None = None) -> None:
+        super().__init__(
+            platform="tiktok",
+            profile_path=profile_path,
+            log=log or logger,
+            job_id=job_id,
+        )
         self.page: ChromiumPage | None = None
 
     def upload(self, video_path: str, metadata: dict[str, Any]) -> dict[str, Any]:
+        # Pre-check validation before opening browser
+        check_err = self.pre_check(video_path, metadata)
+        if check_err:
+            self.write_failure_report(
+                failed_step="pre_check",
+                error_code=check_err.get("error_code", "PRE_CHECK_FAILED"),
+                ui_error_text=check_err.get("error"),
+                suggested_fix="Fix input video file or caption length before upload.",
+            )
+            return check_err
+
         try:
             caption = str(metadata.get("caption") or metadata.get("title") or "").strip()
-            self._open_page()
-            if not self._ensure_upload_page():
-                raise RuntimeError("TikTok upload page is not available or account is not logged in")
-            if caption:
-                existing = self._post_already_uploaded(caption)
-                if existing:
-                    self.logger.info("TikTok upload: post already uploaded — skipping re-upload")
-                    return {
-                        "ok": True,
-                        "platform": "tiktok",
-                        "status": "published",
-                        "url": "https://www.tiktok.com/tiktokstudio/content",
-                        "note": "already-uploaded",
-                        "timestamp": datetime.now().isoformat(),
-                    }
-            if not self._upload_file(video_path):
-                raise RuntimeError("TikTok file input was not found or upload did not start")
-            if not self._wait_until_post_ready():
-                raise RuntimeError("TikTok upload did not become ready to post")
-            self._fill_caption(str(metadata.get("caption") or metadata.get("title") or ""))
-            if not self._click_post():
-                raise RuntimeError("TikTok post button could not be clicked or confirmed")
+
+            # Step 1: Open Page & Verify Auth
+            try:
+                self.execute_step(
+                    1,
+                    "open_studio",
+                    action=self._step_open_studio,
+                    take_screenshot=self._take_screenshot,
+                )
+            except Exception:
+                raise
+
+            # Check if post already uploaded
+            if caption and self._post_already_uploaded(caption):
+                self.logger.info("TikTok upload: post already uploaded — skipping re-upload")
+                return {
+                    "ok": True,
+                    "platform": "tiktok",
+                    "status": "published",
+                    "url": "https://www.tiktok.com/tiktokstudio/content",
+                    "note": "already-uploaded",
+                    "timestamp": datetime.now().isoformat(),
+                }
+
+            # Step 2: Upload File
+            self.execute_step(
+                2,
+                "upload_file",
+                action=lambda: self._step_upload_file(video_path),
+                take_screenshot=self._take_screenshot,
+            )
+
+            # Step 3: Wait Processing
+            self.execute_step(
+                3,
+                "wait_processing",
+                action=self._step_wait_processing,
+                take_screenshot=self._take_screenshot,
+            )
+
+            # Step 4: Fill Caption
+            self.execute_step(
+                4,
+                "fill_caption",
+                action=lambda: self._step_fill_caption(caption),
+                take_screenshot=self._take_screenshot,
+            )
+
+            # Step 5: Click Post & Confirm
+            self.execute_step(
+                5,
+                "click_post",
+                action=self._step_click_post,
+                take_screenshot=self._take_screenshot,
+            )
+
             return {
                 "ok": True,
                 "platform": "tiktok",
@@ -58,17 +111,75 @@ class TikTokManifestUploader:
                 "url": "https://www.tiktok.com/tiktokstudio/content",
                 "timestamp": datetime.now().isoformat(),
             }
+
         except Exception as exc:
             self.logger.error("TikTok upload failed: %s", exc, exc_info=True)
+            ui_err = self._scrape_ui_error_text()
+            last_failed_step = self.step_history[-1]["name"] if self.step_history else "unknown"
+            self.write_failure_report(
+                failed_step=last_failed_step,
+                error_code="UPLOAD_STEP_FAILED",
+                ui_error_text=ui_err or str(exc),
+                suggested_fix="Check failure screenshot and UI alert text in log folder.",
+            )
             return {
                 "ok": False,
                 "platform": "tiktok",
                 "status": "failed",
                 "error": str(exc),
+                "ui_error": ui_err,
                 "timestamp": datetime.now().isoformat(),
             }
         finally:
             self._close_page()
+
+    def _take_screenshot(self, target_path: Path) -> bool:
+        if self.page is None:
+            return False
+        try:
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            self.page.get_screenshot(save_path=str(target_path))
+            return True
+        except Exception:
+            return False
+
+    def _scrape_ui_error_text(self) -> str | None:
+        if self.page is None:
+            return None
+        target = self._target()
+        for sel in (
+            "xpath://div[contains(@class, 'error')]",
+            "xpath://div[contains(@class, 'modal')]//div[contains(@class, 'content')]",
+            "xpath://div[contains(@class, 'toast')]",
+            "xpath://span[contains(@class, 'error')]",
+        ):
+            try:
+                el = target.ele(sel, timeout=0.5)
+                if el and el.text.strip():
+                    return el.text.strip()
+            except Exception:
+                continue
+        return None
+
+    def _step_open_studio(self) -> None:
+        self._open_page()
+        if not self._ensure_upload_page():
+            raise RuntimeError("TikTok upload page is not available or account is not logged in")
+
+    def _step_upload_file(self, video_path: str) -> None:
+        if not self._upload_file(video_path):
+            raise RuntimeError("TikTok file input was not found or upload did not start")
+
+    def _step_wait_processing(self) -> None:
+        if not self._wait_until_post_ready():
+            raise RuntimeError("TikTok upload did not become ready to post")
+
+    def _step_fill_caption(self, caption: str) -> None:
+        self._fill_caption(caption)
+
+    def _step_click_post(self) -> None:
+        if not self._click_post():
+            raise RuntimeError("TikTok post button could not be clicked or confirmed")
 
     def _open_page(self) -> None:
         if not self.profile_path.is_dir():
@@ -83,8 +194,6 @@ class TikTokManifestUploader:
         options.set_argument("--no-default-browser-check")
         options.set_argument("--no-sandbox")
         options.set_argument("--disable-dev-shm-usage")
-        # Chrome ≥150 + DrissionPage 4.x: use set_local_port for CDP discovery.
-        # NOT options.auto_port() — that would override set_user_data_path with a temp dir.
         options.set_local_port(_find_free_port())
         self.page = ChromiumPage(options)
 
@@ -123,15 +232,27 @@ class TikTokManifestUploader:
 
     def _file_input(self):
         target = self._target()
+
+        # Check Redis dynamic selector cache first
+        cached = self.get_cached_selector("file_input")
+        if cached:
+            try:
+                element = target.ele(cached, timeout=1)
+                if element:
+                    return element
+            except Exception:
+                pass
+
         for selector in (
+            "tag:input@type=file",
+            "@type=file",
             "xpath://input[@type='file']",
-            "input[type=file]",
-            "input[accept*='video']",
             ".upload-btn-input",
         ):
             try:
                 element = target.ele(selector, timeout=1)
                 if element:
+                    self.save_cached_selector("file_input", selector)
                     return element
             except Exception:
                 continue
@@ -166,6 +287,16 @@ class TikTokManifestUploader:
 
     def _caption_box(self):
         target = self._target()
+
+        cached = self.get_cached_selector("caption_box")
+        if cached:
+            try:
+                element = target.ele(cached, timeout=1)
+                if element:
+                    return element
+            except Exception:
+                pass
+
         for selector in (
             "xpath://div[@data-e2e='caption_container']//div[@contenteditable='true']",
             "xpath://div[@data-e2e='video_title']//div[@contenteditable='true']",
@@ -175,18 +306,13 @@ class TikTokManifestUploader:
             try:
                 element = target.ele(selector, timeout=1)
                 if element:
+                    self.save_cached_selector("caption_box", selector)
                     return element
             except Exception:
                 continue
         return None
 
     def _post_already_uploaded(self, caption: str) -> bool:
-        """Best-effort dedup: check the content list for a post with this caption.
-
-        Makes retries idempotent after a publish succeeded but confirmation
-        timed out. Best-effort: any failure (network, DOM drift) returns False
-        and the upload proceeds.
-        """
         if self.page is None:
             return False
         try:
@@ -197,6 +323,7 @@ class TikTokManifestUploader:
         time.sleep(5)
         self._dismiss_all_popups()
         target = self._target()
+        already_exists = False
         for selector in (
             "xpath://div[@data-e2e='video-card']//span[contains(@data-e2e, 'video_desc')]",
             "xpath://span[@data-e2e='video_desc']",
@@ -213,25 +340,34 @@ class TikTokManifestUploader:
                     text = str(getattr(item, "text", "") or "").strip()
                 except Exception:
                     continue
-                if text and text == caption:
-                    return True
-                if caption and caption in text:
-                    return True
-        return False
+                if text and (text == caption or caption in text):
+                    already_exists = True
+                    break
+            if already_exists:
+                break
+
+        # If not uploaded yet, navigate back to upload page so subsequent upload steps succeed!
+        if not already_exists:
+            try:
+                self.page.get(self.upload_url)
+                time.sleep(3)
+            except Exception:
+                pass
+
+        return already_exists
 
     def _fill_caption(self, caption: str) -> None:
         if not caption.strip():
             return
         box = self._caption_box()
         if box is None:
-            # One retry after popups: a dialog can cover the caption box.
             self._dismiss_all_popups()
             time.sleep(3)
             box = self._caption_box()
         if box is None:
             self.logger.warning("TikTok caption box not found — caption not filled (cosmetic)")
             return
-        safe_caption = caption[:4000]
+        safe_caption = caption[:2200]
         box.click()
         try:
             box.run_js("this.focus(); document.execCommand('selectAll', false); document.execCommand('delete', false);")
@@ -241,6 +377,16 @@ class TikTokManifestUploader:
 
     def _post_button(self):
         target = self._target()
+
+        cached = self.get_cached_selector("post_button")
+        if cached:
+            try:
+                button = target.ele(cached, timeout=0.5)
+                if button:
+                    return button
+            except Exception:
+                pass
+
         for selector in (
             "xpath://button[@data-e2e='post_video_button']",
             "xpath://div[@data-e2e='post_video_button']",
@@ -251,6 +397,7 @@ class TikTokManifestUploader:
             try:
                 button = target.ele(selector, timeout=0.5)
                 if button:
+                    self.save_cached_selector("post_button", selector)
                     return button
             except Exception:
                 continue
@@ -260,7 +407,6 @@ class TikTokManifestUploader:
         button = self._post_button()
         if button is None:
             self.logger.warning("TikTok post button not found")
-            self._screenshot("post_button_missing")
             return False
 
         deadline = time.time() + 60
@@ -268,19 +414,15 @@ class TikTokManifestUploader:
             if time.time() > deadline:
                 self.logger.warning("TikTok post button not enabled after 60s")
                 self._dismiss_all_popups()
-                # One more try after dismiss
                 if button.states.is_enabled:
                     break
-                self._screenshot("post_button_disabled")
                 return False
             self._dismiss_all_popups()
             time.sleep(2)
 
-        # Dismiss any popups before clicking
         self._dismiss_all_popups()
         time.sleep(1)
 
-        # Try clicking (multiple approaches)
         for click_fn in (
             lambda: button.click(),
             lambda: self.page.run_js("arguments[0].click()", button),
@@ -296,13 +438,11 @@ class TikTokManifestUploader:
                 self._dismiss_all_popups()
                 if self._confirm_post_started_or_done():
                     return True
-                # Check if a new dialog appeared
                 if self._post_button() is None or not self._post_button().states.is_enabled:
                     continue
             except Exception:
                 continue
 
-        # After all click attempts, handle "Post now" dialog + wait for confirmation
         for _ in range(12):
             if self._confirm_post_started_or_done():
                 return True
@@ -327,15 +467,12 @@ class TikTokManifestUploader:
                     continue
             time.sleep(2)
 
-        self._screenshot("post_failed")
         return self._confirm_post_started_or_done()
 
     def _dismiss_all_popups(self) -> None:
         assert self.page is not None
-        # Native browser alerts
         self._accept_native_alert_if_present()
 
-        # Role=dialog popups (confirmation, warning, notification)
         for selector in (
             "xpath://div[@role='dialog']//button[contains(text(), 'Xác nhận')]",
             "xpath://div[@role='dialog']//button[contains(text(), 'Confirm')]",
@@ -345,9 +482,6 @@ class TikTokManifestUploader:
             "xpath://div[@role='dialog']//button[contains(text(), 'Check')]",
             "xpath://div[@role='dialog']//button[contains(text(), 'OK')]",
             "xpath://div[@role='dialog']//button[contains(text(), 'Got it')]",
-            # NOTE: publish-confirm buttons (Đăng/Post/Post now/Đăng ngay) are
-            # deliberately NOT here — clicking them would confirm the publish.
-            # The explicit confirm-loop in _click_post handles them.
             "xpath://div[@role='dialog']//button[contains(text(), 'Đồng ý')]",
             "xpath://div[@role='dialog']//button[contains(text(), 'Agree')]",
         ):
@@ -359,7 +493,6 @@ class TikTokManifestUploader:
             except Exception:
                 continue
 
-        # Toast/notification close buttons
         for selector in (
             "xpath://div[contains(@class, 'toast')]//button",
             "xpath://div[contains(@class, 'notification')]//button",
@@ -375,16 +508,6 @@ class TikTokManifestUploader:
                     time.sleep(0.3)
             except Exception:
                 continue
-
-    def _screenshot(self, label: str) -> None:
-        assert self.page is not None
-        try:
-            import tempfile
-            path = Path(tempfile.gettempdir()) / f"tiktok_{label}.png"
-            self.page.get_screenshot(save_path=str(path))
-            self.logger.info("TikTok screenshot saved to %s (url=%s)", path, self.page.url)
-        except Exception as exc:
-            self.logger.debug("TikTok screenshot failed: %s", exc)
 
     def _accept_native_alert_if_present(self) -> None:
         assert self.page is not None
