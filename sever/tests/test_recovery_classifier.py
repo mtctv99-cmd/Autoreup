@@ -380,6 +380,106 @@ def test_job_retry_count_over_escalation_limit_terminal_fails() -> None:
     assert "job_retry_count" in d.reason
 
 
+# ── TTS segment must never reset/kill the whole job ───────────────────────
+
+def test_tts_segment_with_translated_text_retries_same_stage_not_rollback() -> None:
+    """A TTS segment that already has translated text must not roll the whole
+    job back to translate (which would reset job translate_state and requeue
+    the entire job)."""
+    d = classify(_input(
+        stage="tts",
+        scope="segment",
+        item_id="job:job-1:chunk:0:segment:3",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=get_stage_retry_budget("tts") + 1,
+        has_translated_text=True,
+    ))
+    assert d.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
+    assert d.stage == "tts"
+
+
+def test_tts_segment_with_translated_text_ignores_inflated_job_retry_count() -> None:
+    """An inflated job_retry_count must not terminal-fail the job over a
+    single TTS segment that already has translated text."""
+    d = classify(_input(
+        stage="tts",
+        scope="segment",
+        item_id="job:job-1:chunk:0:segment:3",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=get_stage_retry_budget("tts") + 1,
+        job_retry_count=21,
+        has_translated_text=True,
+    ))
+    assert d.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
+
+
+def test_tts_segment_with_translated_text_skips_after_exhausting_attempts() -> None:
+    """Once recovery-level retries are exhausted, skip the segment instead of
+    rolling back to job-scoped translate."""
+    d = classify(_input(
+        stage="tts",
+        scope="segment",
+        item_id="job:job-1:chunk:0:segment:3",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=get_stage_retry_budget("tts") + 1,
+        attempt=5,
+        has_translated_text=True,
+    ))
+    assert d.decision_type == ClassifierDecisionType.SKIP
+
+
+def test_tts_segment_with_translated_text_missing_translate_state_does_not_rollback() -> None:
+    """Readiness missing translate_state is spurious when the segment already
+    has text (translate just has not completed the whole job yet)."""
+    d = classify(_input(
+        stage="tts",
+        scope="segment",
+        stage_state="retry_scheduled",
+        readiness_ready=False,
+        readiness_missing=("translate_state",),
+        has_translated_text=True,
+        queue_contains_item=False,
+    ))
+    assert d.decision_type != ClassifierDecisionType.ROLLBACK_TO_STAGE
+    assert d.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
+
+
+def test_tts_segment_without_translated_text_still_rolls_back_to_translate() -> None:
+    """A TTS segment that genuinely lacks translated text still rolls back to
+    translate — re-running translate is the only remedy."""
+    d = classify(_input(
+        stage="tts",
+        scope="segment",
+        item_id="job:job-1:chunk:0:segment:3",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=get_stage_retry_budget("tts") + 1,
+        has_translated_text=False,
+    ))
+    assert d.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
+    assert d.rollback_target == "translate"
+
+
+def test_publish_upload_target_not_found_terminals_immediately() -> None:
+    """A missing upload target channel is permanent — publish must terminal
+    immediately instead of churning the 999-attempt retry budget or rolling
+    back to final_concat (which cannot recreate the channel)."""
+    d = classify(_input(
+        stage="publish",
+        scope="job",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=1,
+        error_code="ValueError",
+        error_message="Upload target not found: 509dce36",
+    ))
+    assert d.decision_type == ClassifierDecisionType.TERMINAL_FAILURE
+    assert d.stage == "publish"
+
+
 # ── Pending + ready + no queue item (queue gap) ───────────────────────────
 
 def test_pending_ready_queue_gap_requeue() -> None:

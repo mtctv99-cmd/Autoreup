@@ -67,6 +67,7 @@ class RecoverySnapshot:
     segment_index: int | None = None
     error_code: str | None = None
     error_message: str | None = None
+    has_translated_text: bool = False
     job_retry_count: int = 0
     blocked_by_terminal_dependency: bool = False
     terminal_dependency: str | None = None
@@ -104,6 +105,7 @@ class RecoverySnapshot:
             segment_index=self.segment_index,
             error_code=self.error_code,
             error_message=self.error_message,
+            has_translated_text=self.has_translated_text,
             job_retry_count=self.job_retry_count,
             blocked_by_terminal_dependency=self.blocked_by_terminal_dependency,
             terminal_dependency=self.terminal_dependency,
@@ -203,6 +205,9 @@ class RecoverySnapshotBuilder:
             segment_index=candidate.segment_index,
             error_code=candidate.error_code or scope_fields.get("error_code"),
             error_message=candidate.error_message or scope_fields.get("error_message"),
+            has_translated_text=_segment_has_translated_text(
+                candidate.stage, segment_fields
+            ),
             job_retry_count=_parse_int(job_fields.get("retry_count")),
             blocked_by_terminal_dependency=terminal_dependency is not None,
             terminal_dependency=terminal_dependency,
@@ -341,3 +346,12 @@ def _parse_int(value: str | None) -> int:
         return int(value or "0")
     except ValueError:
         return 0
+
+
+def _segment_has_translated_text(stage: str, segment_fields: dict[str, str]) -> bool:
+    """Return whether a segment already carries translated text for *stage*."""
+    if not segment_fields:
+        return False
+    lang = stage.split(":", 1)[1] if ":" in stage else None
+    field = f"translated_{lang}" if lang and lang != "vi" else "translated"
+    return bool((segment_fields.get(field) or segment_fields.get("text") or "").strip())

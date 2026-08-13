@@ -62,6 +62,10 @@ class ClassifierInput:
         segment_index: Zero-based segment index, or ``None``.
         error_code: Exception class name, if any.
         error_message: Exception message, if any.
+        has_translated_text: Whether the segment already carries translated
+            text.  When true, a TTS segment failure must never roll back to
+            the job-scoped translate stage (text already exists) nor escalate
+            the whole job to terminal failure.
     """
 
     job_id: str
@@ -85,6 +89,7 @@ class ClassifierInput:
     segment_index: Optional[int] = None
     error_code: Optional[str] = None
     error_message: Optional[str] = None
+    has_translated_text: bool = False
     # ── Job-level escalation counter (persists across chunk/segment rollbacks) ──
     job_retry_count: int = 0
     blocked_by_terminal_dependency: bool = False
@@ -140,6 +145,17 @@ RETRY_BUDGETS: dict[str, int] = {
 from sever.config.static import get_max_escalation_count
 
 MAX_ESCALATION_COUNT = get_max_escalation_count()
+
+# Max recovery-level same-stage retries for a TTS segment before the
+# classifier gives up and SKIPs it (overlay_chunk tolerates a missing
+# segment silently — a single bad segment out of thousands must not reset
+# or kill the whole job).
+MAX_TTS_SEGMENT_RECOVERY_ATTEMPTS = 5
+
+
+def _base_stage(stage: str) -> str:
+    """Return the base stage name, stripping a ``:lang`` suffix."""
+    return stage.split(":", 1)[0] if ":" in stage else stage
 
 
 def get_stage_retry_budget(stage: str) -> int:
@@ -278,6 +294,17 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
             ClassifierDecisionType.REQUEUE_SAME_STAGE,
             input.stage,
             input.error_message or f"stage {input.stage} failed but output artifact exists — requeue for worker verification",
+        )
+
+    # ── Permanent configuration error: publish target channel missing ──────
+    # The upload target channel no longer exists. Re-running publish or
+    # rolling back to final_concat cannot recreate it — fail fast instead of
+    # churning the self-retry loop up to the publish budget (999).
+    if input.stage == "publish" and "Upload target not found" in (input.error_message or ""):
+        return ClassifierDecision(
+            ClassifierDecisionType.TERMINAL_FAILURE,
+            input.stage,
+            input.error_message or "publish target channel not found — terminal failure",
         )
 
     # ── Running with valid inflight ────────────────────────────────────
@@ -439,19 +466,50 @@ def _has_segment_index(input: ClassifierInput) -> bool:
 
 def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
     """Classify a failed item whose prerequisites are ready."""
-    # Segment-level TTS retry exhaustion → skip instead of terminal.
-    # Overlay_chunk handles missing segments silently. A single bad
-    # segment out of thousands should not kill the whole job.
-    # Uses executor-level `attempt` (from retry:attempt:* key) because
-    # the segment's own retry_count field may be stale or absent.
-    if input.stage == "tts" and _has_segment_index(input) and input.attempt >= 5:
-        return ClassifierDecision(
-            ClassifierDecisionType.SKIP,
-            input.stage,
-            f"tts segment retry exhausted (attempt={input.attempt}) — skipping",
-        )
-
     budget = get_stage_retry_budget(input.stage)
+    is_tts_segment = _base_stage(input.stage) == "tts" and _has_segment_index(input)
+
+    if is_tts_segment:
+        # A single TTS segment must never reset or kill the whole job.
+        # TTS failures are usually transient (remote provider timeouts) and
+        # overlay_chunk handles a missing segment silently. When the segment
+        # already carries translated text, rolling back to the job-scoped
+        # translate stage cannot help and would reset/re-run the entire job —
+        # instead retry the segment itself, then skip once recovery-level
+        # retries are exhausted.
+        if input.attempt >= MAX_TTS_SEGMENT_RECOVERY_ATTEMPTS:
+            return ClassifierDecision(
+                ClassifierDecisionType.SKIP,
+                input.stage,
+                f"tts segment retry exhausted (attempt={input.attempt}) — skipping",
+            )
+        if input.has_translated_text:
+            return ClassifierDecision(
+                ClassifierDecisionType.REQUEUE_SAME_STAGE,
+                input.stage,
+                f"tts segment has translated text (retry_count={input.retry_count}, "
+                f"attempt={input.attempt}) — retrying same stage",
+            )
+        if input.retry_count < budget:
+            return ClassifierDecision(
+                ClassifierDecisionType.REQUEUE_SAME_STAGE,
+                input.stage,
+                f"stage {input.stage} is failed and ready (retry_count={input.retry_count}, budget={budget}) — redoing same stage",
+            )
+        # Genuine missing translated text — re-running translate is the only
+        # remedy. Escalate to terminal only when the job is truly stuck.
+        if input.job_retry_count > MAX_ESCALATION_COUNT:
+            return ClassifierDecision(
+                ClassifierDecisionType.TERMINAL_FAILURE,
+                input.stage,
+                f"job_retry_count={input.job_retry_count} exceeded escalation budget {MAX_ESCALATION_COUNT} — terminal failure",
+            )
+        return ClassifierDecision(
+            ClassifierDecisionType.ROLLBACK_TO_STAGE,
+            "translate",
+            f"tts segment missing translated text (retry_count={input.retry_count}) — rolling back to translate",
+            rollback_target="translate",
+        )
 
     if input.retry_count < budget:
         return ClassifierDecision(
@@ -512,7 +570,13 @@ def _upstream_target_for_missing_prerequisite(input: ClassifierInput) -> Optiona
         if {"stt_state", "segments"} & missing:
             return "stt"
 
-    if input.stage == "tts":
+    if _base_stage(input.stage) == "tts":
+        if input.has_translated_text and "translate_state" in missing:
+            # The segment already carries translated text — the job-level
+            # translate_state gate only tracks translate *completion*.
+            # Rolling back to job-scoped translate would reset the whole job
+            # for a segment whose input is already present.
+            return None
         if {"translated", "translate_state"} & missing:
             return "translate"
         if "Empty translated text" in message or "No translated segment found" in message:

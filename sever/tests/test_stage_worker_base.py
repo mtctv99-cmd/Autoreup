@@ -357,6 +357,36 @@ async def test_handle_controlled_error_steps(worker, mock_deps):
 
 
 @pytest.mark.asyncio
+async def test_handle_controlled_error_permanent_error_fails_without_requeue(worker, mock_deps):
+    """A permanent-error marker must mark the stage FAILED without requeueing
+    and without incrementing retry_count — recovery classifies it instead of
+    churning the self-retry budget."""
+    worker._PERMANENT_ERROR_MARKERS = ("boom",)
+    item = {"item_id": "item-1", "job_id": "job-1"}
+    error = ValueError("Upload target not found: boom-channel")
+
+    mock_deps["blackboard"].get_stage_state.return_value = StageState.RUNNING
+    worker._mark_stage_retry_scheduled = AsyncMock()
+    worker._write_error_fields = AsyncMock()
+    worker._increment_retry_count = AsyncMock(return_value=1)
+    worker._emit_event = AsyncMock()
+    worker._queue_consumer.enqueue = AsyncMock()
+
+    await worker.handle_controlled_error(item, error)
+
+    # No increment, no requeue
+    worker._increment_retry_count.assert_not_called()
+    worker._queue_consumer.enqueue.assert_not_called()
+    # Marked FAILED instead of retrying
+    mock_deps["blackboard"].cas_stage_state_for_item.assert_called_with(
+        item, "translate", StageState.RUNNING, StageState.FAILED
+    )
+    # Error fields still written + event emitted
+    worker._write_error_fields.assert_called_once_with(item, error)
+    worker._emit_event.assert_called_once()
+
+
+@pytest.mark.asyncio
 async def test_worker_run_loop_termination(worker, mock_deps):
     """Test that the worker loop terminates when _running is False."""
     mock_deps["queue_consumer"].dequeue.side_effect = [

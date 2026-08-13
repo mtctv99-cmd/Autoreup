@@ -63,6 +63,46 @@ async def test_th_overlay_readiness_requires_th_tts_artifact(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
+async def test_tts_segment_ready_with_translated_text_while_job_translate_not_done(tmp_path) -> None:
+    """A TTS segment that already carries translated text is ready even when
+    the job-level translate_state is not done — the job-scoped translate worker
+    emits segments incrementally during its run."""
+    redis = _FakeRedis()
+    blackboard = BlackboardClient(redis)
+    await redis.hset(job_key("job-1"), mapping={"output_dir": str(tmp_path)})
+    await redis.hset(chunk_key("job-1", 0), mapping={"total_segments": "1"})
+    await redis.hset(segment_key("job-1", 0, 0), mapping={"translated": "xin chào"})
+
+    readiness = await check_stage_readiness(
+        blackboard, "job-1", "tts", chunk_index=0, segment_index=0
+    )
+
+    assert readiness.ready is True
+
+
+@pytest.mark.asyncio
+async def test_tts_segment_not_ready_without_translated_text(tmp_path) -> None:
+    """Without translated text the segment is not ready for TTS regardless of
+    the job-level translate_state."""
+    redis = _FakeRedis()
+    blackboard = BlackboardClient(redis)
+    await redis.hset(
+        job_key("job-1"),
+        mapping={"output_dir": str(tmp_path), "translate_state": StageState.DONE.value},
+    )
+    await redis.hset(chunk_key("job-1", 0), mapping={"total_segments": "1"})
+    await redis.hset(segment_key("job-1", 0, 0), mapping={"tts_state": StageState.FAILED.value})
+
+    readiness = await check_stage_readiness(
+        blackboard, "job-1", "tts", chunk_index=0, segment_index=0
+    )
+
+    assert not readiness.ready
+    assert "translated" in readiness.missing
+    assert "translate_state" not in readiness.missing
+
+
+@pytest.mark.asyncio
 async def test_overlay_chunk_not_ready_until_every_tts_path_exists(tmp_path) -> None:
     redis = _FakeRedis()
     blackboard = BlackboardClient(redis)

@@ -1754,6 +1754,58 @@ async def test_classifier_snapshot_rolls_tts_missing_text_back_to_translate(tmp_
 
 
 @pytest.mark.asyncio
+async def test_classifier_snapshot_does_not_rollback_tts_segment_with_text(tmp_path) -> None:
+    """A TTS segment that already has translated text — while the job-level
+    translate_state is still not done (in-progress translate run) — must be
+    requeued to tts, never rolled back to job-scoped translate."""
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await redis.hset(
+        job_key("job-1"),
+        mapping={"status": JobStatus.RUNNING.value, "output_dir": str(tmp_path), "num_chunks": "1"},
+    )
+    await redis.hset(
+        chunk_key("job-1", 0),
+        mapping={
+            "stt_state": StageState.DONE.value,
+            "segments": json.dumps([{"index": 3, "text": "hello", "start": 0, "end": 1}]),
+        },
+    )
+    await redis.hset(
+        segment_key("job-1", 0, 3),
+        mapping={"tts_state": StageState.FAILED.value, "translated": "xin chào"},
+    )
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=segment_key("job-1", 0, 3),
+        stage="tts",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=3,
+    )
+
+    clf_input = await worker._build_classifier_input(candidate)
+    decision = classify(clf_input)
+
+    assert clf_input.has_translated_text is True
+    assert clf_input.readiness_ready is True
+    assert "translate_state" not in clf_input.readiness_missing
+    assert decision.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
+
+    await worker._execute_decision(decision, candidate)
+
+    assert await redis.lrange("queue:translate", 0, -1) == []
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
+    assert queued and queued[0]["item_id"] == segment_key("job-1", 0, 3) + ":vi"
+    assert (await redis.hget(job_key("job-1"), "translate_state")) is None
+
+
+@pytest.mark.asyncio
 async def test_execute_recovery_updates_chunk_queue_state_on_scope_key(tmp_path) -> None:
     redis = _FakeRedis()
     scope_key = chunk_key("job-1", 2)

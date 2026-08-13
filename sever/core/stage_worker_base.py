@@ -80,6 +80,18 @@ _STAGE_INFLIGHT_TTL_OVERRIDES = {"download": 300}
 _MAX_CONTROLLED_RETRY: int = 5
 
 
+def _permanent_error(error: Exception, markers: tuple[str, ...]) -> bool:
+    """Return True when *error* matches a permanent-error marker.
+
+    Permanent errors cannot be fixed by re-running the stage (e.g. a publish
+    target channel that no longer exists).  They must NOT drive the
+    self-retry loop — marking the item FAILED lets recovery classify it
+    instead of churning ``retry_count`` up to the stage budget.
+    """
+    if not markers:
+        return False
+    message = str(error)
+    return any(marker in message for marker in markers)
 def _parse_segment_index(item: dict) -> int | None:
     """Extract segment-like index from item dict with explicit None checks.
 
@@ -115,6 +127,11 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         inflight_ttl: TTL in seconds for inflight keys.  Defaults to 60.
         heartbeat_interval: Seconds between heartbeat renewals.  Defaults to 10.
     """
+
+    # Subclasses list substring markers of permanent errors that re-running the
+    # stage cannot fix (e.g. a deleted publish channel).  Such errors are marked
+    # FAILED instead of feeding the self-retry loop.
+    _PERMANENT_ERROR_MARKERS: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -252,6 +269,9 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         )
         segment_index: int | None = _parse_segment_index(item)
 
+        # Step 0: Permanent errors short-circuit the retry loop.
+        permanent = _permanent_error(error, self._PERMANENT_ERROR_MARKERS)
+
         # Step 1: Set stage state to RETRY_SCHEDULED first (inflight still held prevents
         # concurrent workers). Releasing inflight before CAS creates a TOCTOU window
         # where another worker can claim inflight and race the state transition.
@@ -283,36 +303,43 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
 
         # Step 4: Increment retry_count on the owning hash.
         retry_exceeded = False
-        try:
-            # Safely extract gap_index only when gap_index is explicitly present in item
-            raw_gap = item.get("gap_index")
-            gap_index: int | None = int(raw_gap) if raw_gap is not None else None
-            if gap_index is not None:
-                new_retry = await self._increment_retry_count(
+        if permanent:
+            # Permanent errors are not retries — leave retry_count untouched so
+            # recovery can classify the item without a polluted escalation counter.
+            new_retry = 0
+        else:
+            try:
+                # Safely extract gap_index only when gap_index is explicitly present in item
+                raw_gap = item.get("gap_index")
+                gap_index: int | None = int(raw_gap) if raw_gap is not None else None
+                if gap_index is not None:
+                    new_retry = await self._increment_retry_count(
+                        job_id,
+                        chunk_index=chunk_index,
+                        segment_index=segment_index,
+                        gap_index=gap_index,
+                    )
+                else:
+                    new_retry = await self._increment_retry_count(
+                        job_id,
+                        chunk_index=chunk_index,
+                        segment_index=segment_index,
+                    )
+                item["retry_count"] = str(new_retry)
+                from sever.recovery.classifier import get_stage_retry_budget
+                max_retries = max(get_stage_retry_budget(self.stage), 10)
+                if new_retry > max_retries:
+                    retry_exceeded = True
+            except Exception:
+                logger.exception(
+                    "handle_controlled_error: failed to increment retry_count for job %s",
                     job_id,
-                    chunk_index=chunk_index,
-                    segment_index=segment_index,
-                    gap_index=gap_index,
                 )
-            else:
-                new_retry = await self._increment_retry_count(
-                    job_id,
-                    chunk_index=chunk_index,
-                    segment_index=segment_index,
-                )
-            item["retry_count"] = str(new_retry)
-            from sever.recovery.classifier import get_stage_retry_budget
-            max_retries = max(get_stage_retry_budget(self.stage), 10)
-            if new_retry > max_retries:
-                retry_exceeded = True
-        except Exception:
-            logger.exception(
-                "handle_controlled_error: failed to increment retry_count for job %s",
-                job_id,
-            )
+                new_retry = 0
 
-        # Step 5: Re-enqueue or terminal-fail when retry budget is exhausted.
-        if retry_exceeded:
+        # Step 5: Re-enqueue or fail when the retry budget is exhausted or the
+        # error is permanent (re-running cannot fix it).
+        if retry_exceeded or permanent:
             try:
                 await self._mark_stage_failed(item)
             except Exception:
@@ -321,9 +348,10 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                     job_id,
                 )
             logger.warning(
-                "retry budget exhausted for stage=%s item_id=%s retry_count=%s — "
+                "retry budget exhausted or permanent error for stage=%s item_id=%s retry_count=%s%s — "
                 "marking FAILED instead of requeueing",
                 self.stage, item_id, item.get("retry_count", "?"),
+                " (permanent)" if permanent else "",
             )
         else:
             try:

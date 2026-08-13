@@ -355,12 +355,14 @@ async def _check_segment_stage(
 
     if stage == "tts" or stage.startswith("tts:"):
         missing = []
-        if language and language != "vi":
-            if not _done(job, "translate", language=language):
-                missing.append(f"translate_state:{language}")
-        else:
-            if not _done(job, "translate"):
-                missing.append("translate_state")
+        # Do NOT gate on the job-level ``translate_state`` here: the
+        # job-scoped translate worker emits translated segments incrementally
+        # (on_partial) long before the whole job is marked translate done. If
+        # we required translate_state==done, every TTS segment emitted during
+        # an in-progress translate run would look "missing its prerequisite"
+        # and recovery would roll the SEGMENT back to the JOB-scoped translate
+        # stage — resetting and re-enqueueing the entire job. The segment's
+        # own translated text is the true per-segment prerequisite for TTS.
         if not text:
             missing.append(translated_field)
         if not job.get("output_dir"):
