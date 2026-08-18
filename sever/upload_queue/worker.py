@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 
 STALE_UPLOADING_TIMEOUT_SECONDS = 2 * 60 * 60
 _MAX_UPLOAD_RETRY_COUNT = 5
+_DONE_ENTRY_MAX_AGE_SECONDS = 7 * 86400    # 7 days
+_FAILED_ENTRY_MAX_AGE_SECONDS = 3 * 86400   # 3 days
+_MIN_FREE_DISK_PERCENT = 10
 # Base TTL for the SETNX browser-profile reservation. Uploads can take
 # 10-30 min (FB waits 10 min, YT 30 min, TikTok 20 min), so 5 min is not
 # enough: the key could expire mid-upload and a second worker would grab
@@ -297,6 +300,16 @@ class UploadQueueWorker(WorkerRuntimeBase):
         except Exception:
             pass
 
+        # Cleanup old done/failed entries
+        try:
+            self._cleanup_old_entries()
+        except Exception:
+            pass
+
+        # Check disk space
+        if not self._check_disk_space():
+            logger.warning("upload_queue: skipping next cycle due to low disk space")
+
         return processed
 
     def _active_entry_dirs(self) -> list[Path]:
@@ -308,6 +321,38 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 if entry_dir.is_dir() and (entry_dir / "manifest.json").is_file():
                     entry_dirs.append(entry_dir)
         return sorted(entry_dirs)
+
+    def _cleanup_old_entries(self) -> None:
+        """Delete done/failed entries older than TTL to reclaim disk space."""
+        if not self._base.exists():
+            return
+        now = time.time()
+        for status, max_age in [("done", _DONE_ENTRY_MAX_AGE_SECONDS),
+                                ("failed", _FAILED_ENTRY_MAX_AGE_SECONDS)]:
+            for entry_dir in self._base.glob(f"*/{status}/*"):
+                if not entry_dir.is_dir():
+                    continue
+                try:
+                    age = now - entry_dir.stat().st_mtime
+                    if age > max_age:
+                        shutil.rmtree(entry_dir)
+                        logger.info("upload_queue: pruned old %s entry %s (age %.0fs)",
+                                    status, entry_dir.name, age)
+                except OSError:
+                    pass
+
+    def _check_disk_space(self) -> bool:
+        """Log warning and return False if disk space is critically low."""
+        try:
+            usage = shutil.disk_usage(self._base)
+            free_pct = usage.free / usage.total * 100
+            if free_pct < _MIN_FREE_DISK_PERCENT:
+                logger.warning("upload_queue: LOW DISK SPACE %.1f%% free (%.1f GB)",
+                               free_pct, usage.free / (1024 ** 3))
+                return False
+        except OSError:
+            pass
+        return True
 
     def _read_manifest(self, entry_dir: Path) -> dict[str, Any]:
         return json.loads((entry_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -701,8 +746,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 logger.info("upload queue entry disappeared during processing: %s", uploading_dir)
                 return False
             self._write_result(final_dir, result)
-            await self._set_job_upload_state(manifest, "done", result)
-            self._cleanup_after_upload(manifest)
+            # Reload manifest after move — video_path now points to done/
+            done_manifest = self._read_manifest(final_dir)
+            await self._set_job_upload_state(done_manifest, "done", result)
+            self._cleanup_after_upload(done_manifest)
             await track("upload.succeeded", {
                 "job_id": str(manifest.get("job_id") or ""),
                 "platform": str(manifest.get("platform") or ""),

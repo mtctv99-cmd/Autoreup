@@ -266,7 +266,13 @@ async def check_stage_readiness(
             return _not_ready("chunk", reason="chunk record missing")
         return _check_chunk_stage(stage, job, chunk)
 
-    if stage == "translate":
+    if stage == "translate" or stage.startswith("translate:"):
+        if chunk_index is not None:
+            chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
+            if not chunk:
+                return _not_ready(f"chunk:{chunk_index}", reason="chunk record missing")
+            return _check_chunk_stage("translate", job, chunk)
+
         num_chunks_raw = job.get("num_chunks") or job.get("total_chunks")
         if num_chunks_raw is None:
             return _not_ready("num_chunks")
@@ -378,9 +384,12 @@ async def _check_overlay_chunk_readiness(
     chunk_index: int,
     language: str | None = None,
 ) -> StageReadiness:
+    job = await blackboard.get_job_fields(job_id)
     chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
     if not chunk:
         return _not_ready(f"chunk:{chunk_index}", reason="chunk record missing")
+    if not _done(job, "watermark"):
+        return _not_ready("watermark_state")
     if not _has_file(chunk.get("video_chunk_path")):
         return _not_ready(f"chunk:{chunk_index}:video_chunk_path")
 

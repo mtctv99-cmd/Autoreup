@@ -115,6 +115,7 @@ async def test_recovery_snapshot_detects_overlay_chunk_blocked_by_terminal_segme
         job_key("job-1"),
         mapping={
             "status": JobStatus.RUNNING.value,
+            "watermark_state": StageState.DONE.value,
             "final_concat_state": StageState.FAILED.value,
             "total_chunks": "1",
             "video_path": str(video),

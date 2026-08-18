@@ -185,6 +185,7 @@ class TranslateWorker(StageWorkerBase):
                         stage_input.job_id, ci,
                         {translate_state_field: StageState.DONE.value},
                     )
+                    all_chunk_results.append({"chunk_index": ci, "segments": [], "language": lang})
                     continue
 
                 history = prev_translated[-20:] if prev_translated else []

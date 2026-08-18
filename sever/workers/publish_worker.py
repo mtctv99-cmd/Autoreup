@@ -229,7 +229,7 @@ class PublishWorker(StageWorkerBase):
         episode_number: int | None | object = ...,
     ) -> str:
         platform = self._target_platform(target, stage_input)
-        thumbnail_path = await self._prepare_thumbnail(stage_input, platform)
+        thumbnail_path = ""
         platform_metadata = {}
         if platform == "tiktok":
             platform_metadata = {

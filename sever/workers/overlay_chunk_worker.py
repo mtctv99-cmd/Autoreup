@@ -14,6 +14,7 @@ from sever.config.runtime_settings import get_render_profile
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.services.overlay_render_service import OverlayRenderService
+from sever.services.watermark_vision_service import WatermarkVisionService
 
 logger = logging.getLogger(__name__)
 
@@ -169,18 +170,47 @@ class OverlayChunkWorker(StageWorkerBase):
                 duration_ms=stage_input.duration_ms,
                 language=stage_input.language,
             )
-        success = await self._service._render_single_pass(
-            source_video,
-            stage_input.segments,
-            temp_output_path,
-            stage_input.render_config,
-            stage_input.duration_ms,
-        )
-        if not success:
-            if Path(temp_output_path).exists():
-                Path(temp_output_path).unlink()
-            raise RuntimeError(f"Overlay chunk render failed for job {stage_input.job_id} chunk {stage_input.chunk_index}")
-        os.replace(temp_output_path, stage_input.output_path)
+
+        # Dynamic per-segment subtitle envelope OCR (0%, 30%, 75% frame sampling)
+        render_config = dict(stage_input.render_config)
+        remove_sub = bool(render_config.get("remove_sub", True))
+        if remove_sub and stage_input.segments:
+            try:
+                detector = WatermarkVisionService()
+                seg_sub_regions = await detector.detect_segment_subtitles(
+                    video_path=source_video,
+                    segments=stage_input.segments,
+                )
+                if seg_sub_regions:
+                    # Keep static non-subtitle blur regions (e.g. logos) and add dynamic subtitle regions
+                    static_regions = [
+                        r for r in render_config.get("blur_regions", [])
+                        if r.get("label") != "subtitle"
+                    ]
+                    render_config["blur_regions"] = [*static_regions, *seg_sub_regions]
+                    first_sub = seg_sub_regions[0]
+                    render_config["_subtitle_auto_box"] = {
+                        "x": int(first_sub.get("x", 0)),
+                        "y": int(first_sub.get("y", 0)),
+                        "w": int(first_sub.get("w", 0)),
+                        "h": int(first_sub.get("h", 0)),
+                    }
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("overlay_chunk: segment subtitle detection failed, using fallback: %s", exc)
+
+        try:
+            success = await self._service._render_single_pass(
+                source_video,
+                stage_input.segments,
+                temp_output_path,
+                render_config,
+                stage_input.duration_ms,
+            )
+            if not success:
+                raise RuntimeError(f"Overlay chunk render failed for job {stage_input.job_id} chunk {stage_input.chunk_index}")
+            os.replace(temp_output_path, stage_input.output_path)
+        finally:
+            Path(temp_output_path).unlink(missing_ok=True)
         return OverlayChunkOutput(
             job_id=stage_input.job_id,
             chunk_index=stage_input.chunk_index,

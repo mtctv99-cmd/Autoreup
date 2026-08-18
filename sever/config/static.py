@@ -296,6 +296,13 @@ def get_merge_timeout() -> int:
     return _get_positive_int_env("R2_MERGE_TIMEOUT", _DEFAULT_MERGE_TIMEOUT)
 
 
+def get_overlay_chunk_workers() -> int:
+    if os.getenv("SEVER_OVERLAY_CHUNK_WORKERS") is None:
+        return 2
+    raw = _get_positive_int_env("SEVER_OVERLAY_CHUNK_WORKERS", 2)
+    return max(1, min(raw, 8))
+
+
 # --- Worker signal handling (env override for stack/supervisor mode) ---
 
 def get_worker_signal_handlers_raw() -> str | None:

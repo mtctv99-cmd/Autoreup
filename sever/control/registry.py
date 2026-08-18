@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from sever.config.static import get_overlay_chunk_workers
+
 
 @dataclass(frozen=True)
 class WorkerTypeDefinition:
@@ -28,7 +30,7 @@ WORKER_TYPE_DEFINITIONS: tuple[WorkerTypeDefinition, ...] = (
     WorkerTypeDefinition("stt", "pipeline", default_scale=2),
     WorkerTypeDefinition("translate", "pipeline", default_scale=3),
     WorkerTypeDefinition("tts", "pipeline", default_scale=2),
-    WorkerTypeDefinition("overlay_chunk", "pipeline", default_scale=2),
+    WorkerTypeDefinition("overlay_chunk", "pipeline", default_scale=get_overlay_chunk_workers()),
     WorkerTypeDefinition("final_concat", "pipeline"),
     WorkerTypeDefinition("publish", "pipeline", supports_scale=False, default_scale=1, singleton=True),
 
@@ -36,7 +38,7 @@ WORKER_TYPE_DEFINITIONS: tuple[WorkerTypeDefinition, ...] = (
     WorkerTypeDefinition("browser_controller", "control"),
     WorkerTypeDefinition("watcher", "control"),
     WorkerTypeDefinition("observer", "control"),
-    WorkerTypeDefinition("recovery", "control"),
+    WorkerTypeDefinition("recovery", "control", supports_scale=False, default_scale=1, singleton=True),
     WorkerTypeDefinition("telemetry_delivery", "control"),
 )
 

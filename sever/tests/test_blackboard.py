@@ -144,6 +144,13 @@ class _FakeRedis:
             next_cursor = 0
         return next_cursor, [key.encode() for key in batch]
 
+    async def keys(self, pattern: str = "*") -> list[bytes]:
+        all_keys = list(self._hashes.keys()) + list(self._strings.keys()) + list(self._lists.keys()) + list(self._sets.keys())
+        unique_keys = sorted(set(all_keys))
+        if pattern is not None:
+            unique_keys = [key for key in unique_keys if fnmatch.fnmatch(key, pattern)]
+        return [key.encode() for key in unique_keys]
+
     async def ttl(self, key: str) -> int:
         self._purge_if_expired(key)
         expires_at = self._expires_at.get(key)

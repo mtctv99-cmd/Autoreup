@@ -233,7 +233,13 @@ class FFmpegRunner:
         if "nvenc" in self.encoder:
             return [], filter_v, self.encoder
         suffix = self.hwaccel.filter_suffix  # ",format=nv12,hwupload"
-        fv = filter_v + suffix if filter_v else suffix.lstrip(",")
+        if filter_v and filter_v.endswith("]"):
+            # filter_v is a link label like "[v]": the suffix must not start
+            # with a comma, or ffmpeg parses an empty filter name and fails
+            # with "No such filter: ''".
+            fv = filter_v + suffix.lstrip(",")
+        else:
+            fv = filter_v + suffix if filter_v else suffix.lstrip(",")
         return list(self.hwaccel.pre_flags), fv, self.encoder
 
     async def convert_to_cfr(self, input_path: str, output_path: str, fps: int = 30) -> bool:
@@ -293,10 +299,18 @@ class FFmpegRunner:
             for path in paths:
                 cmd.extend(["-i", path])
 
+            width, height = await self.get_dimensions(paths[0])
+            scale_filter = ""
+            if width and height:
+                scale_filter = (
+                    f",scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                    f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+                )
+
             filter_parts = []
             concat_inputs = []
             for index in range(len(paths)):
-                filter_parts.append(f"[{index}:v]setpts=PTS-STARTPTS,fps=30[v{index}]")
+                filter_parts.append(f"[{index}:v]setpts=PTS-STARTPTS,fps=30{scale_filter}[v{index}]")
                 filter_parts.append(f"[{index}:a]asetpts=PTS-STARTPTS[a{index}]")
                 concat_inputs.append(f"[v{index}][a{index}]")
             filter_parts.append(f"{''.join(concat_inputs)}concat=n={len(paths)}:v=1:a=1[v][a]")

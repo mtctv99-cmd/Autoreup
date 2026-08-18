@@ -128,9 +128,6 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
     def _step_fill_details(self, metadata: dict[str, Any]) -> None:
         self._fill_caption(_caption_text(metadata))
-        thumbnail_path = str(metadata.get("thumbnail_path") or "").strip()
-        if thumbnail_path and Path(thumbnail_path).is_file():
-            self._upload_thumbnail(thumbnail_path)
 
     def _step_share_tab(self) -> None:
         if not self._click_share_tab():

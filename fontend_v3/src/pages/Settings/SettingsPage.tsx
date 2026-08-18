@@ -15,9 +15,11 @@ import {
 import {
   getSettings,
   getWorkers,
+  normalizeWorkerInfo,
   startWorker,
   stopWorker,
   restartWorker,
+  scaleWorker,
   mutateAllWorkers,
   saveSettings,
   testTranslationTier,
@@ -209,7 +211,7 @@ function SettingsPage() {
       try {
         const data = JSON.parse(evt.data);
         if (Array.isArray(data.workers)) {
-          setWorkers(data.workers as WorkerInfo[]);
+          setWorkers(data.workers.map(normalizeWorkerInfo));
         }
       } catch (e) {
         console.warn("Failed to parse WebSocket message:", e);
@@ -591,7 +593,15 @@ function SettingsPage() {
                           min={0}
                           max={20}
                           defaultValue={w.expected ?? 1}
-                          onBlur={(e) => scaleWorker(w.name, Number(e.target.value))}
+                          onBlur={async (e) => {
+                            const val = Number(e.target.value);
+                            try {
+                              await scaleWorker(w.name, val);
+                              setWorkers((await getWorkers()) as WorkerInfo[]);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : `Failed to scale ${w.name}`);
+                            }
+                          }}
                           className="w-12 rounded border border-border bg-surface px-1.5 py-0.5 text-xs text-content text-center"
                         />
                       </div>
@@ -767,7 +777,7 @@ function SettingsPage() {
 
 
       {/* ── AI Providers tab ── */}
-      {activeTab === "providers" && <AIProvidersSection />}
+      {activeTab === "providers" && <AIProvidersSection onProvidersChanged={fetchData} />}
 
       {/* ── Defaults tab ── */}
       {activeTab === "defaults" && <DefaultConfigSection />}

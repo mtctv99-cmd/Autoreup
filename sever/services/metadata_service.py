@@ -151,7 +151,10 @@ async def _try_ytdlp(
     video_url: str, cookie_path: Optional[str], proxy: Optional[str]
 ) -> Optional[MetadataResult]:
     """Thử yt-dlp."""
-    cmd = ["yt-dlp", "--dump-json", "--no-playlist"]
+    from sever.config.static import get_tools_dir
+    local_ytdlp = get_tools_dir() / "yt-dlp"
+    bin_path = str(local_ytdlp) if local_ytdlp.exists() else "yt-dlp"
+    cmd = [bin_path, "--dump-json", "--no-playlist"]
     if cookie_path and Path(cookie_path).exists():
         cmd.extend(["--cookies", cookie_path])
     if proxy:

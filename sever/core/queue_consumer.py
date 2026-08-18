@@ -50,7 +50,18 @@ def _canonical_queue_item(stage: str | None, item: dict) -> dict:
     # — the same segment ends up queued twice and gets TTS'd twice. Strip it
     # at the queue boundary so every producer emits the identical payload.
     item = {k: v for k, v in item.items() if k != "retry_count"}
-    if base_stage in {"stt", "overlay_chunk"}:
+    if base_stage == "stt":
+        return {
+            **item,
+            "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}",
+        }
+    if base_stage == "overlay_chunk":
+        lang = item.get("language")
+        if lang:
+            return {
+                **item,
+                "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}:{lang}",
+            }
         return {
             **item,
             "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}",
@@ -65,12 +76,26 @@ def _canonical_queue_item(stage: str | None, item: dict) -> dict:
 
 
 def _legacy_queue_item_variants(stage: str | None, item: dict) -> list[dict]:
-    if stage in {"stt", "overlay_chunk"}:
+    base_stage = stage.split(":", 1)[0] if stage and ":" in stage else stage
+    if base_stage == "stt":
         return [
             {**item, "item_id": f"{item['job_id']}:chunk:{item['chunk_index']}"},
             {**item, "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}"},
         ]
-    if stage == "tts":
+    if base_stage == "overlay_chunk":
+        lang = item.get("language")
+        if lang:
+            return [
+                {**item, "item_id": f"{item['job_id']}:chunk:{item['chunk_index']}:{lang}"},
+                {**item, "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}:{lang}"},
+                {**item, "item_id": f"{item['job_id']}:chunk:{item['chunk_index']}"},
+                {**item, "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}"},
+            ]
+        return [
+            {**item, "item_id": f"{item['job_id']}:chunk:{item['chunk_index']}"},
+            {**item, "item_id": f"job:{item['job_id']}:chunk:{item['chunk_index']}"},
+        ]
+    if base_stage == "tts":
         lang = item.get("language") or "vi"
         return [
             {

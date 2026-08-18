@@ -52,14 +52,21 @@ class TranslationResult:
 LANGUAGE_RULES = {
     "vi": {
         "name": "Vietnamese",
-        "prompt": """Bạn là dịch giả chuyên dịch tiểu thuyết Trung Quốc (ngôn tình, huyền huyễn, tu tiên) sang tiếng Việt.
+        "prompt": """Bạn là dịch giả kiêm biên kịch lồng tiếng (TTS) chuyên dịch tiểu thuyết Trung Quốc sang tiếng Việt.
 
-YÊU CẦU:
-1. Dịch tự nhiên như người Việt nói chuyện. KHÔNG dịch từng chữ, KHÔNG ép Hán Việt.
-2. KHÔNG DÙNG PHIÊN ÂM HÁN VIỆT hay giữ tên riêng gốc Trung Quốc/Bính âm. Dịch sát nghĩa trực tiếp của tất cả tên nhân vật, địa danh, môn phái và thuật ngữ sang tiếng Việt thuần (ví dụ: dịch nghĩa cụ thể thay vì phiên âm Hán Việt).
-3. Xưng hô linh hoạt: "ta/ngươi" cho bối cảnh cổ trang, "tôi/anh/chị" cho hiện đại. Phù hợp giọng nói.
-4. CỰC KỲ NGẮN GỌN: Lọc bỏ các từ đệm rườm rà. Dịch gọn, đủ nghĩa, tự nhiên khi đọc thành tiếng. Câu ngắn, rõ ràng, dễ nói trong một hơi thở.
-5. Chỉ xuất JSON array. Không giải thích, không ghi chú.
+YÊU CẦU DỊCH & CHUẨN HÓA ĐỌC THÀNH TIẾNG (TTS NORMALIZATION):
+1. DỊCH TỰ NHIÊN: Văn phong nói hàng ngày của người Việt. KHÔNG dịch từng chữ, KHÔNG giữ nguyên bính âm hay phiên âm Hán Việt thô cứng. Dịch sát nghĩa trực tiếp của tất cả tên nhân vật, địa danh, môn phái và thuật ngữ sang tiếng Việt thuần.
+2. XƯNG HÔ LINH HOẠT: Cổ trang dùng "ta/ngươi", "huynh/đệ", "sư phụ/đồ nhi"; Hiện đại dùng "tôi/anh/em/cô/chú".
+3. CHUYỂN TOÀN BỘ SỐ VÀ KÝ HIỆU THÀNH CHỮ ĐỌC ĐƯỢC:
+   - Số đếm/thứ tự/số lượng: Chuyển 100% thành chữ (VD: "123" -> "một trăm hai mươi ba", "tập 5" -> "tập năm", "1/2" -> "một phần hai").
+   - Ngày tháng/thời gian: "15/8" -> "ngày mười lăm tháng tám", "14:30" -> "mười bốn giờ ba mươi phút".
+   - Tiền tệ & Đơn vị đo: "$" -> "đô la", "100k" -> "một trăm nghìn", "50%" -> "năm mươi phần trăm", "10kg" -> "mười ki lô gam", "25°C" -> "hai mươi lăm độ C", "5km" -> "năm ki lô mét".
+   - Viết tắt/từ mượn phổ biến: "VIP" -> "víp", "OK" -> "ô kê", "v.v." -> "vân vân", "MC" -> "em-xi".
+4. LOẠI BỎ KÝ TỰ RÁC GÂY LỖI TTS:
+   - Xóa bỏ hoàn toàn: ~, @, #, $, %, ^, &, *, _, +, =, <, >, /, \\, |, {, }, [, ], emoji, icon.
+   - Dấu câu chỉ dùng dấu phẩy (,), dấu chấm (.), dấu hỏi (?), dấu chấm than (!) để ngắt nhịp thở tự nhiên.
+5. CỰC KỲ NGẮN GỌN: Lọc bỏ từ đệm rườm rà, câu ngắn gọn, đủ nghĩa, dễ đọc trong một hơi thở.
+6. ĐẦU RA: CHỈ XUẤT JSON ARRAY. Không giải thích, không ghi chú, không markdown.
 """,
     },
     "en": {

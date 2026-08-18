@@ -65,11 +65,11 @@ from sever.core.worker_runtime import WorkerRuntimeBase
 logger = logging.getLogger(__name__)
 
 # Default TTL (seconds) for inflight keys.  Workers renew this via heartbeat.
-_DEFAULT_INFLIGHT_TTL: int = 60
+_DEFAULT_INFLIGHT_TTL: int = 45
 
 # Default heartbeat interval (seconds).
 _DEFAULT_HEARTBEAT_INTERVAL: int = 10
-_STAGE_INFLIGHT_TTL_OVERRIDES = {"download": 300}
+_STAGE_INFLIGHT_TTL_OVERRIDES = {"download": 180, "stt": 90}
 
 # Safety cap for auto-requeue in handle_controlled_error.
 # If retry_count exceeds this after increment, the item is marked FAILED
@@ -355,6 +355,9 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             )
         else:
             try:
+                if new_retry > 0:
+                    backoff_delay = min(0.2 * (2 ** (new_retry - 1)), 15.0)
+                    await asyncio.sleep(backoff_delay)
                 await self._queue_consumer.enqueue(self.queue_name, item)
                 logger.info(
                     "requeued item for retry: stage=%s item_id=%s retry_count=%s",

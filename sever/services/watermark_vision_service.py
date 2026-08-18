@@ -64,11 +64,178 @@ class WatermarkVisionService:
         if self._ocr is None:
             try:
                 from rapidocr_onnxruntime import RapidOCR
+                self._ocr = RapidOCR()
             except Exception as exc:  # noqa: BLE001
                 logger.warning("watermark vision: RapidOCR unavailable: %s", exc)
                 return None
-            self._ocr = RapidOCR()
         return self._ocr
+
+    async def detect_segment_subtitles(
+        self,
+        *,
+        video_path: str,
+        segments: list[dict[str, Any]],
+        y_tolerance: int | None = None,
+        padding_x: int = 30,
+        padding_y: int = 10,
+        pad_start_s: float = 0.55,
+        pad_end_s: float = 0.65,
+        merge_gap_s: float = 2.50,
+    ) -> list[dict[str, Any]]:
+        """Sample frames at 0%, 30%, 75% per speech segment to extract exact subtitle envelopes.
+
+        Calculates dynamic maximum width per segment while locking height and vertical Y
+        position across segments. Bridges short gaps and applies temporal padding so
+        hardcoded video subtitles are never briefly exposed during speech pauses.
+        When segments are bridged across gaps, uses the maximum envelope across connected
+        segments so long subtitles in the transition are completely covered.
+        """
+        if not segments:
+            return []
+        duration = await self._ffmpeg.get_duration(video_path)
+        if duration <= 0:
+            return []
+        width, height = await self._ffmpeg.get_dimensions(video_path)
+        if width <= 0 or height <= 0:
+            return []
+
+        # 1. Collect 3 timestamps (0%, 30%, 75%) per segment
+        sample_tasks: list[tuple[int, float]] = []
+        for idx, seg in enumerate(segments):
+            s = float(seg.get("abs_start_ms", seg.get("start_ms", 0.0))) / 1000.0
+            e = float(seg.get("abs_end_ms", seg.get("end_ms", 0.0))) / 1000.0
+            if e <= s:
+                continue
+            dur = e - s
+            if dur < 0.08:
+                sample_tasks.append((idx, max(0.0, min(duration, s + dur / 2.0))))
+            else:
+                t0 = max(0.0, min(duration, s))
+                t1 = max(0.0, min(duration, s + 0.30 * dur))
+                t2 = max(0.0, min(duration, s + 0.75 * dur))
+                sample_tasks.extend([(idx, t0), (idx, t1), (idx, t2)])
+
+        if not sample_tasks:
+            return []
+
+        seg_boxes: dict[int, list[dict[str, Any]]] = {idx: [] for idx, _ in enumerate(segments)}
+        for seg_idx, t in sample_tasks:
+            paths = await self._extract_frames(video_path, [t])
+            if not paths:
+                continue
+            try:
+                boxes = self._detect_text_boxes(str(paths[0]), width=width, height=height)
+                # Only keep boxes in subtitle region (bottom 45% of frame)
+                sub_boxes = [
+                    b for b in boxes
+                    if (b["y"] + b["h"] / 2.0) >= height * self._subtitle_min_y_ratio
+                    and b["w"] >= width * self._min_width_ratio
+                ]
+                seg_boxes[seg_idx].extend(sub_boxes)
+            finally:
+                paths[0].unlink(missing_ok=True)
+
+        # 2. Determine global vertical subtitle strip (median Y and median H)
+        all_sub_y = []
+        all_sub_h = []
+        all_sub_w = []
+        for b_list in seg_boxes.values():
+            for b in b_list:
+                all_sub_y.append(b["y"])
+                all_sub_h.append(b["h"])
+                all_sub_w.append(b["w"])
+
+        if not all_sub_y or not all_sub_h:
+            return []
+
+        all_sub_y.sort()
+        all_sub_h.sort()
+        all_sub_w.sort()
+        median_y = all_sub_y[len(all_sub_y) // 2]
+        median_h = all_sub_h[len(all_sub_h) // 2]
+        default_w = all_sub_w[len(all_sub_w) // 2]
+
+        # Clamp vertical strip and enforce even dimensions
+        strip_y = max(0, median_y - padding_y)
+        strip_y -= strip_y % 2
+        strip_h = min(height - strip_y, median_h + padding_y * 2)
+        strip_h = max(4, strip_h - (strip_h % 2))
+
+        # 3. Calculate max width envelope per segment
+        seg_envelopes: list[tuple[int, int]] = []
+        for idx in range(len(segments)):
+            b_list = seg_boxes.get(idx, [])
+            if b_list:
+                min_x = min(b["x"] for b in b_list)
+                max_x = max(b["x"] + b["w"] for b in b_list)
+                x0 = max(0, min_x - padding_x)
+                x1 = min(width, max_x + padding_x)
+                w = max(4, x1 - x0)
+            else:
+                target_w = max(4, default_w + padding_x * 2)
+                target_w = min(width, target_w)
+                x0 = max(0, (width - target_w) // 2)
+                w = target_w
+            x0 -= x0 % 2
+            w = max(4, min(width - x0, w - (w % 2)))
+            seg_envelopes.append((int(x0), int(w)))
+
+        # 4. Temporal alignment:
+        # Lead-in / lead-out padding + bridge gaps <= merge_gap_s.
+        n = len(segments)
+        time_spans: list[tuple[float, float]] = []
+        for idx, seg in enumerate(segments):
+            s = float(seg.get("abs_start_ms", seg.get("start_ms", 0.0))) / 1000.0
+            e = float(seg.get("abs_end_ms", seg.get("end_ms", 0.0))) / 1000.0
+            time_spans.append((max(0.0, min(duration, s)), max(0.0, min(duration, e))))
+
+        adjusted_spans: list[list[float]] = []
+        for idx in range(n):
+            s, e = time_spans[idx]
+            if idx == 0:
+                s_adj = max(0.0, s - pad_start_s)
+            else:
+                prev_e = time_spans[idx - 1][1]
+                gap = s - prev_e
+                if 0.0 <= gap <= merge_gap_s:
+                    mid_t = max(0.0, min(duration, (prev_e + s) / 2.0))
+                    s_adj = mid_t
+                    if adjusted_spans:
+                        adjusted_spans[-1][1] = mid_t
+                elif gap < 0.0:
+                    mid_t = max(0.0, min(duration, (prev_e + s) / 2.0))
+                    s_adj = mid_t
+                    if adjusted_spans:
+                        adjusted_spans[-1][1] = min(adjusted_spans[-1][1], mid_t)
+                else:
+                    s_adj = max(0.0, s - pad_start_s)
+                    if adjusted_spans and adjusted_spans[-1][1] > s_adj:
+                        b = (adjusted_spans[-1][1] + s_adj) / 2.0
+                        adjusted_spans[-1][1], s_adj = b, b
+
+            e_adj = max(s_adj + 0.01, min(duration, e + pad_end_s))
+            adjusted_spans.append([s_adj, e_adj])
+
+        # 5. Build final per-segment blur regions
+        per_segment_regions: list[dict[str, Any]] = []
+        for idx in range(n):
+            s_adj, e_adj = adjusted_spans[idx]
+            if e_adj <= s_adj:
+                continue
+            x0, w = seg_envelopes[idx]
+            per_segment_regions.append({
+                "segment_index": idx,
+                "start_s": round(s_adj, 3),
+                "end_s": round(e_adj, 3),
+                "x": int(x0),
+                "y": int(strip_y),
+                "w": int(w),
+                "h": int(strip_h),
+                "sigma": _DEFAULT_SIGMA,
+                "label": "subtitle",
+            })
+
+        return per_segment_regions
 
     async def detect_regions(self, *, video_path: str, job_data: dict[str, str]) -> list[dict[str, Any]]:
         duration = await self._ffmpeg.get_duration(video_path)
@@ -118,7 +285,7 @@ class WatermarkVisionService:
                 paths.append(path)
         return paths
 
-    def _detect_text_boxes(self, frame_path: str) -> list[dict[str, Any]]:
+    def _detect_text_boxes(self, frame_path: str, width: int | None = None, height: int | None = None) -> list[dict[str, Any]]:
         ocr = self._get_ocr()
         if ocr is None:
             return self._detect_text_boxes_cv2(frame_path)
@@ -138,18 +305,27 @@ class WatermarkVisionService:
                 ys = [float(p[1]) for p in points]
             except (TypeError, ValueError):
                 continue
-            x0, x1 = min(xs), max(xs)
-            y0, y1 = min(ys), max(ys)
-            boxes.append(
-                {
-                    "x": int(x0),
-                    "y": int(y0),
-                    "w": int(x1 - x0),
-                    "h": int(y1 - y0),
-                    "score": score,
-                    "text": str(text),
-                }
-            )
+            x0 = int(min(xs))
+            x1 = int(max(xs))
+            y0 = int(min(ys))
+            y1 = int(max(ys))
+            if width is not None:
+                x0 = max(0, min(x0, width - 1))
+                x1 = max(0, min(x1, width))
+            if height is not None:
+                y0 = max(0, min(y0, height - 1))
+                y1 = max(0, min(y1, height))
+            if x1 > x0 and y1 > y0:
+                boxes.append(
+                    {
+                        "x": x0,
+                        "y": y0,
+                        "w": x1 - x0,
+                        "h": y1 - y0,
+                        "score": score,
+                        "text": str(text),
+                    }
+                )
         return boxes
 
     def _detect_text_boxes_cv2(self, frame_path: str) -> list[dict[str, Any]]:
@@ -313,7 +489,7 @@ class WatermarkVisionService:
             y_center = y + h / 2.0
 
             if label == "subtitle":
-                if y_center >= height * 0.60 and w >= width * self._subtitle_min_width_ratio:
+                if y_center >= height * self._subtitle_min_y_ratio and w >= width * self._subtitle_min_width_ratio:
                     subtitles.append(region)
                 continue
 
@@ -347,5 +523,7 @@ class WatermarkVisionService:
             )
             selected.append(subtitles[0])
 
-        selected.sort(key=lambda item: (item.pop("_votes", 0), item["w"]), reverse=True)
+        selected.sort(key=lambda item: (item.get("_votes", 0), item.get("w", 0)), reverse=True)
+        for item in selected:
+            item.pop("_votes", None)
         return selected

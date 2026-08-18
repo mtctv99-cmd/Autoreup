@@ -188,10 +188,6 @@ async def test_publish_worker_resolves_upload_targets_for_manifest_profiles(monk
     output = await worker.execute_stage(stage_input)
 
     assert output == PublishOutput("job-1", ["/queue/yt-main/job-1", "/queue/tt-main/job-1"])
-    assert worker._thumbnail_service.calls[0].content_type == "playlist"
-    assert worker._thumbnail_service.calls[0].series_key == "series-1"
-    assert worker._thumbnail_service.calls[0].title == "Tập 7 · Final title"
-    assert worker._thumbnail_service.calls[0].cover_path == str(cover_path)
     assert worker._service.calls == [
         {
             "job_id": "job-1",
@@ -204,7 +200,7 @@ async def test_publish_worker_resolves_upload_targets_for_manifest_profiles(monk
             "description": "desc",
             "tags": ["tag1"],
             "source_url": "",
-            "thumbnail_path": "/processed/job-1",
+            "thumbnail_path": "",
             "cleanup_paths": [],
             "artifact_kind": "final",
             "privacy": "unlisted",
@@ -227,7 +223,7 @@ async def test_publish_worker_resolves_upload_targets_for_manifest_profiles(monk
             "description": "desc",
             "tags": ["tag1"],
             "source_url": "",
-            "thumbnail_path": "/processed/job-1",
+            "thumbnail_path": "",
             "cleanup_paths": [],
             "artifact_kind": "final",
             "privacy": "public",
@@ -272,10 +268,7 @@ async def test_short_film_tiktok_thumbnail_gets_episode_title_and_per_episode_ke
 
     await worker.execute_stage(stage_input)
 
-    tiktok_request = worker._thumbnail_service.calls[0]
-    assert tiktok_request.content_type == "short_film"
-    assert tiktok_request.title == "Tập 2 · Full short film title"
-    assert tiktok_request.series_key == "short-series-1:episode:2"
+    assert worker._thumbnail_service.calls == []
 
 
 @pytest.mark.asyncio

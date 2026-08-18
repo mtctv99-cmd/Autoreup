@@ -99,7 +99,11 @@ async def test_ffmpeg_runner_concat_falls_back_to_reencode_when_stream_copy_fail
         output_path.write_bytes(b"merged")
         return b"", b""
 
+    async def fake_dimensions(path: str) -> tuple[int, int]:
+        return 1920, 1080
+
     monkeypatch.setattr(runner, "_run_command", fake_run_command)
+    monkeypatch.setattr(runner, "get_dimensions", fake_dimensions)
     monkeypatch.setattr(runner, "_faststart", AsyncMock())
 
     assert await runner.concat_videos([str(input_path)], str(output_path)) is True
@@ -125,12 +129,19 @@ async def test_ffmpeg_runner_concat_falls_back_when_duration_verification_fails(
         # Input durations are known; the merged output looks truncated.
         return 1.0 if path == str(input_path) else 0.5
 
+    async def fake_dimensions(path: str) -> tuple[int, int]:
+        return 1920, 1080
+
     monkeypatch.setattr(runner, "_run_command", fake_run_command)
     monkeypatch.setattr(runner, "get_duration", fake_duration)
+    monkeypatch.setattr(runner, "get_dimensions", fake_dimensions)
     monkeypatch.setattr(runner, "_faststart", AsyncMock())
 
     assert await runner.concat_videos([str(input_path)], str(output_path)) is True
     assert "-filter_complex" in calls[-1]
+    filter_complex = calls[-1][calls[-1].index("-filter_complex") + 1]
+    assert "scale=1920:1080:force_original_aspect_ratio=decrease" in filter_complex
+    assert "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1" in filter_complex
 
 
 def test_hw_encode_options_cpu_passthrough() -> None:
@@ -156,6 +167,15 @@ def test_hw_encode_options_vaapi_without_filter_adds_vf() -> None:
     runner = _runner_with(HWAccelConfig.for_encoder("h264_vaapi"))
     pre, fv, enc = runner._hw_encode_options()
     assert fv == "format=nv12,hwupload"
+    assert enc == "h264_vaapi"
+
+
+def test_hw_encode_options_vaapi_label_suffix_has_no_leading_comma() -> None:
+    # Regression: "[v]" + ",format=nv12,hwupload" used to produce
+    # "[v],format=nv12,hwupload", which ffmpeg rejects as "No such filter: ''".
+    runner = _runner_with(HWAccelConfig.for_encoder("h264_vaapi"))
+    pre, fv, enc = runner._hw_encode_options("[v]")
+    assert fv == "[v]format=nv12,hwupload"
     assert enc == "h264_vaapi"
 
 

@@ -40,7 +40,7 @@ async def test_th_overlay_readiness_requires_th_tts_artifact(tmp_path: Path) -> 
     vi_audio = tmp_path / "vi.mp3"
     video.write_bytes(b"video")
     vi_audio.write_bytes(b"audio")
-    await redis.hset(job_key("job-1"), mapping={"total_chunks": "1"})
+    await redis.hset(job_key("job-1"), mapping={"total_chunks": "1", "watermark_state": StageState.DONE.value})
     await redis.hset(
         chunk_key("job-1", 0),
         mapping={"total_segments": "1", "video_chunk_path": str(video)},
@@ -108,7 +108,7 @@ async def test_overlay_chunk_not_ready_until_every_tts_path_exists(tmp_path) -> 
     blackboard = BlackboardClient(redis)
     video = tmp_path / "source.mp4"
     video.write_bytes(b"video")
-    await redis.hset(job_key("job-1"), mapping={"total_chunks": "1", "video_path": str(video)})
+    await redis.hset(job_key("job-1"), mapping={"total_chunks": "1", "video_path": str(video), "watermark_state": StageState.DONE.value})
     await redis.hset(
         chunk_key("job-1", 0),
         mapping={"total_segments": "2", "segments": json.dumps([{}, {}]), "video_chunk_path": str(video)},

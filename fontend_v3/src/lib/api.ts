@@ -140,8 +140,39 @@ function getJobDetail(jobId: string): Promise<JobDetailResponse> {
   return v2Request<JobDetailResponse>(`/api/v2/jobs/${jobId}`);
 }
 
+function normalizeWorkerInfo(raw: any): WorkerInfo {
+  const status = raw?.desired_state ?? raw?.status ?? 'stopped';
+  const running = typeof raw?.running === 'number'
+    ? raw.running
+    : typeof raw?.actual_scale === 'number'
+    ? raw.actual_scale
+    : Array.isArray(raw?.instances)
+    ? raw.instances.length
+    : 0;
+  const expected = typeof raw?.expected === 'number'
+    ? raw.expected
+    : typeof raw?.desired_scale === 'number'
+    ? raw.desired_scale
+    : (status === 'running' ? running : 0);
+
+  return {
+    name: raw?.name ?? '',
+    status,
+    activity_status: raw?.activity_status ?? (running > 0 ? 'active' : 'idle'),
+    running,
+    expected,
+    queue_size: raw?.queue_size ?? 0,
+    processed: raw?.processed ?? 0,
+    active_instances: raw?.actual_scale ?? raw?.active_instances ?? (Array.isArray(raw?.instances) ? raw.instances.length : 0),
+    stale_instances: raw?.stale_instances ?? 0,
+  };
+}
+
 function getWorkers(): Promise<WorkerInfo[]> {
-  return apiRequest('/api/v2/workers').then(r => unwrapArray(r, 'workers', 'items') as WorkerInfo[]);
+  return apiRequest('/api/v2/workers').then(r => {
+    const arr = unwrapArray(r, 'workers', 'items');
+    return arr.map(normalizeWorkerInfo);
+  });
 }
 
 function createJob(payload: unknown): Promise<CreateJobResponse> {
@@ -590,6 +621,7 @@ export {
   getJobs,
   getJobDetail,
   getWorkers,
+  normalizeWorkerInfo,
   createJob,
   cancelJob,
   deleteJob,

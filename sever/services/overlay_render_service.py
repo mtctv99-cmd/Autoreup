@@ -540,16 +540,16 @@ class OverlayRenderService:
             ) else {}
 
             font_family = str(subtitle_config.get("font_family", "Arial")).replace(",", "\\,")
-            font_size = int(subtitle_config.get("font_size") or 24)
+            font_size = int(subtitle_config.get("font_size") or 20)
             font_color = self._html_to_ass(str(subtitle_config.get("font_color") or "#FFFFFF"))
-            secondary_color = self._html_to_ass(str(subtitle_config.get("secondary_color") or "#000000"))
+            secondary_color = self._html_to_ass(str(subtitle_config.get("secondary_color") or "#0000FF"))
             outline_color = self._html_to_ass(str(subtitle_config.get("outline_color") or "#000000"))
-            back_color = self._html_to_ass(str(subtitle_config.get("back_color") or "#80000000"))
-            outline_width = int(subtitle_config.get("outline_width") or 2)
-            shadow = int(subtitle_config.get("shadow") or 0)
-            margin_l = int(subtitle_config.get("margin_l") or 20)
-            margin_r = int(subtitle_config.get("margin_r") or 20)
-            margin_v = int(subtitle_config.get("margin_v") or 50)
+            back_color = self._html_to_ass(str(subtitle_config.get("back_color") or "#90181818"))
+            outline_width = float(subtitle_config.get("outline_width") or 2.0)
+            shadow = float(subtitle_config.get("shadow") or 2.5)
+            margin_l = int(subtitle_config.get("margin_l") or 10)
+            margin_r = int(subtitle_config.get("margin_r") or 10)
+            margin_v = int(subtitle_config.get("margin_v") or 10)
             bold = -1 if subtitle_config.get("bold", True) else 0
             italic = 0
             underline = 0
@@ -642,14 +642,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     y = round(y_base * scale_vertical)
                     dialogue_text = f"{{\\pos({x},{y})}}{dialogue_text}"
                 elif sub_inside_box:
-                    # Place translated sub inside the detected watermark box.
-                    # Center horizontally, position at ~75% of box height so text
-                    # sits comfortably on the blurred background.
-                    box_x = int(auto_box.get("x", 0))
-                    box_w = int(auto_box.get("w", play_res_x))
-                    center_x = round(box_x + box_w / 2)
-                    pos_y = round(box_y + box_h * 0.72)
-                    dialogue_text = f"{{\\pos({center_x},{pos_y})}}{dialogue_text}"
+                    # Place translated sub inside the detected watermark box vertically,
+                    # but always horizontally centered on screen.
+                    # Middle-Center override tag (\an5) at (play_res_x / 2, center_y).
+                    center_x = round(play_res_x / 2)
+                    center_y = round(box_y + box_h / 2)
+                    dialogue_text = f"{{\\an5\\pos({center_x},{center_y})}}{dialogue_text}"
 
                 content += (
                     f"Dialogue: 0,{start_time},{end_time},Main,,0,0,0,,{dialogue_text}\n"
@@ -763,6 +761,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         output canvas. Without this projection the auto-positioned subtitle
         drifts whenever the output dimensions or zoom differ from the source.
         """
+        if src_w <= 0 or src_h <= 0:
+            return {"x": 0, "y": 0, "w": 0, "h": 0}
+
         target_w, target_h = OverlayRenderService._target_dimensions(config)
         bx = float(box.get("x", 0))
         by = float(box.get("y", 0))
@@ -793,6 +794,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             out_y = by * scale_factor - crop_off_y
             out_w = bw * scale_factor
             out_h = bh * scale_factor
+
+        if config.get("flip"):
+            out_x = target_w - (out_x + out_w)
+
         return {
             "x": int(round(out_x)),
             "y": int(round(out_y)),
@@ -803,7 +808,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     @staticmethod
     def _logo_filter_chain(config: dict[str, Any], video_label: str = "[vbase]") -> tuple[str, str]:
         logo_config = config.get("logo", {})
-        if not isinstance(logo_config, dict) or not logo_config.get("enabled", False):
+        if not isinstance(logo_config, dict) or not logo_config.get("enabled", True):
             return "", ""
         logo_path = str(logo_config.get("path") or "data/assets/logo.png")
         if not os.path.isabs(logo_path):
@@ -812,10 +817,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             return "", ""
 
         scale = float(logo_config.get("scale", 0.4))
-        opacity = float(logo_config.get("opacity", 0.3))
+        opacity = float(logo_config.get("opacity", 1.0))
         margin_h = int(logo_config.get("margin_h", 10))
         margin_v = int(logo_config.get("margin_v", 10))
         position = str(logo_config.get("position", "top-right"))
+
+        # Fixed 100px logo covering top-right watermark zone [630..850, 4..56]
+        fixed_size = int(logo_config.get("size") or 100)
+        target_w, target_h = OverlayRenderService._target_dimensions(config)
+        # Center logo at cx=743 on 852 canvas -> lx = round(target_w * (743 / 852) - fixed_size / 2)
+        scale_x = target_w / 852.0 if target_w else 1.0
+        default_fixed_lx = max(0, round(743 * scale_x - fixed_size / 2.0))
+        default_fixed_ly = 0
+
         if position == "top-left":
             overlay_pos = f"{margin_h}:{margin_v}"
         elif position == "bottom-right":
@@ -824,15 +838,65 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             overlay_pos = f"{margin_h}:H-h-{margin_v}"
         elif position == "manual":
             overlay_pos = f"{int(logo_config.get('x', margin_h) or margin_h)}:{int(logo_config.get('y', margin_v) or margin_v)}"
+        elif position == "fixed-top-right" or position == "top-right":
+            # Cover top-right watermark region with fixed 100px logo
+            overlay_pos = f"{default_fixed_lx}:{default_fixed_ly}"
         else:
             overlay_pos = f"W-w-{margin_h}:{margin_v}"
 
         escaped = logo_path.replace("\\", "/").replace("'", "\\'").replace(":", "\\:")
         logo_filter = (
-            f"movie='{escaped}',scale=iw*{scale}:ih*{scale},format=rgba,"
+            f"movie='{escaped}',scale={fixed_size}:{fixed_size},format=rgba,"
             f"colorchannelmixer=aa={opacity}[logo]"
         )
         return logo_filter, f"{video_label}[logo]overlay={overlay_pos}[vlogo]"
+
+    @staticmethod
+    def _color_grading_filter_chain(config: dict[str, Any], video_label: str = "[vbase]") -> tuple[list[str], str]:
+        cg_config = config.get("color_grading", {})
+        if not isinstance(cg_config, dict) or not cg_config.get("enabled", True):
+            return [], video_label
+
+        filters: list[str] = []
+
+        # 1. Equalizer (Contrast, Brightness, Saturation, Gamma)
+        eq_cfg = cg_config.get("eq", {})
+        if isinstance(eq_cfg, dict) and eq_cfg.get("enabled", True):
+            contrast = float(eq_cfg.get("contrast", 1.0))
+            brightness = float(eq_cfg.get("brightness", 0.0))
+            saturation = float(eq_cfg.get("saturation", 1.0))
+            gamma = float(eq_cfg.get("gamma", 1.0))
+            if contrast != 1.0 or brightness != 0.0 or saturation != 1.0 or gamma != 1.0:
+                filters.append(
+                    f"eq=contrast={contrast:.3f}:brightness={brightness:.3f}:"
+                    f"saturation={saturation:.3f}:gamma={gamma:.3f}"
+                )
+
+        # 2. Unsharp (Sharpness)
+        unsharp_cfg = cg_config.get("unsharp", {})
+        if isinstance(unsharp_cfg, dict) and unsharp_cfg.get("enabled", False):
+            lx = int(unsharp_cfg.get("luma_msize_x", 5))
+            ly = int(unsharp_cfg.get("luma_msize_y", 5))
+            la = float(unsharp_cfg.get("luma_amount", 0.8))
+            filters.append(f"unsharp=luma_msize_x={lx}:luma_msize_y={ly}:luma_amount={la:.2f}")
+
+        # 3. 3D LUT (.cube file)
+        lut_cfg = cg_config.get("lut3d", {})
+        if isinstance(lut_cfg, dict) and lut_cfg.get("enabled", False):
+            cube_raw = str(lut_cfg.get("cube_path") or "")
+            cube_path = cube_raw if os.path.isabs(cube_raw) else str(Path.cwd() / cube_raw)
+            if os.path.isfile(cube_path):
+                interp = str(lut_cfg.get("interp") or "tetrahedral")
+                escaped_cube = cube_path.replace("\\", "/").replace("'", "\\'").replace(":", "\\:")
+                filters.append(f"lut3d=file='{escaped_cube}':interp={interp}")
+            elif cube_raw:
+                logger.warning("overlay_render: lut3d file not found: %s", cube_path)
+
+        if not filters:
+            return [], video_label
+
+        out_label = "[vcolor]"
+        return [f"{video_label}{','.join(filters)}{out_label}"], out_label
 
     async def _render_single_pass(
         self,
@@ -886,15 +950,33 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             # Step 4: Build mute mask filter
             overlay_config = render_config.get("overlay", {})
+            bg_audio_config = render_config.get("background_audio", {})
+            bg_enabled = True
+            if isinstance(bg_audio_config, dict) and "enabled" in bg_audio_config:
+                bg_enabled = bool(bg_audio_config.get("enabled", True))
             mute_original = bool(overlay_config.get("mute_original_in_speech", True))
 
-            if mute_original:
-                duck_db = float(overlay_config.get("original_audio_duck_db", -20.0))
+            if not bg_enabled:
+                mute_filter = "volume=0"
+            elif mute_original:
+                duck_db = float(
+                    bg_audio_config.get("duck_db")
+                    if isinstance(bg_audio_config, dict) and bg_audio_config.get("duck_db") is not None
+                    else overlay_config.get("original_audio_duck_db", -20.0)
+                )
                 # -20dB reduces original audio to 10% (0.1 volume) under speech regions,
                 # retaining background music while removing dominant original vocals.
                 duck_volume = 0.0 if duck_db <= -50.0 else 10 ** (duck_db / 20.0)
-                duck_pad_s = float(overlay_config.get("duck_pad_ms", 500.0)) / 1000.0
-                duck_fade_s = float(overlay_config.get("duck_fade_ms", 150.0)) / 1000.0
+                duck_pad_s = float(
+                    bg_audio_config.get("duck_pad_ms")
+                    if isinstance(bg_audio_config, dict) and bg_audio_config.get("duck_pad_ms") is not None
+                    else overlay_config.get("duck_pad_ms", 300.0)
+                ) / 1000.0
+                duck_fade_s = float(
+                    bg_audio_config.get("duck_fade_ms")
+                    if isinstance(bg_audio_config, dict) and bg_audio_config.get("duck_fade_ms") is not None
+                    else overlay_config.get("duck_fade_ms", 150.0)
+                ) / 1000.0
                 mute_filter = self._build_mute_mask(
                     plan, duck_volume, pad_s=duck_pad_s, fade_s=duck_fade_s
                 )
@@ -912,9 +994,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             video_label_in = "[0:v]"
             video_label_out = "[vbase]"
 
-            # Step 5a: Burn-in box blur over watermark / old-subtitle regions
+            # Step 5a: Delogo over watermark / old-subtitle regions
             # FIRST, on the untouched source frame. The watermark detector
-            # reports coordinates in *source* pixels, so blurring before the
+            # reports coordinates in *source* pixels, so removing before the
             # portrait reframe (zoom + crop + flip) keeps each box aligned with
             # what it was detected on.
             if isinstance(blur_regions, list) and blur_regions:
@@ -931,35 +1013,35 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         ry = int(region.get("y", 0))
                         rw = int(region.get("w", region.get("width", 0)))
                         rh = int(region.get("h", region.get("height", 0)))
-                        sigma = int(region.get("sigma", 10))
                     except (TypeError, ValueError):
                         continue
-                    if rx < 0:
-                        rw += rx
-                        rx = 0
-                    if ry < 0:
-                        rh += ry
-                        ry = 0
+                    band = 1
+                    rx = max(band, rx)
+                    ry = max(band, ry)
                     if src_w > 0 and src_h > 0:
-                        if rx >= src_w or ry >= src_h:
+                        if rx >= src_w - band or ry >= src_h - band:
                             logger.info(
-                                "overlay_render: skipping blur region (%s,%s,%sx%s) — "
+                                "overlay_render: skipping delogo region (%s,%s,%sx%s) — "
                                 "outside source %sx%s frame",
                                 rx, ry, rw, rh, src_w, src_h,
                             )
                             continue
-                        rw = min(rw, src_w - rx)
-                        rh = min(rh, src_h - ry)
+                        rw = min(rw, src_w - band - rx)
+                        rh = min(rh, src_h - band - ry)
+                    # Enforce even dimensions for ffmpeg filter pads
+                    rw = rw - (rw % 2)
+                    rh = rh - (rh % 2)
                     if rw < 2 or rh < 2:
                         continue
-                    blur_r = max(1, min(max(sigma, 6), rw // 4, rh // 4, 10))
-                    tag = f"blur{emitted}"
-                    nxt = f"[vsrcblur{emitted}]"
-                    vis_parts.append(f"{current}split=2[{tag}_base][{tag}_src]")
-                    vis_parts.append(
-                        f"[{tag}_src]crop={rw}:{rh}:{rx}:{ry},boxblur={blur_r}:2:{blur_r}:2[{tag}_ov]"
+                    nxt = f"[vsrcdelogo{emitted}]"
+                    start_s = region.get("start_s")
+                    end_s = region.get("end_s")
+                    enable_clause = (
+                        f":enable='between(t,{float(start_s):.3f},{float(end_s):.3f})'"
+                        if (start_s is not None and end_s is not None and float(end_s) > float(start_s))
+                        else ""
                     )
-                    vis_parts.append(f"[{tag}_base][{tag}_ov]overlay={rx}:{ry}{nxt}")
+                    vis_parts.append(f"{current}delogo=x={rx}:y={ry}:w={rw}:h={rh}{enable_clause}{nxt}")
                     current = nxt
                     emitted += 1
                 if emitted:
@@ -997,14 +1079,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             else:
                 vis_parts.append(f"{video_label_in}null{video_label_out}")
 
-            logo_source, logo_overlay = self._logo_filter_chain(render_config, video_label_out)
+            # Color grading / 3D LUT filter chain (anti-copyright & aesthetic adjustments)
+            color_parts, video_label_post_color = self._color_grading_filter_chain(render_config, video_label_out)
+            if color_parts:
+                vis_parts.extend(color_parts)
+
+            logo_source, logo_overlay = self._logo_filter_chain(render_config, video_label_post_color)
             escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
             escaped_ass = escaped_ass.replace("'", "\\'")
 
             audio_part = (
                 f"[0:a]{mute_filter}[muted_orig];"
                 f"[1:a]anull[tts];"
-                f"[muted_orig][tts]amix=inputs=2:duration=first:normalize=0[audio_out]"
+                f"[muted_orig][tts]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.98:attack=5:release=50[audio_out]"
             )
 
             if logo_source:
@@ -1012,7 +1099,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 last_video_label = "[vlogo]"
             else:
                 video_parts = list(vis_parts)
-                last_video_label = video_label_out
+                last_video_label = video_label_post_color
             video_part = ";".join(video_parts)
             if subtitle_enabled:
                 video_part += f";{last_video_label}ass='{escaped_ass}'[video_out]"

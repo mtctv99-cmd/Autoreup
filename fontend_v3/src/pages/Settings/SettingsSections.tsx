@@ -404,19 +404,19 @@ function defaultConfig(): RenderProfileConfig {
     },
     subtitle: {
       enabled: true,
-      font_family: "",
-      font_size: 24,
+      font_family: "Arial",
+      font_size: 20,
       font_color: "#FFFFFF",
-      secondary_color: "#000000",
-      outline_width: 1,
+      secondary_color: "#0000FF",
+      outline_width: 2,
       outline_color: "#000000",
-      back_color: "#00000000",
-      shadow: 1,
+      back_color: "#90181818",
+      shadow: 2.5,
       position: "bottom",
       margin_v: 10,
       margin_l: 10,
       margin_r: 10,
-      bold: false,
+      bold: true,
       italic: false,
       underline: false,
       strikeout: false,
@@ -432,8 +432,8 @@ function defaultConfig(): RenderProfileConfig {
     },
     logo: {
       enabled: false,
-      path: "",
-      scale: 0.5,
+      path: "data/assets/logo.png",
+      scale: 1,
       opacity: 1,
       position: "top-right",
       x: 0,
@@ -488,24 +488,9 @@ function RenderStudioSection() {
       setConfig((c) => ({ ...c, video: { ...c.video, ...patch } })),
     [],
   );
-  const setSubtitle = useCallback(
-    (patch: Partial<RenderProfileConfig["subtitle"]>) =>
-      setConfig((c) => ({ ...c, subtitle: { ...c.subtitle, ...patch } })),
-    [],
-  );
-  const setLogo = useCallback(
-    (patch: Partial<RenderProfileConfig["logo"]>) =>
-      setConfig((c) => ({ ...c, logo: { ...c.logo, ...patch } })),
-    [],
-  );
   const setLipSync = useCallback(
     (patch: Partial<RenderProfileConfig["lip_sync"]>) =>
       setConfig((c) => ({ ...c, lip_sync: { ...c.lip_sync, ...patch } })),
-    [],
-  );
-  const setSync = useCallback(
-    (patch: Partial<RenderProfileConfig["sync"]>) =>
-      setConfig((c) => ({ ...c, sync: { ...c.sync, ...patch } })),
     [],
   );
   const setWorkflow = useCallback(
@@ -854,284 +839,6 @@ function RenderStudioSection() {
               ))}
             </div>
           </div>
-
-          {/* Subtitle */}
-          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold text-content uppercase tracking-wider">
-                Subtitle
-              </p>
-              <label className="flex items-center gap-2 text-sm text-content">
-                <input
-                  type="checkbox"
-                  checked={config.subtitle.enabled}
-                  onChange={(e) => setSubtitle({ enabled: e.target.checked })}
-                  className="rounded border-border"
-                />
-                Enabled
-              </label>
-            </div>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-              <Field label="Font family">
-                <input
-                  className={inputClass}
-                  value={config.subtitle.font_family}
-                  onChange={(e) => setSubtitle({ font_family: e.target.value })}
-                />
-              </Field>
-              <Field label="Font size">
-                <input
-                  className={inputClass}
-                  type="number"
-                  value={config.subtitle.font_size}
-                  onChange={(e) => setSubtitle({ font_size: Number(e.target.value) })}
-                />
-              </Field>
-              <Field label="Font color">
-                <div className="flex items-center gap-2">
-                  <input type="color" value={config.subtitle.font_color} onChange={(e) => setSubtitle({ font_color: e.target.value })} className="h-8 w-8 rounded border border-border cursor-pointer" />
-                  <input className={inputClass} value={config.subtitle.font_color} onChange={(e) => setSubtitle({ font_color: e.target.value })} placeholder="#ffffff" />
-                </div>
-              </Field>
-              <Field label="Outline width">
-                <input
-                  className={inputClass}
-                  type="number"
-                  value={config.subtitle.outline_width}
-                  onChange={(e) =>
-                    setSubtitle({ outline_width: Number(e.target.value) })
-                  }
-                />
-              </Field>
-              <Field label="Outline color">
-                <div className="flex items-center gap-2">
-                  <input type="color" value={config.subtitle.outline_color} onChange={(e) => setSubtitle({ outline_color: e.target.value })} className="h-8 w-8 rounded border border-border cursor-pointer" />
-                  <input className={inputClass} value={config.subtitle.outline_color} onChange={(e) => setSubtitle({ outline_color: e.target.value })} placeholder="#000000" />
-                </div>
-              </Field>
-              <Field label="Shadow">
-                <input
-                  className={inputClass}
-                  type="number"
-                  value={config.subtitle.shadow}
-                  onChange={(e) => setSubtitle({ shadow: Number(e.target.value) })}
-                />
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <Field label="Position">
-                <select
-                  className={inputClass}
-                  value={config.subtitle.position}
-                  onChange={(e) =>
-                    setSubtitle({
-                      position: e.target.value as "bottom" | "manual",
-                    })
-                  }
-                >
-                  <option value="bottom">Bottom</option>
-                  <option value="manual">Manual</option>
-                </select>
-              </Field>
-              <Field label="Alignment">
-                <select
-                  className={inputClass}
-                  value={config.subtitle.alignment}
-                  onChange={(e) => setSubtitle({ alignment: e.target.value as "center" | "left" | "right" })}
-                >
-                  <option value="center">Center</option>
-                  <option value="left">Left</option>
-                  <option value="right">Right</option>
-                </select>
-              </Field>
-              <Field label="Margin V">
-                <input
-                  className={inputClass}
-                  type="number"
-                  value={config.subtitle.margin_v}
-                  onChange={(e) => setSubtitle({ margin_v: Number(e.target.value) })}
-                />
-              </Field>
-              <Field label="Margin L">
-                <input
-                  className={inputClass}
-                  type="number"
-                  value={config.subtitle.margin_l}
-                  onChange={(e) => setSubtitle({ margin_l: Number(e.target.value) })}
-                />
-              </Field>
-              <Field label="Margin R">
-                <input
-                  className={inputClass}
-                  type="number"
-                  value={config.subtitle.margin_r}
-                  onChange={(e) => setSubtitle({ margin_r: Number(e.target.value) })}
-                />
-              </Field>
-            </div>
-            <div className="flex flex-wrap gap-6">
-              <label className="flex items-center gap-2 text-sm text-content">
-                <input
-                  type="checkbox"
-                  checked={config.subtitle.bold}
-                  onChange={(e) => setSubtitle({ bold: e.target.checked })}
-                  className="rounded border-border"
-                />
-                Bold
-              </label>
-              <label className="flex items-center gap-2 text-sm text-content">
-                <input
-                  type="checkbox"
-                  checked={config.subtitle.italic}
-                  onChange={(e) => setSubtitle({ italic: e.target.checked })}
-                  className="rounded border-border"
-                />
-                Italic
-              </label>
-            </div>
-          </div>
-
-          {/* Logo */}
-          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold text-content uppercase tracking-wider">
-                Logo
-              </p>
-              <label className="flex items-center gap-2 text-sm text-content">
-                <input
-                  type="checkbox"
-                  checked={config.logo.enabled}
-                  onChange={(e) => setLogo({ enabled: e.target.checked })}
-                  className="rounded border-border"
-                />
-                Enabled
-              </label>
-            </div>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <Field label="Path">
-                <input
-                  className={inputClass}
-                  value={config.logo.path}
-                  onChange={(e) => setLogo({ path: e.target.value })}
-                />
-              </Field>
-              <Field label="Scale">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={0}
-                  max={1}
-                  step={0.1}
-                  value={config.logo.scale}
-                  onChange={(e) => setLogo({ scale: Number(e.target.value) })}
-                />
-              </Field>
-              <Field label="Opacity">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={0}
-                  max={1}
-                  step={0.1}
-                  value={config.logo.opacity}
-                  onChange={(e) => setLogo({ opacity: Number(e.target.value) })}
-                />
-              </Field>
-              <Field label="Position">
-                <select
-                  className={inputClass}
-                  value={config.logo.position}
-                  onChange={(e) =>
-                    setLogo({
-                      position: e.target.value as
-                        | "top-right"
-                        | "top-left"
-                        | "bottom-right"
-                        | "bottom-left",
-                    })
-                  }
-                >
-                  <option value="top-right">Top Right</option>
-                  <option value="top-left">Top Left</option>
-                  <option value="bottom-right">Bottom Right</option>
-                  <option value="bottom-left">Bottom Left</option>
-                </select>
-              </Field>
-            </div>
-          </div>
-
-          {/* Audio & Sync */}
-          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
-            <p className="text-xs font-semibold text-content uppercase tracking-wider">
-              Audio &amp; Sync
-            </p>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-              <Field label="Pre-slow ratio">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={0.5}
-                  max={1}
-                  step={0.05}
-                  value={config.sync.pre_slow_ratio}
-                  onChange={(e) =>
-                    setSync({ pre_slow_ratio: Number(e.target.value) })
-                  }
-                />
-              </Field>
-              <Field label="Silence threshold (dB)">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={-60}
-                  max={0}
-                  value={config.sync.silence_threshold_db}
-                  onChange={(e) =>
-                    setSync({ silence_threshold_db: Number(e.target.value) })
-                  }
-                />
-              </Field>
-              <Field label="Safe margin (s)">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={0}
-                  step={0.1}
-                  value={config.sync.safe_margin_seconds}
-                  onChange={(e) =>
-                    setSync({ safe_margin_seconds: Number(e.target.value) })
-                  }
-                />
-              </Field>
-              <Field label="Max additional speed">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={1}
-                  max={2}
-                  step={0.05}
-                  value={config.sync.max_additional_speed}
-                  onChange={(e) =>
-                    setSync({ max_additional_speed: Number(e.target.value) })
-                  }
-                />
-              </Field>
-              <Field label="Min additional speed">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={0.5}
-                  max={1}
-                  step={0.05}
-                  value={config.sync.min_additional_speed}
-                  onChange={(e) =>
-                    setSync({ min_additional_speed: Number(e.target.value) })
-                  }
-                />
-              </Field>
-            </div>
-          </div>
-
 
           {/* Lip Sync */}
           <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
@@ -1728,7 +1435,12 @@ interface AIProvider {
   provider_type: string;
   base_url?: string;
   api_key_set?: boolean;
+  cached_models?: string[];
   models?: string[];
+}
+
+interface AIProvidersSectionProps {
+  onProvidersChanged?: () => void;
 }
 
 const PROVIDER_TYPE_OPTIONS = [
@@ -1738,10 +1450,11 @@ const PROVIDER_TYPE_OPTIONS = [
   { value: "remote_tts", label: "Remote TTS" },
 ] as const;
 
-function AIProvidersSection() {
+function AIProvidersSection({ onProvidersChanged }: AIProvidersSectionProps = {}) {
   const [providers, setProviders] = useState<AIProvider[]>([]);
   const [loading, setLoading] = useState(true);
   const [testingId, setTestingId] = useState<number | null>(null);
+  const [syncingId, setSyncingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   /* ── Form state ── */
@@ -1778,7 +1491,7 @@ function AIProvidersSection() {
     setSaving(true);
     setError(null);
     try {
-      await apiRequest("/api/providers/", {
+      const res = await apiRequest<{ success?: boolean; data?: { id?: number } }>("/api/providers/", {
         method: "POST",
         body: JSON.stringify({
           name: name.trim(),
@@ -1787,11 +1500,28 @@ function AIProvidersSection() {
           api_key: apiKey.trim() || undefined,
         }),
       });
+      const newId = res?.data?.id;
       setName("");
       setProviderType("openai_compatible");
       setBaseUrl("");
       setApiKey("");
       await fetchProviders();
+      onProvidersChanged?.();
+
+      if (newId) {
+        try {
+          const connRes = await apiRequest<{ success?: boolean; data?: { count?: number; models?: string[]; voices?: any[] } }>(
+            `/api/providers/${newId}/connect`,
+            { method: "POST" }
+          );
+          const count = connRes?.data?.count ?? connRes?.data?.models?.length ?? connRes?.data?.voices?.length ?? 0;
+          showToast("success", `Provider added and loaded ${count} models`);
+          await fetchProviders();
+          onProvidersChanged?.();
+        } catch {
+          showToast("success", "Provider added. Click 'Load Models' to fetch model list.");
+        }
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to add provider");
     } finally {
@@ -1799,9 +1529,30 @@ function AIProvidersSection() {
     }
   };
 
+  /* ── Load / Sync models ── */
+  const handleLoadModels = async (id: number) => {
+    if (syncingId !== null || testingId !== null) return;
+    setSyncingId(id);
+    setError(null);
+    try {
+      const res = await apiRequest<{ success?: boolean; data?: { models?: string[]; voices?: any[]; count?: number }; message?: string }>(
+        `/api/providers/${id}/connect`,
+        { method: "POST" },
+      );
+      const count = res?.data?.count ?? res?.data?.models?.length ?? res?.data?.voices?.length ?? 0;
+      showToast("success", `Loaded ${count} model${count === 1 ? "" : "s"}`);
+      await fetchProviders();
+      onProvidersChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load models");
+    } finally {
+      setSyncingId(null);
+    }
+  };
+
   /* ── Test connection ── */
   const handleTest = async (id: number) => {
-    if (testingId !== null) return;
+    if (testingId !== null || syncingId !== null) return;
     setTestingId(id);
     setError(null);
     try {
@@ -1810,6 +1561,8 @@ function AIProvidersSection() {
         { method: "POST" },
       );
       showToast("success", "Connection successful");
+      await fetchProviders();
+      onProvidersChanged?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Connection test failed");
     } finally {
@@ -1824,6 +1577,7 @@ function AIProvidersSection() {
     try {
       await apiRequest(`/api/providers/${id}`, { method: "DELETE" });
       setProviders((prev) => prev.filter((p) => p.id !== id));
+      onProvidersChanged?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete provider");
     }
@@ -1928,50 +1682,73 @@ function AIProvidersSection() {
                   <th className="py-2 pr-4">Name</th>
                   <th className="py-2 pr-4">Type</th>
                   <th className="py-2 pr-4">Base URL</th>
+                  <th className="py-2 pr-4">Models</th>
                   <th className="py-2 pr-4">API Key</th>
                   <th className="py-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {providers.map((p) => (
-                  <tr key={p.id} className="border-b border-border/50">
-                    <td className="py-2 pr-4 font-medium text-content">{p.name}</td>
-                    <td className="py-2 pr-4 text-content-muted">{p.provider_type}</td>
-                    <td className="py-2 pr-4 text-content-subtle font-mono text-xs">
-                      {p.base_url ? (
-                        <span className="truncate max-w-[200px] inline-block align-middle">
-                          {p.base_url}
-                        </span>
-                      ) : (
-                        <span className="italic text-content-muted">default</span>
-                      )}
-                    </td>
-                    <td className="py-2 pr-4">
-                      <Badge status={p.api_key_set ? "active" : "disabled"} />
-                    </td>
-                    <td className="py-2 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={testingId !== null}
-                          onClick={() => handleTest(p.id)}
-                        >
-                          <Activity size={14} />
-                          {testingId === p.id ? "Testing..." : "Test Connection"}
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => handleDelete(p.id)}
-                        >
-                          <Trash2 size={14} />
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {providers.map((p) => {
+                  const modelsCount = p.cached_models?.length ?? p.models?.length ?? 0;
+                  return (
+                    <tr key={p.id} className="border-b border-border/50">
+                      <td className="py-2 pr-4 font-medium text-content">{p.name}</td>
+                      <td className="py-2 pr-4 text-content-muted">{p.provider_type}</td>
+                      <td className="py-2 pr-4 text-content-subtle font-mono text-xs">
+                        {p.base_url ? (
+                          <span className="truncate max-w-[180px] inline-block align-middle">
+                            {p.base_url}
+                          </span>
+                        ) : (
+                          <span className="italic text-content-muted">default</span>
+                        )}
+                      </td>
+                      <td className="py-2 pr-4">
+                        {modelsCount > 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-surface-muted px-2 py-0.5 text-xs font-medium text-content">
+                            {modelsCount} {p.provider_type === "remote_tts" ? "voices" : "models"}
+                          </span>
+                        ) : (
+                          <span className="text-xs italic text-content-subtle">None synced</span>
+                        )}
+                      </td>
+                      <td className="py-2 pr-4">
+                        <Badge status={p.api_key_set ? "active" : "disabled"} />
+                      </td>
+                      <td className="py-2 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={syncingId !== null || testingId !== null}
+                            onClick={() => handleLoadModels(p.id)}
+                            title="Fetch models from provider and save to database"
+                          >
+                            <RefreshCw size={14} className={syncingId === p.id ? "animate-spin" : ""} />
+                            {syncingId === p.id ? "Loading..." : "Load Models"}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={testingId !== null || syncingId !== null}
+                            onClick={() => handleTest(p.id)}
+                          >
+                            <Activity size={14} />
+                            {testingId === p.id ? "Testing..." : "Test"}
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => handleDelete(p.id)}
+                          >
+                            <Trash2 size={14} />
+                            Delete
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -78,6 +78,30 @@ _DEFAULT_RENDER_PROFILE: dict[str, Any] = {
     "background_audio": {
         "enabled": True,
         "volume": "-30dB",
+        "duck_db": -20.0,
+        "duck_pad_ms": 300.0,
+        "duck_fade_ms": 150.0,
+    },
+    "color_grading": {
+        "enabled": False,
+        "eq": {
+            "enabled": False,
+            "contrast": 1.0,
+            "brightness": 0.0,
+            "saturation": 1.0,
+            "gamma": 1.0,
+        },
+        "unsharp": {
+            "enabled": False,
+            "luma_msize_x": 5,
+            "luma_msize_y": 5,
+            "luma_amount": 0.8,
+        },
+        "lut3d": {
+            "enabled": False,
+            "cube_path": "",
+            "interp": "tetrahedral",
+        },
     },
     "output_scale": 480,
     "orientation": "horizontal",

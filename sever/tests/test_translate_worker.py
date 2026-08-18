@@ -839,5 +839,5 @@ async def test_translate_worker_marks_empty_chunk_translate_done() -> None:
         )()
     )
 
-    assert output.chunks == []
+    assert output.chunks == [{"chunk_index": 3, "segments": [], "language": "vi"}]
     assert ("job-1", 3, {"translate_state": StageState.DONE.value}) in set_calls

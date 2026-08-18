@@ -27,25 +27,35 @@ def test_detect_hwaccel_off_returns_cpu() -> None:
     assert config == HWAccelConfig.cpu()
 
 
-def test_detect_hwaccel_auto_prefers_igpu_before_nvenc() -> None:
-    # NVIDIA GPU is reserved for other workloads: auto probes iGPU encoders
-    # first and only falls through to NVENC when they are unavailable.
+def test_detect_hwaccel_auto_prefers_nvenc() -> None:
+    # NVENC takes priority in auto mode when available.
     with patch.object(subprocess, "run", side_effect=lambda *a, **k: type("R", (), {"returncode": 0})()):
+        config = detect_hwaccel("ffmpeg", mode="auto")
+    assert config.encoder == "h264_nvenc"
+    assert config.use_gpu is True
+    assert config.pre_flags == ()
+
+
+def test_detect_hwaccel_auto_falls_back_to_qsv_then_vaapi() -> None:
+    def fake_run_qsv(cmd, capture_output=False, timeout=None):
+        encoder = cmd[cmd.index("-c:v") + 1]
+        return type("R", (), {"returncode": int(encoder == "h264_nvenc")})()
+
+    with patch.object(subprocess, "run", side_effect=fake_run_qsv):
         config = detect_hwaccel("ffmpeg", mode="auto")
     assert config.encoder == "h264_qsv"
     assert config.use_gpu is True
     assert config.pre_flags[:2] == ("-init_hw_device", "qsv=hw")
 
+    detect_hwaccel.cache_clear()
 
-def test_detect_hwaccel_auto_uses_nvenc_only_as_fallback() -> None:
-    def fake_run(cmd, capture_output=False, timeout=None):
-        # rc=0 means available; iGPU probes fail, NVENC succeeds.
+    def fake_run_vaapi(cmd, capture_output=False, timeout=None):
         encoder = cmd[cmd.index("-c:v") + 1]
-        return type("R", (), {"returncode": int(encoder != "h264_nvenc")})()
+        return type("R", (), {"returncode": int(encoder in ("h264_nvenc", "h264_qsv"))})()
 
-    with patch.object(subprocess, "run", side_effect=fake_run):
+    with patch.object(subprocess, "run", side_effect=fake_run_vaapi):
         config = detect_hwaccel("ffmpeg", mode="auto")
-    assert config.encoder == "h264_nvenc"
+    assert config.encoder == "h264_vaapi"
     assert config.use_gpu is True
 
 
@@ -94,14 +104,31 @@ def test_vaapi_config_injects_device_flags_and_hwupload() -> None:
 
 
 def test_build_encode_flags_per_encoder() -> None:
-    assert build_encode_flags("h264_nvenc", "p4", "26") == ("-preset", "p4", "-cq", "26")
+    assert build_encode_flags("h264_nvenc", "p4", "26") == (
+        "-preset", "p4",
+        "-rc:v", "vbr",
+        "-cq", "26",
+        "-b:v", "0",
+        "-spatial-aq", "1",
+        "-temporal-aq", "1",
+    )
     assert build_encode_flags("h264_qsv", "veryfast", "26") == ("-preset", "veryfast", "-global_quality", "26")
     assert build_encode_flags("h264_vaapi", "veryfast", "26") == ("-preset", "veryfast", "-global_quality", "26")
-    assert build_encode_flags("libx264", "veryfast", "26") == ("-preset", "veryfast", "-crf", "26")
+    assert build_encode_flags("libx264", "veryfast", "26") == (
+        "-preset", "veryfast",
+        "-crf", "26",
+        "-tune", "fastdecode",
+        "-threads", "0",
+    )
 
 
 def test_normalize_preset_maps_nvenc_names_for_software_encoders() -> None:
     assert normalize_preset("h264_nvenc", "p4") == "p4"
+    assert normalize_preset("h264_nvenc", "p1") == "p1"
+    assert normalize_preset("h264_nvenc", "medium") == "p4"
     assert normalize_preset("libx264", "p4") == "veryfast"
+    assert normalize_preset("libx264", "medium") == "medium"
+    assert normalize_preset("libx264", "unknown") == "veryfast"
     assert normalize_preset("h264_qsv", "p7") == "slower"
     assert normalize_preset("h264_vaapi", "medium") == "medium"
+

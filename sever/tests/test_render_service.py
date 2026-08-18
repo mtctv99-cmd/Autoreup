@@ -72,13 +72,9 @@ async def test_overlay_render_blur_region_uses_valid_filter_labels(tmp_path: Pat
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    # Blur is applied on the untouched source ([0:v]) BEFORE the reframe, so
+    # Delogo is applied on the untouched source ([0:v]) BEFORE the reframe, so
     # the detector coordinates stay aligned with the watermark.
-    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
-    assert "[blur0_src]crop=30:12:10:20,boxblur=3:2:3:2[blur0_ov]" in filter_complex
-    assert "[blur0_base][blur0_ov]overlay=10:20[vsrcblur0]" in filter_complex
-    # Radius clamps to the region size; raw sigma 18 must not survive.
-    assert "boxblur=18:18" not in filter_complex
+    assert "[0:v]delogo=x=10:y=20:w=30:h=12[vsrcdelogo0]" in filter_complex
 
 
 @pytest.mark.asyncio
@@ -116,24 +112,22 @@ async def test_overlay_render_multiple_blur_regions_chain_sequentially(tmp_path:
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    # Region blur happens on the source first and chains sequentially.
-    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
-    assert "[blur0_base][blur0_ov]overlay=10:20[vsrcblur0]" in filter_complex
-    assert "[vsrcblur0]split=2[blur1_base][blur1_src]" in filter_complex
-    assert "[blur1_base][blur1_ov]overlay=40:50[vsrcblur1]" in filter_complex
-    # The blurred source then feeds the scale/crop transform and ass overlay.
+    # Region delogo happens on the source first and chains sequentially.
+    assert "[0:v]delogo=x=10:y=20:w=30:h=12[vsrcdelogo0]" in filter_complex
+    assert "[vsrcdelogo0]delogo=x=40:y=50:w=60:h=14[vsrcdelogo1]" in filter_complex
+    # The delogoed source then feeds the scale/crop transform and ass overlay.
     assert "ass=" in filter_complex
 
 
 @pytest.mark.asyncio
 async def test_overlay_render_applies_blur_to_source_frame_before_transform(tmp_path: Path) -> None:
-    """Wide subtitle boxes are blurred on the source, not dropped.
+    """Wide subtitle boxes are delogoed on the source, not dropped.
 
     Regression: the watermark detector reports coordinates in source space.
     With a portrait render profile (target 1080×1920 from a 1920×1080 source)
     a wide region like ``x=576,w=1344`` overflowed the *target* width, so the
     old code dropped it and the burned-in subtitle stayed visible. Applying the
-    blur on the source frame first (where the region fits) keeps it covered.
+    delogo on the source frame first (where the region fits) keeps it covered.
     """
     calls: list[list[str]] = []
 
@@ -175,11 +169,10 @@ async def test_overlay_render_applies_blur_to_source_frame_before_transform(tmp_
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
 
-    # The wide region fits the 1920-wide source, so it IS blurred — on [0:v]
-    # before the portrait reframe — and clamped to fit the source height.
-    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
-    assert "[blur0_src]crop=1344:63:576:747,boxblur=" in filter_complex
-    assert "[blur0_base][blur0_ov]overlay=576:747[vsrcblur0]" in filter_complex
+    # The wide region fits the 1920-wide source, so it IS delogoed — on [0:v]
+    # before the portrait reframe — and clamped to fit the source frame with band=1 border margin.
+    # rx=576, ry=747 -> rw=min(1344, 1920-1-576)=1343->1342, rh=min(63, 1080-1-747)=63->62
+    assert "[0:v]delogo=x=576:y=747:w=1342:h=62[vsrcdelogo0]" in filter_complex
     # Reframe + subtitles still run afterwards.
     assert "[vbase]" in filter_complex
     assert "ass=" in filter_complex
@@ -218,7 +211,7 @@ async def test_overlay_render_keeps_blur_when_region_fits_target_frame(tmp_path:
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    assert "[blur0_base][blur0_ov]overlay=10:20[vsrcblur0]" in filter_complex
+    assert "[0:v]delogo=x=10:y=20:w=30:h=12[vsrcdelogo0]" in filter_complex
 
 
 
@@ -383,10 +376,10 @@ async def test_overlay_render_logo_uses_current_video_label(tmp_path: Path) -> N
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    # Region blur runs on the source first; the reframe output is [vbase] and
+    # Region delogo runs on the source first; the reframe output is [vbase] and
     # the logo overlays on that post-transform label.
     assert "[vbase][logo]overlay=" in filter_complex
-    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
+    assert "[0:v]delogo=x=10:y=20:w=30:h=12[vsrcdelogo0]" in filter_complex
 
 
 @pytest.mark.asyncio
@@ -418,9 +411,8 @@ async def test_overlay_render_clamps_blur_radius_to_region_size(tmp_path: Path) 
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    # Radius clamps to min(sigma, w//4, h//4) = min(14, 125, 2) = 2.
-    assert "boxblur=2:2:2:2[blur0_ov]" in filter_complex
-    assert "boxblur=14:14" not in filter_complex
+    # Clamped with band=1 border margin (rx=0 -> 1)
+    assert "[0:v]delogo=x=1:y=95:w=500:h=10[vsrcdelogo0]" in filter_complex
 
 
 @pytest.mark.asyncio
@@ -452,11 +444,8 @@ async def test_overlay_render_splits_video_label_before_blur_region_reuse(tmp_pa
 
     render_cmd = calls[-1]
     filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
-    # Source is split so the base and the cropped/blurred copy each consume
-    # the stream exactly once before being recombined.
-    assert "[0:v]split=2[blur0_base][blur0_src]" in filter_complex
-    assert "[blur0_src]crop=30:12:10:20,boxblur=" in filter_complex
-    assert "[blur0_base][blur0_ov]overlay=10:20[vsrcblur0]" in filter_complex
+    # Delogo consumes and produces linear stream without split/overlay nodes.
+    assert "[0:v]delogo=x=10:y=20:w=30:h=12[vsrcdelogo0]" in filter_complex
 
 
 @pytest.mark.asyncio
@@ -1296,10 +1285,10 @@ def test_build_ass_subtitle_auto_position_above_detected_blur_box(tmp_path: Path
     content = ass_path.read_text(encoding="utf-8")
     assert "PlayResX: 1920" in content and "PlayResY: 1080" in content
     # With zoom=1.0 (default) + no crop → sub_inside_box=True.
-    # Translated sub rendered INSIDE the blur box via \\pos().
+    # Translated sub rendered INSIDE the blur box via \\an5\\pos() with Middle-Center.
     # box_x=0, box_w=1920 → center_x=960
-    # box_y=980, box_h=80 → pos_y = round(980 + 80*0.72) = round(1037.6) = 1038
-    assert "{\\pos(960,1038)}" in content
+    # box_y=980, box_h=80 → center_y = round(980 + 80/2) = 1020
+    assert "{\\an5\\pos(960,1020)}" in content
     # Keep profile font size; the detected box height should not inflate subtitles.
     assert "Fontsize=24," in content or "Arial,24," in content
 
@@ -1319,3 +1308,102 @@ def test_build_ass_subtitle_auto_position_ignores_top_box(tmp_path: Path) -> Non
     assert ",50," in content
     # font_size = 24 * 1080/1080 = 24
     assert "Arial,24," in content
+
+
+@pytest.mark.asyncio
+async def test_overlay_render_applies_color_grading_eq_and_unsharp(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    class _Runner:
+        ffmpeg_path = "ffmpeg"
+
+        async def _run_command(self, cmd: list[str], timeout: int) -> None:
+            calls.append(cmd)
+
+    service = OverlayRenderService(_Runner())
+    await service._render_single_pass(
+        source_video="/tmp/source.mp4",
+        segments=[
+            {
+                "abs_start_ms": 0,
+                "abs_end_ms": 1000,
+                "tts_path": "/tmp/tts.mp3",
+                "tts_duration_ms": 500,
+                "translated_text": "xin chào",
+            }
+        ],
+        output_path=str(tmp_path / "out.mp4"),
+        render_config={
+            "background_blur": False,
+            "color_grading": {
+                "enabled": True,
+                "eq": {
+                    "enabled": True,
+                    "contrast": 1.05,
+                    "brightness": 0.02,
+                    "saturation": 1.1,
+                    "gamma": 1.0,
+                },
+                "unsharp": {
+                    "enabled": True,
+                    "luma_msize_x": 5,
+                    "luma_msize_y": 5,
+                    "luma_amount": 0.8,
+                },
+            },
+        },
+        total_duration_ms=1000,
+    )
+
+    render_cmd = calls[-1]
+    filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
+    assert "eq=contrast=1.050:brightness=0.020:saturation=1.100:gamma=1.000" in filter_complex
+    assert "unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount=0.80" in filter_complex
+    assert "[vcolor]" in filter_complex
+    assert "alimiter=limit=0.98" in filter_complex
+
+
+@pytest.mark.asyncio
+async def test_overlay_render_color_grading_lut3d_applies_file(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+    lut_file = tmp_path / "test.cube"
+    lut_file.write_text("TITLE test\nLUT_3D_SIZE 2\n")
+
+    class _Runner:
+        ffmpeg_path = "ffmpeg"
+
+        async def _run_command(self, cmd: list[str], timeout: int) -> None:
+            calls.append(cmd)
+
+    service = OverlayRenderService(_Runner())
+    await service._render_single_pass(
+        source_video="/tmp/source.mp4",
+        segments=[
+            {
+                "abs_start_ms": 0,
+                "abs_end_ms": 1000,
+                "tts_path": "/tmp/tts.mp3",
+                "tts_duration_ms": 500,
+                "translated_text": "xin chào",
+            }
+        ],
+        output_path=str(tmp_path / "out.mp4"),
+        render_config={
+            "background_blur": False,
+            "color_grading": {
+                "enabled": True,
+                "lut3d": {
+                    "enabled": True,
+                    "cube_path": str(lut_file),
+                    "interp": "tetrahedral",
+                },
+            },
+        },
+        total_duration_ms=1000,
+    )
+
+    render_cmd = calls[-1]
+    filter_complex = render_cmd[render_cmd.index("-filter_complex") + 1]
+    assert f"lut3d=file='{str(lut_file)}':interp=tetrahedral" in filter_complex
+    assert "[vcolor]" in filter_complex
+

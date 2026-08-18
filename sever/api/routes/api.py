@@ -343,6 +343,7 @@ async def create_job(
             url=body.source_url,
             name=body.title,
             render_profile_id=body.render_profile_id,
+            voice_id=body.voice_id,
             target_channels=body.target_channels,
         )
         payload = {
@@ -355,6 +356,14 @@ async def create_job(
 
     if body.download_type == "playlist":
 
+        playlist_options: dict[str, Any] = {}
+        if body.voice_id:
+            playlist_options["voice_id"] = body.voice_id
+        if body.upload_immediately is not None:
+            playlist_options["upload_immediately"] = body.upload_immediately
+        if body.series_title_reuse is not None:
+            playlist_options["series_title_reuse"] = body.series_title_reuse
+
         service = WatcherService(redis)
         result = await service.add_playlist(PlaylistCreateRequest(
             url=body.source_url,
@@ -363,6 +372,7 @@ async def create_job(
             target_channels=body.target_channels or [],
             source_type="playlist",
             active=True,
+            options=playlist_options,
         ))
         payload = {
             "job_id": result["id"],

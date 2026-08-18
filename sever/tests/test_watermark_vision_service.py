@@ -155,3 +155,36 @@ async def test_detect_regions_returns_empty_when_no_text_detected() -> None:
     regions = await service.detect_regions(video_path="video.mp4", job_data={})
 
     assert regions == []
+
+
+@pytest.mark.asyncio
+async def test_detect_segment_subtitles_bridges_gaps_and_pads() -> None:
+    ff = _FFmpeg(duration=20.0, size=(1280, 720))
+
+    def fake_ocr(path: str):
+        return [_ocr_box(200, 600, 400, 40, "中文字幕", 0.99)], None
+
+    service = WatermarkVisionService(ffmpeg=ff, ocr=fake_ocr)
+    segments = [
+        {"abs_start_ms": 1000, "abs_end_ms": 2000, "text": "seg0"},
+        {"abs_start_ms": 2500, "abs_end_ms": 4000, "text": "seg1"},  # Gap = 0.5s <= merge_gap_s (2.0s)
+        {"abs_start_ms": 7000, "abs_end_ms": 9000, "text": "seg2"},  # Gap = 3.0s > merge_gap_s
+    ]
+
+    res = await service.detect_segment_subtitles(video_path="video.mp4", segments=segments)
+
+    assert len(res) == 3
+    # Seg0 starts with lead-in padding (1.0 - 0.55 = 0.45)
+    assert res[0]["start_s"] == 0.45
+    # Seg0 and Seg1 are bridged seamlessly at mid_t = (2.0 + 2.5)/2 = 2.25
+    assert res[0]["end_s"] == 2.25
+    assert res[1]["start_s"] == 2.25
+    # Seg1 ends with lead-out padding (4.0 + 0.65 = 4.65)
+    assert res[1]["end_s"] == 4.65
+    # Seg2 is isolated (7.0 - 0.55 = 6.45, 9.0 + 0.65 = 9.65)
+    assert res[2]["start_s"] == 6.45
+    assert res[2]["end_s"] == 9.65
+    # Vertical strip Y and H are locked
+    assert res[0]["y"] == res[1]["y"] == res[2]["y"]
+    assert res[0]["h"] == res[1]["h"] == res[2]["h"]
+

@@ -27,11 +27,10 @@ _NVENC_TO_SOFTWARE_PRESETS = {
     "p7": "slower",
 }
 
-# iGPU encoders first: the NVIDIA GPU is reserved for other workloads
-# (STT/demucs CUDA), so NVENC is only used when no iGPU is available or
-# SEVER_HWACCEL=nvenc is set explicitly.
-_ENCODER_ORDER = ("h264_qsv", "h264_vaapi", "h264_nvenc")
+# Hardware encoder probe order: NVENC takes precedence when available, followed by QSV and VAAPI.
+_ENCODER_ORDER = ("h264_nvenc", "h264_qsv", "h264_vaapi")
 _VAAPI_DEVICE = "/dev/dri/renderD128"
+
 
 
 @dataclass(frozen=True)
@@ -130,17 +129,49 @@ def detect_hwaccel(ffmpeg_path: str = "ffmpeg", mode: str = "auto") -> HWAccelCo
     return HWAccelConfig.cpu()
 
 
+_SOFTWARE_PRESETS = {
+    "ultrafast",
+    "superfast",
+    "veryfast",
+    "faster",
+    "fast",
+    "medium",
+    "slow",
+    "slower",
+    "veryslow",
+}
+
+
 def normalize_preset(encoder: str, preset: str) -> str:
     """Map NVENC p1..p7 preset names onto the active encoder's vocabulary."""
     if encoder == "h264_nvenc":
-        return preset
+        return preset if preset.startswith("p") else "p4"
+    if encoder == "libx264":
+        if preset in _NVENC_TO_SOFTWARE_PRESETS:
+            return _NVENC_TO_SOFTWARE_PRESETS[preset]
+        if preset in _SOFTWARE_PRESETS:
+            return preset
+        return "veryfast"
     return _NVENC_TO_SOFTWARE_PRESETS.get(preset, preset)
 
 
 def build_encode_flags(encoder: str, preset: str, crf: str) -> Tuple[str, ...]:
     """Build encoder-specific quality flags for the given encoder."""
     if encoder == "h264_nvenc":
-        return ("-preset", preset, "-cq", crf)
+        return (
+            "-preset", preset,
+            "-rc:v", "vbr",
+            "-cq", str(crf),
+            "-b:v", "0",
+            "-spatial-aq", "1",
+            "-temporal-aq", "1",
+        )
     if encoder in ("h264_qsv", "h264_vaapi"):
-        return ("-preset", preset, "-global_quality", crf)
-    return ("-preset", preset, "-crf", crf)
+        return ("-preset", preset, "-global_quality", str(crf))
+    return (
+        "-preset", preset,
+        "-crf", str(crf),
+        "-tune", "fastdecode",
+        "-threads", "0",
+    )
+

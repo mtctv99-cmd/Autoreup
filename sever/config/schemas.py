@@ -184,6 +184,54 @@ def _validate_render_profile(profile: dict[str, Any], *, source: str, profile_id
             section=f"{prefix}.lip_sync.model",
         )
 
+    color_grading_config = _expect_optional_mapping(
+        profile.get("color_grading"),
+        source=source,
+        section=f"{prefix}.color_grading",
+    )
+    if color_grading_config is not None:
+        _expect_optional_bool(color_grading_config, "enabled", f"{prefix}.color_grading.enabled", source=source)
+        eq_config = _expect_optional_mapping(
+            color_grading_config.get("eq"),
+            source=source,
+            section=f"{prefix}.color_grading.eq",
+        )
+        if eq_config is not None:
+            _expect_optional_bool(eq_config, "enabled", f"{prefix}.color_grading.eq.enabled", source=source)
+            _expect_optional_number(eq_config, "contrast", f"{prefix}.color_grading.eq.contrast", source=source)
+            _expect_optional_number(eq_config, "brightness", f"{prefix}.color_grading.eq.brightness", source=source)
+            _expect_optional_number(eq_config, "saturation", f"{prefix}.color_grading.eq.saturation", source=source)
+            _expect_optional_number(eq_config, "gamma", f"{prefix}.color_grading.eq.gamma", source=source)
+        unsharp_config = _expect_optional_mapping(
+            color_grading_config.get("unsharp"),
+            source=source,
+            section=f"{prefix}.color_grading.unsharp",
+        )
+        if unsharp_config is not None:
+            _expect_optional_bool(unsharp_config, "enabled", f"{prefix}.color_grading.unsharp.enabled", source=source)
+            _expect_optional_number(unsharp_config, "luma_amount", f"{prefix}.color_grading.unsharp.luma_amount", source=source)
+        lut_config = _expect_optional_mapping(
+            color_grading_config.get("lut3d"),
+            source=source,
+            section=f"{prefix}.color_grading.lut3d",
+        )
+        if lut_config is not None:
+            _expect_optional_bool(lut_config, "enabled", f"{prefix}.color_grading.lut3d.enabled", source=source)
+            _expect_optional_str(lut_config, "cube_path", f"{prefix}.color_grading.lut3d.cube_path", source=source)
+            _expect_optional_str(lut_config, "interp", f"{prefix}.color_grading.lut3d.interp", source=source)
+
+    bg_audio_config = _expect_optional_mapping(
+        profile.get("background_audio"),
+        source=source,
+        section=f"{prefix}.background_audio",
+    )
+    if bg_audio_config is not None:
+        _expect_optional_bool(bg_audio_config, "enabled", f"{prefix}.background_audio.enabled", source=source)
+        _expect_optional_str(bg_audio_config, "volume", f"{prefix}.background_audio.volume", source=source)
+        _expect_optional_number(bg_audio_config, "duck_db", f"{prefix}.background_audio.duck_db", source=source)
+        _expect_optional_number(bg_audio_config, "duck_pad_ms", f"{prefix}.background_audio.duck_pad_ms", source=source)
+        _expect_optional_number(bg_audio_config, "duck_fade_ms", f"{prefix}.background_audio.duck_fade_ms", source=source)
+
 
 def _validate_publish(publish: dict[str, Any], *, source: str) -> None:
     pass  # publish.channels removed from runtime settings; channels live in SQLite browser_profiles
