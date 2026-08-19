@@ -76,7 +76,7 @@ def _make_test_overlay_worker(
 
 def test_overlay_chunk_workers_default() -> None:
     with patch.dict(os.environ, {}, clear=True):
-        assert get_overlay_chunk_workers() == 2
+        assert get_overlay_chunk_workers() == 5
 
 
 def test_overlay_chunk_workers_env_overrides() -> None:
@@ -93,19 +93,19 @@ def test_overlay_chunk_workers_bounds_and_clamping() -> None:
     with patch.dict(os.environ, {"SEVER_OVERLAY_CHUNK_WORKERS": "1"}):
         assert get_overlay_chunk_workers() == 1
 
-    # Zero falls back to default 2
+    # Zero falls back to default 5
     with patch.dict(os.environ, {"SEVER_OVERLAY_CHUNK_WORKERS": "0"}):
-        assert get_overlay_chunk_workers() == 2
+        assert get_overlay_chunk_workers() == 5
 
-    # Negative falls back to default 2
+    # Negative falls back to default 5
     with patch.dict(os.environ, {"SEVER_OVERLAY_CHUNK_WORKERS": "-4"}):
-        assert get_overlay_chunk_workers() == 2
+        assert get_overlay_chunk_workers() == 5
 
 
 def test_overlay_chunk_workers_invalid_fallbacks() -> None:
     for invalid_val in ("", "   ", "abc", "two", "2.5", "@!#"):
         with patch.dict(os.environ, {"SEVER_OVERLAY_CHUNK_WORKERS": invalid_val}):
-            assert get_overlay_chunk_workers() == 2
+            assert get_overlay_chunk_workers() == 5
 
 
 # ==============================================================================

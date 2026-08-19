@@ -298,8 +298,8 @@ def get_merge_timeout() -> int:
 
 def get_overlay_chunk_workers() -> int:
     if os.getenv("SEVER_OVERLAY_CHUNK_WORKERS") is None:
-        return 2
-    raw = _get_positive_int_env("SEVER_OVERLAY_CHUNK_WORKERS", 2)
+        return 5
+    raw = _get_positive_int_env("SEVER_OVERLAY_CHUNK_WORKERS", 5)
     return max(1, min(raw, 8))
 
 
