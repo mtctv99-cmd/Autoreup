@@ -1069,15 +1069,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 main_filter = ",".join(vis_filters) if vis_filters else "null"
                 vis_parts.append(f"{video_label_in}split=2[reframe_main][reframe_bg]")
                 vis_parts.append(f"[reframe_main]{main_filter}[main_fill]")
-                bg_chain = f"[reframe_bg]scale={target_w}:{target_h},boxblur=20:10"
+                bg_chain = (
+                    f"[reframe_bg]scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
+                    f"crop={target_w}:{target_h},boxblur=20:10"
+                )
                 if flip_enabled:
                     bg_chain += ",hflip"
                 vis_parts.append(f"{bg_chain}[bg]")
-                vis_parts.append(f"[bg][main_fill]overlay=(W-w)/2:(H-h)/2{video_label_out}")
+                vis_parts.append(f"[bg][main_fill]overlay=(W-w)/2:(H-h)/2,setsar=1{video_label_out}")
             elif vis_filters:
+                vis_filters.append("setsar=1")
                 vis_parts.append(f"{video_label_in}{','.join(vis_filters)}{video_label_out}")
             else:
-                vis_parts.append(f"{video_label_in}null{video_label_out}")
+                vis_parts.append(f"{video_label_in}setsar=1{video_label_out}")
 
             # Color grading / 3D LUT filter chain (anti-copyright & aesthetic adjustments)
             color_parts, video_label_post_color = self._color_grading_filter_chain(render_config, video_label_out)

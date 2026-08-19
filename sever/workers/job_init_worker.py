@@ -110,26 +110,15 @@ class JobInitWorker(StageWorkerBase):
         
         detected_type = None
         
-        # 1. Ưu tiên ý chí người dùng từ UI
-        if user_type == "video":
+        # 1. Ưu tiên ý chí người dùng từ UI hoặc mặc định
+        if user_type == "video" or not user_type:
             detected_type = SourceType.VIDEO
-            logger.info("job_init: job_id=%s user explicitly chose VIDEO", job_id)
+            logger.info("job_init: job_id=%s using VIDEO workflow (download_type=%r)", job_id, user_type)
         elif user_type in ["playlist", "short_film"]:
             detected_type = SourceType(user_type)
             logger.info("job_init: job_id=%s user explicitly chose %s", job_id, user_type.upper())
-            
-        # 2. Nếu UI không chọn, mới tự động nhận diện (gọi API thật)
-        if not detected_type:
-            service = BilibiliSourceService()
-            ctx = await service.resolve_source_context(source_url)
-            
-            if ctx.get("sid") or ctx.get("is_multi_part"):
-                detected_type = SourceType.SHORT_FILM
-            elif ctx.get("type") == "playlist":
-                detected_type = SourceType.PLAYLIST
-            else:
-                detected_type = SourceType.VIDEO
-            logger.info("job_init: job_id=%s auto-detected as %s", job_id, detected_type.upper())
+        else:
+            detected_type = SourceType.VIDEO
 
         # --- PROFILE ASSIGNMENT (Bilibili only) ---
         profile_id = None

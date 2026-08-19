@@ -156,8 +156,8 @@ class AuditRecord(BaseModel):
 
 
 class RetryRequest(BaseModel):
-    stage: str
-    item_id: str
+    stage: Optional[str] = None
+    item_id: Optional[str] = None
     chunk_index: Optional[int] = None
     segment_index: Optional[int] = None
     reason: str = "manual retry"
@@ -254,6 +254,11 @@ class ActivateSettingsRequest(BaseModel):
 
 class RollbackSettingsRequest(BaseModel):
     target_version_id: Optional[str] = None
+    version_id: Optional[str] = None
+
+    @property
+    def effective_version_id(self) -> Optional[str]:
+        return self.target_version_id or self.version_id
 
 
 class JobUpdateRequest(BaseModel):
@@ -627,7 +632,7 @@ async def get_settings_history(
 async def rollback_settings(
     body: RollbackSettingsRequest,
 ) -> ApiResponse[SettingsPayload]:
-    return ok(settings_payload_response_from_payload(SettingsPayload, rollback_settings_payload(body.target_version_id)))
+    return ok(settings_payload_response_from_payload(SettingsPayload, rollback_settings_payload(body.effective_version_id)))
 
 
 # === /api/v2/system ==========================

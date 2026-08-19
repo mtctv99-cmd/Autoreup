@@ -37,7 +37,14 @@ async function apiRequest(path: string, init?: RequestInit): Promise<unknown> {
       let msg = `HTTP ${res.status}`;
       try {
         const body = await res.json();
-        msg = typeof body?.detail === 'string' ? body.detail : JSON.stringify(sanitizeForLog(body));
+        if (typeof body?.detail === 'string') {
+          msg = body.detail;
+        } else if (Array.isArray(body?.detail)) {
+          // FastAPI 422 validation errors array
+          msg = body.detail.map((d: any) => `${d.loc?.slice(1)?.join('.') || 'field'}: ${d.msg}`).join('; ');
+        } else {
+          msg = JSON.stringify(sanitizeForLog(body));
+        }
       } catch {
         msg += ` (non-JSON response)`;
       }
@@ -551,7 +558,7 @@ function getSettingsHistory(limit?: number): Promise<SettingsHistoryItem[]> {
 function rollbackSettings(versionId?: string): Promise<unknown> {
   return v2Request('/api/v2/settings/rollback', {
     method: 'POST',
-    body: versionId ? JSON.stringify({ version_id: versionId }) : undefined,
+    body: versionId ? JSON.stringify({ target_version_id: versionId, version_id: versionId }) : undefined,
   });
 }
 

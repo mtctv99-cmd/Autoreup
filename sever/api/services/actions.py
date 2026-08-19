@@ -22,12 +22,32 @@ async def enqueue_manual_retry(
     redis: aioredis.Redis,
     *,
     job_id: str,
-    stage: str,
-    item_id: str,
-    chunk_index: int | None,
-    segment_index: int | None,
-    reason: str,
+    stage: str | None = None,
+    item_id: str | None = None,
+    chunk_index: int | None = None,
+    segment_index: int | None = None,
+    reason: str = "manual retry",
 ) -> dict[str, str]:
+    blackboard = BlackboardClient(redis)
+    # If stage or item_id is missing, auto-detect the failed stage
+    if not stage:
+        job_data = await blackboard.get_job_fields(job_id)
+        if not job_data:
+            raise KeyError(job_id)
+        # Search pipeline stages for failed state
+        from sever.core.contracts import PIPELINE_STAGES
+        for st in PIPELINE_STAGES:
+            st_val = job_data.get(f"{st}_state", "")
+            if st_val in {"failed", "error", "interrupted"}:
+                stage = st
+                break
+        if not stage:
+            # Fallback to recovery_terminal_stage or download
+            stage = job_data.get("recovery_terminal_stage") or "download"
+
+    if not item_id:
+        item_id = job_id
+
     if stage not in QUEUE_ITEM_SCHEMAS:
         raise ValueError(f"Unsupported retry stage: {stage}")
     requested_payload: dict[str, Any] = {"job_id": job_id, "item_id": item_id}
@@ -68,7 +88,6 @@ async def enqueue_manual_retry(
         actor="api_manual_retry",
         ts=now,
     )
-    blackboard = BlackboardClient(redis)
     await blackboard.append_audit_record(record)
     await _clear_recovery_terminal_fields(
         blackboard,

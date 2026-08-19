@@ -493,7 +493,7 @@ class WatermarkVisionService:
                     subtitles.append(region)
                 continue
 
-            is_top = y <= height * 0.22 and h <= height * 0.18
+            is_top = y <= height * 0.22 and h <= height * 0.12 and w <= width * 0.25
             side = "left" if x <= width * 0.35 else "right" if x + w >= width * 0.65 else ""
             if not is_top or not side:
                 continue

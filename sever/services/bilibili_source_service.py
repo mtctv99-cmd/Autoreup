@@ -59,33 +59,58 @@ class BilibiliSourceService:
             "Referer": "https://www.bilibili.com/"
         }
 
+    @staticmethod
+    def sanitize_bilibili_url(url: str) -> str:
+        """Làm sạch URL Bilibili: loại bỏ các query param tracking (spm_id_from, vd_source...),
+        nhưng giữ lại `p` (số tập multi-part) hoặc `sid` (series id) nếu có.
+        """
+        if not url:
+            return ""
+        from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
+        try:
+            parsed = urlparse(url)
+            if "bilibili.com" not in parsed.netloc and "b23.tv" not in parsed.netloc:
+                return url
+            query_params = parse_qs(parsed.query)
+            keep_params = {}
+            for k in ["p", "sid", "pn"]:
+                if k in query_params:
+                    keep_params[k] = query_params[k][0]
+            new_query = urlencode(keep_params)
+            # Remove trailing slash from path if any before query
+            clean_path = parsed.path.rstrip("/") if parsed.path != "/" else "/"
+            return urlunparse((parsed.scheme, parsed.netloc, clean_path, parsed.params, new_query, ""))
+        except Exception:
+            return url
+
     async def resolve_source_context(self, url: str) -> Dict:
         """
         Phân tích URL để xác định loại nguồn.
         """
+        clean_url = self.sanitize_bilibili_url(url)
         ctx = {
             "type": "unknown",
             "bvid": None,
             "sid": None,
             "mid": None,
-            "url": url,
+            "url": clean_url or url,
             "is_multi_part": False
         }
 
         # 1. Detect BVID
-        bv_match = re.search(r"BV[a-zA-Z0-9]{10}", url)
+        bv_match = re.search(r"BV[a-zA-Z0-9]{10}", clean_url or url)
         if bv_match:
             ctx["bvid"] = bv_match.group(0)
             ctx["type"] = "video"
 
-        # 2. Detect Series/Collection ID (sid)
-        sid_match = re.search(r"(?:sid=|/lists/|/series/)(\d+)", url)
+        # 2. Detect Series/Collection ID (sid) từ explicit URL patterns
+        sid_match = re.search(r"(?:[?&]sid=|/lists/|/series/)(\d+)", clean_url or url)
         if sid_match:
             ctx["sid"] = sid_match.group(1)
             ctx["type"] = "playlist"
 
         # 3. Detect User Space (mid) - Giữ lại mid để metadata nhưng không coi là playlist
-        mid_match = re.search(r"space\.bilibili\.com/(\d+)", url)
+        mid_match = re.search(r"space\.bilibili\.com/(\d+)", clean_url or url)
         if mid_match:
             ctx["mid"] = mid_match.group(1)
 
@@ -103,17 +128,16 @@ class BilibiliSourceService:
                             data = resp.json().get("data", {})
                             ctx["mid"] = str(data.get("owner", {}).get("mid"))
 
-                            # Check UGC Season
+                            # Check UGC Season info (chỉ ghi nhận metadata, không ép ctx['type'] thành playlist nếu là link BV đơn)
                             ugc_season = data.get("ugc_season", {})
                             if ugc_season:
                                 ctx["sid"] = str(ugc_season.get("id"))
-                                ctx["type"] = "playlist"
+                                if not ctx["bvid"]:
+                                    ctx["type"] = "playlist"
 
                             # Check Multi-part
                             if data.get("videos", 1) > 1:
                                 ctx["is_multi_part"] = True
-                                if ctx["type"] == "video":
-                                    ctx["type"] = "playlist"
                 finally:
                     self._rate_limiter.release()
             except Exception as e:

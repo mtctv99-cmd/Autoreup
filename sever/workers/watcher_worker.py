@@ -328,8 +328,19 @@ class WatcherWorker(WorkerRuntimeBase):
 
             is_short_film = self._is_short_film_source(source)
 
+            # Cap concurrent active pipeline jobs per source to prevent I/O storm
             if is_short_film:
-                await self._drip_feed_source(sid, limit=None)
+                active_count = 0
+                jobs_key = watcher_source_jobs_key(sid)
+                for raw_job_id in await self._redis.smembers(jobs_key):
+                    jid = (raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)).removeprefix("job:")
+                    st = await self._blackboard.get_job_status(jid)
+                    if st and st.value in {"pending", "running"}:
+                        active_count += 1
+                max_short_film_active = 2
+                allowed = max(0, max_short_film_active - active_count)
+                if allowed > 0:
+                    await self._drip_feed_source(sid, limit=allowed)
                 continue
 
             last_drip = source.get("last_drip_feed", "")
