@@ -73,12 +73,13 @@ async def test_stt_worker_emits_translate() -> None:
         output_dir="",
     )
 
-    await worker.emit_next(output)
+    with patch("sever.core.stage_readiness.check_stage_readiness", AsyncMock(return_value=MagicMock(ready=True))):
+        await worker.emit_next(output)
 
     expected_item = {
         "job_id": "job-1",
-        "chunk_index": 3,
-        "item_id": "job-1:chunk:3:translate",
+        "item_id": "job-1:translate",
+        "language": '["vi"]',
     }
     worker._queue_consumer.enqueue.assert_awaited_once_with("queue:translate", expected_item)
 
