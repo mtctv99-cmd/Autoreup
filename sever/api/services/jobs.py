@@ -522,6 +522,12 @@ async def build_job_list_payload(
             key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
             if not is_job_root_key(key):
                 continue
+            # Legacy/stray non-hash keys under job:* (e.g. old string state
+            # markers) would raise WRONGTYPE on hgetall and 500 the listing.
+            key_type = await redis.type(key)
+            key_type = key_type.decode() if isinstance(key_type, bytes) else key_type
+            if key_type != "hash":
+                continue
             raw = await redis.hgetall(key)
             if not raw:
                 continue
