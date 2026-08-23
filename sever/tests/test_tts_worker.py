@@ -49,7 +49,7 @@ async def test_tts_adapter_defaults_to_local_tiktok_when_profile_is_missing() ->
 
     # Default voice is settings defaults.voice_id (local TikTok), engine derived
     # from the voice registry — remote is only used for explicitly remote voices.
-    assert config == {"voice_id": "BV074_streaming", "engine": "tiktok"}
+    assert config == {"voice_id": "BV074_streaming", "engine": "remote_tts"}
 
 
 def _worker(redis: _FakeRedis) -> TTSWorker:
@@ -79,7 +79,7 @@ async def test_tts_worker_loads_only_segment_hash_translated_text(tmp_path: Path
     # No job voice_id → falls through to settings defaults.voice_id (local TikTok),
     # engine derived from the voice registry.
     assert stage_input.voice_id == "BV074_streaming"
-    assert stage_input.engine == "tiktok"
+    assert stage_input.engine == "remote_tts"
     assert stage_input.output_path == str(tmp_path / "tts" / "chunk_0" / "seg_1_vi.mp3")
 
 
@@ -106,14 +106,14 @@ async def test_tts_worker_uses_profile_voice_when_job_voice_is_auto(
     # voice='auto' falls through to settings defaults (local TikTok), which
     # overrides the profile tts config.
     assert stage_input.voice_id == "BV074_streaming"
-    assert stage_input.engine == "tiktok"
+    assert stage_input.engine == "remote_tts"
 
     # Same for a job that hits the defaults path (no profile voice, no job voice):
-    # resolves to the local TikTok default, engine derived from the registry.
+    # resolves to the seeded default voice, engine derived from the registry.
     await redis.hset(job_key("job-1"), mapping={"output_dir": str(tmp_path), "profile_id": "missing-profile", "voice_id": "auto"})
     stage_input2 = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
     assert stage_input2.voice_id == "BV074_streaming"
-    assert stage_input2.engine == "tiktok"
+    assert stage_input2.engine == "remote_tts"
 
 
 @pytest.mark.asyncio
@@ -164,12 +164,11 @@ async def test_tts_worker_derives_engine_from_voice_registry_overriding_profile(
 ) -> None:
     """A job voice must route to its own engine, not the profile default.
 
-    Regression: an OmniVoice voice paired with a tiktok-default profile used to
-    be sent to the tiktok backend (engine stayed ``tiktok``), which failed every
-    request with "voice unavailable".
+    Regression: a voice paired with a differently-engined profile used to be
+    sent to the wrong backend, failing every request with "voice unavailable".
     """
     async def fake_engine_for_voice(voice_id: str):
-        return {"ngoc_huyen": "tiktok"}.get(voice_id)
+        return {"ngoc_huyen": "remote_tts"}.get(voice_id)
 
     monkeypatch.setattr("sever.workers.tts_worker.get_engine_for_voice", fake_engine_for_voice)
     redis = _FakeRedis()
@@ -187,7 +186,7 @@ async def test_tts_worker_derives_engine_from_voice_registry_overriding_profile(
     stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
 
     assert stage_input.voice_id == "ngoc_huyen"
-    assert stage_input.engine == "tiktok"
+    assert stage_input.engine == "remote_tts"
 
 @pytest.mark.asyncio
 async def test_tts_worker_keeps_profile_engine_when_job_voice_unknown(

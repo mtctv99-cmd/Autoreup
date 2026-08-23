@@ -19,9 +19,12 @@ logger = logging.getLogger(__name__)
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _DB_PATH = _PROJECT_ROOT / "data" / "sever.db"
 
+# ponytail: seed rows keep legacy voice_ids alive under the remote provider so
+# profiles referencing BV074/BV075 keep working after the local TikTok TTS
+# engine removal. Re-point at new remote voices when the remote catalog changes.
 DEFAULT_TTS_VOICES = (
-    ("BV074_streaming", "TikTok - Giọng nữ Việt Nam", "vi-VN", "female", "tiktok"),
-    ("BV075_streaming", "TikTok - Giọng nam Việt Nam", "vi-VN", "male", "tiktok"),
+    ("BV074_streaming", "Giọng nữ Việt Nam", "vi-VN", "female", "remote:160115"),
+    ("BV075_streaming", "Giọng nam Việt Nam", "vi-VN", "male", "remote:160115"),
 )
 
 _INIT_SQL = """

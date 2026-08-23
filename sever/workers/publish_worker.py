@@ -60,10 +60,14 @@ class PublishWorker(StageWorkerBase):
         self._service = PublishService()
         self._thumbnail_service = ThumbnailService(vision_detector=detect_thumbnail_text_box)
         self._ffmpeg = FFmpegRunner()
-        # A missing upload target channel is a permanent configuration error —
-        # re-running publish cannot recreate it.  Fail fast instead of churning
-        # the self-retry budget (999 attempts) and polluting job retry_count.
-        self._PERMANENT_ERROR_MARKERS = ("Upload target not found",)
+        # Missing upload target channels / unconfigured publish destinations are
+        # permanent configuration errors — re-running publish cannot create them.
+        # Fail fast instead of churning the self-retry budget and polluting
+        # job retry_count.
+        self._PERMANENT_ERROR_MARKERS = (
+            "Upload target not found",
+            "no target_channels configured",
+        )
         # Retained for tests overriding the legacy delay knob; the worker no
         # longer sleeps on PublishOrderBlocked — recovery drives the wait.
         self._order_block_delay_seconds = 0

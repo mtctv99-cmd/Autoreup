@@ -16,11 +16,15 @@ def test_tts_voices_are_seeded_when_database_is_empty(tmp_path, monkeypatch):
     voice_ids = {voice["voice_id"] for voice in voices}
     assert "BV074_streaming" in voice_ids
     assert "BV075_streaming" in voice_ids
+    # Legacy TikTok engine removed — seeded voices route to the remote provider.
+    providers = {voice["voice_id"]: voice["provider"] for voice in voices}
     names = {voice["voice_id"]: voice["name"] for voice in voices}
     genders = {voice["voice_id"]: voice["gender"] for voice in voices}
-    assert names["BV074_streaming"] == "TikTok - Giọng nữ Việt Nam"
+    assert providers["BV074_streaming"] == "remote:160115"
+    assert providers["BV075_streaming"] == "remote:160115"
+    assert names["BV074_streaming"] == "Giọng nữ Việt Nam"
     assert genders["BV074_streaming"] == "female"
-    assert names["BV075_streaming"] == "TikTok - Giọng nam Việt Nam"
+    assert names["BV075_streaming"] == "Giọng nam Việt Nam"
     assert genders["BV075_streaming"] == "male"
 
 
