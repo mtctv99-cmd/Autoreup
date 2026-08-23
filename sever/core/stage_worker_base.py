@@ -107,6 +107,14 @@ def _parse_segment_index(item: dict) -> int | None:
     return None
 
 
+class StageCasConflict(RuntimeError):
+    """Raised when the durable stage-state CAS is lost at completion time.
+
+    Losing RUNNING→DONE means recovery rolled the state back or a racing
+    duplicate owns the stage — the worker must NOT report success.
+    """
+
+
 class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
     """Abstract base class for all pipeline stage workers.
 
@@ -706,9 +714,14 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             item, self.stage, StageState.RUNNING, StageState.DONE,
         )
         if not applied:
-            logger.warning(
-                "_mark_stage_done CAS failed for job %s stage %s item_id=%s",
-                job_id, self.stage, item.get("item_id", "unknown"),
+            # A lost DONE CAS means the state was rolled back by recovery or a
+            # racing duplicate owns the stage. Reporting success anyway leaves
+            # the durable state diverged and recovery later re-runs completed
+            # work (double TTS/overlay renders). Escalate so the run loop
+            # treats this item as failed instead of silently succeeding.
+            raise StageCasConflict(
+                f"_mark_stage_done CAS failed for job {job_id} stage {self.stage} "
+                f"item_id={item.get('item_id', 'unknown')}"
             )
 
     async def _mark_stage_failed(self, item: dict) -> None:

@@ -115,16 +115,16 @@ class STTWorker(StageWorkerBase):
             "translate"
         )
         if readiness.ready:
-            job_data = await self._blackboard.get_job_fields(output.job_id)
-            raw_languages = job_data.get("target_languages", '["vi"]')
-            try:
-                target_languages = json.loads(raw_languages) if isinstance(raw_languages, str) else list(raw_languages)
-            except (json.JSONDecodeError, TypeError):
-                target_languages = ["vi"]
+            # translate is a job-level stage handling all languages in one run
+            # (it reads target_languages from the job hash itself): the queue
+            # item must carry a single language token ("vi") so
+            # cas_stage_state_for_item targets the unsuffixed translate_state
+            # field. A JSON list here would be treated as one bogus language
+            # name and the item would never match any real state field.
             item = {
                 "job_id": output.job_id,
                 "item_id": f"{output.job_id}:translate",
-                "language": json.dumps(sorted(target_languages)),
+                "language": "vi",
             }
             logger.info("stt_worker: all chunks STT done for job %s, emitting to translate", output.job_id)
             await self._queue_consumer.enqueue("queue:translate", item)

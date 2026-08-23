@@ -395,22 +395,22 @@ function JobDetailPage() {
       <ConfirmDialog
         open={cancelOpen}
         title="Cancel Job"
-        message={`Are you sure you want to cancel job ${job.job_id?.slice(0, 16)}...? This cannot be undone.`}
+        description={`Are you sure you want to cancel job ${job.job_id?.slice(0, 16)}...? This cannot be undone.`}
         confirmLabel="Cancel Job"
-        confirmVariant="danger"
+        tone="danger"
         onConfirm={handleCancel}
         onCancel={() => setCancelOpen(false)}
-        loading={actionLoading}
+        busy={actionLoading}
       />
       <ConfirmDialog
         open={deleteOpen}
         title="Delete Job"
-        message={`Are you sure you want to permanently delete job ${job.job_id?.slice(0, 16)}...? All data will be lost.`}
+        description={`Are you sure you want to permanently delete job ${job.job_id?.slice(0, 16)}...? All data will be lost.`}
         confirmLabel="Delete"
-        confirmVariant="danger"
+        tone="danger"
         onConfirm={handleDelete}
         onCancel={() => setDeleteOpen(false)}
-        loading={actionLoading}
+        busy={actionLoading}
       />
     </motion.div>
   );

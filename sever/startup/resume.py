@@ -22,7 +22,7 @@ from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, SEGMENT_STAGES
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.event_emitter import EventEmitter
 from sever.core.events import AuditTrailRecord, PipelineEvent
-from sever.core.keys import chunk_key, inflight_key, job_key, queue_key
+from sever.core.keys import chunk_key, inflight_key, job_key, queue_key, stage_queue_keys
 from sever.core.stage_readiness import build_queue_payload_for_stage, choose_artifact_resume_target
 from sever.core.transitions import InvalidTransitionError
 from sever.recovery.classifier import (
@@ -319,31 +319,32 @@ async def _resume_job(
             ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
         }:
             if decision.decision_type == ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE:
-                queue_name = queue_key(stage)
+                # Clean every physical lane (base + priority sibling).
+                for queue_name in stage_queue_keys(stage):
+                    raw_items = await redis.lrange(queue_name, 0, -1)
+                    for raw_item in raw_items:
+                        item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
+                        try:
+                            payload_data = json.loads(item_str)
+                            if payload_data.get("item_id") == item_id:
+                                await redis.lrem(queue_name, 0, item_str)
+                        except json.JSONDecodeError:
+                            pass
+                await blackboard.set_job_fields(job_id, {"queue_state": QueueState.NONE.value})
+            return False
+
+        if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
+            # Remove stale queue items from every lane so no worker picks them up while deferred.
+            for queue_name in stage_queue_keys(stage):
                 raw_items = await redis.lrange(queue_name, 0, -1)
                 for raw_item in raw_items:
                     item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
                     try:
                         payload_data = json.loads(item_str)
                         if payload_data.get("item_id") == item_id:
-                            await redis.lrem(queue_name, 0, item_str)
+                            await redis.lrem(queue_name, 0, raw_item)
                     except json.JSONDecodeError:
                         pass
-                await blackboard.set_job_fields(job_id, {"queue_state": QueueState.NONE.value})
-            return False
-
-        if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
-            # Remove stale queue item so worker won't pick it up while deferred.
-            queue_name = queue_key(stage)
-            raw_items = await redis.lrange(queue_name, 0, -1)
-            for raw_item in raw_items:
-                item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
-                try:
-                    payload_data = json.loads(item_str)
-                    if payload_data.get("item_id") == item_id:
-                        await redis.lrem(queue_name, 0, raw_item)
-                except json.JSONDecodeError:
-                    pass
             await blackboard.set_job_fields(job_id, {
                 "queue_state": QueueState.NONE.value,
                 "recovery_deferred": "true",
@@ -423,16 +424,16 @@ async def _resume_chunk(
             return False
 
         if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
-            queue_name = queue_key(stage)
-            raw_items = await redis.lrange(queue_name, 0, -1)
-            for raw_item in raw_items:
-                item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
-                try:
-                    payload_data = json.loads(item_str)
-                    if payload_data.get("item_id") == item_id:
-                        await redis.lrem(queue_name, 0, raw_item)
-                except json.JSONDecodeError:
-                    pass
+            for queue_name in stage_queue_keys(stage):
+                raw_items = await redis.lrange(queue_name, 0, -1)
+                for raw_item in raw_items:
+                    item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
+                    try:
+                        payload_data = json.loads(item_str)
+                        if payload_data.get("item_id") == item_id:
+                            await redis.lrem(queue_name, 0, raw_item)
+                    except json.JSONDecodeError:
+                        pass
             await blackboard.set_chunk_fields(job_id, chunk_index, {
                 "queue_state": QueueState.NONE.value,
                 "recovery_deferred": "true",
@@ -530,16 +531,16 @@ async def _resume_segment(
             return False
 
         if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
-            queue_name = queue_key(stage)
-            raw_items = await redis.lrange(queue_name, 0, -1)
-            for raw_item in raw_items:
-                item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
-                try:
-                    payload_data = json.loads(item_str)
-                    if payload_data.get("item_id") == item_id:
-                        await redis.lrem(queue_name, 0, raw_item)
-                except json.JSONDecodeError:
-                    pass
+            for queue_name in stage_queue_keys(stage):
+                raw_items = await redis.lrange(queue_name, 0, -1)
+                for raw_item in raw_items:
+                    item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
+                    try:
+                        payload_data = json.loads(item_str)
+                        if payload_data.get("item_id") == item_id:
+                            await redis.lrem(queue_name, 0, raw_item)
+                    except json.JSONDecodeError:
+                        pass
             await blackboard.set_segment_fields(job_id, chunk_index, segment_index, {
                 "queue_state": QueueState.NONE.value,
                 "recovery_deferred": "true",
@@ -967,7 +968,10 @@ async def _startup_resume_locked(
                         }
                         if ":segment:" in sk:
                             for stage in SEGMENT_STAGES:
-                                if sf.get(f"{stage}_state") in {
+                                # _lang_state also matches language-suffixed
+                                # fields ({stage}_state:{lang}); a bare get()
+                                # would miss multi-lang chunks crashed mid-TTS.
+                                if _lang_state(sf, f"{stage}_state") in {
                                     StageState.RUNNING.value,
                                     StageState.RETRY_SCHEDULED.value,
                                     StageState.FAILED.value,
@@ -981,7 +985,8 @@ async def _startup_resume_locked(
                                         failed_items += 1
                         else:
                             for stage in CHUNK_STAGES:
-                                if sf.get(f"{stage}_state") in {
+                                # Same language-suffix coverage as segments.
+                                if _lang_state(sf, f"{stage}_state") in {
                                     StageState.RUNNING.value,
                                     StageState.RETRY_SCHEDULED.value,
                                     StageState.FAILED.value,

@@ -319,7 +319,9 @@ async def get_tts_voice_for_profile(profile_id: str) -> str:
             voice = tts_cfg.get("voice_id") or tts_cfg.get("engine")
             if voice:
                 return str(voice)
-    return "BV074_streaming"
+    # ponytail: must match an existing provider 'remote:*' row in tts_voices;
+    # update when the remote provider is re-seeded.
+    return "remote:160115:ngoc_huyen"
 
 
 _VOICE_ENGINE_CACHE_LOCK = asyncio.Lock()

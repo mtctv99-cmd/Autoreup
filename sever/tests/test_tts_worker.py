@@ -340,97 +340,28 @@ async def test_tts_worker_fails_when_generated_audio_is_invalid(tmp_path: Path) 
 def test_tts_service_keeps_explicit_engine_slots() -> None:
     service = TTSService()
 
-    assert set(service._engine_resolvers()) == {"tiktok", "remote_tts"}
+    assert set(service._engine_resolvers()) == {"remote_tts"}
 
 
 @pytest.mark.asyncio
 async def test_tts_service_rejects_unknown_engine_without_fallback() -> None:
     service = TTSService()
-    service._tiktok.generate = AsyncMock(return_value=True)
+    service._remote_tts.generate = AsyncMock(return_value=True)
 
     result = await service.generate("hello", "vi", "unknown", "/tmp/out.mp3")
 
     assert result is False
-    service._tiktok.generate.assert_not_awaited()
+    service._remote_tts.generate.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_tiktok_tts_splits_long_text_and_combines_audio(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    engine = tts_service.TikTokTTSEngine(redis=None)
-    calls: list[tuple[str, str]] = []
+async def test_tts_service_rejects_legacy_tiktok_engine_without_crash() -> None:
+    """Voices with provider='tiktok' must get a clear failure, not an engine crash."""
+    service = TTSService()
 
-    async def fake_run_request(text: str, voice_id: str, session_id: str, endpoint: str, output_path: str) -> bool:
-        calls.append((text, output_path))
-        Path(output_path).write_bytes(f"audio:{text}".encode())
-        return True
+    result = await service.generate("hello", "BV074_streaming", "tiktok", "/tmp/out.mp3")
 
-    monkeypatch.setattr(engine, "_session_ids", lambda: ["session-1"])
-    monkeypatch.setattr(engine, "_run_request", fake_run_request)
-    monkeypatch.setattr(tts_service.asyncio, "sleep", AsyncMock())
-    long_text = " ".join(["xin"] * 220)
-    output_path = tmp_path / "out.mp3"
-
-    result = await engine.generate(long_text, "BV075_streaming", str(output_path))
-
-    assert result is True
-    assert len(calls) > 1
-    assert all(len(text) <= engine.MAX_TEXT_CHARS for text, _ in calls)
-    assert output_path.read_bytes() == b"".join(f"audio:{text}".encode() for text, _ in calls)
-    assert all(not Path(path).exists() for _, path in calls)
-
-
-@pytest.mark.asyncio
-async def test_tiktok_tts_splits_vietnamese_text_by_request_bytes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    engine = tts_service.TikTokTTSEngine(redis=None)
-    calls: list[str] = []
-
-    async def fake_run_request(text: str, voice_id: str, session_id: str, endpoint: str, output_path: str) -> bool:
-        calls.append(text)
-        Path(output_path).write_bytes(b"audio")
-        return True
-
-    monkeypatch.setattr(engine, "_session_ids", lambda: ["session-1"])
-    monkeypatch.setattr(engine, "_run_request", fake_run_request)
-    monkeypatch.setattr(tts_service.asyncio, "sleep", AsyncMock())
-    text = (
-        "nụ cười, nụ cười, cười, cười, cười, cười, cười, cười, cười, cười, cười, cười, "
-        "nụ cười, cười, nụ cười, cười, nụ cười, cười, nụ cười, cười, nụ cười, nụ cười, "
-        "cười, nụ cười, nụ cười, cười, nụ cười, nụ cười, cười, nụ cười, nụ cười, nụ cười, "
-        "nụ cười, nụ cười, nụ cười, nụ cười, nụ cười, nụ cười, nụ cười, nụ cười, nụ cười, "
-        "nụ cười, nụ cười, nụ cười, nụ cười, nụ cười, cười, nụ cười, cười, cười, cười, "
-        "cười, cười, cười, cười, cười, cười, cười, cười, cười, cười, cười, cười, cười, "
-        "cười, cười, cười, cười, cười, cười, cười, cười, nụ cười, cười, cười, cười, "
-        "cười, nụ cười, cười, cười, cười, cười, cười, cười, cười, cười, cười, cười, "
-        "cười, cười, cười, cười, cười, cười, cười, cười, cười, haha, haha, đó là như, "
-        "ừ, bệnh tiểu đường và bệnh tiểu đường,"
-    )
-
-    result = await engine.generate(text, "BV075_streaming", str(tmp_path / "out.mp3"))
-
-    assert result is True
-    assert len(calls) > 2
-    assert all(len(part.encode("utf-8")) <= 300 for part in calls)
-
-
-@pytest.mark.asyncio
-async def test_tiktok_tts_splits_unspaced_text_by_request_bytes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    engine = tts_service.TikTokTTSEngine(redis=None)
-    calls: list[str] = []
-
-    async def fake_run_request(text: str, voice_id: str, session_id: str, endpoint: str, output_path: str) -> bool:
-        calls.append(text)
-        Path(output_path).write_bytes(b"audio")
-        return True
-
-    monkeypatch.setattr(engine, "_session_ids", lambda: ["session-1"])
-    monkeypatch.setattr(engine, "_run_request", fake_run_request)
-    monkeypatch.setattr(tts_service.asyncio, "sleep", AsyncMock())
-
-    result = await engine.generate("笑" * 400, "BV075_streaming", str(tmp_path / "out.mp3"))
-
-    assert result is True
-    assert len(calls) > 1
-    assert all(len(part.encode("utf-8")) <= engine.MAX_TEXT_BYTES for part in calls)
+    assert result is False
 
 
 @pytest.mark.asyncio

@@ -122,12 +122,14 @@ async def test_stt_worker_emits_job_translate_when_all_chunks_done() -> None:
     )
     await worker.emit_next(output1)
 
+    # translate is job-level and reads target_languages itself; the item must
+    # carry a single language token so CAS targets the unsuffixed state field.
     worker._queue_consumer.enqueue.assert_awaited_once_with(
         "queue:translate",
         {
             "job_id": "job-stream",
             "item_id": "job-stream:translate",
-            "language": '["en", "vi"]',
+            "language": "vi",
         },
     )
 

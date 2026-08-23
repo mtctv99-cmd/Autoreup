@@ -193,6 +193,9 @@ def test_job_init_worker_persist_done_uses_declared_stage_transition() -> None:
     worker = _worker_without_init(JobInitWorker, redis)
 
     import asyncio
+    import pytest as _pytest
+
+    from sever.core.stage_worker_base import StageCasConflict
 
     asyncio.run(
         redis.hset(
@@ -201,7 +204,10 @@ def test_job_init_worker_persist_done_uses_declared_stage_transition() -> None:
         )
     )
     asyncio.run(worker.persist_done(JobInitOutput(job_id="job-1")))
-    asyncio.run(worker._mark_stage_done({"job_id": "job-1", "item_id": "job-1"}))
+    # persist_done already flipped job_init_state to DONE, so the subsequent
+    # RUNNING→DONE CAS must now LOSE and raise instead of silently succeeding.
+    with _pytest.raises(StageCasConflict):
+        asyncio.run(worker._mark_stage_done({"job_id": "job-1", "item_id": "job-1"}))
 
     stored = asyncio.run(redis.hgetall(job_key("job-1")))
     assert stored[b"job_init_state"] == StageState.DONE.value.encode()

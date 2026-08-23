@@ -1413,8 +1413,22 @@ async def bilibili_qr_poll(qr_key: str) -> dict:
 
 @router.post("/bilibili/refresh")
 async def bilibili_refresh(request: dict) -> dict:
-    """Refresh Bilibili cookies."""
-    return _envelope(message="Cookies refreshed")
+    """Re-verify the Bilibili account session against the nav API.
+
+    There is no server-side cookie refresh for Bilibili — a real refresh
+    requires re-login (QR/import). What we CAN do honestly is verify the
+    current session and surface the result instead of faking success.
+    """
+    from sever.services.bilibili_service import BilibiliService
+
+    accounts = BilibiliAccountDB.list()
+    if not accounts:
+        raise HTTPException(status_code=404, detail="No Bilibili account configured")
+    account_id = request.get("account_id") or accounts[0]["id"]
+    valid = await BilibiliService().verify_account(int(account_id))
+    if not valid:
+        return _envelope(success=False, message="Session expired — re-login required (QR or import cookies)")
+    return _envelope(message="Session verified")
 
 
 @router.post("/bilibili/import-cookies")

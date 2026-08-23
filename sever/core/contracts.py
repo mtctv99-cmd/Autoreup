@@ -90,7 +90,6 @@ QUEUE_ITEM_SCHEMAS = {
     "watermark": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "audio_chunk": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "stt": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id")),
-    "stt_lang": QueueItemSchema(QueueItemScope.CHUNK, ("job_id", "chunk_index", "item_id", "language")),
     "translate": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),
     "tts": QueueItemSchema(
         QueueItemScope.SEGMENT,

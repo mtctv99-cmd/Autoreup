@@ -78,8 +78,14 @@ class PublishWorker(StageWorkerBase):
             # recovery worker promote the job back into queue:publish once the
             # earlier episode is uploaded. The worker no longer sleeps or
             # re-enqueues itself — that ownership belongs to recovery.
-            cas_ok = await self._blackboard.set_job_stage_state_cas(
-                job_id, "publish", StageState.RUNNING, StageState.RETRY_SCHEDULED
+            # Defer CAS must target the language-suffixed publish field for
+            # non-vi items; the base field belongs to the vi/default lane.
+            cas_ok = await self._blackboard.set_stage_state(
+                job_id,
+                "publish",
+                StageState.RUNNING,
+                StageState.RETRY_SCHEDULED,
+                language=item.get("language") or "vi",
             )
             if not cas_ok:
                 logger.debug(
@@ -160,8 +166,15 @@ class PublishWorker(StageWorkerBase):
         if not Path(stage_input.video_path).exists():
             raise FileNotFoundError(f"Final video file not found: {stage_input.video_path}")
         if not stage_input.target_channels:
-            logger.warning("publish_worker: no target_channels for job %s — skipping upload, can requeue later", stage_input.job_id)
-            return
+            # Empty target_channels must NOT fall through to a DONE state:
+            # nothing would write manifests, the upload queue never sees the
+            # video, and recovery treats done as complete — the render would
+            # silently never be uploaded. Fail so recovery/retry can pick it
+            # up once channels are configured.
+            raise ValueError(
+                f"no target_channels configured for job {stage_input.job_id} — "
+                "configure publish channels before uploading"
+            )
         target_id, target_episode = await self._find_unready_earlier_series_episode(stage_input)
         if target_id is not None:
             blocker = PublishOrderBlocked(

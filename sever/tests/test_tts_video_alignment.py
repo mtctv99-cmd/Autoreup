@@ -1,7 +1,7 @@
 """Property-based tests for TTS-Video alignment bug condition exploration and preservation.
 
 Bug Condition: The current pipeline uses `speed_ratio = video_duration / audio_duration`
-per segment in `sever/services/render_service.py`. Each segment's rendered duration equals
+per segment in the overlay render stage. Each segment's rendered duration equals
 the TTS duration (since video is stretched to match TTS). When TTS is longer or shorter
 than the source speech window, the segment stretches/compresses. After concat, positions
 drift cumulatively and total duration differs from source.

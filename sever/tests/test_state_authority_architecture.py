@@ -64,9 +64,7 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (WATCHER_STATE_PATH, "rewrite_queue", "WatcherStateClient", "delete"),
     (WATCHER_STATE_PATH, "rewrite_queue", "WatcherStateClient", "rpush"),
     (WATCHER_STATE_PATH, "send_command", "WatcherStateClient", "rpush"),
-    (TTS_SERVICE_PATH, "release", "TikTokSessionPool", "delete"),
-    (TTS_SERVICE_PATH, "cooldown", "TikTokSessionPool", "set"),
-    (TTS_SERVICE_PATH, "_try_lease", "TikTokSessionPool", "set"),
+    # Local TikTok TTS engine removed — no TikTokSessionPool mutation entries.
     (REPO_ROOT / "core" / "event_emitter.py", "emit", "EventEmitter", "xadd"),
     (HEARTBEAT_PATH, "_renew_once", "HeartbeatService", "hset"),
     (METRICS_PATH, "record_queue_depth", "MetricsAdapter", "hset"),

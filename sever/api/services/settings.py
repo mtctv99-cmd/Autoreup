@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import logging
+
 from fastapi import HTTPException
 
 from sever.config.activation import (
@@ -9,6 +12,8 @@ from sever.config.activation import (
     get_config_history,
     rollback_config,
 )
+
+logger = logging.getLogger(__name__)
 from sever.config.runtime_settings import ConfigClass, get_runtime_settings
 from sever.config.schemas import _mask_secret_values, frontend_editable_settings, validate_business_settings
 from sever.data.db import ProvidersDB, SettingsDB
@@ -94,6 +99,32 @@ def _compose_settings_snapshot(base: dict[str, object]) -> dict[str, object]:
     return composed
 
 
+def _redact_secrets(snapshot: dict[str, object]) -> dict[str, object]:
+    """Strip secret fields before a snapshot is written to config history.
+
+    Secrets live authoritatively in SQLite (providers / hydrated tiers) and
+    are re-injected at read time by SettingsDB.hydrated_shared_tier_configs(),
+    so persisting them here only creates a plaintext copy on disk. Masked
+    values are never read back as credentials because hydration always
+    overwrites api_key from the provider row.
+    """
+    redacted = json.loads(json.dumps(snapshot))  # deep copy
+
+    def _scrub(node: object) -> None:
+        if isinstance(node, dict):
+            for key in list(node.keys()):
+                if key in ("api_key", "apiKey", "password", "secret", "token", "access_token", "refresh_token"):
+                    node[key] = ""
+                else:
+                    _scrub(node[key])
+        elif isinstance(node, list):
+            for item in node:
+                _scrub(item)
+
+    _scrub(redacted)
+    return redacted
+
+
 async def build_current_settings_payload() -> dict[str, object]:
     settings = _compose_settings_snapshot(await get_runtime_settings())
     history = get_config_history(ConfigClass.BUSINESS_PROFILE, limit=1)
@@ -139,29 +170,36 @@ def build_validation_error(exc: ValueError) -> HTTPException:
 
 
 def activate_settings_payload(snapshot: dict[str, object], *, actor: str, reason: str) -> dict[str, object]:
-    # 0. Merge incoming delta with active config so partial saves don't drop
+    # 0. Validate BEFORE persisting anything — a malformed write here would
+    #    become the active config and _validate_settings_shape() would then
+    #    reject it on every worker's get_runtime_settings() call, bricking
+    #    the whole fleet until manual repair.
+    validate_business_settings(snapshot, source="api:activate")
+
+    # 1. Merge incoming delta with active config so partial saves don't drop
     #    fields absent from both the delta and SQLite overlay (e.g. defaults).
     #    Keep original_delta for SQLite persistence decisions below — only the
     #    *hydrated* snapshot goes to the config file.
+    previous = get_active_config(ConfigClass.BUSINESS_PROFILE)
     original_delta = snapshot
-    active = get_active_config(ConfigClass.BUSINESS_PROFILE)
+    active = previous
     if active:
         snapshot = {**active, **snapshot}
     else:
         snapshot = dict(snapshot)
 
-    # 1. Synchronize to Global Config Authority (Redis/File) first
+    # 2. Synchronize to Global Config Authority (Redis/File) first
     hydrated_snapshot = _compose_settings_snapshot(snapshot)
 
     record = activate_config(
         ConfigClass.BUSINESS_PROFILE,
-        hydrated_snapshot,
+        _redact_secrets(hydrated_snapshot),
         source="api:settings",
         actor=actor,
         reason=reason,
     )
 
-    # 2. Update SQLite for persistent relational data.
+    # 3. Update SQLite for persistent relational data.
     #    NOTE: SHARED_TIER_CONFIGS, METADATA_TIER_CONFIGS, TRANSLATE_TIER_CONFIGS
     #    all read from the same source — they are identical keys returning same data.
     try:
@@ -197,8 +235,22 @@ def activate_settings_payload(snapshot: dict[str, object], *, actor: str, reason
             )
 
     except Exception:
-        # SQLite write failed — rollback the file activation so state stays consistent
-        rollback_config(ConfigClass.BUSINESS_PROFILE, record.version_id)
+        # SQLite write failed — restore the PREVIOUS config version so state
+        # stays consistent. activate_config always appends a new history entry
+        # on top, so plain rollback_config(record.version_id) would re-activate
+        # this same broken snapshot; re-activating `previous` is the real undo.
+        try:
+            if previous is not None:
+                activate_config(
+                    ConfigClass.BUSINESS_PROFILE,
+                    previous,
+                    source="api:settings-rollback",
+                    actor=actor,
+                    reason=f"undo failed save {record.version_id}",
+                )
+            logger.exception("settings activation SQLite sync failed — restored previous config")
+        except Exception:
+            logger.exception("settings activation rollback also failed — manual repair required")
         raise
 
     return settings_payload_from_snapshot(

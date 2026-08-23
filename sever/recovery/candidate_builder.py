@@ -25,7 +25,7 @@ from sever.core.contracts import (
 )
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.ffmpeg import FFmpegRunner
-from sever.core.keys import queue_key
+from sever.core.keys import queue_key, stage_queue_keys
 from sever.core.stage_readiness import check_stage_readiness
 from sever.recovery.models import QueueState, RecoveryCandidate, RuntimeState
 
@@ -62,25 +62,27 @@ _MAX_TRANSLATE_RECOVERY_ATTEMPTS = 3
 
 async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
     base_stage = stage.split(":", 1)[0] if ":" in stage else stage
-    queue_name = queue_key(base_stage)
-    item_ids = {item_id}
-    if item_id.startswith("job:"):
-        item_ids.add(item_id.removeprefix("job:"))
-    raw_items = await redis.lrange(queue_name, 0, -1)
-    for raw_item in raw_items:
-        item = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
-        try:
-            payload = json.loads(item)
-        except json.JSONDecodeError:
-            if any(item == i or item.startswith(f"{i}:") or item.startswith(f"{i}_") for i in item_ids):
+    # Scan every physical lane for the stage — priority stages (metadata)
+    # keep a queue:{stage}:priority sibling invisible to queue_key() alone.
+    for queue_name in stage_queue_keys(base_stage):
+        item_ids = {item_id}
+        if item_id.startswith("job:"):
+            item_ids.add(item_id.removeprefix("job:"))
+        raw_items = await redis.lrange(queue_name, 0, -1)
+        for raw_item in raw_items:
+            item = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
+            try:
+                payload = json.loads(item)
+            except json.JSONDecodeError:
+                if any(item == i or item.startswith(f"{i}:") or item.startswith(f"{i}_") for i in item_ids):
+                    return True
+                continue
+            p_item_id = str(payload.get("item_id") or "")
+            p_job_id = str(payload.get("job_id") or "")
+            if any(p_item_id == i or p_item_id.startswith(f"{i}:") or p_item_id.startswith(f"{i}_") for i in item_ids):
                 return True
-            continue
-        p_item_id = str(payload.get("item_id") or "")
-        p_job_id = str(payload.get("job_id") or "")
-        if any(p_item_id == i or p_item_id.startswith(f"{i}:") or p_item_id.startswith(f"{i}_") for i in item_ids):
-            return True
-        if p_job_id in item_ids:
-            return True
+            if p_job_id in item_ids:
+                return True
     return False
 
 
@@ -88,23 +90,24 @@ async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
 
 async def remove_queue_item(redis, stage: str, item_id: str) -> int:
     base_stage = stage.split(":", 1)[0] if ":" in stage else stage
-    queue_name = queue_key(base_stage)
     item_ids = {item_id}
     if item_id.startswith("job:"):
         item_ids.add(item_id.removeprefix("job:"))
     removed = 0
-    raw_items = await redis.lrange(queue_name, 0, -1)
-    for raw_item in raw_items:
-        item = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
-        try:
-            payload = json.loads(item)
-        except json.JSONDecodeError:
-            if item not in item_ids:
-                continue
-        else:
-            if payload.get("item_id") not in item_ids:
-                continue
-        removed += await redis.lrem(queue_name, 0, item)
+    # Purge from every physical lane (base + priority sibling).
+    for queue_name in stage_queue_keys(base_stage):
+        raw_items = await redis.lrange(queue_name, 0, -1)
+        for raw_item in raw_items:
+            item = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
+            try:
+                payload = json.loads(item)
+            except json.JSONDecodeError:
+                if item not in item_ids:
+                    continue
+            else:
+                if payload.get("item_id") not in item_ids:
+                    continue
+            removed += await redis.lrem(queue_name, 0, item)
     return removed
 
 

@@ -79,7 +79,7 @@ async def test_stt_worker_emits_translate() -> None:
     expected_item = {
         "job_id": "job-1",
         "item_id": "job-1:translate",
-        "language": '["vi"]',
+        "language": "vi",
     }
     worker._queue_consumer.enqueue.assert_awaited_once_with("queue:translate", expected_item)
 

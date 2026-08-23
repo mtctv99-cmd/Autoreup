@@ -112,7 +112,6 @@ function UploadQueuePage() {
   const [message, setMessage] = useState<string | null>(null);
 
   /* Filters */
-  const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState("pending");
   const [platformFilter, setPlatformFilter] = useState("");
   const [channelFilter, setChannelFilter] = useState<string | null>(null);
@@ -330,8 +329,9 @@ function UploadQueuePage() {
   }, [fetchAll]);
 
   const handleOpen = useCallback((channelId: string, jobId: string, publishedUrl?: string) => {
-    if (publishedUrl) {
-      window.open(publishedUrl, "_blank");
+    const safe = publishedUrl ? safeHref(publishedUrl) : undefined;
+    if (safe) {
+      window.open(safe, "_blank");
     } else {
       window.open(`/api/upload-queue/open/${channelId}/${jobId}`, "_blank");
     }
@@ -824,7 +824,7 @@ function UploadQueuePage() {
       <div className="flex-1 min-h-0 overflow-auto rounded-xl">
         {filteredEntries.length === 0 ? (
           <EmptyState icon={UploadCloud} title="No upload queue items found"
-            description={search ? "Try a different search query or filter option." : "The upload queue is empty."}
+            description="The upload queue is empty."
             action={<Button variant="primary" size="sm" onClick={fetchAll}><RefreshCw weight="bold" className="h-3.5 w-3.5" /> Refresh Queue</Button>} />
         ) : groupBySeries ? (
           renderGroupedTable()

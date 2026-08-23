@@ -6,7 +6,7 @@ import httpx
 from collections.abc import Callable
 from typing import Any
 
-from sever.services.tts_service import get_tts_service
+from sever.services.tts_service import DEFAULT_REMOTE_TTS_VOICE, get_tts_service
 
 logger = logging.getLogger(__name__)
 
@@ -259,7 +259,7 @@ class TTSAdapter:
 
             # If channel specifies custom voice (other than auto), use it
             if voice_id and voice_id != "auto":
-                engine = await get_engine_for_voice(voice_id) or "tiktok"
+                engine = await get_engine_for_voice(voice_id) or "remote_tts"
                 return {"voice_id": voice_id, "engine": engine}
 
             # If voice is auto or empty, resolve from the channel's Render Profile
@@ -280,9 +280,9 @@ class TTSAdapter:
             if default_voice_id:
                 return {
                     "voice_id": default_voice_id,
-                    "engine": await get_engine_for_voice(default_voice_id) or "tiktok",
+                    "engine": await get_engine_for_voice(default_voice_id) or "remote_tts",
                 }
-            return {"voice_id": "BV074_streaming", "engine": "tiktok"}
+            return {"voice_id": DEFAULT_REMOTE_TTS_VOICE, "engine": "remote_tts"}
 
         tts_cfg = profile.get("tts", {})
         voice_id = (tts_cfg.get("voice_id") or "").strip()
@@ -297,26 +297,25 @@ class TTSAdapter:
         if not engine:
             # Derive engine from the voice registry so a remote: prefix voice
             # routes to remote_tts even when the profile omits engine.
-            engine = await get_engine_for_voice(voice_id) or "tiktok"
+            engine = await get_engine_for_voice(voice_id) or "remote_tts"
         return {
-            "voice_id": voice_id or "BV074_streaming",
-            "engine": engine or "tiktok",
+            "voice_id": voice_id or DEFAULT_REMOTE_TTS_VOICE,
+            "engine": engine or "remote_tts",
         }
 
     def _engine_resolvers(self) -> dict[str, Callable[[str], tuple[Any, str]]]:
         return {
-            "tiktok": self._resolve_tiktok,
             "remote_tts": self._resolve_remote_tts,
         }
 
     def _resolve_generator(self, engine: str, voice_id: str) -> tuple[Any, str]:
         resolver = self._engine_resolvers().get(engine)
         if resolver is None:
-            raise ValueError(f"Unknown TTS engine: {engine}")
+            raise ValueError(
+                f"Unknown TTS engine: {engine}. Local engines ('tiktok', 'gtts') were "
+                "removed — re-point this voice at a remote: provider voice."
+            )
         return resolver(voice_id)
-
-    def _resolve_tiktok(self, voice_id: str) -> tuple[Any, str]:
-        return self._tts_service()._tiktok, voice_id
 
     def _resolve_remote_tts(self, voice_id: str) -> tuple[Any, str]:
         return self._tts_service()._remote_tts, voice_id

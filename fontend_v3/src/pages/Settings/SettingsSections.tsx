@@ -454,7 +454,7 @@ function defaultConfig(): RenderProfileConfig {
     final_speed: 1,
     tts: {
       voice_id: "auto",
-      engine: "tiktok",
+      engine: "remote_tts",
       rate: "+0%",
       volume: "+0%",
     },

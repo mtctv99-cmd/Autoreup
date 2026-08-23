@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import redis.asyncio as aioredis
 
 from sever.api.services.workers import collect_worker_health
-from sever.core.keys import metrics_key, latency_key, queue_key
+from sever.core.keys import metrics_key, latency_key, stage_queue_keys
 from sever.core.contracts import PIPELINE_STAGES
 from sever.core.metrics import MetricsAdapter
 
@@ -26,7 +27,8 @@ async def collect_stage_metrics(redis: aioredis.Redis) -> list[dict[str, object]
     for stage in STAGES:
         raw_metrics = await redis.hgetall(metrics_key(stage))
         metrics_data = decode_hash(raw_metrics)
-        queue_depth = await redis.llen(queue_key(stage))
+        # Sum every physical lane so priority siblings count toward depth.
+        queue_depth = sum(await asyncio.gather(*(redis.llen(k) for k in stage_queue_keys(stage))))
         # Add latency percentiles
         percentiles = await metrics_adapter.get_stage_latency_percentiles(stage)
         metrics_data["latency_p50"] = str(percentiles["p50"])

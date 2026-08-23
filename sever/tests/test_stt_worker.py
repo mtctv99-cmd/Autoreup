@@ -85,7 +85,7 @@ async def test_stt_worker_emits_translate_only(mock_check_readiness) -> None:
     item = {
         "job_id": "job-1",
         "item_id": "job-1:translate",
-        "language": '["vi"]',
+        "language": "vi",
     }
     worker._queue_consumer.enqueue.assert_awaited_once_with("queue:translate", item)
 

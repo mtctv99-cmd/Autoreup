@@ -110,7 +110,7 @@ async def test_e2e_pipelined_flow_multi_chunk_overlap(tmp_path: Path) -> None:
             assert stt_worker._queue_consumer.enqueue.await_count == 1
             stt_worker._queue_consumer.enqueue.assert_awaited_once_with(
                 "queue:translate",
-                {"job_id": job_id, "item_id": f"{job_id}:translate", "language": json.dumps(sorted(["vi"]))},
+                {"job_id": job_id, "item_id": f"{job_id}:translate", "language": "vi"},
             )
 
     # Step 4: TranslateWorker (job-scoped) translates ALL chunks dominos per-segment to tts

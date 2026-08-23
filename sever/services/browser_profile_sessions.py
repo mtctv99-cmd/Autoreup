@@ -276,6 +276,25 @@ def _decrypt_chrome_cookie(encrypted_value: bytes) -> str | None:
         return None
 
 
+def _profile_browser_in_use(profile_id: str) -> bool:
+    """True when a browser is already bound to this profile's devtools port.
+
+    A live port means either an interactive session opened via the controller
+    or an upload in flight — touching the profile dir in that state would let
+    a second Chromium instance bind the same user-data-dir and corrupt the
+    cookie database.
+    """
+    import socket
+
+    port = browser_profile_devtools_port(profile_id)
+    try:
+        sock = socket.create_connection(("127.0.0.1", port), timeout=0.3)
+        sock.close()
+        return True
+    except Exception:
+        return False
+
+
 async def refresh_profile_session(platform: str, profile_id: str, profile_path: str | None = None) -> bool:
     """Proactively ping platform studio in headless mode to renew session tokens
     and create automatic backup of the working cookie database.
@@ -289,11 +308,21 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
         logger.warning("refresh_profile_session: playwright not installed")
         return False
 
+    if _profile_browser_in_use(profile_id):
+        logger.info(
+            "refresh_profile_session: profile %s (%s) is in use by a live browser — skipping refresh",
+            profile_id, platform,
+        )
+        return False
+
     pdir = profile_path or f"data/browser_profiles/{profile_id}"
     pdir_path = Path(pdir)
     if not pdir_path.exists():
         return False
 
+    # Only clear stale singleton files when no browser holds the profile —
+    # deleting them under a running Chromium lets a second instance corrupt
+    # the shared cookie DB.
     for f in ["SingletonLock", "SingletonCookie", "SingletonSocket"]:
         lp = pdir_path / f
         if lp.exists():
@@ -356,8 +385,10 @@ async def refresh_tiktok_profile_session(profile_id: str, profile_path: str | No
 async def refresh_all_browser_profiles() -> dict[str, bool]:
     """Scan all browser profiles in DB (TikTok, YouTube, Facebook) and refresh their sessions."""
     import sqlite3
-    db_path = Path("sever/data/sever.db")
-    if not db_path.exists():
+
+    from sever.data.db import _DB_PATH as db_path
+    if not Path(db_path).exists():
+        logger.warning("refresh_all_browser_profiles: DB not found at %s", db_path)
         return {}
 
     profiles: list[tuple[str, str, str]] = []

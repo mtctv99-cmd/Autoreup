@@ -256,7 +256,8 @@ def test_tts_adapter_resolver_table_stays_explicit_and_narrow() -> None:
     adapter = TTSAdapter()
     resolvers = adapter._engine_resolvers()
 
-    assert set(resolvers) == {"tiktok", "remote_tts"}
+    # Local TikTok engine removed — remote_tts is the only resolver.
+    assert set(resolvers) == {"remote_tts"}
     assert all(isinstance(resolve, Callable) for resolve in resolvers.values())
 
 
@@ -458,7 +459,6 @@ def test_tts_adapter_reuses_single_tts_service_across_resolves(monkeypatch: pyte
 
     class _FakeService:
         def __init__(self) -> None:
-            self._tiktok = object()
             self._remote_tts = object()
 
     def _fake_get_tts_service(*, redis=None):
@@ -468,10 +468,9 @@ def test_tts_adapter_reuses_single_tts_service_across_resolves(monkeypatch: pyte
     monkeypatch.setattr(adapters_tts, "get_tts_service", _fake_get_tts_service)
     adapter = TTSAdapter()
 
-    first = adapter._resolve_generator("tiktok", "BV074_streaming")[0]
-    second = adapter._resolve_generator("tiktok", "BV074_streaming")[0]
-    third = adapter._resolve_generator("remote_tts", "remote:some_id:voice_id")[0]
+    # Local tiktok engine removed — reuse is proven across remote voices now.
+    first = adapter._resolve_generator("remote_tts", "remote:some_id:voice_a")[0]
+    second = adapter._resolve_generator("remote_tts", "remote:some_id:voice_b")[0]
 
     assert calls["count"] == 1
     assert first is second
-    assert third is not first

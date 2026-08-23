@@ -478,7 +478,7 @@ function PlaylistsPage() {
                               <td className="px-3.5 py-2.5 text-right">
                                 <button
                                   type="button"
-                                  onClick={() => setDeleteVideoTarget({ id: v.id, title })}
+                                  onClick={() => setDeleteVideoTarget({ id: v.id, title: displayTitle })}
                                   className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-content-subtle transition-colors hover:bg-rose-500/10 hover:text-rose-500"
                                   title="Delete video from series"
                                   aria-label="Delete video"
@@ -503,22 +503,24 @@ function PlaylistsPage() {
       <ConfirmDialog
         open={!!deletePlaylistId}
         title="Delete Series"
-        message="Are you sure you want to delete this series? This will remove all its tracked videos."
+        description="Are you sure you want to delete this series? This will remove all its tracked videos."
         confirmLabel="Delete"
+        tone="danger"
         onConfirm={handleDeletePlaylist}
         onCancel={() => setDeletePlaylistId(null)}
-        loading={actionLoading}
+        busy={actionLoading}
       />
 
       {/* Delete video confirm */}
       <ConfirmDialog
         open={!!deleteVideoTarget}
         title="Delete Video"
-        message={`Are you sure you want to remove "${deleteVideoTarget?.title}" from this series?`}
+        description={`Are you sure you want to remove "${deleteVideoTarget?.title}" from this series?`}
         confirmLabel="Delete"
+        tone="danger"
         onConfirm={handleRemoveVideo}
         onCancel={() => setDeleteVideoTarget(null)}
-        loading={actionLoading}
+        busy={actionLoading}
       />
     </motion.div>
   );

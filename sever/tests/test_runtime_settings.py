@@ -848,7 +848,7 @@ async def test_runtime_settings_helpers_share_single_authority(monkeypatch: pyte
 
 
 @pytest.mark.asyncio
-async def test_get_render_profile_flattens_video_section_for_render_service(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_get_render_profile_flattens_video_section_for_overlay_service(monkeypatch: pytest.MonkeyPatch) -> None:
     from sever.data.db import RenderProfilesDB
 
     monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)

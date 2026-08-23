@@ -164,6 +164,25 @@ def queue_key(stage: str) -> str:
     return f"queue:{stage}"
 
 
+def priority_queue_key(stage: str) -> str:
+    """Return the priority sibling key for *stage* (``queue:{stage}:priority``)."""
+    return f"queue:{stage}:priority"
+
+
+def stage_queue_keys(stage: str) -> list[str]:
+    """Return every physical queue key that can hold items for *stage*.
+
+    Stages listed in ``PRIORITY_QUEUE_STAGES`` have a ``queue:{stage}:priority``
+    sibling drained before the base queue; recovery, cleanup and metrics must
+    consider BOTH keys or priority-lane items become invisible to them.
+    """
+    from sever.core.contracts import PRIORITY_QUEUE_STAGES
+
+    if stage in PRIORITY_QUEUE_STAGES:
+        return [priority_queue_key(stage), queue_key(stage)]
+    return [queue_key(stage)]
+
+
 def metrics_key(stage: str) -> str:
     """Return the Redis key for a stage's metrics hash.
 

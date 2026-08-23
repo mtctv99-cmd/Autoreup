@@ -107,8 +107,11 @@ class WatcherService:
             queued.setdefault("job_id", queued_id)
             queued.setdefault("status", "queued")
             queued.setdefault("source_id", playlist_id)
-            if "duration" in queued:
-                queued.setdefault("duration_seconds", queued["duration"])
+            # Normalize both spellings so job hashes and queued records agree.
+            duration = queued.get("duration_seconds") or queued.get("duration")
+            if duration is not None:
+                queued["duration"] = duration
+                queued["duration_seconds"] = duration
             videos.append(queued)
 
         videos.sort(key=self._playlist_video_sort_key)
