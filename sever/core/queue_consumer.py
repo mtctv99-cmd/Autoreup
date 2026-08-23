@@ -28,17 +28,31 @@ from typing import Optional
 
 import redis.asyncio as aioredis
 
-from sever.core.contracts import QUEUE_ITEM_SCHEMAS, validate_queue_item
+from sever.core.contracts import (
+    PRIORITY_QUEUE_STAGES,
+    QUEUE_ITEM_SCHEMAS,
+    validate_queue_item,
+)
 
 logger = logging.getLogger(__name__)
 
 
 def _queue_stage_name(queue_name: str) -> str | None:
+    """Resolve *queue_name* to its pipeline stage for validation/canonicalisation.
+
+    Accepts ``queue:{stage}`` for every schema stage and the registered
+    ``queue:{stage}:priority`` siblings. Unknown names return ``None`` so
+    callers can reject them instead of silently skipping validation.
+    """
     if not queue_name.startswith("queue:"):
         return None
     stage = queue_name.split(":", 1)[1]
-    base_stage = stage.split(":", 1)[0]
-    return base_stage if base_stage in QUEUE_ITEM_SCHEMAS else (stage if stage in QUEUE_ITEM_SCHEMAS else None)
+    if stage in QUEUE_ITEM_SCHEMAS:
+        return stage
+    base, sep, suffix = stage.partition(":")
+    if sep and suffix == "priority" and base in PRIORITY_QUEUE_STAGES:
+        return base
+    return None
 
 
 def _canonical_queue_item(stage: str | None, item: dict) -> dict:
@@ -49,7 +63,10 @@ def _canonical_queue_item(stage: str | None, item: dict) -> dict:
     # of the same item differ byte-wise and survive the byte-exact LREM dedup
     # — the same segment ends up queued twice and gets TTS'd twice. Strip it
     # at the queue boundary so every producer emits the identical payload.
-    item = {k: v for k, v in item.items() if k != "retry_count"}
+    # ``_source_queue`` is runtime routing metadata stamped by ``dequeue``
+    # so retries return to the queue the item was actually consumed from;
+    # it must never be serialised into the payload either.
+    item = {k: v for k, v in item.items() if k not in ("retry_count", "_source_queue")}
     if base_stage == "stt":
         return {
             **item,
@@ -129,17 +146,17 @@ class QueueConsumerBase:
     # Public API
     # ------------------------------------------------------------------
 
-    async def dequeue(self, queue_name: str, timeout: int = 1) -> Optional[dict]:
+    async def dequeue(self, queue_name: str | list[str], timeout: int = 1) -> Optional[dict]:
         """Block until an item is available on *queue_name* or *timeout* expires.
 
-        Uses ``BLPOP`` which atomically pops from the left of the list.  The
-        item is considered consumed immediately — there is no separate ack step
+        Uses ``BLPOP`` which atomically pops from the left of the list (or lists in priority order).
+        The item is considered consumed immediately — there is no separate ack step
         for Redis Lists (unlike Redis Streams with consumer groups).
 
         Args:
-            queue_name: Redis key of the queue list, e.g. ``"queue:translate"``.
+            queue_name: Redis key of the queue list (or list of queue keys in priority order).
             timeout: Seconds to block waiting for an item.  ``0`` blocks
-                indefinitely.  Defaults to ``5``.
+                indefinitely.  Defaults to ``1``.
 
         Returns:
             Decoded item dict, or ``None`` when the timeout expires with no
@@ -150,11 +167,15 @@ class QueueConsumerBase:
             logger.debug("dequeue timeout on %s (no item within %ds)", queue_name, timeout)
             return None
 
-        _key, raw = result
+        key, raw = result
+        source_queue = key.decode() if isinstance(key, bytes) else key
         text = raw.decode() if isinstance(raw, bytes) else raw
         try:
             item: dict = json.loads(text)
-            logger.debug("dequeued item from %s: %s", queue_name, item.get("item_id", "<unknown>"))
+            # Stamp the actual queue the item was consumed from so retry
+            # paths can requeue onto it instead of a default/priority queue.
+            item["_source_queue"] = source_queue
+            logger.debug("dequeued item from %s: %s", source_queue, item.get("item_id", "<unknown>"))
             return item
         except json.JSONDecodeError:
             logger.error("dequeue: corrupt JSON on %s — dropping item: %r", queue_name, text)
@@ -170,6 +191,10 @@ class QueueConsumerBase:
             item: Dict to serialise and push.
         """
         stage = _queue_stage_name(queue_name)
+        if stage is None and queue_name.startswith("queue:"):
+            raise ValueError(
+                f"enqueue: unknown queue {queue_name!r} — not a registered stage or priority queue"
+            )
         if stage is not None:
             validate_queue_item(stage, item)
         item = _canonical_queue_item(stage, item)
@@ -204,6 +229,10 @@ class QueueConsumerBase:
             queue_name: Redis key of the queue list to push back to.
         """
         stage = _queue_stage_name(queue_name)
+        if stage is None and queue_name.startswith("queue:"):
+            raise ValueError(
+                f"nack: unknown queue {queue_name!r} — not a registered stage or priority queue"
+            )
         if stage is not None:
             validate_queue_item(stage, item)
         # Canonicalise like enqueue so the LPUSHed copy is byte-identical to

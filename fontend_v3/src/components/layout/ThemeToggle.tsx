@@ -18,11 +18,11 @@ function ThemeToggle() {
     <button
       type="button"
       onClick={toggle}
-      className="relative inline-flex h-9 w-16 items-center rounded-full border border-border bg-surface-muted px-1 transition-colors"
+      className="relative inline-flex h-7 w-13 items-center rounded-full border border-border bg-surface-muted px-0.5 transition-colors"
     >
       <Sun
         aria-label="Toggle light mode"
-        size={16}
+        size={13}
         weight={isDark ? 'regular' : 'fill'}
         className={`absolute left-1.5 z-10 transition-opacity ${
           isDark ? 'opacity-40' : 'opacity-100'
@@ -30,7 +30,7 @@ function ThemeToggle() {
       />
       <Moon
         aria-label="Toggle dark mode"
-        size={16}
+        size={13}
         weight={isDark ? 'fill' : 'regular'}
         className={`absolute right-1.5 z-10 transition-opacity ${
           isDark ? 'opacity-100' : 'opacity-40'
@@ -39,8 +39,8 @@ function ThemeToggle() {
       <motion.span
         layout
         transition={springTransition}
-        style={{ left: isDark ? 'calc(100% - 2rem)' : '0.25rem' }}
-        className="absolute top-0.5 z-0 h-8 w-8 rounded-full bg-primary shadow-sm"
+        style={{ left: isDark ? 'calc(100% - 1.45rem)' : '0.15rem' }}
+        className="absolute top-0.5 z-0 h-5.5 w-5.5 rounded-full bg-primary shadow-xs"
       />
     </button>
   );

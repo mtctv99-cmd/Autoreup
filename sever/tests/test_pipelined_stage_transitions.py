@@ -21,8 +21,8 @@ from sever.workers.watermark_worker import WatermarkOutput, WatermarkWorker
 
 
 @pytest.mark.asyncio
-async def test_download_worker_emits_both_audio_chunk_and_watermark() -> None:
-    """DownloadWorker.emit_next() emits both audio_chunk and watermark for early overlap."""
+async def test_download_worker_emits_watermark_only() -> None:
+    """DownloadWorker.emit_next() pushes the job to queue:watermark (single successor)."""
     worker = DownloadWorker.__new__(DownloadWorker)
     worker._queue_consumer = MagicMock()
     worker._queue_consumer.enqueue = AsyncMock()
@@ -30,10 +30,9 @@ async def test_download_worker_emits_both_audio_chunk_and_watermark() -> None:
     output = DownloadOutput(job_id="job-100", video_path="/data/source.mp4", duration=120.0)
     await worker.emit_next(output)
 
-    assert worker._queue_consumer.enqueue.await_count == 2
-    calls = worker._queue_consumer.enqueue.await_args_list
-    assert calls[0] == call("queue:audio_chunk", {"job_id": "job-100", "item_id": "job-100"})
-    assert calls[1] == call("queue:watermark", {"job_id": "job-100", "item_id": "job-100"})
+    worker._queue_consumer.enqueue.assert_awaited_once_with(
+        "queue:watermark", {"job_id": "job-100", "item_id": "job-100"}
+    )
 
 
 @pytest.mark.asyncio
@@ -82,36 +81,68 @@ async def test_translate_readiness_per_chunk() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stt_worker_emits_translate_per_chunk() -> None:
-    """STTWorker immediately emits the completed chunk to queue:translate."""
+async def test_stt_worker_emits_job_translate_when_all_chunks_done() -> None:
+    """STTWorker emits a single job-level translate item once every chunk STT is done."""
+    redis = _FakeRedis()
+    bb = BlackboardClient(redis)
+    await redis.hset(job_key("job-stream"), mapping={
+        "num_chunks": "2",
+        "target_languages": '["vi", "en"]',
+    })
+    await redis.hset(chunk_key("job-stream", 0), mapping={
+        "stt_state": StageState.DONE.value,
+        "segments": json.dumps([{"text": "Sample text", "start": 10.0, "end": 15.0}]),
+    })
+
     worker = STTWorker.__new__(STTWorker)
+    worker._blackboard = bb
     worker._queue_consumer = MagicMock()
     worker._queue_consumer.enqueue = AsyncMock()
 
-    output = STTOutput(
+    # Chunk 1 still pending — barrier holds
+    output0 = STTOutput(
         job_id="job-stream",
-        chunk_index=2,
+        chunk_index=0,
         segments=[{"text": "Sample text", "start": 10.0, "end": 15.0}],
         output_dir="/tmp",
     )
-    await worker.emit_next(output)
+    await worker.emit_next(output0)
+    worker._queue_consumer.enqueue.assert_not_awaited()
+
+    # Chunk 1 completes — job-level translate emitted with sorted language list
+    await redis.hset(chunk_key("job-stream", 1), mapping={
+        "stt_state": StageState.DONE.value,
+        "segments": json.dumps([{"text": "Chao ban", "start": 20.0, "end": 25.0}]),
+    })
+    output1 = STTOutput(
+        job_id="job-stream",
+        chunk_index=1,
+        segments=[{"text": "Chao ban", "start": 20.0, "end": 25.0}],
+        output_dir="/tmp",
+    )
+    await worker.emit_next(output1)
 
     worker._queue_consumer.enqueue.assert_awaited_once_with(
         "queue:translate",
-        {"job_id": "job-stream", "chunk_index": 2, "item_id": "job-stream:chunk:2:translate"},
+        {
+            "job_id": "job-stream",
+            "item_id": "job-stream:translate",
+            "language": '["en", "vi"]',
+        },
     )
 
 
 @pytest.mark.asyncio
-async def test_translate_worker_processes_chunk_and_emits_domino_tts() -> None:
-    """TranslateWorker loads chunk segments, translates, emits domino to queue:tts, and marks chunk done."""
+async def test_translate_worker_processes_chunk_and_waits_for_tts() -> None:
+    """TranslateWorker loads chunk segments, translates, marks chunk done; video-mode
+    emits nothing downstream (overlay waits for TTS barrier)."""
     redis = _FakeRedis()
     bb = BlackboardClient(redis)
 
     await redis.hset(job_key("job-domino"), mapping={
         "output_dir": "/tmp",
         "target_languages": '["vi"]',
-        "num_chunks": "2",
+        "num_chunks": "1",
     })
     await redis.hset(chunk_key("job-domino", 0), mapping={
         "segments": json.dumps([
@@ -153,12 +184,13 @@ async def test_translate_worker_processes_chunk_and_emits_domino_tts() -> None:
     assert chunk_data.get("translate_state") == StageState.DONE.value
     assert "Xin chao the gioi" in chunk_data.get("translated_segments", "")
 
-    # Verify TTS queue received domino items for both segments
+    # Video workflow: translate dominos each translated segment to queue:tts;
+    # overlay_chunk itself is emitted by tts_worker once its barrier releases.
     tts_items = await redis.lrange("queue:tts", 0, -1)
     assert len(tts_items) == 2
-    items = [json.loads(i.decode()) for i in tts_items]
-    assert items[0]["segment_index"] == 0
-    assert items[1]["segment_index"] == 1
+    seg_indexes = {json.loads(i.decode())["segment_index"] for i in tts_items}
+    assert seg_indexes == {0, 1}
+    assert await redis.lrange("queue:overlay_chunk", 0, -1) == []
 
 
 @pytest.mark.asyncio
@@ -257,36 +289,15 @@ async def test_tts_worker_delays_overlay_emit_if_watermark_running(tmp_path: Pat
 
 
 @pytest.mark.asyncio
-async def test_watermark_worker_emits_ready_overlay_chunks(tmp_path: Path) -> None:
-    """WatermarkWorker checks for already-ready chunks when watermark finishes and enqueues them."""
+async def test_watermark_worker_emits_audio_chunk(tmp_path: Path) -> None:
+    """WatermarkWorker pushes the job to queue:audio_chunk when watermark finishes."""
     redis = _FakeRedis()
     bb = BlackboardClient(redis)
-    video_chunk0 = tmp_path / "chunk_0.mp4"
-    video_chunk0.write_bytes(b"chunk0")
-    audio_seg0 = tmp_path / "seg_0.mp3"
-    audio_seg0.write_bytes(b"audio0")
 
-    # Set watermark_state to DONE (base class persists it before emit_next)
     await redis.hset(job_key("job-wm-emit"), mapping={
         "watermark_state": StageState.DONE.value,
         "output_dir": str(tmp_path),
         "num_chunks": "2",
-    })
-    # Chunk 0 has TTS done
-    await redis.hset(chunk_key("job-wm-emit", 0), mapping={
-        "video_chunk_path": str(video_chunk0),
-        "total_segments": "1",
-        "translate_state": StageState.DONE.value,
-    })
-    await redis.hset(segment_key("job-wm-emit", 0, 0), mapping={
-        "translated": "Xin chao",
-        "tts_state": StageState.DONE.value,
-        "audio_path": str(audio_seg0),
-        "tts_duration_ms": "1000",
-    })
-    # Chunk 1 is not ready
-    await redis.hset(chunk_key("job-wm-emit", 1), mapping={
-        "translate_state": StageState.PENDING.value,
     })
 
     worker = WatermarkWorker.__new__(WatermarkWorker)
@@ -297,8 +308,7 @@ async def test_watermark_worker_emits_ready_overlay_chunks(tmp_path: Path) -> No
     output = WatermarkOutput(job_id="job-wm-emit", blur_regions=[])
     await worker.emit_next(output)
 
-    # Only chunk 0 is emitted
     worker._queue_consumer.enqueue.assert_awaited_once_with(
-        "queue:overlay_chunk",
-        {"job_id": "job-wm-emit", "chunk_index": 0, "item_id": "job-wm-emit:chunk:0:vi", "language": "vi"},
+        "queue:audio_chunk",
+        {"job_id": "job-wm-emit", "item_id": "job-wm-emit"},
     )

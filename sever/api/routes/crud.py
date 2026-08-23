@@ -1727,3 +1727,95 @@ async def requeue_upload_queue(request: dict) -> dict:
 @router.post("/short-films")
 async def create_short_film() -> dict:
     return _envelope(success=False, message="Use POST /api/v2/jobs with download_type=short_film")
+
+
+# ---------------------------------------------------------------------------
+# Hardware & System Metrics
+# ---------------------------------------------------------------------------
+
+
+def _collect_hardware_metrics() -> dict:
+    import psutil
+    import subprocess
+
+    cpu_pct = psutil.cpu_percent(interval=None)
+    ram = psutil.virtual_memory()
+
+    # Disks (auto-detect all real data drives)
+    disks = []
+    seen_devices = set()
+    for p in psutil.disk_partitions(all=False):
+        if p.device.startswith("/dev/loop") or p.mountpoint.startswith("/boot") or "tmpfs" in p.fstype:
+            continue
+        if p.device in seen_devices:
+            continue
+        try:
+            usage = psutil.disk_usage(p.mountpoint)
+            label = "Disk (OS)" if p.mountpoint == "/" else p.mountpoint.split("/")[-1] or p.mountpoint
+            disks.append({
+                "mount": p.mountpoint,
+                "label": label,
+                "percent": round(usage.percent, 1),
+                "used_gb": round(usage.used / (1024 ** 3), 1),
+                "total_gb": round(usage.total / (1024 ** 3), 1),
+            })
+            seen_devices.add(p.device)
+        except Exception:
+            pass
+
+    # CPU temperature
+    cpu_temp = None
+    try:
+        temps = psutil.sensors_temperatures()
+        if "coretemp" in temps and temps["coretemp"]:
+            cpu_temp = round(temps["coretemp"][0].current, 1)
+        elif "acpitz" in temps and temps["acpitz"]:
+            cpu_temp = round(temps["acpitz"][0].current, 1)
+    except Exception:
+        pass
+
+    # GPU metrics via nvidia-smi
+    gpus = []
+    try:
+        cmd = [
+            "nvidia-smi",
+            "--query-gpu=index,name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,power.limit",
+            "--format=csv,noheader,nounits",
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=1.0)
+        if res.returncode == 0:
+            for line in res.stdout.strip().splitlines():
+                parts = [p.strip() for p in line.split(",")]
+                if len(parts) >= 8:
+                    gpus.append({
+                        "index": int(parts[0]),
+                        "name": parts[1],
+                        "temp": float(parts[2]),
+                        "util_percent": float(parts[3]),
+                        "memory_used_mb": float(parts[4]),
+                        "memory_total_mb": float(parts[5]),
+                        "power_draw_w": float(parts[6]),
+                        "power_limit_w": float(parts[7]),
+                    })
+    except Exception:
+        pass
+
+    return {
+        "cpu": {
+            "percent": round(cpu_pct, 1),
+            "temp": cpu_temp,
+        },
+        "ram": {
+            "percent": round(ram.percent, 1),
+            "used_gb": round(ram.used / (1024 ** 3), 1),
+            "total_gb": round(ram.total / (1024 ** 3), 1),
+        },
+        "disks": disks,
+        "gpus": gpus,
+    }
+
+
+@router.get("/hardware/metrics")
+async def get_hardware_metrics() -> dict:
+    metrics = await run_in_threadpool(_collect_hardware_metrics)
+    return _envelope(data=metrics)

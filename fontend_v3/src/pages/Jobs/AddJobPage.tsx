@@ -1,14 +1,14 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Card, Button, PageHeader } from "../../components/ui";
+import { Card, Button } from "../../components/ui";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import {
   Plus, CheckSquare, LoaderCircle, X, Globe, ListVideo,
 } from "../../lib/icons";
 import {
-  getRenderProfiles, getVoices, getUploadProfiles, createJob,
+  getUploadProfiles, createJob,
 } from "../../lib/api";
-import type { RenderProfile, VoiceItem, UploadProfile } from "../../lib/types";
+import type { UploadProfile } from "../../lib/types";
 
 /* ── Toggle ── */
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
@@ -29,26 +29,26 @@ function TargetCard({ profile, selected, onToggle }: { profile: UploadProfile; s
     profile.facebook_role === "page" ||
     profile.fanpage_ready === true;
   return (
-    <button type="button" onClick={() => hasTarget && onToggle(profile.id)} disabled={!hasTarget}
-      className={`relative flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${
-        selected ? "border-primary bg-primary/10" : "border-border bg-surface hover:border-primary/40"
-      } ${!hasTarget ? "opacity-40 cursor-not-allowed border-dashed" : ""}`}>
-      {selected && <CheckSquare weight="fill" className="absolute right-2 top-2 h-3.5 w-3.5 text-primary" />}
+    <button
+      type="button"
+      onClick={() => hasTarget && onToggle(profile.id)}
+      disabled={!hasTarget}
+      className={`relative flex h-10 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-all ${
+        !hasTarget
+          ? "cursor-not-allowed border-dashed border-border opacity-40"
+          : selected
+            ? "border-primary bg-primary/10 text-primary shadow-xs font-semibold"
+            : "border-border bg-surface text-content hover:border-primary/40 hover:bg-surface-muted/50"
+      }`}
+    >
       <PlatformIcon platform={profile.platform ?? ""} size="sm" />
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-content truncate">{profile.name || profile.id}</p>
-        <div className="flex gap-2 text-[10px] text-content-muted">
-          {profile.language && <span>{profile.language.toUpperCase()}</span>}
-          {profile.platform && <span>{profile.platform}</span>}
-        </div>
-      </div>
+      <span className="truncate flex-1 font-medium">{profile.name || profile.id}</span>
+      {selected && <CheckSquare weight="fill" className="h-3.5 w-3.5 shrink-0 text-primary" />}
     </button>
   );
 }
 
 function AddJobPage() {
-  const [renderProfiles, setRenderProfiles] = useState<RenderProfile[]>([]);
-  const [voices, setVoices] = useState<VoiceItem[]>([]);
   const [uploadProfiles, setUploadProfiles] = useState<UploadProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -56,27 +56,15 @@ function AddJobPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [url, setUrl] = useState("");
-  const [jobTitle, setJobTitle] = useState("");
   const [downloadType, setDownloadType] = useState<"video" | "playlist" | "short_film">("video");
-  const [renderProfileId, setRenderProfileId] = useState("");
-  const [voiceId, setVoiceId] = useState("");
   const [targetChannels, setTargetChannels] = useState<string[]>([]);
   const [uploadImmediately, setUploadImmediately] = useState(false);
   const [seriesTitleReuse, setSeriesTitleReuse] = useState(false);
 
-  const selectedLangs = targetChannels.map((id) => uploadProfiles.find((p) => p.id === id)?.language).filter(Boolean) as string[];
-  const isRemoteOnly = targetChannels.length > 0 && selectedLangs.some((l) => l !== "vi");
-
-  const filteredVoices = isRemoteOnly
-    ? voices.filter((v) => (v.provider || "").toLowerCase().startsWith("remote"))
-    : voices;
-
   const fetchData = useCallback(async () => {
     try {
       setError(null);
-      const [rp, v, up] = await Promise.all([getRenderProfiles(), getVoices(), getUploadProfiles()]);
-      setRenderProfiles(rp as RenderProfile[]);
-      setVoices(v as VoiceItem[]);
+      const up = await getUploadProfiles();
       setUploadProfiles(up as UploadProfile[]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load form data");
@@ -86,20 +74,13 @@ function AddJobPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const toggleTarget = useCallback((id: string) => {
-    setTargetChannels((prev) => {
-      const next = prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id];
-      // Auto-fill render_profile_id + voice_id from first selected channel
-      const channel = next.length > 0 ? uploadProfiles.find((p) => p.id === next[0]) : undefined;
-      if (channel) {
-        if (channel.render_profile_id) setRenderProfileId(channel.render_profile_id);
-        if (channel.voice_id) setVoiceId(channel.voice_id);
-      }
-      return next;
-    });
-  }, [uploadProfiles]);
+    setTargetChannels((prev) =>
+      prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id],
+    );
+  }, []);
 
   const resetForm = useCallback(() => {
-    setUrl(""); setJobTitle(""); setDownloadType("video"); setRenderProfileId(""); setVoiceId("");
+    setUrl(""); setDownloadType("video");
     setTargetChannels([]); setUploadImmediately(false); setSeriesTitleReuse(false); setSuccess(null); setError(null);
   }, []);
 
@@ -113,8 +94,7 @@ function AddJobPage() {
     setError(null); setSuccess(null); setSubmitting(true);
     try {
       const result = await createJob({
-        source_url: url.trim(), title: jobTitle.trim() || undefined, download_type: downloadType,
-        render_profile_id: renderProfileId || undefined, voice_id: voiceId || undefined,
+        source_url: url.trim(), download_type: downloadType,
         target_channels: targetChannels.length > 0 ? targetChannels : undefined,
         upload_immediately: uploadImmediately, series_title_reuse: seriesTitleReuse,
       });
@@ -122,7 +102,7 @@ function AddJobPage() {
       resetForm();
     } catch (e) { setError(e instanceof Error ? e.message : "Failed to create job"); }
     finally { setSubmitting(false); }
-  }, [url, downloadType, renderProfileId, voiceId, targetChannels, uploadImmediately, seriesTitleReuse, resetForm]);
+  }, [url, downloadType, targetChannels, uploadImmediately, seriesTitleReuse, resetForm]);
 
   if (loading) return (
     <div className="space-y-4">
@@ -132,9 +112,7 @@ function AddJobPage() {
   );
 
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-4xl space-y-5">
-      <PageHeader title="New pipeline job" description="Nhập nguồn, chọn render profile, voice và kênh upload cho một job mới." />
-
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-4xl space-y-4">
       <AnimatePresence>
         {success && (
           <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
@@ -154,9 +132,15 @@ function AddJobPage() {
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <Card inset className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Globe weight="fill" className="h-4 w-4 text-content-subtle" />
-            <h2 className="text-sm font-semibold text-content">Source</h2>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Globe weight="fill" className="h-4 w-4 text-content-subtle" />
+              <h2 className="text-sm font-semibold text-content">Source</h2>
+            </div>
+            <div className="flex items-center gap-4">
+              <Toggle label="Upload immediately" checked={uploadImmediately} onChange={setUploadImmediately} />
+              <Toggle label="Use series title" checked={seriesTitleReuse} onChange={setSeriesTitleReuse} />
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -169,47 +153,16 @@ function AddJobPage() {
             }}
               placeholder="https://www.bilibili.com/video/BV1..." autoFocus
               className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none" />
-            <input type="text" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)}
-              placeholder="Job title (auto-detected if empty)"
-              className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none" />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-            <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Type</label>
-              <select value={downloadType} onChange={(e) => setDownloadType(e.target.value as any)}
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none">
-                <option value="video">Video</option>
-                <option value="playlist">Playlist</option>
-                <option value="short_film">Short Film</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Render Profile</label>
-              <select value={renderProfileId} onChange={(e) => setRenderProfileId(e.target.value)}
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none">
-                <option value="">{targetChannels.length > 0 ? "From channel" : "Default"}</option>
-                {renderProfiles.map((rp) => (
-                  <option key={rp.id ?? rp.name} value={String(rp.id ?? rp.name)}>{rp.name ?? rp.id}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Voice</label>
-              <select value={voiceId} onChange={(e) => setVoiceId(e.target.value)}
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none">
-                <option value="">{targetChannels.length > 0 ? "From channel" : "Default"}</option>
-                {filteredVoices.map((v) => (
-                  <option key={v.id ?? v.voice_id} value={v.voice_id ?? String(v.id)}>
-                    {v.name ?? v.voice_id ?? v.id}{v.provider ? ` (${v.provider})` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col gap-2 justify-end pb-1">
-              <Toggle label="Upload immediately" checked={uploadImmediately} onChange={setUploadImmediately} />
-              <Toggle label="Use series title" checked={seriesTitleReuse} onChange={setSeriesTitleReuse} />
-            </div>
+          <div className="w-48 pt-1">
+            <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Type</label>
+            <select value={downloadType} onChange={(e) => setDownloadType(e.target.value as any)}
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none">
+              <option value="video">Video</option>
+              <option value="playlist">Playlist</option>
+              <option value="short_film">Short Film</option>
+            </select>
           </div>
         </Card>
 
@@ -227,9 +180,11 @@ function AddJobPage() {
             <p className="text-xs text-content-muted">No upload profiles configured.</p>
           ) : (
             <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
-              {uploadProfiles.map((p) => (
-                <TargetCard key={p.id} profile={p} selected={targetChannels.includes(p.id)} onToggle={toggleTarget} />
-              ))}
+              {[...uploadProfiles]
+                .sort((a, b) => (a.platform || "").localeCompare(b.platform || "") || (a.name || a.id).localeCompare(b.name || b.id))
+                .map((p) => (
+                  <TargetCard key={p.id} profile={p} selected={targetChannels.includes(p.id)} onToggle={toggleTarget} />
+                ))}
             </div>
           )}
         </Card>

@@ -7,6 +7,7 @@ import redis.asyncio as aioredis
 from sever.browser_controller.worker import BrowserControllerWorker
 from sever.control.registry import get_worker_type_definition
 from sever.core.blackboard import BlackboardClient
+from sever.core.contracts import dequeue_queue_names
 from sever.core.event_emitter import EventEmitter
 from sever.core.heartbeat import HeartbeatService
 from sever.core.inflight import InflightService
@@ -90,6 +91,7 @@ def build_worker_runtime(worker_name: str, redis: aioredis.Redis):
         metrics = MetricsAdapter(redis)
         event_emitter = EventEmitter(redis)
         worker_cls = STAGE_WORKER_CLASSES[worker_name]
+        dequeue_queues = dequeue_queue_names(worker_name)
         return worker_cls(
             redis=redis,
             blackboard=blackboard,
@@ -98,7 +100,7 @@ def build_worker_runtime(worker_name: str, redis: aioredis.Redis):
             inflight=inflight,
             metrics=metrics,
             stage=worker_name,
-            queue_name=f"queue:{worker_name}",
+            queue_name=dequeue_queues,
             worker_id=worker_id,
             event_emitter=event_emitter,
         )

@@ -364,7 +364,14 @@ class TranslateWorker(StageWorkerBase):
                 "backoff retry: stage=%s item_id=%s retry=%s delay=%ds",
                 self.stage, item_id, new_retry, delay,
             )
-            await self._queue_consumer.enqueue(self.queue_name, item)
+            fallback = (
+                self.dequeue_queues[-1]
+                if getattr(self, "dequeue_queues", None)
+                else self.queue_name
+            )
+            await self._queue_consumer.enqueue(
+                item.get("_source_queue") or fallback, item
+            )
 
         await self._emit_event(
             event_type="stage_failed",

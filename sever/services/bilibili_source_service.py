@@ -188,6 +188,7 @@ class BilibiliSourceService:
                 # Case A: UGC Season (Bộ phim/Tuyển tập)
                 ugc_season = video_data.get("ugc_season", {})
                 if ugc_season:
+                    season_title = ugc_season.get("title") or video_data.get("title", "")
                     sections = ugc_season.get("sections", [])
                     ep_num = len(all_videos) + 1
                     new_count = 0
@@ -197,13 +198,18 @@ class BilibiliSourceService:
                             if not bvid or bvid in seen_bvids:
                                 continue
                             seen_bvids.add(bvid)
+                            arc = ep.get("arc", {}) or {}
+                            page = ep.get("page", {}) or {}
+                            dur = int(page.get("duration") or arc.get("duration") or 0)
                             all_videos.append({
                                 "bvid": bvid,
-                                "title": ep.get("title", ""),
+                                "title": ep.get("title", "") or arc.get("title", ""),
+                                "series_title": season_title,
                                 "url": f"https://www.bilibili.com/video/{bvid}",
                                 "episode": ep_num,
                                 "identity": bvid,
-                                "thumbnail": ep.get("arc", {}).get("pic", ""),
+                                "duration": dur,
+                                "thumbnail": arc.get("pic", ""),
                             })
                             ep_num += 1
                             new_count += 1
@@ -216,6 +222,7 @@ class BilibiliSourceService:
                 pages = video_data.get("pages", [])
                 if pages:
                     bvid = video_data.get("bvid")
+                    main_title = video_data.get("title", "")
                     new_count = 0
                     for pg in pages:
                         p_num = pg.get("page", len(all_videos) + 1)
@@ -223,12 +230,15 @@ class BilibiliSourceService:
                         if identity in seen_bvids:
                             continue
                         seen_bvids.add(identity)
+                        dur = int(pg.get("duration") or 0)
                         all_videos.append({
                             "bvid": bvid,
                             "title": pg.get("part", f"P{p_num}"),
+                            "series_title": main_title,
                             "url": f"https://www.bilibili.com/video/{bvid}?p={p_num}",
                             "episode": p_num,
                             "identity": identity,
+                            "duration": dur,
                         })
                         new_count += 1
                     if new_count == 0:
@@ -270,12 +280,14 @@ class BilibiliSourceService:
                         for i, item in enumerate(data):
                             p_num = item.get("page", i + 1)
                             part_title = item.get("part", f"P{p_num}")
+                            dur = int(item.get("duration") or 0)
                             videos.append({
                                 "bvid": bvid,
                                 "title": part_title,
                                 "url": f"https://www.bilibili.com/video/{bvid}?p={p_num}",
                                 "episode": p_num,
-                                "identity": f"{bvid}?p={p_num}" if len(data) > 1 else bvid
+                                "identity": f"{bvid}?p={p_num}" if len(data) > 1 else bvid,
+                                "duration": dur,
                             })
                 if videos:
                     logger.info("Tier 1 pagelist API: found %d parts for %s", len(videos), bvid)

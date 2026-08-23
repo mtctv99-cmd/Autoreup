@@ -23,6 +23,9 @@ import {
   MinusCircle,
   X,
   ArrowLeft,
+  Cpu,
+  Thermometer,
+  Lightning,
   Circle,
   Check,
   WarningCircle,
@@ -100,4 +103,5 @@ export {
   Globe, Clock, CheckSquare, FilmSlate,
   Microphone, Palette, Question, Folder, Gear, NoteBlank,
   Play, Pause, Stop, SkipBack, SkipForward,
+  Cpu, Thermometer, Lightning,
 };

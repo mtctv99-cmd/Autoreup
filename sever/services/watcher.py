@@ -62,6 +62,10 @@ class WatcherService:
         for pid in playlist_ids:
             data = await self._watcher_state.get_source_metadata(pid)
             if data:
+                # Check for cached translated title if series_title_reuse or translated
+                cached_title = await self._blackboard.get_series_title(pid)
+                if cached_title and not data.get("title"):
+                    data["title"] = cached_title
                 playlists.append(data)
         return playlists
 
@@ -103,6 +107,8 @@ class WatcherService:
             queued.setdefault("job_id", queued_id)
             queued.setdefault("status", "queued")
             queued.setdefault("source_id", playlist_id)
+            if "duration" in queued:
+                queued.setdefault("duration_seconds", queued["duration"])
             videos.append(queued)
 
         videos.sort(key=self._playlist_video_sort_key)
@@ -301,8 +307,8 @@ class WatcherService:
         logger.info("add_playlist: url=%s detected source_type=%s", request.url, source_type)
 
         target_channels = request.target_channels or await self._default_target_channels()
-        render_profile_id = self._resolve_render_profile_id(request.profile_id)
-        voice_id = await self._default_voice_id_for_render_profile(render_profile_id)
+        render_profile_id = await self._resolve_render_profile_id(request.profile_id, target_channels)
+        voice_id = str(request.options.get("voice_id") or "").strip() or await self._default_voice_id_for_channels_or_render_profile(target_channels, render_profile_id)
         existing = await self._watcher_state.get_source_metadata(playlist_id)
         now = datetime.now(tz=timezone.utc).isoformat()
         anchor_url = request.url
@@ -351,14 +357,38 @@ class WatcherService:
             return [channel_id]
         return []
 
-    def _resolve_render_profile_id(self, profile_id: str | None) -> str:
+    async def _resolve_render_profile_id(self, profile_id: str | None, target_channels: list[str] | None = None) -> str:
         requested = str(profile_id or "").strip()
         if requested and RenderProfilesDB.get(requested):
             return requested
+        # Auto-resolve from target_channels profile config if not explicitly requested
+        if target_channels:
+            from sever.workers.publish_bridge import get_upload_target
+            for cid in target_channels:
+                try:
+                    target = await get_upload_target(cid)
+                    if target and target.get("render_profile_id"):
+                        return str(target["render_profile_id"])
+                except Exception:
+                    continue
         profiles = [profile for profile in RenderProfilesDB.list() if profile.get("enabled", True)]
         if not profiles:
             raise ValueError("No enabled render profile is configured")
         return str(profiles[0]["id"])
+
+    async def _default_voice_id_for_channels_or_render_profile(
+        self, target_channels: list[str] | None, render_profile_id: str
+    ) -> str:
+        if target_channels:
+            from sever.workers.publish_bridge import get_upload_target
+            for cid in target_channels:
+                try:
+                    target = await get_upload_target(cid)
+                    if target and target.get("voice_id"):
+                        return str(target["voice_id"])
+                except Exception:
+                    continue
+        return await self._default_voice_id_for_render_profile(render_profile_id)
 
     async def _default_voice_id_for_render_profile(self, render_profile_id: str) -> str:
         render_profile = await get_render_profile(render_profile_id)

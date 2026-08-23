@@ -558,6 +558,42 @@ def test_facebook_upload_url_uses_business_suite_asset_id() -> None:
     )
 
 
+def test_facebook_wait_publish_success_clicks_done_on_processing_dialog() -> None:
+    """Processing dialog clicks confirm-family buttons only and never fabricates
+    a published URL — unconfirmed publish returns None so the caller retries."""
+    uploader = FacebookManifestUploader("profile")
+    clicked: list[str] = []
+
+    class FakeBtn:
+        def __init__(self, label: str) -> None:
+            self.label = label
+
+        def is_visible(self) -> bool:
+            return True
+
+        def click(self) -> None:
+            clicked.append(self.label)
+
+    class FakePage:
+        url = "https://business.facebook.com/latest/reels_composer/?page_id=123"
+
+        def evaluate(self, script: str) -> bool:
+            if "đang được xử lý" in script:
+                return True
+            return False
+
+    fake_page = FakePage()
+    uploader._page = fake_page  # type: ignore[assignment]
+    uploader._extract_post_url = lambda target: None  # type: ignore[method-assign]
+    uploader._find_button = lambda label: (
+        FakeBtn(label) if label in ("Xong", "Đóng") else None
+    )  # type: ignore[method-assign]
+
+    res = uploader._wait_publish_success("123", timeout_seconds=2)
+    assert res is None
+    assert clicked == ["Xong"]
+
+
 
 def test_tiktok_uploader_closes_browser_after_success(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     uploader = TikTokManifestUploader(str(tmp_path / "profile"))
@@ -2013,8 +2049,8 @@ async def test_recover_failed_entry_defers_retry_to_next_schedule_slot(tmp_path:
 
 
 @pytest.mark.asyncio
-async def test_recover_failed_entry_keeps_immediate_retry_for_upload_immediately(tmp_path: Path) -> None:
-    """``upload_immediately`` jobs keep retrying right away (no slot deferral)."""
+async def test_recover_failed_entry_applies_backoff_for_upload_immediately(tmp_path: Path) -> None:
+    """``upload_immediately`` jobs use backoff delay on retry instead of infinite instant spin."""
     redis = _FakeRedis()
     base = tmp_path / "upload_queue"
     failed_entry = _write_manifest(base)
@@ -2027,6 +2063,7 @@ async def test_recover_failed_entry_keeps_immediate_retry_for_upload_immediately
     manifest["status"] = "failed"
     manifest["video_path"] = str((failed_dir / "video.mp4").absolute())
     manifest["upload_immediately"] = True
+    manifest["upload_retry_count"] = "1"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
     worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
@@ -2034,4 +2071,6 @@ async def test_recover_failed_entry_keeps_immediate_retry_for_upload_immediately
 
     pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
     stored = json.loads(pending_manifest.read_text(encoding="utf-8"))
-    assert "scheduled_time" not in stored or not stored.get("scheduled_time")
+    assert "scheduled_time" in stored and stored.get("scheduled_time")
+    scheduled_dt = datetime.fromisoformat(stored["scheduled_time"])
+    assert scheduled_dt > datetime.now(tz=timezone.utc)

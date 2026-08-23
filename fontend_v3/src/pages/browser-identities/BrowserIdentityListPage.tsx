@@ -254,23 +254,8 @@ function BrowserIdentityListPage() {
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      className="space-y-5"
+      className="space-y-4"
     >
-      <PageHeader
-        title="Browser identities"
-        description={`${profiles.length} profiles loaded. Quản lý danh tính browser, proxy và lịch chạy.`}
-        actions={<>
-          <Button size="sm" variant="primary" onClick={() => setShowAdd(true)}>
-            <Plus weight="bold" className="h-3.5 w-3.5" />
-            Add Profile
-          </Button>
-          <Button size="sm" variant="ghost" onClick={fetchProfiles}>
-            <RefreshCw weight="bold" className="h-3.5 w-3.5" />
-            Refresh
-          </Button>
-        </>}
-      />
-
       {/* Messages */}
       {message && (
         <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
@@ -290,20 +275,33 @@ function BrowserIdentityListPage() {
         </div>
       )}
 
-      {/* Stats */}
-      <div className="flex flex-wrap gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium shadow-sm">
-          Total: {profiles.length}
-        </span>
-        {Object.entries(platformCounts).map(([platform, count]) => (
-          <span
-            key={platform}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium shadow-sm"
-          >
-            <PlatformIcon platform={platform} size="sm" />
-            {count}
+      {/* Stats & Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium shadow-sm">
+            Total: {profiles.length}
           </span>
-        ))}
+          {Object.entries(platformCounts).map(([platform, count]) => (
+            <span
+              key={platform}
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium shadow-sm"
+            >
+              <PlatformIcon platform={platform} size="sm" />
+              {count}
+            </span>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="primary" onClick={() => setShowAdd(true)}>
+            <Plus weight="bold" className="h-3.5 w-3.5" />
+            Add Profile
+          </Button>
+          <Button size="sm" variant="ghost" onClick={fetchProfiles}>
+            <RefreshCw weight="bold" className="h-3.5 w-3.5" />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {/* Add profile form */}

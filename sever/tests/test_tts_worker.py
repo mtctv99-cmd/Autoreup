@@ -252,7 +252,7 @@ async def test_tts_worker_persists_audio_path_and_emits_overlay_when_job_ready(t
     source.write_bytes(b"video")
     await redis.hset(
         job_key("job-1"),
-        mapping={"output_dir": str(tmp_path), "profile_id": "profile-1", "video_path": str(source), "total_chunks": "1"},
+        mapping={"output_dir": str(tmp_path), "profile_id": "profile-1", "video_path": str(source), "total_chunks": "1", "watermark_state": StageState.DONE.value},
     )
     await redis.hset(
         chunk_key("job-1", 0),

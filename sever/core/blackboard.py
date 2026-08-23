@@ -776,7 +776,8 @@ class BlackboardClient:
 
     async def enqueue_stage_item(self, stage: str, payload: dict[str, Any]) -> int:
         """Validate and enqueue *payload* on the owning stage queue."""
-        if stage not in QUEUE_ITEM_SCHEMAS:
+        base_stage = stage.split(":", 1)[0]
+        if base_stage not in QUEUE_ITEM_SCHEMAS and stage not in QUEUE_ITEM_SCHEMAS:
             raise ValueError(f"Unsupported queue stage: {stage}")
         validate_queue_item(stage, payload)
         serialized = json.dumps(payload, sort_keys=True)
@@ -1353,3 +1354,20 @@ class BlackboardClient:
             title: The translated title to cache.
         """
         await self._redis.hset(f"series_title:{series_key}", mapping={"translated_title": title})
+
+    async def sync_playlist_source_title(self, series_key: str, title: str) -> bool:
+        """Update ``title`` on the watched playlist-source hash for a series.
+
+        No-op (returns ``False``) when the source hash does not exist.
+
+        Args:
+            series_key: The series/playlist identifier.
+            title: The cleaned/translated title to write.
+        """
+        from sever.core.keys import playlist_source_key
+
+        key = playlist_source_key(series_key)
+        if not await self._redis.exists(key):
+            return False
+        await self._redis.hset(key, "title", title)
+        return True

@@ -274,3 +274,111 @@ def _decrypt_chrome_cookie(encrypted_value: bytes) -> str | None:
         return decrypted[:-pad].decode("utf-8")
     except UnicodeDecodeError:
         return None
+
+
+async def refresh_profile_session(platform: str, profile_id: str, profile_path: str | None = None) -> bool:
+    """Proactively ping platform studio in headless mode to renew session tokens
+    and create automatic backup of the working cookie database.
+    """
+    import os
+    import shutil
+    from pathlib import Path
+    try:
+        from playwright.async_api import async_playwright
+    except ImportError:
+        logger.warning("refresh_profile_session: playwright not installed")
+        return False
+
+    pdir = profile_path or f"data/browser_profiles/{profile_id}"
+    pdir_path = Path(pdir)
+    if not pdir_path.exists():
+        return False
+
+    for f in ["SingletonLock", "SingletonCookie", "SingletonSocket"]:
+        lp = pdir_path / f
+        if lp.exists():
+            try:
+                os.remove(lp)
+            except Exception:
+                pass
+
+    cookie_db = pdir_path / "Default" / "Cookies"
+    backup_db = pdir_path / "Default" / "Cookies.last_valid.bak"
+
+    url_map = {
+        "tiktok": "https://www.tiktok.com/tiktokstudio/content",
+        "youtube": "https://studio.youtube.com",
+        "facebook": "https://business.facebook.com/latest/home",
+    }
+    target_url = url_map.get(platform.lower(), "https://www.google.com")
+
+    try:
+        async with async_playwright() as p:
+            context = await p.chromium.launch_persistent_context(
+                user_data_dir=str(pdir_path),
+                headless=True,
+                args=[
+                    "--disable-blink-features=AutomationControlled",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                ],
+            )
+            page = context.pages[0] if context.pages else await context.new_page()
+            try:
+                await page.goto(target_url, wait_until="load", timeout=30000)
+                await page.wait_for_timeout(3000)
+                curr = page.url.lower()
+                is_valid = True
+                if platform == "tiktok":
+                    is_valid = "login" not in curr and "tiktokstudio/content" in curr
+                elif platform == "youtube":
+                    is_valid = "signin" not in curr and "accounts.google.com" not in curr and "studio.youtube.com" in curr
+                elif platform == "facebook":
+                    is_valid = "login" not in curr and "checkpoint" not in curr and "business.facebook.com" in curr
+
+                if is_valid and cookie_db.exists():
+                    shutil.copy2(cookie_db, backup_db)
+                    logger.info("refresh_profile_session: successfully refreshed and backed up cookies for %s (%s)", profile_id, platform)
+                else:
+                    logger.warning("refresh_profile_session: profile %s (%s) requires login (url=%s)", profile_id, platform, curr)
+                return is_valid
+            finally:
+                await context.close()
+    except Exception as exc:
+        logger.warning("refresh_profile_session failed for %s (%s): %s", profile_id, platform, exc)
+        return False
+
+
+async def refresh_tiktok_profile_session(profile_id: str, profile_path: str | None = None) -> bool:
+    return await refresh_profile_session("tiktok", profile_id, profile_path)
+
+
+async def refresh_all_browser_profiles() -> dict[str, bool]:
+    """Scan all browser profiles in DB (TikTok, YouTube, Facebook) and refresh their sessions."""
+    import sqlite3
+    db_path = Path("sever/data/sever.db")
+    if not db_path.exists():
+        return {}
+
+    profiles: list[tuple[str, str, str]] = []
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            rows = conn.execute("SELECT id, platform, name FROM browser_profiles").fetchall()
+            profiles = [(str(r[0]), str(r[1]), str(r[2])) for r in rows if r[1]]
+        finally:
+            conn.close()
+    except Exception as exc:
+        logger.warning("refresh_all_browser_profiles: DB read error: %s", exc)
+        return {}
+
+    results = {}
+    for pid, platform, _ in profiles:
+        results[f"{platform}:{pid}"] = await refresh_profile_session(platform, pid)
+    return results
+
+
+async def refresh_all_tiktok_profiles() -> dict[str, bool]:
+    """Backward compatibility alias."""
+    return await refresh_all_browser_profiles()
+

@@ -266,10 +266,10 @@ class JobInitWorker(StageWorkerBase):
         pass
 
     async def emit_next(self, output: JobInitOutput) -> None:
-        """Chỉ push sang metadata nếu là Video đơn lẻ."""
+        """Chỉ push sang metadata nếu là Video đơn lẻ (ưu tiên queue:metadata:priority)."""
         if output.source_type == SourceType.VIDEO:
             item = {"job_id": output.job_id, "item_id": output.job_id}
-            await self._queue_consumer.enqueue("queue:metadata", item)
-            logger.info("job_init: job_id=%s (VIDEO) pushed to queue:metadata", output.job_id)
+            await self._queue_consumer.enqueue("queue:metadata:priority", item)
+            logger.info("job_init: job_id=%s (VIDEO) pushed to queue:metadata:priority", output.job_id)
         else:
             logger.info("job_init: job_id=%s (%s) finished dispatcher role", output.job_id, output.source_type)

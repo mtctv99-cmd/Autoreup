@@ -135,11 +135,12 @@ def _mock_ocr_box(x: int, y: int, w: int, h: int, text: str = "字幕", score: f
 # ==============================================================================
 
 def test_tier1_r4_watermark_stride_sampling_bounded_frame_count() -> None:
-    """R4 Acceptance: Stride sampling bounds frame extraction between 8 and 12 frames for long video."""
+    """R4 Acceptance: Stride sampling bounds frame extraction (default sample_count=5) for long video."""
     service = WatermarkVisionService()
-    # 17.5 min video (1050s)
+    # 17.5 min video (1050s) — current service uses sample_count=5 (see WatermarkVisionService.__init__)
     timestamps = service._sample_timestamps(1050.0)
-    assert 8 <= len(timestamps) <= 12
+    assert len(timestamps) == service._sample_count == 5
+    assert 3 <= len(timestamps) <= 6  # bounded sampling intent preserved
     assert all(0 < t < 1050.0 for t in timestamps)
     assert timestamps == sorted(timestamps)
 
@@ -174,7 +175,12 @@ def test_tier1_r2_overlay_worker_scale_registry_defaults() -> None:
 
 @pytest.mark.asyncio
 async def test_tier1_r1_early_watermark_and_chunk_streaming_contracts(tmp_path: Path) -> None:
-    """R1 Acceptance: DownloadWorker triggers early watermark and audio slicing concurrently."""
+    """R1 Acceptance: Download→watermark→audio_chunk gating (watermark no longer streams chunks directly).
+
+    Ground truth pipeline is download→watermark→audio_chunk. DownloadWorker now
+    enqueues only queue:watermark; WatermarkWorker gates audio_chunk. Audio_chunk
+    worker is the sole creator of chunk records/paths.
+    """
     redis = _FakeRedis()
     bb = BlackboardClient(redis)
     q_consumer = QueueConsumerBase(redis)
@@ -198,11 +204,25 @@ async def test_tier1_r1_early_watermark_and_chunk_streaming_contracts(tmp_path: 
     output = DownloadOutput(job_id=job_id, video_path=str(src_video), duration=60.0)
     await dl_worker.emit_next(output)
 
-    # Verify both queues received items simultaneously
+    # Download now routes only to watermark; audio_chunk is gated by watermark completion
     audio_queue = await redis.lrange("queue:audio_chunk", 0, -1)
     wm_queue = await redis.lrange("queue:watermark", 0, -1)
-    assert len(audio_queue) == 1
     assert len(wm_queue) == 1
+    assert len(audio_queue) == 0
+    wm_item = json.loads(wm_queue[0].decode())
+    assert wm_item["job_id"] == job_id
+
+    # Watermark completion gates audio_chunk slicing
+    wm_worker = WatermarkWorker.__new__(WatermarkWorker)
+    wm_worker._queue_consumer = q_consumer
+    wm_worker._blackboard = bb
+    wm_output = WatermarkOutput(job_id=job_id, blur_regions=[])
+    await wm_worker.emit_next(wm_output)
+
+    audio_queue_after = await redis.lrange("queue:audio_chunk", 0, -1)
+    assert len(audio_queue_after) == 1
+    audio_item = json.loads(audio_queue_after[0].decode())
+    assert audio_item["job_id"] == job_id
 
 
 # ==============================================================================
@@ -489,7 +509,9 @@ async def test_tier4_scenario3_fast_watermark_ocr_on_long_video() -> None:
     def fake_fast_ocr(path: str):
         return [_mock_ocr_box(100, 1500, 700, 60, "Watermark Text", 0.95)], None
 
-    service = WatermarkVisionService(ffmpeg=mock_ff, ocr=fake_fast_ocr, max_workers=4)
+    # Current WatermarkVisionService no longer exposes max_workers (see hwaccel.py:175
+    # note — sampling is bounded by sample_count, not thread pool). Use default sampling.
+    service = WatermarkVisionService(ffmpeg=mock_ff, ocr=fake_fast_ocr)
 
     t0 = time.perf_counter()
     regions = await service.detect_regions(video_path="long_video.mp4", job_data={})

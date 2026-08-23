@@ -154,23 +154,34 @@ class FacebookUploadHelpers:
                     logged_wait = True
                 return post_url
 
-            # Check for success dialog — "Bài viết của bạn đã được chia sẻ"
+            # Check for success / processing dialog — "Bài viết của bạn đã được chia sẻ", "Video của bạn đang được xử lý"
             try:
                 success = page.evaluate("""() => {
                   const body = document.body.innerText || '';
                   return body.includes('đã được chia sẻ') || body.includes('has been shared')
-                    || body.includes('đã đăng') || body.includes('has been posted');
+                    || body.includes('đã đăng') || body.includes('has been posted')
+                    || body.includes('đang được xử lý') || body.includes('đang xử lý')
+                    || body.includes('is being processed') || body.includes('is processing')
+                    || body.includes('sẽ gửi thông báo') || body.includes('will notify you')
+                    || body.includes('sẵn sàng để xem') || body.includes('ready to view');
                 }""")
                 if success:
-                    self.logger.info("facebook_uploader: publish confirmed — success dialog detected")
-                    # Click OK to dismiss, then return current URL as success
-                    try:
-                        ok_btn = page.get_by_role("button", name="OK").first
-                        if ok_btn.is_visible(timeout=2000):
-                            ok_btn.click()
-                    except Exception:
-                        pass
-                    return current_url if "reels_composer" not in current_url else f"https://business.facebook.com/latest/reels?asset_id={page_target}"
+                    self.logger.info("facebook_uploader: success/processing dialog detected")
+                    # Dismiss the dialog with confirm-family buttons only —
+                    # Đóng/Close cancels an in-flight publish (see
+                    # _dismiss_publish_popups). Keep polling afterwards:
+                    # "đang được xử lý" alone is NOT published, so never
+                    # fabricate a URL here.
+                    for label in ("Xong", "Done", "OK", "Quản lý bài viết", "Xem bài viết", "View reels", "View posts"):
+                        try:
+                            btn = self._find_button(label)
+                            if btn and btn.is_visible():
+                                btn.click()
+                                self.logger.info("facebook_uploader: clicked '%s' button on success/processing dialog", label)
+                                break
+                        except Exception:
+                            pass
+                    time.sleep(2)
             except Exception:
                 pass
 

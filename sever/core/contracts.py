@@ -49,6 +49,22 @@ PIPELINE_STAGES: list[str] = [
     "stt", "translate", "tts", "overlay_chunk", "final_concat", "publish",
 ]
 
+# Stage queues that also drain a ``queue:{stage}:priority`` sibling first.
+# Keep in sync with control/factory.py dequeue_queues.
+PRIORITY_QUEUE_STAGES: tuple[str, ...] = ("metadata",)
+
+
+def priority_queue_name(stage: str) -> str:
+    """Return the priority sibling queue name for *stage*."""
+    return f"queue:{stage}:priority"
+
+
+def dequeue_queue_names(stage: str) -> list[str]:
+    """Return BLPOP queue names for *stage* in priority order."""
+    if stage in PRIORITY_QUEUE_STAGES:
+        return [priority_queue_name(stage), f"queue:{stage}"]
+    return [f"queue:{stage}"]
+
 
 def build_job_creation_fields(source_url: str, title: str | None, now: str) -> dict[str, str]:
     fields: dict[str, str] = {

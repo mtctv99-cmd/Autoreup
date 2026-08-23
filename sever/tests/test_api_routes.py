@@ -362,7 +362,7 @@ async def test_api_settings_read_returns_latest_activated_worker_tiers(monkeypat
     current = await get_settings()
 
     assert current.data.settings["workers"]["SHARED_TIER_CONFIGS"] == [
-        {"name": "local", "provider": "ollama", "model": "qwen2.5"}
+        {"name": "local", "provider": "ollama", "model": "qwen2.5", "tier_key": "ollama:qwen2.5:0"}
     ]
 
 
@@ -602,10 +602,10 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
     assert updated_yt_main["profile_path"] == "/profiles/yt-updated"
     assert updated_yt_main["privacy"] == "public"
     assert settings_after_browser_changes.data.settings["workers"]["SHARED_TIER_CONFIGS"] == [
-        {"name": "web-tier", "provider": "custom", "model": "m1"}
+        {"name": "web-tier", "provider": "custom", "model": "m1", "tier_key": "custom:m1:0"}
     ]
     assert await get_shared_translate_tiers() == [
-        {"name": "web-tier", "provider": "custom", "model": "m1"}
+        {"name": "web-tier", "provider": "custom", "model": "m1", "tier_key": "custom:m1:0"}
     ]
 
     queued_commands: list[dict] = []

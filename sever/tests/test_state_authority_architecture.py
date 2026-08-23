@@ -89,6 +89,8 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (BLACKBOARD_PATH, "renew_lock", "BlackboardClient", "set"),
     (BLACKBOARD_PATH, "release_lock", "BlackboardClient", "delete"),
     (BLACKBOARD_PATH, "set_series_title", "BlackboardClient", "hset"),
+    (BLACKBOARD_PATH, "sync_playlist_source_title", "BlackboardClient", "exists"),
+    (BLACKBOARD_PATH, "sync_playlist_source_title", "BlackboardClient", "hset"),
     (REPO_ROOT / "workers" / "watcher_worker.py", "_scan_source", "WatcherWorker", "set"),
     (REPO_ROOT / "workers" / "watcher_worker.py", "_scan_source", "WatcherWorker", "exists"),
     (REPO_ROOT / "workers" / "watcher_worker.py", "_tracked_source_identities", "WatcherWorker", "set"),

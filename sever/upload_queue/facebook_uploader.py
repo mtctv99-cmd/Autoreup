@@ -137,13 +137,13 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
     def _step_publish_confirm(self, page_target: str) -> str:
         if not self._click_blue_publish_button():
             raise RuntimeError("Facebook share/publish button not found or not clickable")
-        # Facebook shows a confirmation popup ("Đăng"/"Share") after the first click
+        # Facebook shows a confirmation popup ("Đăng"/"Share"/"Chia sẻ ngay") after the first click
         self._click_publish_confirmation_popup()
-        published_url = self._wait_publish_success(page_target, timeout_seconds=30)
+        published_url = self._wait_publish_success(page_target, timeout_seconds=180)
         self._dismiss_processing_notification()
         if not published_url:
-            self.logger.info("facebook_uploader: no post URL yet, waiting 20s before retrying...")
-            time.sleep(20)
+            self.logger.info("facebook_uploader: no post URL yet, waiting 30s before retrying...")
+            time.sleep(30)
             published_url = self._extract_post_url(page_target)
         if not published_url:
             raise RuntimeError("Facebook publish could not be confirmed")
@@ -471,11 +471,12 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             driver.quit()
         return False
 
-    def _wait_upload_ready(self, timeout_seconds: int = 10 * 60) -> None:
+    def _wait_upload_ready(self, timeout_seconds: int = 30 * 60) -> None:
         assert self._page is not None
         page = self._page
         deadline = time.time() + timeout_seconds
         logged_minute = 0
+        last_progress = -1
         while time.time() < deadline:
             # Method 1: video preview element
             video = page.locator("video").first
@@ -496,6 +497,22 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             if self._find_button("Tiếp", "Next") is not None and self._has_video_preview():
                 self.logger.info("facebook_uploader: upload ready — Next + preview")
                 return
+
+            # Method 4: Detect dynamic upload progress %
+            try:
+                progress_text = page.evaluate("""() => {
+                    const text = document.body.innerText || '';
+                    const match = text.match(/(\\d{1,3})\\s*%/);
+                    return match ? parseInt(match[1]) : null;
+                }""")
+                if progress_text is not None and progress_text != last_progress:
+                    last_progress = progress_text
+                    self.logger.info("facebook_uploader: video uploading... %d%%", progress_text)
+                    if progress_text == 100:
+                        time.sleep(3)
+                        return
+            except Exception:
+                pass
 
             elapsed = int(time.time() - (deadline - timeout_seconds))
             if elapsed // 60 > logged_minute:
@@ -701,37 +718,59 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             # Strategy 1: JS find exact text + Playwright click (best combo)
             # JS finds the button by exact text content, Playwright dispatches
             # real browser-level events that React synthetic handlers catch.
+            # Filters candidates by score (bottom-right footer buttons prioritized)
+            # so we never click the top step-bar indicator 'Chia sẻ'.
             try:
                 found = page.evaluate("""() => {
                   const labelSet = new Set(['chia sẻ','đăng','share','publish','đăng lên','chia sẻ ngay','share now']);
                   const candidates = document.querySelectorAll(
                     'div[role="button"], div[tabindex], button, [role="button"]'
                   );
+                  const matched = [];
                   for (const el of candidates) {
                     const text = (el.innerText || '').trim().toLowerCase();
                     if (!labelSet.has(text)) continue;
                     const rect = el.getBoundingClientRect();
                     if (rect.width === 0 || rect.height === 0) continue;
-                    el.scrollIntoView({block: 'center', behavior: 'instant'});
-                    // Return a Playwright-friendly selector for the element
-                    if (el.id) return {selector: '#' + CSS.escape(el.id), text: text};
-                    // Build a unique path-based selector
-                    const path = [];
-                    let cur = el;
-                    while (cur && cur !== document.body) {
-                      let seg = cur.tagName.toLowerCase();
-                      if (cur.id) { seg = '#' + CSS.escape(cur.id); path.unshift(seg); break; }
-                      const parent = cur.parentElement;
-                      if (parent) {
-                        const siblings = Array.from(parent.children).filter(c => c.tagName === cur.tagName);
-                        if (siblings.length > 1) seg += ':nth-of-type(' + (siblings.indexOf(cur) + 1) + ')';
-                      }
-                      path.unshift(seg);
-                      cur = cur.parentElement;
-                    }
-                    return {selector: path.join(' > '), text: text};
+                    // Exclude top-bar step indicators (top < 200px)
+                    if (rect.top < 150) continue;
+                    // Score by position: bottom and right get higher score
+                    const score = rect.top + rect.left;
+                    matched.push({el, text, score});
                   }
-                  return null;
+                  if (matched.length === 0) {
+                    // Fallback without top exclusion if none found
+                    for (const el of candidates) {
+                      const text = (el.innerText || '').trim().toLowerCase();
+                      if (!labelSet.has(text)) continue;
+                      const rect = el.getBoundingClientRect();
+                      if (rect.width === 0 || rect.height === 0) continue;
+                      matched.push({el, text, score: rect.top + rect.left});
+                    }
+                  }
+                  if (matched.length === 0) return null;
+                  matched.sort((a, b) => b.score - a.score);
+                  const target = matched[0];
+                  const el = target.el;
+                  el.scrollIntoView({block: 'center', behavior: 'instant'});
+
+                  // Return a Playwright-friendly selector for the element
+                  if (el.id) return {selector: '#' + CSS.escape(el.id), text: target.text};
+                  // Build a unique path-based selector
+                  const path = [];
+                  let cur = el;
+                  while (cur && cur !== document.body) {
+                    let seg = cur.tagName.toLowerCase();
+                    if (cur.id) { seg = '#' + CSS.escape(cur.id); path.unshift(seg); break; }
+                    const parent = cur.parentElement;
+                    if (parent) {
+                      const siblings = Array.from(parent.children).filter(c => c.tagName === cur.tagName);
+                      if (siblings.length > 1) seg += ':nth-of-type(' + (siblings.indexOf(cur) + 1) + ')';
+                    }
+                    path.unshift(seg);
+                    cur = cur.parentElement;
+                  }
+                  return {selector: path.join(' > '), text: target.text};
                 }""")
                 if found:
                     selector = found["selector"]
@@ -750,14 +789,15 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             try:
                 for label in ("Chia sẻ", "Đăng lên", "Chia sẻ ngay", "Share now",
                               "Đăng", "Share", "Publish"):
-                    loc = page.locator(f'[role="button"]:has-text("{label}")').first
-                    if loc.is_visible(timeout=300):
-                        loc.click(timeout=5000)
-                        self.logger.info(
-                            "facebook_uploader: clicked blue publish button via role-div '%s'",
-                            label,
-                        )
-                        return True
+                    locs = page.locator(f'[role="button"]:has-text("{label}")').all()
+                    for loc in reversed(locs):
+                        if loc.is_visible(timeout=300):
+                            loc.click(timeout=5000)
+                            self.logger.info(
+                                "facebook_uploader: clicked blue publish button via role-div '%s'",
+                                label,
+                            )
+                            return True
             except Exception:
                 pass
 
@@ -768,16 +808,21 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     'div[role="button"], div[tabindex], button, [role="button"], [role="menuitem"], span'
                   );
                   const labelSet = new Set(['chia sẻ','đăng','share','publish','đăng lên','chia sẻ ngay','share now']);
+                  const matched = [];
                   for (const el of candidates) {
                     const text = (el.innerText || '').trim().toLowerCase();
                     if (!labelSet.has(text)) continue;
                     const rect = el.getBoundingClientRect();
                     if (rect.width === 0 || rect.height === 0) continue;
-                    el.scrollIntoView({block: 'center', behavior: 'instant'});
-                    el.click();
-                    return text;
+                    if (rect.top < 150) continue;
+                    matched.push({el, text, score: rect.top + rect.left});
                   }
-                  return false;
+                  if (matched.length === 0) return false;
+                  matched.sort((a, b) => b.score - a.score);
+                  const el = matched[0].el;
+                  el.scrollIntoView({block: 'center', behavior: 'instant'});
+                  el.click();
+                  return matched[0].text;
                 }""")
                 if clicked:
                     self.logger.info(
@@ -811,38 +856,41 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
     def _click_publish_confirmation_popup(self) -> None:
         """After the blue publish button is clicked, Facebook shows a confirmation
-        popup with a 'Đăng'/'Share' button. Click it to finalize the publish.
+        popup with a 'Đăng'/'Share'/'Chia sẻ ngay' button. Click it to finalize the publish.
 
         The popup may appear in various containers (dialog, presentation,
-        modal overlay) or as a floating element. The button color varies
-        (blue, red/orange) across FB revisions, so we do NOT filter by color.
+        modal overlay) or as a floating element.
         """
         if self._page is None:
             return
         page = self._page
         self.logger.info("facebook_uploader: looking for publish confirmation popup (url=%s)", page.url[:120])
-        # Wait up to 20s for the popup to appear
-        deadline = time.time() + 20
+        deadline = time.time() + 25
         while time.time() < deadline:
-            # Check for success dialog first — "Bài viết của bạn đã been shared"
+            # Check for success / processing dialog first — "Bài viết của bạn đã được chia sẻ", "Video của bạn đang được xử lý"
             try:
                 success_text = page.evaluate("""() => {
                   const body = document.body.innerText || '';
                   return body.includes('đã được chia sẻ') || body.includes('has been shared')
-                    || body.includes('đã đăng') || body.includes('has been posted');
+                    || body.includes('đã đăng') || body.includes('has been posted')
+                    || body.includes('đang được xử lý') || body.includes('đang xử lý')
+                    || body.includes('is being processed') || body.includes('is processing')
+                    || body.includes('sẽ gửi thông báo') || body.includes('will notify you');
                 }""")
                 if success_text:
-                    self.logger.info("facebook_uploader: publish success dialog detected — clicking OK")
-                    # Click the OK button to dismiss success dialog
-                    try:
-                        ok_btn = page.get_by_role("button", name="OK").first
-                        if ok_btn.is_visible(timeout=2000):
-                            ok_btn.click()
-                    except Exception:
-                        pass
-                    return
+                    self.logger.info("facebook_uploader: publish success/processing dialog detected — clicking dismiss button")
+                    for label in ("Xong", "Done", "OK", "Quản lý bài viết", "Xem bài viết"):
+                        try:
+                            btn = self._find_button(label)
+                            if btn and btn.is_visible():
+                                btn.click()
+                                self.logger.info("facebook_uploader: clicked '%s' on publish success/processing dialog", label)
+                                return
+                        except Exception:
+                            pass
             except Exception:
                 pass
+
             # If page navigated away from composer, publish succeeded
             try:
                 cur = page.url.lower()
@@ -851,43 +899,110 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     return
             except Exception:
                 pass
-            # Strategy 1: broad JS scan — find ANY clickable element with matching text
+
+            # Strategy 1: Find button inside dialog/modal and click via Playwright selector or JS
             try:
-                clicked = page.evaluate("""() => {
-                  const labelSet = new Set(['đăng', 'share', 'đăng lên', 'chia sẻ ngay', 'share now', 'post', 'đăng bài']);
-                  // Scan all clickable candidates across the whole page
+                found = page.evaluate("""() => {
+                  const labelSet = new Set([
+                    'đăng', 'share', 'đăng lên', 'chia sẻ ngay', 'share now', 'post', 'đăng bài', 'chia sẻ',
+                    'xong', 'done', 'ok', 'quản lý bài viết', 'xem bài viết', 'view reels', 'view posts'
+                  ]);
+                  // Look inside modal / dialog containers first
+                  const dialogs = document.querySelectorAll('[role="dialog"], [role="presentation"], [aria-modal="true"], .layerContainer');
+                  for (const dlg of dialogs) {
+                    const btns = dlg.querySelectorAll('div[role="button"], button, [role="button"], div[tabindex]');
+                    const matched = [];
+                    for (const el of btns) {
+                      const text = (el.innerText || el.getAttribute('aria-label') || '').trim().toLowerCase();
+                      if (!labelSet.has(text)) continue;
+                      const rect = el.getBoundingClientRect();
+                      if (rect.width === 0 || rect.height === 0) continue;
+                      matched.push({el, text, score: rect.top + rect.left});
+                    }
+                    if (matched.length > 0) {
+                      matched.sort((a, b) => b.score - a.score);
+                      const target = matched[0];
+                      const el = target.el;
+                      el.scrollIntoView({block: 'center', behavior: 'instant'});
+                      if (el.id) return {selector: '#' + CSS.escape(el.id), text: target.text};
+                      const path = [];
+                      let cur = el;
+                      while (cur && cur !== document.body) {
+                        let seg = cur.tagName.toLowerCase();
+                        if (cur.id) { seg = '#' + CSS.escape(cur.id); path.unshift(seg); break; }
+                        const parent = cur.parentElement;
+                        if (parent) {
+                          const siblings = Array.from(parent.children).filter(c => c.tagName === cur.tagName);
+                          if (siblings.length > 1) seg += ':nth-of-type(' + (siblings.indexOf(cur) + 1) + ')';
+                        }
+                        path.unshift(seg);
+                        cur = cur.parentElement;
+                      }
+                      return {selector: path.join(' > '), text: target.text};
+                    }
+                  }
+
+                  // Fallback: search candidate buttons outside top bar (top > 150)
                   const candidates = document.querySelectorAll(
-                    'div[role="button"], span, button, a, [role="menuitem"]'
+                    'div[role="button"], button, [role="button"], div[tabindex]'
                   );
+                  const matched = [];
                   for (const el of candidates) {
                     const text = (el.innerText || el.getAttribute('aria-label') || '').trim().toLowerCase();
                     if (!labelSet.has(text)) continue;
                     const rect = el.getBoundingClientRect();
                     if (rect.width === 0 || rect.height === 0) continue;
-                    // Must be on-screen (not scrolled out of view)
-                    if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
-                    el.scrollIntoView({block: 'center', behavior: 'instant'});
-                    el.click();
-                    return true;
+                    if (rect.top < 150) continue;
+                    matched.push({el, text, score: rect.top + rect.left});
                   }
-                  return false;
+                  if (matched.length > 0) {
+                    matched.sort((a, b) => b.score - a.score);
+                    const target = matched[0];
+                    const el = target.el;
+                    el.scrollIntoView({block: 'center', behavior: 'instant'});
+                    if (el.id) return {selector: '#' + CSS.escape(el.id), text: target.text};
+                    const path = [];
+                    let cur = el;
+                    while (cur && cur !== document.body) {
+                      let seg = cur.tagName.toLowerCase();
+                      if (cur.id) { seg = '#' + CSS.escape(cur.id); path.unshift(seg); break; }
+                      const parent = cur.parentElement;
+                      if (parent) {
+                        const siblings = Array.from(parent.children).filter(c => c.tagName === cur.tagName);
+                        if (siblings.length > 1) seg += ':nth-of-type(' + (siblings.indexOf(cur) + 1) + ')';
+                      }
+                      path.unshift(seg);
+                      cur = cur.parentElement;
+                    }
+                    return {selector: path.join(' > '), text: target.text};
+                  }
+                  return null;
                 }""")
-                if clicked:
-                    self.logger.info("facebook_uploader: clicked publish confirmation popup")
+                if found:
+                    selector = found["selector"]
+                    text = found["text"]
+                    loc = page.locator(selector).first
+                    loc.click(timeout=5000)
+                    self.logger.info("facebook_uploader: clicked publish confirmation popup via Playwright '%s' (selector=%s)", text, selector[:80])
                     return
-            except Exception:
-                pass
-            # Strategy 2: Playwright locator fallback
+            except Exception as e:
+                self.logger.debug("facebook_uploader: popup click error: %s", e)
+
+            # Strategy 2: Playwright locator fallback in dialogs
             try:
-                for label in ("Đăng", "Share", "Đăng lên", "Chia sẻ ngay", "Share now"):
+                for label in ("Chia sẻ ngay", "Đăng", "Share", "Đăng lên", "Share now", "Chia sẻ"):
+                    dlg_loc = page.locator('[role="dialog"]').get_by_role("button", name=label).first
+                    if dlg_loc.is_visible(timeout=500):
+                        dlg_loc.click(timeout=5000)
+                        self.logger.info("facebook_uploader: clicked publish confirmation popup via dlg locator '%s'", label)
+                        return
                     loc = page.get_by_role("button", name=label).first
                     if loc.is_visible(timeout=500):
-                        loc.click()
+                        loc.click(timeout=5000)
                         self.logger.info("facebook_uploader: clicked publish confirmation popup via locator '%s'", label)
                         return
             except Exception:
                 pass
-            self.logger.debug("facebook_uploader: confirmation popup iteration done, url=%s", page.url[:120])
             time.sleep(1)
         self.logger.info("facebook_uploader: no publish confirmation popup found (may not be needed)")
 

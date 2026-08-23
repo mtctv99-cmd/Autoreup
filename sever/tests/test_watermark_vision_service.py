@@ -50,7 +50,15 @@ def test_detect_text_boxes_maps_ocr_polygons_to_rectangles() -> None:
     boxes = service._detect_text_boxes("frame.jpg")
 
     assert boxes == [
-        {"x": 100, "y": 1500, "w": 700, "h": 60, "score": 0.99, "text": "这里的水位"}
+        {
+            "x": 100,
+            "y": 1500,
+            "w": 700,
+            "h": 60,
+            "score": 0.99,
+            "text": "这里的水位",
+            "polygon": [[100, 1500], [800, 1500], [800, 1560], [100, 1560]],
+        }
     ]
 
 

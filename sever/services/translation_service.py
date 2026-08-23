@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union, Callable
 
 import aiohttp
-from deep_translator import GoogleTranslator
 
 logger = logging.getLogger(__name__)
 
@@ -203,18 +202,22 @@ GENERAL RULES:
 def _base_title_prompt(source_lang: str, target_lang: str) -> str:
     rules = LANGUAGE_RULES.get(target_lang, {})
     name = rules.get("name", target_lang.upper())
-    return f"""Dịch và chuẩn hóa tiêu đề video/phim từ {source_lang.upper()} sang {name}.
+    return f"""Bạn là biên tập viên sáng tạo nội dung video chuyên nghiệp. Nhiệm vụ: Đọc tiêu đề gốc tiếng {source_lang.upper()} và VIẾT LẠI TIÊU ĐỀ BẰNG {name} thật hay, tự nhiên, hấp dẫn, chuẩn văn phong YouTube / Facebook / TikTok.
 
-QUY TẮC CỐ ĐỊNH:
-1. CHỈ DỊCH ĐÚNG TÊN GỐC CỦA BỘ PHIM / SERIES / SHORT FILM. KHÔNG dịch tên riêng từng tập lẻ, KHÔNG tự bịa nội dung hay thêm các câu giật gân/clickbait (như "xem cực đã", "ám ảnh", "bí ẩn lộ diện").
-2. LOẠI BỎ TOÀN BỘ CÁC TỪ RỪỜM RÀ HOẶC FULL BỘ: "trọn bộ", "full bộ", "miễn phí", "xem full", "tập cuối", "tập 1-100", "không che", "bản chuẩn", v.v.
-3. ĐỊNH DẠNG ĐẦU RA YÊU CẦU:
-   - Nếu có số tập: Format bắt buộc là "[Tên Phim Dịch] - Tập [Số tập]" (ví dụ: "Đêm Luân Hồi - Tập 10").
-   - Nếu là video lẻ không có số tập: Chỉ lấy đúng tên phim (ví dụ: "Thanh Mai Là Kẻ Trộm Tim").
-4. KHI CÓ DANH SÁCH RECENT TITLES KÈM THEO:
-   - Giữ nguyên Tên Phim đã dịch của các tập trước đó trong RECENT TITLES.
-   - Chỉ tăng số tập tương ứng lên (ví dụ: tập trước là "Tập 10" thì tập này tự động là "Tập 11").
-5. CHỈ XUẤT JSON. Không giải thích, không ghi chú: [{{"index": 0, "translated": "..."}}]
+QUY TẮC QUAN TRỌNG:
+1. KHÔNG DỊCH SÁT NGHĨA TỪNG CHỮ (WORD-BY-WORD). Hãy nắm ý chính, lấy đúng tên phim/tên tác phẩm và diễn đạt lại thật mượt mà, thuần Việt, cuốn hút người xem.
+2. ĐỘ DÀI TỐI ĐA: Dưới 80 ký tự. Ngắn gọn, súc tích, dứt khoát.
+3. LOẠI BỎ TRIỆT ĐỂ:
+   - Các từ rườm rà, câu cảm thán quảng cáo: "trọn bộ", "full bộ", "miễn phí", "xem full", "xem một lần", "không che", "bản chuẩn", "cực hay", "chất lượng cao", "hơn 20 tiếng", "đáng xem nhất năm", v.v.
+   - Các hashtag, tag kênh, ký tự rác (#, 【】, 《》, (), []).
+4. ĐỊNH DẠNG ĐẦU RA BẮT BUỘC:
+   - Video có số tập: "[Tên Phim Viết Lại Hay] - Tập [Số tập]" (ví dụ: "Đêm Luân Hồi - Tập 10").
+   - Video gộp nhiều tập / full phần: "[Tên Phim Viết Lại Hay] - Phần [Số] (Tập 1-[N])" (ví dụ: "Thần Đạo - Phần 1 (Tập 1-78)").
+   - Video lẻ / one-shot: Chỉ lấy đúng tên phim ngắn gọn, trau chuốt (ví dụ: "Thiên Kim Giả Không Cần Giả Vờ Nữa").
+5. KHI CÓ DANH SÁCH RECENT TITLES KÈM THEO:
+   - Giữ nguyên Tên Phim đã đặt của các tập trước để đồng bộ cả bộ.
+   - Tự động tăng số tập tương ứng lên.
+6. CHỈ XUẤT JSON DUY NHẤT: [{{"index": 0, "translated": "..."}}]
 """
 
 # --- Validator ----------------------------------------------------------------
@@ -264,7 +267,7 @@ class TranslationService:
         self.tiers = [t for t in tier_configs if t.get("enabled", True)]
         self._redis = redis
         self.validator = TranslationValidator()
-        self.max_retries = 2
+        self.max_retries = 1
         self._local_tier_cooldowns: Dict[str, float] = {}
 
     async def translate_batch(
@@ -281,7 +284,9 @@ class TranslationService:
             if not pending:
                 break
 
-            tier_name = tier.get("provider", "unknown")
+            tier_name = tier.get("tier_key") or tier.get("provider_name") or tier.get("provider") or f"tier_{tier.get('model')}"
+            if not tier_name or tier_name == "unknown":
+                tier_name = f"tier_{tier.get('model', 'default')}"
             if await self._is_tier_cooling(tier_name):
                 continue
 
@@ -332,23 +337,13 @@ class TranslationService:
             
             pending = [s for s in batch.segments if s.index not in all_translated_map]
 
-        # --- Final Fallback: Google Translate ---
+        # If all LLM tiers failed, do not use low-quality Google Translate fallback.
+        # Fail the batch so the pipeline worker/recovery can retry later.
         if pending:
-            target = batch.target_language or "vi"
-            logger.info("translation_service: using google fallback for %d segments to %s", len(pending), target)
-            try:
-                translator = GoogleTranslator(source='auto', target=target)
-                for seg in pending:
-                    translated = await asyncio.to_thread(translator.translate, seg.text)
-                    all_translated_map[seg.index] = TranslatedSegment(
-                        index=seg.index, text=seg.text, translated=translated or seg.text,
-                        start=seg.start, end=seg.end, tier_used="google_fallback"
-                    )
-                pending = []
-                if on_partial_success:
-                    await on_partial_success(list(all_translated_map.values()))
-            except Exception as e:
-                logger.error("translation_service: google fallback failed: %s", e)
+            logger.warning(
+                "translation_service: all %d LLM tiers exhausted; %d segments remaining untranslated (Google fallback disabled)",
+                len(self.tiers), len(pending)
+            )
 
         final_results = sorted(all_translated_map.values(), key=lambda x: x.index)
         
@@ -388,7 +383,9 @@ class TranslationService:
     ) -> Optional[List[TranslatedSegment]]:
         url = tier.get("base_url") or tier.get("baseUrl")
         api_key = tier.get("api_key") or tier.get("apiKey")
-        tier_name = tier.get("provider", "unknown")
+        tier_name = tier.get("tier_key") or tier.get("provider_name") or tier.get("provider") or f"tier_{tier.get('model')}"
+        if not tier_name or tier_name == "unknown":
+            tier_name = f"tier_{tier.get('model', 'default')}"
 
         if not url or not api_key:
             return None

@@ -158,7 +158,8 @@ class WatermarkVisionService:
         # Clamp vertical strip and enforce even dimensions
         strip_y = max(0, median_y - padding_y)
         strip_y -= strip_y % 2
-        strip_h = min(height - strip_y, median_h + padding_y * 2)
+        max_strip_h = int(height * 0.16)
+        strip_h = min(height - strip_y, min(max_strip_h, median_h + padding_y * 2))
         strip_h = max(4, strip_h - (strip_h % 2))
 
         # 3. Calculate max width envelope per segment
@@ -223,7 +224,7 @@ class WatermarkVisionService:
             if e_adj <= s_adj:
                 continue
             x0, w = seg_envelopes[idx]
-            per_segment_regions.append({
+            region_dict: dict[str, Any] = {
                 "segment_index": idx,
                 "start_s": round(s_adj, 3),
                 "end_s": round(e_adj, 3),
@@ -233,7 +234,14 @@ class WatermarkVisionService:
                 "h": int(strip_h),
                 "sigma": _DEFAULT_SIGMA,
                 "label": "subtitle",
-            })
+                "inpaint_type": "telea",
+            }
+            # Collect polygons for tight inpaint masks
+            b_list = seg_boxes.get(idx, [])
+            seg_polys = [b["polygon"] for b in b_list if b.get("polygon")]
+            if seg_polys:
+                region_dict["polygons"] = seg_polys
+            per_segment_regions.append(region_dict)
 
         return per_segment_regions
 
@@ -316,16 +324,21 @@ class WatermarkVisionService:
                 y0 = max(0, min(y0, height - 1))
                 y1 = max(0, min(y1, height))
             if x1 > x0 and y1 > y0:
-                boxes.append(
-                    {
-                        "x": x0,
-                        "y": y0,
-                        "w": x1 - x0,
-                        "h": y1 - y0,
-                        "score": score,
-                        "text": str(text),
-                    }
-                )
+                box_dict: dict[str, Any] = {
+                    "x": x0,
+                    "y": y0,
+                    "w": x1 - x0,
+                    "h": y1 - y0,
+                    "score": score,
+                    "text": str(text),
+                }
+                # ponytail: save exact 4-point polygon for tight inpaint masks
+                if points and isinstance(points, (list, tuple)) and len(points) >= 4:
+                    try:
+                        box_dict["polygon"] = [[int(round(p[0])), int(round(p[1]))] for p in points]
+                    except (TypeError, ValueError, IndexError):
+                        pass
+                boxes.append(box_dict)
         return boxes
 
     def _detect_text_boxes_cv2(self, frame_path: str) -> list[dict[str, Any]]:
@@ -441,6 +454,14 @@ class WatermarkVisionService:
         h = y1 - y0
         if w < 2 or h < 2:
             return None
+
+        # Clamp max height to 16% of frame to prevent huge half-screen blur boxes
+        max_allowed_h = int(height * 0.16)
+        if h > max_allowed_h:
+            y_mid = y0 + h / 2.0
+            h = max_allowed_h
+            y0 = max(0, int(round(y_mid - h / 2.0)))
+            y1 = y0 + h
 
         y_center = y0 + h / 2.0
         is_subtitle = (

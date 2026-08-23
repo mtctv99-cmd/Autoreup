@@ -313,7 +313,8 @@ class DrissionPageStrategy(BaseDownloadStrategy):
                     process,
                     stall_timeout=stall_timeout,
                     total_timeout=total_timeout,
-                    log_prefix="  [FFmpeg]"
+                    log_prefix="  [FFmpeg]",
+                    check_path=output_path,
                 )
             except asyncio.TimeoutError:
                 self.logger.warning(
@@ -579,7 +580,8 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
                     process,
                     stall_timeout=stall_timeout,
                     total_timeout=total_timeout,
-                    log_prefix="  [FFmpeg]"
+                    log_prefix="  [FFmpeg]",
+                    check_path=output_path,
                 )
             except asyncio.TimeoutError:
                 self.logger.warning(

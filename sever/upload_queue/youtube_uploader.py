@@ -167,6 +167,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         options.set_argument("--no-default-browser-check")
         options.set_argument("--no-sandbox")
         options.set_argument("--disable-dev-shm-usage")
+        options.set_argument("--password-store=basic")
         # Chrome ≥150 + DrissionPage 4.x: use set_local_port for CDP discovery.
         # NOT options.auto_port() — that would override set_user_data_path with a temp dir.
         options.set_local_port(_find_free_port())

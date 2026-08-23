@@ -109,5 +109,7 @@ async def test_job_init_worker_video_without_bilibili_account_does_not_write_non
     assert output.source_type == SourceType.VIDEO
     assert b"profile_id" not in stored
     assert stored[b"job_init_state"] == StageState.DONE.value.encode()
-    queued = await redis.lrange("queue:metadata", 0, -1)
+    queued_priority = await redis.lrange("queue:metadata:priority", 0, -1)
+    queued_standard = await redis.lrange("queue:metadata", 0, -1)
+    queued = queued_priority or queued_standard
     assert [json.loads(item.decode()) for item in queued] == [{"job_id": "job-1", "item_id": "job-1"}]

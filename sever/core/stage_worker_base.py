@@ -159,7 +159,8 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         self._metrics = metrics
         self._event_emitter = event_emitter
         self.stage = stage
-        self.queue_name = queue_name
+        self.queue_name = queue_name[0] if isinstance(queue_name, list) else queue_name
+        self.dequeue_queues: list[str] = list(queue_name) if isinstance(queue_name, list) else [queue_name]
         self.worker_id = worker_id
         self._inflight_ttl = _STAGE_INFLIGHT_TTL_OVERRIDES.get(stage, inflight_ttl)
         self._heartbeat_interval = heartbeat_interval
@@ -358,10 +359,19 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 if new_retry > 0:
                     backoff_delay = min(0.2 * (2 ** (new_retry - 1)), 15.0)
                     await asyncio.sleep(backoff_delay)
-                await self._queue_consumer.enqueue(self.queue_name, item)
+                # Requeue onto the queue the item was actually consumed from
+                # (stamped by dequeue); fall back to the base (non-priority)
+                # queue for items that never carried a stamp.
+                fallback = (
+                    self.dequeue_queues[-1]
+                    if getattr(self, "dequeue_queues", None)
+                    else self.queue_name
+                )
+                requeue_queue = item.get("_source_queue") or fallback
+                await self._queue_consumer.enqueue(requeue_queue, item)
                 logger.info(
-                    "requeued item for retry: stage=%s item_id=%s retry_count=%s",
-                    self.stage, item_id, item.get("retry_count", "?"),
+                    "requeued item for retry: stage=%s item_id=%s retry_count=%s queue=%s",
+                    self.stage, item_id, item.get("retry_count", "?"), requeue_queue,
                 )
             except Exception:
                 logger.exception(
@@ -426,7 +436,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         try:
             await self.on_start()
             while self._running:
-                item: Optional[dict] = await self._queue_consumer.dequeue(self.queue_name)
+                item: Optional[dict] = await self._queue_consumer.dequeue(self.dequeue_queues)
                 if item is None:
                     # Timeout — no item available; loop back and check _running.
                     continue

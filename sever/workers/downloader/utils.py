@@ -10,12 +10,13 @@ from .monitor import sanitize_filename as strict_sanitize
 logger = logging.getLogger(__name__)
 
 
-async def monitor_process(process, stall_timeout=30, total_timeout=None, log_prefix=""):
+async def monitor_process(process, stall_timeout=30, total_timeout=None, log_prefix="", check_path=None, check_dir=None):
     """
     Wrapper for StallMonitor to maintain backward compatibility.
     """
+    target = check_path or check_dir
     monitor = StallMonitor(logger)
-    return await monitor.monitor(process, stall_timeout, total_timeout, log_prefix)
+    return await monitor.monitor(process, stall_timeout, total_timeout, log_prefix, check_path=target)
 
 
 def sanitize_filename(name: str) -> str:

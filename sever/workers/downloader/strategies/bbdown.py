@@ -175,7 +175,8 @@ class BBDownStrategy(BaseDownloadStrategy):
                     process,
                     stall_timeout=stall_timeout,
                     total_timeout=total_timeout,
-                    log_prefix="  [BBDown]"
+                    log_prefix="  [BBDown]",
+                    check_path=temp_dir,
                 )
                 
                 # Check for cookie errors in logs

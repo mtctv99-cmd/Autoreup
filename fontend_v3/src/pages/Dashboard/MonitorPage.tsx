@@ -1,131 +1,84 @@
-import { useState, useEffect, useCallback, memo } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Card, Button, Badge, SkeletonPanel, StatusIndicator, EmptyState, PageHeader } from "../../components/ui";
-import { fadeRise } from "../../components/ui/motion-tokens";
+import { Card, Button, SkeletonPanel } from "../../components/ui";
+import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import {
-  Activity,
-  Settings2,
   BarChart3,
   ListVideo,
   CheckCircle2,
   TrendingUp,
   Server,
+  Clock,
+  Film,
   Plus,
+  AlertCircle,
+  LoaderCircle,
+  UploadCloud,
+  Cpu,
+  Thermometer,
+  Lightning,
 } from "../../lib/icons";
 import {
   getWorkers,
-  getSystemStatus,
   getJobs,
-  getLogs,
-  startWorker,
-  stopWorker,
-  restartWorker,
-  toVietnamTime,
+  getQueueStats,
+  getUploadQueue,
+  getUploadProfiles,
+  getHardwareMetrics,
 } from "../../lib/api";
-import type { WorkerInfo, SystemStats, Job, LogEntry } from "../../lib/types";
+import type { WorkerInfo, Job, QueueEntry, UploadProfile, HardwareMetrics } from "../../lib/types";
 
-/* ── Stats pill ── */
-function StatsPill({ icon: Icon, label, value, tone }: {
-  icon: React.ElementType;
-  label: string;
-  value: number | string;
-  tone: "emerald" | "amber" | "rose" | "blue" | "slate";
-}) {
-  const toneStyles: Record<string, string> = {
-    emerald: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300",
-    amber: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300",
-    rose: "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300",
-    blue: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300",
-    slate: "border-border bg-surface-muted text-content-muted",
-  };
-  return (
-    <span className={`flex min-h-20 flex-col justify-between rounded-card border px-3 py-3 text-xs font-medium shadow-diffuse ${toneStyles[tone]}`}>
-      <Icon weight="fill" className="h-3 w-3" />
-      <span className="text-content-subtle">{label}</span>
-      <span className="font-mono text-xl font-semibold text-content">{value}</span>
-    </span>
-  );
+/* ── Types ── */
+interface QueueStats {
+  pending?: number;
+  uploading?: number;
+  done?: number;
+  failed?: number;
+  cancelled?: number;
+  [key: string]: number | undefined;
 }
 
-/* ── Worker card ── */
-const WorkerCard = memo(function WorkerCard({ worker, onStart, onStop, onRestart }: {
-  worker: WorkerInfo;
-  onStart: (n: string) => void;
-  onStop: (n: string) => void;
-  onRestart: (n: string) => void;
-}) {
-  const isRunning = worker.status === "running";
-  const tone = isRunning ? "live" : "idle";
-  return (
-    <motion.div
-      variants={fadeRise}
-      className="bento-tile rounded-card border border-border bg-surface p-5 shadow-sm transition-shadow duration-300 hover:shadow-md"
-    >
-      <div className="mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          {isRunning ? (
-            <Activity weight="fill" className="h-4 w-4 text-emerald-500" />
-          ) : (
-            <Settings2 weight="fill" className="h-4 w-4 text-zinc-400" />
-          )}
-          <span className="text-sm font-semibold text-content">{worker.name}</span>
-          <StatusIndicator tone={tone} pulse={isRunning} size={6} />
-        </div>
-        <Badge status={worker.status} />
-      </div>
-
-      <div className="mb-4 grid grid-cols-2 gap-2">
-        <div className="rounded-lg bg-surface-muted px-3 py-2">
-          <div className="text-[10px] uppercase tracking-wider text-content-subtle">Running</div>
-          <div className="text-sm font-semibold text-content">{worker.running}</div>
-        </div>
-        <div className="rounded-lg bg-surface-muted px-3 py-2">
-          <div className="text-[10px] uppercase tracking-wider text-content-subtle">Expected</div>
-          <div className="text-sm font-semibold text-content">{worker.expected ?? "-"}</div>
-        </div>
-        <div className="rounded-lg bg-surface-muted px-3 py-2">
-          <div className="text-[10px] uppercase tracking-wider text-content-subtle">Queue</div>
-          <div className="text-sm font-semibold text-content">{worker.queue_size ?? 0}</div>
-        </div>
-        <div className="rounded-lg bg-surface-muted px-3 py-2">
-          <div className="text-[10px] uppercase tracking-wider text-content-subtle">Processed</div>
-          <div className="text-sm font-semibold text-content">{worker.processed ?? 0}</div>
-        </div>
-      </div>
-
-      <div className="flex gap-2">
-        <Button size="sm" variant="primary" onClick={() => onStart(worker.name)} disabled={isRunning}>Start</Button>
-        <Button size="sm" variant="secondary" onClick={() => onStop(worker.name)} disabled={!isRunning}>Stop</Button>
-        <Button size="sm" variant="ghost" onClick={() => onRestart(worker.name)}>Restart</Button>
-      </div>
-    </motion.div>
-  );
-});
+interface ChannelStatItem {
+  id: string;
+  name: string;
+  platform: string;
+  uploading: number;
+  done: number;
+  pending: number;
+  failed: number;
+  total: number;
+}
 
 /* ── Main page ── */
 function MonitorPage() {
   const navigate = useNavigate();
   const [workers, setWorkers] = useState<WorkerInfo[]>([]);
-  const [systemStats, setSystemStats] = useState<SystemStats | null>(null);
-  const [recentJobs, setRecentJobs] = useState<Job[]>([]);
-  const [recentLogs, setRecentLogs] = useState<LogEntry[]>([]);
+  const [allJobs, setAllJobs] = useState<Job[]>([]);
+  const [queueStats, setQueueStats] = useState<QueueStats>({});
+  const [queueEntries, setQueueEntries] = useState<QueueEntry[]>([]);
+  const [uploadProfiles, setUploadProfiles] = useState<UploadProfile[]>([]);
+  const [hardware, setHardware] = useState<HardwareMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
       setError(null);
-      const [w, s, j, l] = await Promise.all([
+      const [w, j, qs, qEntries, uProfiles, hw] = await Promise.all([
         getWorkers(),
-        getSystemStatus(),
-        getJobs({ page_size: 5 }),
-        getLogs({ limit: 5 }),
+        getJobs({ page_size: 100 }),
+        getQueueStats().catch(() => ({})),
+        getUploadQueue().catch(() => []),
+        getUploadProfiles().catch(() => []),
+        getHardwareMetrics().catch(() => null),
       ]);
       setWorkers(w as WorkerInfo[]);
-      setSystemStats(s as SystemStats);
-      setRecentJobs(j as Job[]);
-      setRecentLogs(l as LogEntry[]);
+      setAllJobs(j as Job[]);
+      setQueueStats((qs as QueueStats) ?? {});
+      setQueueEntries((qEntries as QueueEntry[]) ?? []);
+      setUploadProfiles((uProfiles as UploadProfile[]) ?? []);
+      if (hw) setHardware(hw as HardwareMetrics);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to fetch data");
     } finally {
@@ -139,42 +92,82 @@ function MonitorPage() {
       getWorkers()
         .then((w) => setWorkers(w as WorkerInfo[]))
         .catch((e) => console.warn("Worker poll failed:", e));
-      // Also refresh recent jobs and logs
-      getJobs({ page_size: 5 })
-        .then((j) => setRecentJobs(j as Job[]))
+      getJobs({ page_size: 100 })
+        .then((j) => setAllJobs(j as Job[]))
         .catch(() => {});
-      getSystemStatus()
-        .then((s) => setSystemStats(s as SystemStats))
+      getQueueStats()
+        .then((qs) => setQueueStats((qs as QueueStats) ?? {}))
         .catch(() => {});
-    }, 10_000);
+      getUploadQueue()
+        .then((q) => setQueueEntries((q as QueueEntry[]) ?? []))
+        .catch(() => {});
+      getHardwareMetrics()
+        .then((hw) => { if (hw) setHardware(hw as HardwareMetrics); })
+        .catch(() => {});
+    }, 4_000);
     return () => clearInterval(interval);
   }, [fetchData]);
 
-  const handleWorkerAction = useCallback(async (name: string, action: "start" | "stop" | "restart") => {
-    try {
-      if (action === "start") await startWorker(name);
-      else if (action === "stop") await stopWorker(name);
-      else await restartWorker(name);
-      setWorkers((await getWorkers()) as WorkerInfo[]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : `Failed to ${action} worker`);
-    }
-  }, []);
+  const totalJobsCount = allJobs.length;
+  const runningJobsCount = allJobs.filter((j) => ["running", "downloading", "processing"].includes(j.status || "")).length;
+  const completedJobsCount = allJobs.filter((j) => ["completed", "ready_for_upload"].includes(j.status || "")).length;
+  const failedJobsCount = allJobs.filter((j) => ["failed", "error", "upload_failed"].includes(j.status || "")).length;
 
-  const statsPills = [
-    { icon: Server, label: "Workers", value: workers.length, tone: "slate" as const },
-    { icon: ListVideo, label: "Jobs", value: systemStats?.total_jobs ?? 0, tone: "blue" as const },
-    { icon: BarChart3, label: "Running", value: systemStats?.running_jobs ?? 0, tone: "emerald" as const },
-    { icon: CheckCircle2, label: "Completed", value: systemStats?.completed_jobs ?? 0, tone: "emerald" as const },
-    { icon: TrendingUp, label: "Failed", value: systemStats?.failed_jobs ?? 0, tone: "rose" as const },
-  ];
+  /* Queue summary calculation */
+  const queueSummary = useMemo(() => {
+    const total = queueStats;
+    const pending = total.pending ?? 0;
+    const uploading = total.uploading ?? 0;
+    const done = total.done ?? 0;
+    const failed = total.failed ?? 0;
+    const totalAll = pending + uploading + done + failed;
+    const pctDone = totalAll > 0 ? Math.round((done / totalAll) * 100) : 0;
+    return { totalAll, failed, uploading, done, pending, pctDone };
+  }, [queueStats]);
+
+  /* Channel stats aggregation */
+  const channelStats = useMemo(() => {
+    const map = new Map<string, ChannelStatItem>();
+
+    // Seed from uploadProfiles
+    for (const p of uploadProfiles) {
+      const id = p.id;
+      const name = p.channel_name || p.name || p.page_name || id;
+      const platform = p.platform || "facebook";
+      map.set(id, { id, name, platform, uploading: 0, done: 0, pending: 0, failed: 0, total: 0 });
+    }
+
+    // Aggregate from queueEntries
+    for (const e of queueEntries) {
+      const chId = e.channel_id || e.channel_name || "unknown";
+      if (!map.has(chId)) {
+        const name = e.channel_name || e.channel_id || "Unknown Channel";
+        const platform = e.platform || "facebook";
+        map.set(chId, { id: chId, name, platform, uploading: 0, done: 0, pending: 0, failed: 0, total: 0 });
+      }
+      const item = map.get(chId)!;
+      const status = (e.queue_status || "").toLowerCase();
+      if (status === "uploading") {
+        item.uploading += 1;
+      } else if (status === "uploaded" || status === "done") {
+        item.done += 1;
+      } else if (status === "queued" || status === "pending") {
+        item.pending += 1;
+      } else if (status === "error" || status === "failed") {
+        item.failed += 1;
+      }
+      item.total += 1;
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  }, [uploadProfiles, queueEntries]);
 
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="flex gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="h-8 w-28 rounded-full bg-surface-muted animate-pulse" />
+            <div key={i} className="h-20 rounded-2xl bg-surface-muted animate-pulse border border-border/50" />
           ))}
         </div>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -190,7 +183,7 @@ function MonitorPage() {
       initial="hidden"
       animate="visible"
       variants={{ visible: { transition: { staggerChildren: 0.05 } } }}
-      className="space-y-6"
+      className="space-y-4"
     >
       {/* Error banner */}
       {error && (
@@ -200,86 +193,373 @@ function MonitorPage() {
         </div>
       )}
 
-      <PageHeader
-        title="Control room"
-        description="Giám sát worker, job queue và lỗi hệ thống trong một màn hình vận hành."
-        actions={<Button variant="primary" size="md" onClick={() => navigate("/jobs/add")}>
-          <Plus weight="bold" className="h-4 w-4" />
-          Add Job
-        </Button>}
-      />
-
-      <motion.div variants={fadeRise} className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        {statsPills.map((p) => (<StatsPill key={p.label} {...p} />))}
-      </motion.div>
-
-      {/* Main grid */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <Card inset className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-content">Pipeline Workers</h2>
-              <Button size="sm" variant="ghost" onClick={fetchData}>Refresh</Button>
-            </div>
-            {workers.length === 0 ? (
-              <EmptyState icon={Server} title="No workers configured" description="Start workers in Settings to begin processing." />
-            ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {workers.map((worker) => (
-                  <WorkerCard key={worker.name} worker={worker}
-                    onStart={(n) => handleWorkerAction(n, "start")}
-                    onStop={(n) => handleWorkerAction(n, "stop")}
-                    onRestart={(n) => handleWorkerAction(n, "restart")} />
-                ))}
+      {/* ── Group 1: Pipeline & Upload Overview (Unified Bento Cards) ── */}
+      <div className="space-y-3">
+        {/* ── Hardware & System Health (CPU, RAM, Disk, GPU Watts/Temp) ── */}
+        {hardware && (
+          <div>
+            <div className="mb-2 flex items-center justify-between px-1">
+              <div className="flex items-center gap-1.5">
+                <Cpu weight="bold" className="h-3.5 w-3.5 text-primary" />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-content-muted">Hardware & Resources</span>
               </div>
-            )}
-          </Card>
-        </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              {/* CPU */}
+              <Card className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-semibold text-content-muted uppercase tracking-wider">CPU</span>
+                  {hardware.cpu.temp != null && (
+                    <span className="flex items-center gap-0.5 text-[10px] font-bold text-amber-500">
+                      <Thermometer weight="bold" className="h-3 w-3" />
+                      {hardware.cpu.temp}°C
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-xl font-bold tracking-tight text-content">{hardware.cpu.percent}%</span>
+                  <span className="text-[10px] text-content-muted font-medium">load</span>
+                </div>
+                <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-muted">
+                  <div
+                    className={`h-full transition-all duration-500 ${
+                      hardware.cpu.percent > 85 ? "bg-rose-500" : hardware.cpu.percent > 60 ? "bg-amber-500" : "bg-primary"
+                    }`}
+                    style={{ width: `${Math.min(100, hardware.cpu.percent)}%` }}
+                  />
+                </div>
+              </Card>
 
-        <Card inset className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-content">Recent Activity</h2>
-            <Link to="/jobs" className="text-xs font-medium text-primary hover:underline">View all</Link>
-          </div>
-          {recentJobs.length === 0 ? (
-            <p className="text-sm text-content-muted">No recent jobs.</p>
-          ) : (
-            <div className="space-y-3">
-              {recentJobs.map((job) => (
-                <Link key={job.job_id} to={`/jobs/${job.job_id}`}
-                  className="block rounded-xl border border-border/80 bg-surface-muted/60 p-3 transition-colors hover:border-border-strong hover:bg-primary/5">
-                  <div className="font-mono text-[11px] text-sky-600 dark:text-sky-400">{job.job_id?.slice(0, 12)}...</div>
-                  <div className="mt-0.5 text-xs text-content-muted truncate max-w-[220px]">{job.title || "Untitled"}</div>
-                  <div className="mt-1.5 flex items-center justify-between">
-                    <Badge status={job.status} />
-                    <span className="text-[10px] text-content-subtle">{toVietnamTime(job.created_at ?? "")}</span>
+              {/* RAM */}
+              <Card className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-semibold text-content-muted uppercase tracking-wider">RAM</span>
+                  <span className="text-[10px] font-semibold text-content-muted">
+                    {hardware.ram.used_gb}/{hardware.ram.total_gb} GB
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-xl font-bold tracking-tight text-content">{hardware.ram.percent}%</span>
+                  <span className="text-[10px] text-content-muted font-medium">used</span>
+                </div>
+                <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-muted">
+                  <div
+                    className={`h-full transition-all duration-500 ${
+                      hardware.ram.percent > 85 ? "bg-rose-500" : hardware.ram.percent > 70 ? "bg-amber-500" : "bg-sky-500"
+                    }`}
+                    style={{ width: `${Math.min(100, hardware.ram.percent)}%` }}
+                  />
+                </div>
+              </Card>
+
+              {/* Disks */}
+              {(hardware.disks || (hardware.disk ? [{ mount: "/", label: "Disk", ...hardware.disk }] : [])).map((d) => (
+                <Card key={d.mount} className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-semibold text-content-muted uppercase tracking-wider truncate" title={d.mount}>
+                      {d.label}
+                    </span>
+                    <span className="text-[10px] font-semibold text-content-muted shrink-0">
+                      {d.used_gb}/{d.total_gb} GB
+                    </span>
                   </div>
-                </Link>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-xl font-bold tracking-tight text-content">{d.percent}%</span>
+                    <span className="text-[10px] text-content-muted font-medium">used</span>
+                  </div>
+                  <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-muted">
+                    <div
+                      className={`h-full transition-all duration-500 ${
+                        d.percent > 90 ? "bg-rose-500" : d.percent > 75 ? "bg-amber-500" : "bg-emerald-500"
+                      }`}
+                      style={{ width: `${Math.min(100, d.percent)}%` }}
+                    />
+                  </div>
+                </Card>
+              ))}
+
+              {/* GPUs */}
+              {hardware.gpus.map((gpu) => (
+                <Card key={gpu.index} className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider truncate" title={gpu.name}>
+                      GPU {gpu.index}
+                    </span>
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold shrink-0">
+                      <span className="text-amber-500 flex items-center">
+                        <Thermometer weight="bold" className="h-3 w-3" />
+                        {gpu.temp}°C
+                      </span>
+                      <span className="text-sky-500 flex items-center">
+                        <Lightning weight="fill" className="h-3 w-3" />
+                        {gpu.power_draw_w}W
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline justify-between">
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-xl font-bold tracking-tight text-content">{gpu.util_percent}%</span>
+                      <span className="text-[10px] text-content-muted font-medium">load</span>
+                    </div>
+                    <span className="text-[10px] font-semibold text-content-muted">
+                      {Math.round(gpu.memory_used_mb / 1024 * 10) / 10}/{Math.round(gpu.memory_total_mb / 1024 * 10) / 10}G
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-muted">
+                    <div
+                      className={`h-full transition-all duration-500 ${
+                        gpu.util_percent > 85 ? "bg-rose-500" : gpu.util_percent > 50 ? "bg-emerald-500" : "bg-primary"
+                      }`}
+                      style={{ width: `${Math.min(100, gpu.util_percent)}%` }}
+                    />
+                  </div>
+                </Card>
               ))}
             </div>
-          )}
-        </Card>
-      </div>
-
-      {/* System Events */}
-      {recentLogs.length > 0 && (
-        <Card inset className="space-y-3">
-          <h2 className="text-sm font-semibold text-content">System Events</h2>
-          <div className="space-y-2">
-            {recentLogs.slice(0, 5).map((log, i) => (
-              <div key={i} className="flex items-start gap-3 rounded-lg bg-surface-muted/50 p-2 text-xs">
-                <span className="shrink-0 text-content-subtle font-mono">
-                  {log.timestamp ? toVietnamTime(log.timestamp).split(",")[1]?.trim()?.slice(0, 5) : "??:??"}
-                </span>
-                <Badge status={log.level} />
-                <span className="line-clamp-1 text-content-muted">{log.message}</span>
-              </div>
-            ))}
           </div>
-        </Card>
-      )}
+        )}
+
+        {/* Pipeline KPIs */}
+        <div>
+          <div className="mb-2 flex items-center justify-between px-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-content-muted">Pipeline Overview</span>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => navigate("/jobs/add")}
+              className="gap-1.5 shadow-xs h-7 px-2.5 text-xs"
+            >
+              <Plus weight="bold" className="h-3.5 w-3.5" />
+              Add Job
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+            {/* Workers */}
+            <Card className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-content-muted uppercase tracking-wider">Workers</span>
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface-muted text-content-muted">
+                  <Server weight="bold" className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-xl font-bold tracking-tight text-content">{workers.length}</span>
+                <span className="text-[10px] text-content-muted font-medium">instances</span>
+              </div>
+            </Card>
+
+            {/* Total Jobs */}
+            <Card className="p-3 flex flex-col justify-between border-sky-500/20 bg-sky-500/5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Total Jobs</span>
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                  <ListVideo weight="bold" className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-xl font-bold tracking-tight text-sky-600 dark:text-sky-400">{totalJobsCount}</span>
+                <span className="text-[10px] text-content-muted font-medium">registered</span>
+              </div>
+            </Card>
+
+            {/* Running */}
+            <Card className="p-3 flex flex-col justify-between border-emerald-500/20 bg-emerald-500/5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Running</span>
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                  <BarChart3 weight="bold" className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">{runningJobsCount}</span>
+                <span className="text-[10px] text-content-muted font-medium">active</span>
+              </div>
+            </Card>
+
+            {/* Completed */}
+            <Card className="p-3 flex flex-col justify-between border-emerald-500/20 bg-emerald-500/5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Completed</span>
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle2 weight="bold" className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">{completedJobsCount}</span>
+                <span className="text-[10px] text-content-muted font-medium">processed</span>
+              </div>
+            </Card>
+
+            {/* Failed */}
+            <Card className="p-3 flex flex-col justify-between border-rose-500/20 bg-rose-500/5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wider">Failed</span>
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                  <TrendingUp weight="bold" className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-xl font-bold tracking-tight text-rose-600 dark:text-rose-400">{failedJobsCount}</span>
+                <span className="text-[10px] text-content-muted font-medium">attention</span>
+              </div>
+            </Card>
+          </div>
+        </div>
+
+        {/* Upload Queue KPIs */}
+        <div>
+          <div className="mb-2 flex items-center justify-between px-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-content-muted">Upload Queue Overview</span>
+            <Link to="/queue" className="text-xs font-medium text-primary hover:underline">Queue Manager →</Link>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {/* Total Tracked */}
+            <Card className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-content-muted uppercase tracking-wider">Total Tracked</span>
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Film weight="bold" className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-xl font-bold tracking-tight text-content">{queueSummary.totalAll}</span>
+                <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">{queueSummary.pctDone}% Done</span>
+              </div>
+              <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-muted">
+                <div className="h-full bg-primary transition-all duration-500" style={{ width: `${queueSummary.pctDone}%` }} />
+              </div>
+            </Card>
+
+            {/* Pending */}
+            <Card className="p-3 flex flex-col justify-between border-amber-500/20 bg-amber-500/5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Pending</span>
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                  <Clock weight="fill" className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-xl font-bold tracking-tight text-amber-600 dark:text-amber-400">{queueSummary.pending}</span>
+                <span className="text-[10px] text-content-muted font-medium">videos queued</span>
+              </div>
+              <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-amber-500/20">
+                <div className="h-full bg-amber-500 transition-all duration-500" style={{ width: `${queueSummary.totalAll > 0 ? (queueSummary.pending / queueSummary.totalAll) * 100 : 0}%` }} />
+              </div>
+            </Card>
+
+            {/* Uploading */}
+            <Card className="p-3 flex flex-col justify-between border-sky-500/20 bg-sky-500/5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Uploading</span>
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                  <LoaderCircle weight="bold" className="h-3.5 w-3.5 animate-spin" />
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-xl font-bold tracking-tight text-sky-600 dark:text-sky-400">{queueSummary.uploading}</span>
+                <span className="text-[10px] text-content-muted font-medium">active stream</span>
+              </div>
+              <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-sky-500/20">
+                <div className="h-full bg-sky-400 animate-pulse transition-all duration-500" style={{ width: `${queueSummary.totalAll > 0 ? (queueSummary.uploading / queueSummary.totalAll) * 100 : 0}%` }} />
+              </div>
+            </Card>
+
+            {/* Failed */}
+            <Card className="p-3 flex flex-col justify-between border-rose-500/20 bg-rose-500/5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wider">Failed</span>
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                  <AlertCircle weight="fill" className="h-3.5 w-3.5" />
+                </div>
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-xl font-bold tracking-tight text-rose-600 dark:text-rose-400">{queueSummary.failed}</span>
+                <span className="text-[10px] text-content-muted font-medium">needs attention</span>
+              </div>
+              <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-rose-500/20">
+                <div className="h-full bg-rose-500 transition-all duration-500" style={{ width: `${queueSummary.totalAll > 0 ? (queueSummary.failed / queueSummary.totalAll) * 100 : 0}%` }} />
+              </div>
+            </Card>
+          </div>
+        </div>
+
+        {/* ── Channels List / Card Group ── */}
+        {channelStats.length > 0 && (
+          <div>
+            <div className="mb-1.5 flex items-center justify-between px-1">
+              <div className="flex items-center gap-1.5">
+                <UploadCloud weight="bold" className="h-3.5 w-3.5 text-primary" />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-content-muted">
+                  Channels ({channelStats.length})
+                </span>
+              </div>
+              <Link to="/browser-identities" className="text-[11px] font-medium text-primary hover:underline">
+                Manage Channels →
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+              {channelStats.map((ch) => {
+                const hasActivity = ch.total > 0;
+                return (
+                  <div
+                    key={ch.id}
+                    className={`flex flex-col justify-between rounded-xl border p-2 shadow-xs transition-all ${
+                      hasActivity
+                        ? "border-border/90 bg-surface/90 hover:border-primary/50 hover:shadow-diffuse"
+                        : "border-border/40 bg-surface/40 opacity-60 hover:opacity-100"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <PlatformIcon platform={ch.platform} size="sm" className="h-4 w-4 text-[8px]" />
+                        <span className="text-[11px] font-semibold text-content truncate" title={ch.name}>
+                          {ch.name}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[9px] font-bold text-content-muted shrink-0">
+                        {ch.total} v
+                      </span>
+                    </div>
+
+                    <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono leading-none">
+                      <span
+                        className={ch.uploading > 0 ? "font-bold text-sky-600 dark:text-sky-400" : "text-content-subtle"}
+                        title="Uploading"
+                      >
+                        {ch.uploading} <span className="text-[8px] font-sans opacity-70">up</span>
+                      </span>
+                      <span
+                        className={ch.done > 0 ? "font-bold text-emerald-600 dark:text-emerald-400" : "text-content-subtle"}
+                        title="Done"
+                      >
+                        {ch.done} <span className="text-[8px] font-sans opacity-70">ok</span>
+                      </span>
+                      <span
+                        className={ch.pending > 0 ? "font-bold text-amber-600 dark:text-amber-400" : "text-content-subtle"}
+                        title="Pending"
+                      >
+                        {ch.pending} <span className="text-[8px] font-sans opacity-70">wait</span>
+                      </span>
+                    </div>
+
+                    {hasActivity && (
+                      <div className="mt-1.5 h-0.5 w-full overflow-hidden rounded-full bg-surface-muted">
+                        <div
+                          className="h-full bg-emerald-500 transition-all duration-500"
+                          style={{ width: `${Math.round((ch.done / ch.total) * 100)}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
     </motion.div>
   );
 }
 
 export { MonitorPage };
+

@@ -226,7 +226,7 @@ class SettingsDB:
     def hydrated_shared_tier_configs() -> list[dict[str, Any]]:
         configs = SettingsDB.get("shared_tier_configs") or []
         hydrated: list[dict[str, Any]] = []
-        for raw_config in configs:
+        for idx, raw_config in enumerate(configs):
             if not isinstance(raw_config, dict):
                 continue
             config = dict(raw_config)
@@ -240,6 +240,9 @@ class SettingsDB:
                     config["provider_name"] = provider.get("name")
                     config["base_url"] = provider.get("base_url") or ""
                     config["api_key"] = provider.get("api_key") or ""
+            pname = config.get("provider_name") or config.get("provider") or f"p_{provider_id}"
+            model = config.get("model") or "unknown"
+            config["tier_key"] = f"{pname}:{model}:{idx}"
             hydrated.append(config)
         return hydrated
 

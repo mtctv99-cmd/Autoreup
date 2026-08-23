@@ -199,6 +199,7 @@ def test_shared_tiers_hydrate_provider_connection_fields(monkeypatch: pytest.Mon
             "model": "cx/gpt-5.5",
             "base_url": "http://localhost:20128/v1",
             "api_key": "secret",
+            "tier_key": "9router:cx/gpt-5.5:0",
         }
     ]
 

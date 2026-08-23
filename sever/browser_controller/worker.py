@@ -110,6 +110,7 @@ class BrowserControllerWorker(WorkerRuntimeBase):
 
     async def run(self) -> None:
         self._running = True
+        self._periodic_task = asyncio.create_task(self._periodic_session_refresh_loop())
         while self._running:
             try:
                 item = await self.redis.blpop(browser_controller_commands_key(), timeout=1)
@@ -131,8 +132,30 @@ class BrowserControllerWorker(WorkerRuntimeBase):
                 continue
             await self.handle_command(command)
 
+    async def _periodic_session_refresh_loop(self) -> None:
+        """Run 2 times a day (every 12 hours) to keep all platform sessions alive."""
+        from sever.services.browser_profile_sessions import refresh_all_browser_profiles
+        # Wait 60s after startup before first check
+        await asyncio.sleep(60)
+        while self._running:
+            try:
+                logger.info("browser_controller: starting scheduled 2x-daily session keepalive & backup...")
+                results = await refresh_all_browser_profiles()
+                logger.info("browser_controller: completed scheduled session keepalive: %s", results)
+            except Exception as exc:
+                logger.warning("browser_controller: scheduled session keepalive failed: %s", exc)
+            # Sleep 12 hours (43200 seconds)
+            await asyncio.sleep(12 * 3600)
+
     async def stop(self) -> None:
         await super().stop()
+        if hasattr(self, "_periodic_task") and self._periodic_task is not None:
+            self._periodic_task.cancel()
+            try:
+                await self._periodic_task
+            except asyncio.CancelledError:
+                pass
+            self._periodic_task = None
         if hasattr(self, "_poll_task") and self._poll_task is not None:
             self._poll_task.cancel()
             try:

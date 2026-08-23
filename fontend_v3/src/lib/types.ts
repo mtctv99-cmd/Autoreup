@@ -16,7 +16,9 @@ export interface AuditRecord {
 
 export interface PlaylistItem {
   id: string;
+  name?: string;
   title?: string;
+  translated_title?: string;
   url?: string;
   platform?: string;
   profile_id?: string;
@@ -158,6 +160,9 @@ export interface Job {
   status: string;
   source_url?: string;
   title?: string;
+  original_title?: string;
+  translated_title?: string;
+  series_key?: string;
   created_at?: string;
   updated_at?: string;
   job_stage_states?: Record<string, string>;
@@ -294,4 +299,43 @@ export interface TierTestResult {
   message?: string;
   detail?: any;
 }
+
+export interface GpuMetric {
+  index: number;
+  name: string;
+  temp: number;
+  util_percent: number;
+  memory_used_mb: number;
+  memory_total_mb: number;
+  power_draw_w: number;
+  power_limit_w: number;
+}
+
+export interface DiskMetric {
+  mount: string;
+  label: string;
+  percent: number;
+  used_gb: number;
+  total_gb: number;
+}
+
+export interface HardwareMetrics {
+  cpu: {
+    percent: number;
+    temp: number | null;
+  };
+  ram: {
+    percent: number;
+    used_gb: number;
+    total_gb: number;
+  };
+  disks?: DiskMetric[];
+  disk?: {
+    percent: number;
+    used_gb: number;
+    total_gb: number;
+  };
+  gpus: GpuMetric[];
+}
+
 

@@ -426,13 +426,6 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 (entry_dir / "manifest.json").write_text(
                     json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
-            # Prune large video files from exhausted entry to reclaim disk space
-            for video_file in entry_dir.glob("video*"):
-                try:
-                    video_file.unlink()
-                    logger.info("upload_queue: pruned video artifact from exhausted failed entry %s", video_file.name)
-                except OSError:
-                    pass
             return False
         manifest["last_error"] = manifest.get("last_error", "auto-retry from failed")
         # Move first; only spend a retry slot when the entry actually leaves
@@ -448,8 +441,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # immediately. A failed upload keeps its (now past) ``scheduled_time``,
         # so without this the worker would re-attempt every ~10s and burn the
         # whole retry budget within a minute. Scheduled uploads should instead
-        # wait for the next allowed window; ``upload_immediately`` jobs keep
-        # retrying right away.
+        # wait for the next allowed window; ``upload_immediately`` jobs use
+        # backoff delay to prevent instant retry exhaustion.
         if manifest.get("upload_immediately") is not True:
             next_slot = next_slot_after(
                 manifest.get("upload_window") or manifest.get("schedule"),
@@ -457,6 +450,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
             )
             if next_slot:
                 manifest["scheduled_time"] = next_slot
+        else:
+            delay_sec = min(180 * retry_count, 1800)
+            if delay_sec > 0:
+                manifest["scheduled_time"] = (
+                    datetime.now(tz=timezone.utc) + timedelta(seconds=delay_sec)
+                ).isoformat()
         (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return True
 

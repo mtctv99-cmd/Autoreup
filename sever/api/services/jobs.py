@@ -277,7 +277,9 @@ def build_job_detail_payload(job_id: str, data: dict[str, str]) -> dict[str, obj
         "job_id": job_id,
         "status": status,
         "source_url": data.get("source_url", ""),
-        "title": data.get("title") or None,
+        "title": data.get("translated_title") or data.get("title") or None,
+        "original_title": data.get("title") or None,
+        "translated_title": data.get("translated_title") or None,
         "created_at": data.get("created_at", ""),
         "updated_at": data.get("updated_at", ""),
         "job_stage_states": {f"{stage}_state": data.get(f"{stage}_state", "") for stage in JOB_STAGES},
@@ -345,7 +347,9 @@ def list_job_summary_payloads(
                 "job_id": key.split(":", 1)[1],
                 "status": data.get("status", ""),
                 "created_at": data.get("created_at", ""),
-                "title": data.get("title") or None,
+                "title": data.get("translated_title") or data.get("title") or None,
+                "original_title": data.get("title") or None,
+                "translated_title": data.get("translated_title") or None,
             }
         )
     items.sort(key=lambda item: item["created_at"], reverse=True)

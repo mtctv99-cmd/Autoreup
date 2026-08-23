@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Card, CardTitle, Button, Badge, SkeletonTable, EmptyState, PageHeader,
@@ -61,6 +61,30 @@ const STATUS_META: Record<string, { icon: typeof CheckCircle2; color: string; bg
   failed:     { icon: AlertCircle,  color: "text-rose-500",    bg: "bg-rose-500/10",  border: "border-rose-500/20",  label: "Failed" },
   cancelled:  { icon: X,            color: "text-content-muted", bg: "bg-surface-muted", border: "border-border",     label: "Cancelled" },
 };
+
+function getQueueStatusStyle(status: string) {
+  const s = (status || "").toLowerCase();
+  if (s.includes("fail") || s.includes("err")) {
+    return {
+      dot: "bg-rose-500 ring-2 ring-rose-500/20",
+      row: "border-l-2 border-l-rose-500 bg-rose-500/[0.04] hover:bg-rose-500/[0.08]",
+      title: "Failed",
+    };
+  }
+  if (s.includes("done") || s.includes("uploaded") || s.includes("finish") || s.includes("complete") || s.includes("success")) {
+    return {
+      dot: "bg-emerald-500 ring-2 ring-emerald-500/20",
+      row: "border-l-2 border-l-emerald-500 bg-emerald-500/[0.04] hover:bg-emerald-500/[0.08]",
+      title: "Done",
+    };
+  }
+  // pending / uploading / queued / cancelled -> white / neutral
+  return {
+    dot: "bg-slate-300 dark:bg-slate-400 ring-2 ring-slate-400/20",
+    row: "border-l-2 border-l-slate-300 dark:border-l-slate-600 hover:bg-surface-muted/30",
+    title: s === "uploading" ? "Uploading" : "Pending / Queued",
+  };
+}
 
 function normalizeForDisplay(raw: string): string {
   const map: Record<string, string> = {
@@ -169,7 +193,7 @@ function UploadQueuePage() {
       f = f.filter((e) => e.series_key === seriesFilter);
     }
     return f;
-  }, [entries, search, channelFilter, seriesFilter, groupBySeries]);
+  }, [entries, activeTab, search, channelFilter, seriesFilter, groupBySeries]);
 
   /* Preserve selected across filter changes */
   useEffect(() => {
@@ -305,8 +329,12 @@ function UploadQueuePage() {
     catch (e) { setError(e instanceof Error ? e.message : "Delete failed"); }
   }, [fetchAll]);
 
-  const handleOpen = useCallback((channelId: string, jobId: string) => {
-    window.open(`/api/upload-queue/open/${channelId}/${jobId}`, "_blank");
+  const handleOpen = useCallback((channelId: string, jobId: string, publishedUrl?: string) => {
+    if (publishedUrl) {
+      window.open(publishedUrl, "_blank");
+    } else {
+      window.open(`/api/upload-queue/open/${channelId}/${jobId}`, "_blank");
+    }
   }, []);
 
   /* Requeue */
@@ -353,9 +381,10 @@ function UploadQueuePage() {
     const chId = entry.channel_id!;
     const jId = entry.job_id!;
     const ns = entry.normalizedStatus;
+    const publishedUrl = entry.uploaded_video_url || entry.published_url || (entry.upload_result && typeof entry.upload_result === 'object' ? (entry.upload_result as any).url : undefined);
     return (
       <div className="flex items-center justify-end gap-1">
-        <Button variant="ghost" size="sm" onClick={() => handleOpen(chId, jId)} title="Open Video Link" aria-label="Open video">
+        <Button variant="ghost" size="sm" onClick={() => handleOpen(chId, jId, publishedUrl)} title={publishedUrl ? "Open Published Post" : "Open Video Preview"} aria-label="Open video">
           <ExternalLink weight="bold" className="h-3.5 w-3.5" />
         </Button>
         {ns === "failed" && (
@@ -480,12 +509,12 @@ function UploadQueuePage() {
     const rowId = `${entry.channel_id}-${entry.job_id}`;
     const isSelected = selected.has(entry.job_id ?? "");
     const isExpanded = expandedRow === rowId;
-    const statusMeta = STATUS_META[entry.normalizedStatus] ?? STATUS_META.pending;
+    const statusStyle = getQueueStatusStyle(entry.normalizedStatus);
 
     return (
       <tbody key={rowId}>
-        <tr className={`border-b border-border transition-all duration-150 last:border-0 group ${
-          isSelected ? "bg-primary/5" : "hover:bg-primary/5"
+        <tr className={`border-b border-border transition-all duration-150 last:border-0 group ${statusStyle.row} ${
+          isSelected ? "bg-primary/10" : ""
         }`}
           onContextMenu={(e) => showContext(e, entry)}>
           {/* Bulk checkbox */}
@@ -496,30 +525,24 @@ function UploadQueuePage() {
                 className="h-4 w-4 rounded border-border text-primary focus:ring-primary/20 cursor-pointer" />
             </td>
           )}
-          {/* Thumbnail + Title */}
+          {/* Title + Meta with Status Dot */}
           <td className="px-3 py-2 cursor-pointer" onClick={() => setExpandedRow(isExpanded ? null : rowId)}>
-            <div className="flex items-center gap-2.5">
-              <div className="relative h-10 w-16 shrink-0 overflow-hidden rounded-md border border-border bg-surface-muted shadow-xs transition-transform group-hover:scale-[1.02]">
-                {entry.thumbnail_path ? (
-                  <img src={`/api/upload-queue/thumb/${entry.channel_id}/${entry.job_id}`}
-                    alt="" className="h-full w-full object-cover"
-                    onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center">
-                    <Film weight="bold" className="h-4 w-4 text-content-muted/40" />
-                  </div>
-                )}
-                {entry.episode_number != null && (
-                  <span className="absolute bottom-0.5 left-0.5 bg-black/80 backdrop-blur-xs px-1 py-[0.5px] rounded text-center text-[8px] font-bold text-amber-400 border border-amber-400/30">
-                    EP {entry.episode_number}
+            <div className="flex items-start gap-2.5">
+              <span
+                className={`mt-1 h-2 w-2 rounded-full shrink-0 ${statusStyle.dot}`}
+                title={statusStyle.title}
+              />
+              <div className="flex flex-col min-w-0 max-w-[340px]">
+                <div className="flex items-center gap-1.5">
+                  {entry.episode_number != null && (
+                    <span className="shrink-0 bg-primary/15 border border-primary/25 px-1.5 py-0.5 rounded text-[9px] font-bold text-primary">
+                      EP {entry.episode_number}
+                    </span>
+                  )}
+                  <span className="truncate text-xs font-semibold text-content group-hover:text-primary transition-colors" title={entry.title || "Untitled"}>
+                    {entry.title || "Untitled"}
                   </span>
-                )}
-              </div>
-              <div className="flex flex-col min-w-0 max-w-[300px]">
-                <span className="truncate text-xs font-semibold text-content group-hover:text-primary transition-colors" title={entry.title || "Untitled"}>
-                  {entry.title || "Untitled"}
-                </span>
+                </div>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span className="font-mono text-[9px] text-content-muted font-medium bg-surface-muted px-1 py-0.2 rounded">
                     {entry.job_id ? entry.job_id.slice(0, 10) + "…" : "-"}
@@ -545,25 +568,6 @@ function UploadQueuePage() {
               <span className="mt-0.5 block text-[9px] font-medium text-amber-600 dark:text-amber-400">
                 ⏱ {formatTime(entry.scheduled_time)}
               </span>
-            )}
-          </td>
-          {/* Status */}
-          <td className="px-3 py-2">
-            <div className="flex items-center gap-1.5">
-              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${statusMeta.bg} ${statusMeta.color} ${statusMeta.border}`}>
-                <StatusIcon status={entry.normalizedStatus} />
-                {statusMeta.label}
-              </span>
-              {entry.attempt_count != null && entry.attempt_count > 0 && (
-                <span className="text-[9px] text-content-muted font-mono font-medium">
-                  ({entry.attempt_count}/{entry.max_retries ?? 3})
-                </span>
-              )}
-            </div>
-            {entry.normalizedStatus === "uploading" && (
-              <div className="mt-1 h-1 w-20 overflow-hidden rounded-full bg-surface-muted border border-sky-400/20">
-                <div className="h-full w-2/3 rounded-full bg-sky-400 animate-pulse" />
-              </div>
             )}
           </td>
           {/* Timings */}
@@ -605,7 +609,6 @@ function UploadQueuePage() {
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Episode</th>
                 <th className="px-3 py-2">Target Channel</th>
-                <th className="px-3 py-2">Upload Status</th>
                 <th className="px-3 py-2">Timestamp</th>
                 {showSeriesCol && <th className="px-3 py-2">Series Key</th>}
                 <th className="px-3 py-2 text-right">Actions</th>
@@ -618,15 +621,108 @@ function UploadQueuePage() {
     );
   }
 
+  function renderGroupedTable() {
+    const colSpan = bulkMode ? 5 : 4;
+    return (
+      <Card className="overflow-hidden p-0 border border-border shadow-xs" inset={false}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
+                {bulkMode && <th className="w-8 px-2.5 py-2" />}
+                <th className="px-3 py-2">Video / Episode</th>
+                <th className="px-3 py-2">Target Channel</th>
+                <th className="px-3 py-2">Timestamp</th>
+                <th className="px-3 py-2 text-right">Actions</th>
+              </tr>
+            </thead>
+            {/* Items without series */}
+            {groups.noSeries.length > 0 && groups.noSeries.map((e) => renderRow(e, false))}
+
+            {/* Series Groups */}
+            {groups.series.map((g) => {
+              const isOpen = seriesOpen[g.key] !== false;
+              let pending = 0, uploading = 0, done = 0, failed = 0;
+              for (const e of g.items) {
+                if (e.normalizedStatus === "pending") pending++;
+                else if (e.normalizedStatus === "uploading") uploading++;
+                else if (e.normalizedStatus === "done") done++;
+                else if (e.normalizedStatus === "failed") failed++;
+              }
+              const total = g.items.length;
+
+              return (
+                <Fragment key={g.key}>
+                  {/* Series Section Header Row */}
+                  <tr className="border-y border-border bg-surface-muted/60 hover:bg-surface-muted/80 transition-colors">
+                    <td colSpan={colSpan} className="px-3 py-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <button
+                          onClick={() => setSeriesOpen((p) => ({ ...p, [g.key]: !isOpen }))}
+                          className="flex items-center gap-2 text-left hover:opacity-80 transition-opacity min-w-0"
+                        >
+                          <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 text-primary shrink-0">
+                            <Folder weight="bold" className="h-3.5 w-3.5" />
+                          </div>
+                          <span className="text-xs font-bold text-content truncate">{g.key}</span>
+                          <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[9px] font-bold text-primary shrink-0">
+                            {total} Episodes
+                          </span>
+                          <div className="flex items-center gap-2 text-[10px] font-semibold text-content-muted ml-2">
+                            {pending > 0 && <span className="text-amber-600 dark:text-amber-400">⏱ {pending} Pending</span>}
+                            {uploading > 0 && <span className="text-sky-600 dark:text-sky-400">⚡ {uploading} Uploading</span>}
+                            {done > 0 && <span className="text-emerald-600 dark:text-emerald-400">✓ {done} Done</span>}
+                            {failed > 0 && <span className="text-rose-600 dark:text-rose-400">⚠ {failed} Failed</span>}
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-1.5 ml-auto">
+                          {failed > 0 && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => retrySeriesFailed(g.items)}
+                              title="Retry all failed in series"
+                              className="text-amber-600 font-semibold text-[11px] !py-0.5 !px-2"
+                            >
+                              <RefreshCw weight="bold" className="h-3 w-3" /> Retry Failed ({failed})
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => deleteSeriesItems(g.items)}
+                            title="Delete all items in series"
+                            className="text-rose-500/80 hover:text-rose-600 text-[11px] !py-0.5 !px-1.5"
+                          >
+                            <Trash2 weight="bold" className="h-3 w-3" />
+                          </Button>
+                          <button
+                            onClick={() => setSeriesOpen((p) => ({ ...p, [g.key]: !isOpen }))}
+                            className="flex h-6 w-6 items-center justify-center rounded hover:bg-surface-muted transition-colors text-content-muted"
+                          >
+                            {isOpen ? <CaretUp weight="bold" className="h-3.5 w-3.5" /> : <CaretDown weight="bold" className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+
+                  {/* Series Items */}
+                  {isOpen && g.items.map((e) => renderRow(e, false))}
+                </Fragment>
+              );
+            })}
+          </table>
+        </div>
+      </Card>
+    );
+  }
+
   function renderSkeleton() {
     return (
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
         <div className="h-8 w-48 animate-pulse rounded bg-surface-muted" />
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="h-24 rounded-2xl bg-surface-muted animate-pulse border border-border/50" />
-          ))}
-        </div>
         <SkeletonTable rows={8} cols={6} />
       </motion.div>
     );
@@ -639,113 +735,25 @@ function UploadQueuePage() {
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col h-full space-y-4 overflow-hidden">
 
       <div className="shrink-0 space-y-3">
-        <PageHeader
-          title="Upload Queue"
-          description="Monitor, manage, and batch-process automatic video uploads across TikTok, Facebook, and YouTube."
-          actions={<>
-            <Button size="sm" variant={bulkMode ? "primary" : "ghost"} onClick={() => { setBulkMode(!bulkMode); setSelected(new Set()); }}>
-              <CheckSquare weight="bold" className="h-3.5 w-3.5" />
-              {bulkMode ? `Selected (${selected.size})` : "Bulk Select"}
-            </Button>
-            {bulkMode && selected.size > 0 && (
-              <>
-                <Button size="sm" variant="ghost" onClick={selectAll}>Select All</Button>
-                <Button size="sm" variant="ghost" onClick={clearSelection}>Clear</Button>
-                <Button size="sm" variant="ghost" onClick={bulkRetry} className="text-amber-600 font-semibold">
-                  Retry ({selected.size})
-                </Button>
-                {confirmBulkDelete ? (
-                  <>
-                    <Button size="sm" variant="ghost" onClick={() => setConfirmBulkDelete(false)}>Cancel</Button>
-                    <Button size="sm" variant="ghost" onClick={bulkDelete} className="text-rose-600 font-semibold">
-                      Confirm Delete ({selected.size})
-                    </Button>
-                  </>
-                ) : (
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmBulkDelete(true)} className="text-rose-600">Delete</Button>
-                )}
-              </>
-            )}
-            <Button size="sm" variant={showFilters ? "primary" : "ghost"} onClick={() => setShowFilters(!showFilters)}>
-              <Filter weight="bold" className="h-3.5 w-3.5" />
-              Filter Options
-            </Button>
-            <Button size="sm" variant="ghost" onClick={fetchAll}>
-              <RefreshCw weight="bold" className="h-3.5 w-3.5" />
-              Refresh
-            </Button>
-          </>}
-        />
-
-        {/* ── Stat KPI Cards Header ── */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {/* Total Card */}
-          <Card className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold text-content-muted uppercase tracking-wider">Total Tracked</span>
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <Film weight="bold" className="h-3.5 w-3.5" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-xl font-bold tracking-tight text-content">{summary.totalAll}</span>
-              <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">{summary.pctDone}% Done</span>
-            </div>
-            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-muted">
-              <div className="h-full bg-primary transition-all duration-500" style={{ width: `${summary.pctDone}%` }} />
-            </div>
-          </Card>
-
-          {/* Pending Card */}
-          <Card className="p-3 flex flex-col justify-between border-amber-500/20 bg-amber-500/5 shadow-xs relative overflow-hidden">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Pending</span>
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                <Clock weight="fill" className="h-3.5 w-3.5" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-xl font-bold tracking-tight text-amber-600 dark:text-amber-400">{summary.pending}</span>
-              <span className="text-[10px] text-content-muted font-medium">videos queued</span>
-            </div>
-            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-amber-500/20">
-              <div className="h-full bg-amber-500 transition-all duration-500" style={{ width: `${summary.totalAll > 0 ? (summary.pending / summary.totalAll) * 100 : 0}%` }} />
-            </div>
-          </Card>
-
-          {/* Uploading Card */}
-          <Card className="p-3 flex flex-col justify-between border-sky-500/20 bg-sky-500/5 shadow-xs relative overflow-hidden">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Uploading</span>
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
-                <LoaderCircle weight="bold" className="h-3.5 w-3.5 animate-spin" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-xl font-bold tracking-tight text-sky-600 dark:text-sky-400">{summary.uploading}</span>
-              <span className="text-[10px] text-content-muted font-medium">active stream</span>
-            </div>
-            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-sky-500/20">
-              <div className="h-full bg-sky-400 animate-pulse transition-all duration-500" style={{ width: `${summary.totalAll > 0 ? (summary.uploading / summary.totalAll) * 100 : 0}%` }} />
-            </div>
-          </Card>
-
-          {/* Failed Card */}
-          <Card className="p-3 flex flex-col justify-between border-rose-500/20 bg-rose-500/5 shadow-xs relative overflow-hidden">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wider">Failed</span>
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
-                <AlertCircle weight="fill" className="h-3.5 w-3.5" />
-              </div>
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-xl font-bold tracking-tight text-rose-600 dark:text-rose-400">{summary.failed}</span>
-              <span className="text-[10px] text-content-muted font-medium">needs attention</span>
-            </div>
-            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-rose-500/20">
-              <div className="h-full bg-rose-500 transition-all duration-500" style={{ width: `${summary.totalAll > 0 ? (summary.failed / summary.totalAll) * 100 : 0}%` }} />
-            </div>
-          </Card>
+        {/* ── Header Toolbar (Tabs) ── */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface/80 p-3 shadow-diffuse backdrop-blur">
+          {/* Status Tabs */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {TAB_OPTIONS.map((t) => (
+              <button key={t.value}
+                onClick={() => setActiveTab(activeTab === t.value ? "" : t.value)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
+                  activeTab === t.value
+                    ? "border-primary bg-primary/15 text-primary shadow-xs"
+                    : "border-border/80 bg-surface text-content-muted hover:border-primary/40 hover:text-content"
+                }`}>
+                {t.label}
+                <span className="rounded bg-surface-muted px-1.5 py-0.2 text-[9px] font-bold opacity-80">
+                  {t.value === "" ? summary.totalAll : (stats[t.value] ?? 0)}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* ── Messages ── */}
@@ -770,24 +778,6 @@ function UploadQueuePage() {
             </motion.div>
           )}
         </AnimatePresence>
-
-        {/* ── Status Tabs ── */}
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-2">
-          {TAB_OPTIONS.map((t) => (
-            <button key={t.value}
-              onClick={() => setActiveTab(activeTab === t.value ? "" : t.value)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-semibold transition-all ${
-                activeTab === t.value
-                  ? "border-primary bg-primary/15 text-primary shadow-xs"
-                  : "border-border/80 bg-surface text-content-muted hover:border-primary/40 hover:text-content"
-              }`}>
-              {t.label}
-              <span className="rounded bg-surface-muted px-1.5 py-0.2 text-[9px] font-bold opacity-80">
-                {t.value === "" ? summary.totalAll : (stats[t.value] ?? 0)}
-              </span>
-            </button>
-          ))}
-        </div>
 
         {/* ── Filters Panel ── */}
         <AnimatePresence>
@@ -828,19 +818,6 @@ function UploadQueuePage() {
             </motion.div>
           )}
         </AnimatePresence>
-
-        {/* ── Search Bar ── */}
-        <div className="relative">
-          <Search weight="bold" className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-content-subtle" />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by video title, Job ID, channel name, series key, tags…"
-            className="w-full rounded-xl border border-border bg-surface py-2 pl-9 pr-4 text-xs font-medium text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-xs" />
-          {search && (
-            <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-content-muted hover:text-content">
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
       </div>
 
       {/* ── Data Display (Scrollable Container) ── */}
@@ -850,18 +827,7 @@ function UploadQueuePage() {
             description={search ? "Try a different search query or filter option." : "The upload queue is empty."}
             action={<Button variant="primary" size="sm" onClick={fetchAll}><RefreshCw weight="bold" className="h-3.5 w-3.5" /> Refresh Queue</Button>} />
         ) : groupBySeries ? (
-          <div className="space-y-3">
-            {groups.noSeries.length > 0 && renderTable(groups.noSeries, false)}
-            {groups.series.map((g) => (
-              <GroupSection key={g.key} label={g.key} items={g.items}
-                defaultOpen={seriesOpen[g.key] !== false}
-                onToggle={(open) => setSeriesOpen((p) => ({ ...p, [g.key]: open }))}
-                onRetryFailed={() => retrySeriesFailed(g.items)}
-                onDeleteSeries={() => deleteSeriesItems(g.items)}>
-                {renderTable(g.items, true)}
-              </GroupSection>
-            ))}
-          </div>
+          renderGroupedTable()
         ) : (
           renderTable(paginatedEntries, true)
         )}
@@ -972,96 +938,6 @@ function UploadQueuePage() {
         )}
       </AnimatePresence>
     </motion.div>
-  );
-}
-
-/* ── Rich Accordion Series Collapsible Group ── */
-function GroupSection({
-  label, items, defaultOpen, onToggle, onRetryFailed, onDeleteSeries, children,
-}: {
-  label: string; items: EnrichedEntry[]; defaultOpen: boolean;
-  onToggle: (open: boolean) => void;
-  onRetryFailed: () => void;
-  onDeleteSeries: () => void;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-
-  const stats = useMemo(() => {
-    let pending = 0, uploading = 0, done = 0, failed = 0;
-    for (const e of items) {
-      if (e.normalizedStatus === "pending") pending++;
-      else if (e.normalizedStatus === "uploading") uploading++;
-      else if (e.normalizedStatus === "done") done++;
-      else if (e.normalizedStatus === "failed") failed++;
-    }
-    const total = items.length;
-    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-    return { pending, uploading, done, failed, total, pct };
-  }, [items]);
-
-  return (
-    <Card className="overflow-hidden p-0 border border-border shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-muted/60 px-4 py-3">
-        <button onClick={() => { const n = !open; setOpen(n); onToggle(n); }}
-          className="flex items-center gap-3 text-left hover:opacity-80 transition-opacity min-w-0">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15 text-primary shrink-0">
-            <Folder weight="bold" className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-content truncate">{label}</span>
-              <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary shrink-0">
-                {stats.total} Episodes
-              </span>
-            </div>
-            <div className="flex items-center gap-3 mt-1 text-[11px] font-semibold text-content-muted">
-              {stats.pending > 0 && <span className="text-amber-600 dark:text-amber-400">⏱ {stats.pending} Pending</span>}
-              {stats.uploading > 0 && <span className="text-sky-600 dark:text-sky-400">⚡ {stats.uploading} Uploading</span>}
-              {stats.done > 0 && <span className="text-emerald-600 dark:text-emerald-400">✓ {stats.done} Done</span>}
-              {stats.failed > 0 && <span className="text-rose-600 dark:text-rose-400">⚠ {stats.failed} Failed</span>}
-            </div>
-          </div>
-        </button>
-
-        {/* Series Batch Actions & Accordion Toggle */}
-        <div className="flex items-center gap-2 ml-auto">
-          {stats.failed > 0 && (
-            <Button variant="ghost" size="sm" onClick={onRetryFailed} title="Retry all failed in series" className="text-amber-600 font-semibold text-xs">
-              <RefreshCw weight="bold" className="h-3.5 w-3.5" /> Retry Failed ({stats.failed})
-            </Button>
-          )}
-          {confirmDelete ? (
-            <div className="flex items-center gap-1 bg-rose-500/10 rounded-lg p-0.5 border border-rose-500/20">
-              <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)} className="text-content-muted !px-1.5 text-xs">
-                Cancel
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => { setConfirmDelete(false); onDeleteSeries(); }} className="text-rose-600 font-bold !px-1.5 text-xs">
-                Confirm Delete ({stats.total})
-              </Button>
-            </div>
-          ) : (
-            <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)} title="Delete all items in series" className="text-rose-500/80 hover:text-rose-600 text-xs">
-              <Trash2 weight="bold" className="h-3.5 w-3.5" />
-            </Button>
-          )}
-          <button onClick={() => { const n = !open; setOpen(n); onToggle(n); }}
-            className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-surface-muted transition-colors text-content-muted">
-            {open ? <CaretUp weight="bold" className="h-4 w-4" /> : <CaretDown weight="bold" className="h-4 w-4" />}
-          </button>
-        </div>
-      </div>
-
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }}
-            className="overflow-hidden">
-            {children}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </Card>
   );
 }
 

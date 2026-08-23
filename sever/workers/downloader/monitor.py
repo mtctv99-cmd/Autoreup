@@ -1,26 +1,61 @@
 import asyncio
 import logging
+import os
 import re
 import time
+from pathlib import Path
+
+
+def _get_path_size(target_path: str | Path | None) -> int:
+    """Tính tổng dung lượng file hoặc toàn bộ thư mục."""
+    if not target_path:
+        return 0
+    p = Path(target_path)
+    if not p.exists():
+        return 0
+    if p.is_file():
+        try:
+            return p.stat().st_size
+        except OSError:
+            return 0
+    total = 0
+    try:
+        for child in p.rglob("*"):
+            if child.is_file():
+                try:
+                    total += child.stat().st_size
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total
 
 
 class StallMonitor:
     """
-    Monitor process output and kill if stalled (no output) for `stall_timeout` seconds.
+    Monitor process output and kill if stalled (no output and no disk growth) for `stall_timeout` seconds.
     Also enforces a `total_timeout` if provided.
     """
     def __init__(self, logger: logging.Logger = None):
         self.logger = logger or logging.getLogger("StallMonitor")
 
-    async def monitor(self, process, stall_timeout=60, total_timeout=None, log_prefix=""):
+    async def monitor(
+        self,
+        process,
+        stall_timeout=60,
+        total_timeout=None,
+        log_prefix="",
+        check_path: str | Path | None = None,
+    ):
         """
-        Monitor stdout/stderr of a process.
-        - kill if no output for `stall_timeout` seconds
+        Monitor stdout/stderr of a process and optionally check disk growth in check_path.
+        - kill if no output AND no disk size increase for `stall_timeout` seconds
         - kill if total time exceeds `total_timeout` seconds
         """
         start_time = time.time()
         last_activity = time.time()
-        captured_logs = [] # Keep last 20 lines for debug
+        last_disk_size = _get_path_size(check_path) if check_path else 0
+        captured_logs = [] # Keep last 50 lines for debug
 
         async def read_stream(stream, is_stderr=False):
             nonlocal last_activity
@@ -52,9 +87,18 @@ class StallMonitor:
 
         try:
             while process.returncode is None:
+                now = time.time()
+
+                # Disk growth check: nếu file đang tải về và tăng dung lượng -> vẫn active
+                if check_path:
+                    current_disk_size = _get_path_size(check_path)
+                    if current_disk_size > last_disk_size:
+                        last_activity = now
+                        last_disk_size = current_disk_size
+
                 # 1. Check Stall
-                if time.time() - last_activity > stall_timeout:
-                    self.logger.warning(f"{log_prefix} ⚠️ Process stalled for {stall_timeout}s (No output)")
+                if now - last_activity > stall_timeout:
+                    self.logger.warning(f"{log_prefix} ⚠️ Process stalled for {stall_timeout}s (No output / no disk growth)")
                     self.logger.warning(f"{log_prefix} Last output:\n" + "\n".join(captured_logs[-10:]))
                     try:
                         process.kill()
@@ -63,7 +107,7 @@ class StallMonitor:
                     raise asyncio.TimeoutError(f"Process stalled for {stall_timeout}s")
 
                 # 2. Check Total Timeout
-                if total_timeout and (time.time() - start_time > total_timeout):
+                if total_timeout and (now - start_time > total_timeout):
                     self.logger.warning(f"{log_prefix} ⚠️ Process exceeded total timeout {total_timeout}s")
                     try:
                         process.kill()

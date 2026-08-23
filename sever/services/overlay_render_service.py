@@ -596,14 +596,9 @@ class OverlayRenderService:
                     manual_crop_filter = self._manual_crop_filter(render_config)
                     if zoom == 1.0 and not manual_crop_filter:
                         # No zoom/crop → source coords == output coords.
-                        # Render translated sub INSIDE the detected blur box
-                        # instead of pushing above it.
+                        # Render translated sub INSIDE the detected blur box.
                         sub_inside_box = True
-                    else:
-                        pad = max(4, box_h // 10)
-                        new_margin = play_res_y - box_y + pad
-                        if new_margin > 0:
-                            margin_v = new_margin
+                    # ponytail: with zoom/crop, video is reframed/cut. Keep margin_v at bottom default instead of pushing above box.
 
             content = f"""[Script Info]
 ScriptType: v4.00+
@@ -990,24 +985,48 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             bg_blur = bool(render_config.get("background_blur", True))
             blur_regions = render_config.get("blur_regions", [])
 
+            # Check if OpenCV Telea Inpainting should be applied to source video.
+            # Telea is the only removal path for these regions — on failure raise
+            # so the stage fails and worker retry/rollback takes over instead of
+            # shipping watermark/subs untouched.
+            telea_regions = [r for r in blur_regions if isinstance(r, dict) and r.get("inpaint_type") == "telea"]
+            render_source_video = source_video
+            if telea_regions:
+                inpainted_path = str(temp_dir / "inpainted_source.mp4")
+                inpaint_ok = await self._inpaint_video_with_telea(
+                    source_video=source_video,
+                    regions=telea_regions,
+                    output_path=inpainted_path,
+                )
+                if not (inpaint_ok and os.path.exists(inpainted_path)):
+                    raise RuntimeError(
+                        f"overlay_render: Telea inpaint failed for {len(telea_regions)} region(s)"
+                    )
+                render_source_video = inpainted_path
+
             vis_parts: list[str] = []
             video_label_in = "[0:v]"
             video_label_out = "[vbase]"
 
-            # Step 5a: Delogo over watermark / old-subtitle regions
+            # Step 5a: Delogo over watermark / old-subtitle regions (excluding
+            # already telea-inpainted ones)
             # FIRST, on the untouched source frame. The watermark detector
             # reports coordinates in *source* pixels, so removing before the
             # portrait reframe (zoom + crop + flip) keeps each box aligned with
             # what it was detected on.
-            if isinstance(blur_regions, list) and blur_regions:
+            active_delogo_regions = [
+                r for r in blur_regions
+                if isinstance(r, dict) and r.get("inpaint_type") != "telea"
+            ]
+            if isinstance(active_delogo_regions, list) and active_delogo_regions:
                 get_dims = getattr(self._ffmpeg, "get_dimensions", None)
                 if get_dims is not None:
-                    src_w, src_h = await get_dims(source_video)
+                    src_w, src_h = await get_dims(render_source_video)
                 else:
                     src_w, src_h = 0, 0
                 current = video_label_in
                 emitted = 0
-                for region in blur_regions:
+                for region in active_delogo_regions:
                     try:
                         rx = int(region.get("x", 0))
                         ry = int(region.get("y", 0))
@@ -1116,7 +1135,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if not isinstance(encoder_conf, dict):
                 encoder_conf = {}
             preset = str(encoder_conf.get("preset") or "medium")
-            crf = str(encoder_conf.get("crf") or "18")
+            crf = str(encoder_conf.get("crf") or "28")
             audio_bitrate = str(encoder_conf.get("audio_bitrate") or "192k")
             fps = int(round(float(encoder_conf.get("fps") or 30)))
 
@@ -1131,7 +1150,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 "-hide_banner",
                 "-y",
                 *hw.pre_flags,
-                "-i", source_video,
+                "-i", render_source_video,
                 "-i", tts_track_path,
                 "-filter_complex", filter_complex,
                 "-map", "[video_out]",
@@ -1263,6 +1282,134 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             return True
         except Exception as e:
             logger.error("overlay_render: _trim_to_duration failed: %s", e)
+            return False
+
+    async def _inpaint_video_with_telea(
+        self,
+        *,
+        source_video: str,
+        regions: list[dict[str, Any]],
+        output_path: str,
+    ) -> bool:
+        """Inpaint subtitle/watermark regions per-frame using OpenCV Telea.
+
+        Builds tight polygon masks with morphological dilation (covering font stroke/shadow),
+        and restricts inpainting to active time spans so video background outside speech
+        stays 100% untouched.
+        """
+        try:
+            import cv2
+            import numpy as np
+
+            cap = cv2.VideoCapture(source_video)
+            if not cap.isOpened():
+                return False
+
+            fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
+            width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
+            if width <= 0 or height <= 0:
+                cap.release()
+                return False
+
+            # Pre-compute masks for each region
+            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+            region_masks: list[tuple[float | None, float | None, np.ndarray]] = []
+
+            for reg in regions:
+                start_s = float(reg["start_s"]) if reg.get("start_s") is not None else None
+                end_s = float(reg["end_s"]) if reg.get("end_s") is not None else None
+                
+                mask = np.zeros((height, width), dtype=np.uint8)
+                polys = reg.get("polygons")
+                if polys and isinstance(polys, list):
+                    for poly in polys:
+                        try:
+                            pts = np.array(poly, dtype=np.int32)
+                            cv2.fillPoly(mask, [pts], 255)
+                        except Exception:
+                            continue
+                    mask = cv2.dilate(mask, kernel, iterations=1)
+                else:
+                    # Fallback to bounding box with padding
+                    rx = int(reg.get("x", 0))
+                    ry = int(reg.get("y", 0))
+                    rw = int(reg.get("w", 0))
+                    rh = int(reg.get("h", 0))
+                    if rw > 0 and rh > 0:
+                        cv2.rectangle(mask, (rx, ry), (rx + rw, ry + rh), 255, -1)
+
+                if np.count_nonzero(mask) > 0:
+                    region_masks.append((start_s, end_s, mask))
+
+            if not region_masks:
+                cap.release()
+                return False
+
+            # Use mp4v temporary writer, then remux with FFmpeg for optimal compatibility
+            temp_raw_path = output_path + ".raw.mp4"
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+            writer = cv2.VideoWriter(temp_raw_path, fourcc, fps, (width, height))
+            if not writer.isOpened():
+                cap.release()
+                logger.warning(
+                    "overlay_render: _inpaint_video_with_telea could not open writer for %s",
+                    temp_raw_path,
+                )
+                return False
+
+            try:
+                frame_idx = 0
+                while cap.isOpened():
+                    ret, frame = cap.read()
+                    if not ret:
+                        break
+
+                    t_current = frame_idx / fps
+                    active_masks = []
+                    for s_time, e_time, m in region_masks:
+                        if (s_time is None or t_current >= s_time) and (e_time is None or t_current <= e_time):
+                            active_masks.append(m)
+
+                    if active_masks:
+                        combined = active_masks[0] if len(active_masks) == 1 else np.bitwise_or.reduce(active_masks)
+                        inpainted_frame = cv2.inpaint(frame, combined, 3, cv2.INPAINT_TELEA)
+                        writer.write(inpainted_frame)
+                    else:
+                        writer.write(frame)
+
+                    frame_idx += 1
+            finally:
+                cap.release()
+                writer.release()
+
+            # Remux to H264 via FFmpeg and copy original audio stream if present
+            remux_cmd = [
+                self._ffmpeg.ffmpeg_path,
+                "-hide_banner",
+                "-y",
+                "-i", temp_raw_path,
+                "-i", source_video,
+                "-map", "0:v",
+                "-map", "1:a?",
+                "-c:v", "libx264",
+                "-c:a", "copy",
+                "-preset", "veryfast",
+                "-crf", "18",
+                "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart",
+                output_path,
+            ]
+            try:
+                await self._ffmpeg._run_command(remux_cmd, timeout=300)
+            finally:
+                Path(temp_raw_path).unlink(missing_ok=True)
+
+            return os.path.exists(output_path) and os.path.getsize(output_path) > 0
+        except Exception as exc:
+            logger.warning("overlay_render: _inpaint_video_with_telea failed: %s", exc)
             return False
 
     async def _extract_chunk(

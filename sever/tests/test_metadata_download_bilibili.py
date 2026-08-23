@@ -283,7 +283,7 @@ async def _run_bbdown_command_for_url(
         (video_dir / "video.mp4").write_bytes(b"video")
         return _Process()
 
-    async def fake_monitor_process(process, stall_timeout, total_timeout, log_prefix):
+    async def fake_monitor_process(process, stall_timeout, total_timeout, log_prefix, **kwargs):
         return 0, []
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)

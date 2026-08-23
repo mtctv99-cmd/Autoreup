@@ -203,6 +203,10 @@ function getSystemStatus(): Promise<unknown> {
   return v2Request('/api/v2/system/status');
 }
 
+function getHardwareMetrics(): Promise<any> {
+  return apiRequest('/api/hardware/metrics').then(r => (r as any)?.data);
+}
+
 interface GetLogsParams {
   since?: string;
   level?: string;
@@ -633,6 +637,7 @@ export {
   cancelJob,
   deleteJob,
   getSystemStatus,
+  getHardwareMetrics,
   getLogs,
   getSettings,
   saveSettings,

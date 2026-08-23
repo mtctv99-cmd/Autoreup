@@ -1,0 +1,87 @@
+"""Tests for OpenCV Telea Inpainting & tight polygon subtitle detection."""
+import pytest
+import numpy as np
+import cv2
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+from sever.services.watermark_vision_service import WatermarkVisionService
+from sever.services.overlay_render_service import OverlayRenderService
+
+
+@pytest.mark.asyncio
+async def test_watermark_vision_detect_segment_subtitles_includes_telea_polygons(tmp_path: Path):
+    ffmpeg = MagicMock()
+    ffmpeg.get_duration = AsyncMock(return_value=10.0)
+    ffmpeg.get_dimensions = AsyncMock(return_value=(1920, 1080))
+    
+    # Fake detector returning box with polygon
+    service = WatermarkVisionService(ffmpeg=ffmpeg)
+    service._extract_frames = AsyncMock(return_value=[tmp_path / "f1.jpg", tmp_path / "f2.jpg", tmp_path / "f3.jpg"])
+    for f in service._extract_frames.return_value:
+        f.write_bytes(b"dummy")
+
+    fake_box = {
+        "x": 600,
+        "y": 900,
+        "w": 720,
+        "h": 60,
+        "score": 0.95,
+        "text": "sample subtitle",
+        "polygon": [[600, 900], [1320, 900], [1320, 960], [600, 960]],
+    }
+    service._detect_text_boxes = MagicMock(return_value=[fake_box])
+
+    segments = [
+        {"abs_start_ms": 1000.0, "abs_end_ms": 3000.0},
+        {"abs_start_ms": 5000.0, "abs_end_ms": 8000.0},
+    ]
+
+    results = await service.detect_segment_subtitles(video_path="fake.mp4", segments=segments)
+    assert len(results) == 2
+    assert results[0]["inpaint_type"] == "telea"
+    assert "polygons" in results[0]
+    assert len(results[0]["polygons"]) > 0
+    assert results[0]["label"] == "subtitle"
+
+
+@pytest.mark.asyncio
+async def test_overlay_render_inpaint_video_with_telea(tmp_path: Path):
+    # Create a small test video with burned-in white text
+    video_path = str(tmp_path / "test_src.mp4")
+    out_path = str(tmp_path / "test_out.mp4")
+
+    w, h, fps = 320, 240, 24
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    writer = cv2.VideoWriter(video_path, fourcc, fps, (w, h))
+
+    for _ in range(12):
+        frame = np.full((h, w, 3), 128, dtype=np.uint8)
+        # Draw white text on gray background
+        cv2.putText(frame, "SUBTITLE", (50, 200), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
+        writer.write(frame)
+    writer.release()
+
+    regions = [
+        {
+            "x": 40,
+            "y": 170,
+            "w": 200,
+            "h": 40,
+            "start_s": 0.0,
+            "end_s": 1.0,
+            "inpaint_type": "telea",
+            "polygons": [[[40, 170], [240, 170], [240, 210], [40, 210]]],
+        }
+    ]
+
+    service = OverlayRenderService()
+    success = await service._inpaint_video_with_telea(
+        source_video=video_path,
+        regions=regions,
+        output_path=out_path,
+    )
+
+    assert success is True
+    assert Path(out_path).exists()
+    assert Path(out_path).stat().st_size > 0

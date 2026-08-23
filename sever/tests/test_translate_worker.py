@@ -170,7 +170,6 @@ async def test_translate_title_returns_original_when_no_tiers(monkeypatch) -> No
         return []
 
     monkeypatch.setattr("sever.adapters.get_shared_translate_tiers", no_tiers)
-    monkeypatch.setattr("sever.services.translation_service.GoogleTranslator", None)
 
     assert await translate_title("原始标题") == "原始标题"
 
@@ -248,12 +247,11 @@ async def test_translation_service_retries_invalid_output_before_falling_back_to
 
 
 @pytest.mark.asyncio
-async def test_translation_service_reports_failure_when_all_tiers_return_invalid_text(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_translation_service_reports_failure_when_all_tiers_return_invalid_text() -> None:
     class InvalidTranslationService(TranslationService):
         async def _call_tier(self, tier, segments, history, context, title_mode=False, **kwargs):
             return None
 
-    monkeypatch.setattr("sever.services.translation_service.GoogleTranslator", None)
     service = InvalidTranslationService(tier_configs=[{"provider": "gpt"}])
     result = await service.translate_batch(
         TranslationBatch(segments=[TranslationSegment(index=0, text="你好", start=0.0, end=1.0)])
@@ -264,16 +262,7 @@ async def test_translation_service_reports_failure_when_all_tiers_return_invalid
 
 
 @pytest.mark.asyncio
-async def test_translation_service_supports_google_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    class FakeGoogleTranslator:
-        def __init__(self, source: str, target: str) -> None:
-            assert source == "auto"
-            assert target == "vi"
-
-        def translate(self, text: str) -> str:
-            return {"你好": "xin chào", "世界": "thế giới"}[text]
-
-    monkeypatch.setattr("sever.services.translation_service.GoogleTranslator", FakeGoogleTranslator)
+async def test_translation_service_fails_when_no_tiers() -> None:
     service = TranslationService(tier_configs=[])
 
     result = await service.translate_batch(
@@ -285,9 +274,8 @@ async def test_translation_service_supports_google_provider(monkeypatch: pytest.
         )
     )
 
-    assert result.success is True
-    assert [segment.translated for segment in result.segments] == ["xin chào", "thế giới"]
-    assert {segment.tier_used for segment in result.segments} == {"google_fallback"}
+    assert result.success is False
+    assert result.segments == []
 
 
 @pytest.mark.asyncio

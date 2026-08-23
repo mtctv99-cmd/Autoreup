@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Button, Badge, SkeletonPanel, StatusIndicator, PageHeader } from "../../components/ui";
+import { Button, Badge, SkeletonPanel, StatusIndicator } from "../../components/ui";
 import {
   Save,
   Plus,
@@ -11,6 +11,8 @@ import {
   Settings2,
   XCircle,
   CheckCircle2 as CheckCircle,
+  CaretUp,
+  CaretDown,
 } from "../../lib/icons";
 import {
   getSettings,
@@ -410,32 +412,6 @@ function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Settings"
-        description="Cấu hình worker, provider, render profile và thông số runtime."
-        actions={<>
-
-          {wsStatus === "reconnecting" && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-              <RefreshCcw weight="bold" className="h-3 w-3 animate-spin" />
-              Reconnecting...
-            </span>
-          )}
-          {wsStatus === "disconnected" && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10px] font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
-              <XCircle weight="bold" className="h-3 w-3" />
-              Disconnected
-            </span>
-          )}
-          {wsStatus === "connected" && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-              <Activity weight="fill" className="h-3 w-3" />
-              Live
-            </span>
-          )}
-        </>}
-      />
-
       {/* Reconnection banner */}
       <AnimatePresence>
         {wsStatus === "reconnecting" && (
@@ -478,50 +454,49 @@ function SettingsPage() {
         </div>
       )}
 
-      {/* Tab bar */}
-      <div className="flex gap-1 border-b border-border pb-px">
-        {TABS.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`rounded-t-lg px-4 py-2.5 text-sm font-medium transition-all ${
-              activeTab === tab.key
-                ? "bg-surface text-content shadow-sm ring-1 ring-border"
-                : "text-content-muted hover:text-content"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Header Toolbar (Tabs + Status) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface/80 p-3 shadow-diffuse backdrop-blur">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {TABS.map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
+                activeTab === tab.key
+                  ? "border-primary bg-primary/15 text-primary shadow-xs"
+                  : "border-border/80 bg-surface text-content-muted hover:border-primary/40 hover:text-content"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {wsStatus === "reconnecting" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              <RefreshCcw weight="bold" className="h-3 w-3 animate-spin" />
+              Reconnecting...
+            </span>
+          )}
+          {wsStatus === "disconnected" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10px] font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+              <XCircle weight="bold" className="h-3 w-3" />
+              Disconnected
+            </span>
+          )}
+          {wsStatus === "connected" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <Activity weight="fill" className="h-3 w-3" />
+              Live
+            </span>
+          )}
+        </div>
       </div>
 
       {/* ── Workers tab ── */}
       {activeTab === "workers" && (
         <div className="space-y-5">
-          {/* Summary pills */}
-          <div className="flex flex-wrap gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium shadow-sm">
-              <Activity weight="fill" className="h-3 w-3 text-content-subtle" />
-              Workers: {workers.length}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 shadow-sm dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-              <CheckCircle weight="fill" className="h-3 w-3" />
-              Running: {runningCount}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 shadow-sm dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
-              <XCircle weight="fill" className="h-3 w-3" />
-              Stopped: {stoppedCount}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 shadow-sm dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300">
-              <Activity weight="fill" className="h-3 w-3" />
-              Instances: {totalInstances}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700 shadow-sm dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-              <Settings2 weight="fill" className="h-3 w-3" />
-              Queue: {totalQueue}
-            </span>
-          </div>
-
           {/* Global actions */}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="primary" onClick={() => handleAllWorkers("start")}>
@@ -656,116 +631,134 @@ function SettingsPage() {
           {tiers.length === 0 ? (
             <p className="text-sm text-content-muted">No translation tiers configured. Add one to get started.</p>
           ) : (
-            <div className="space-y-3">
-              {tiers.map((tier, i) => {
-                const selectedProvider = providers.find((p) => p.id === tier.provider_id);
-                const models = selectedProvider?.cached_models || [];
-                const testState = tierTests[i];
-                return (
-                  <div
-                    key={i}
-                    className="space-y-3 rounded-card border border-border bg-surface p-4"
-                  >
-                    <div className="flex flex-wrap items-end gap-3">
-                      {/* Provider */}
-                      <div className="min-w-[160px] flex-1">
-                        <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Provider</label>
-                        <select
-                          value={tier.provider_id ?? ""}
-                          onChange={(e) => updateTierProvider(i, e.target.value)}
-                          className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-content focus:border-primary focus:outline-none"
-                        >
-                          <option value="">Select provider</option>
-                          {providers.map((p) => (
-                            <option key={p.id} value={p.id}>{p.name || p.provider_type}</option>
-                          ))}
-                        </select>
-                      </div>
+            <div className="overflow-hidden rounded-bento border border-border bg-surface shadow-xs">
+              {/* Header row */}
+              <div className="hidden grid-cols-12 items-center gap-3 border-b border-border bg-surface-muted/60 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-content-muted lg:grid">
+                <div className="col-span-1 text-center">#</div>
+                <div className="col-span-3">Provider</div>
+                <div className="col-span-4">Model</div>
+                <div className="col-span-1 text-center">Batch</div>
+                <div className="col-span-1 text-center">Status</div>
+                <div className="col-span-2 text-right">Actions</div>
+              </div>
 
-                      {/* Model */}
-                      <div className="min-w-[150px] flex-1">
-                        <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Model</label>
-                        {isCopilotProvider(selectedProvider) ? (
-                          <div className="rounded-lg border border-border bg-surface-muted px-3 py-1.5 text-xs text-content-muted">
-                            Auto model: copilot
-                          </div>
-                        ) : models.length > 0 ? (
+              {/* Tier rows */}
+              <div className="divide-y divide-border/60">
+                {tiers.map((tier, i) => {
+                  const selectedProvider = providers.find((p) => p.id === tier.provider_id);
+                  const models = selectedProvider?.cached_models || [];
+                  const testState = tierTests[i];
+                  return (
+                    <div key={i} className="space-y-2 p-3 transition-colors hover:bg-surface-muted/20 sm:p-3.5">
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12 lg:items-center lg:gap-3">
+                        {/* Index / Order badge */}
+                        <div className="hidden items-center justify-center lg:col-span-1 lg:flex">
+                          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-surface-muted text-xs font-semibold text-content-muted">
+                            {i + 1}
+                          </span>
+                        </div>
+
+                        {/* Provider */}
+                        <div className="lg:col-span-3">
+                          <span className="mb-1 block text-[10px] font-semibold text-content-subtle lg:hidden">Provider</span>
                           <select
-                            value={tier.model ?? ""}
-                            onChange={(e) => updateTier(i, "model", e.target.value)}
-                            className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-content focus:border-primary focus:outline-none"
+                            value={tier.provider_id ?? ""}
+                            onChange={(e) => updateTierProvider(i, e.target.value)}
+                            className="h-8.5 w-full rounded-lg border border-border/80 bg-surface px-2.5 py-1 text-xs text-content focus:border-primary focus:outline-none"
                           >
-                            <option value="">Select model</option>
-                            {models.map((m) => (
-                              <option key={m} value={m}>{m}</option>
+                            <option value="">Select provider</option>
+                            {providers.map((p) => (
+                              <option key={p.id} value={p.id}>{p.name || p.provider_type}</option>
                             ))}
                           </select>
-                        ) : (
+                        </div>
+
+                        {/* Model */}
+                        <div className="lg:col-span-4">
+                          <span className="mb-1 block text-[10px] font-semibold text-content-subtle lg:hidden">Model</span>
+                          {isCopilotProvider(selectedProvider) ? (
+                            <div className="flex h-8.5 items-center rounded-lg border border-border/80 bg-surface-muted px-2.5 text-xs text-content-muted">
+                              Auto model: copilot
+                            </div>
+                          ) : models.length > 0 ? (
+                            <select
+                              value={tier.model ?? ""}
+                              onChange={(e) => updateTier(i, "model", e.target.value)}
+                              className="h-8.5 w-full rounded-lg border border-border/80 bg-surface px-2.5 py-1 text-xs text-content focus:border-primary focus:outline-none"
+                            >
+                              <option value="">Select model</option>
+                              {models.map((m) => (
+                                <option key={m} value={m}>{m}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              value={tier.model ?? ""}
+                              onChange={(e) => updateTier(i, "model", e.target.value)}
+                              placeholder="model name"
+                              className="h-8.5 w-full rounded-lg border border-border/80 bg-surface px-2.5 py-1 text-xs text-content placeholder:text-content-subtle focus:border-primary focus:outline-none"
+                            />
+                          )}
+                        </div>
+
+                        {/* Batch */}
+                        <div className="lg:col-span-1">
+                          <span className="mb-1 block text-[10px] font-semibold text-content-subtle lg:hidden">Batch</span>
                           <input
-                            type="text"
-                            value={tier.model ?? ""}
-                            onChange={(e) => updateTier(i, "model", e.target.value)}
-                            placeholder="model name"
-                            className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-content placeholder:text-content-subtle focus:border-primary focus:outline-none"
+                            type="number"
+                            min={1}
+                            value={tier.batch_size ?? 100}
+                            onChange={(e) => updateTier(i, "batch_size", Number(e.target.value) || 100)}
+                            className="h-8.5 w-full rounded-lg border border-border/80 bg-surface px-2 py-1 text-center text-xs text-content focus:border-primary focus:outline-none"
                           />
-                        )}
+                        </div>
+
+                        {/* Enabled toggle */}
+                        <div className="flex h-8.5 items-center justify-start lg:col-span-1 lg:justify-center">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-content-muted select-none">
+                            <input
+                              type="checkbox"
+                              checked={tier.enabled}
+                              onChange={(e) => updateTier(i, "enabled", e.target.checked)}
+                              className="h-4 w-4 rounded border-border text-primary focus:ring-primary/30"
+                            />
+                            <span className="lg:hidden">Enabled</span>
+                          </label>
+                        </div>
+
+                        {/* Actions */}
+                        <div className="flex h-8.5 items-center justify-end gap-1 lg:col-span-2">
+                          <Button size="sm" variant="secondary" onClick={() => testTier(i)} disabled={testState?.loading} className="h-8 px-2 text-[11px]">
+                            {testState?.loading ? "Testing..." : "Test"}
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => moveTier(i, -1)} disabled={i === 0} aria-label="Move tier up" className="h-8 w-7.5 p-0">
+                            <CaretUp weight="bold" className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => moveTier(i, 1)} disabled={i === tiers.length - 1} aria-label="Move tier down" className="h-8 w-7.5 p-0">
+                            <CaretDown weight="bold" className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => removeTier(i)} className="h-8 w-7.5 p-0 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10" aria-label="Remove tier">
+                            <Trash2 weight="bold" className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       </div>
 
-                      <div className="min-w-[90px]">
-                        <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Batch</label>
-                        <input
-                          type="number"
-                          min={1}
-                          value={tier.batch_size ?? 100}
-                          onChange={(e) => updateTier(i, "batch_size", Number(e.target.value) || 100)}
-                          className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-content focus:border-primary focus:outline-none"
-                        />
-                      </div>
-
-                      {/* Enabled toggle */}
-                      <div className="flex items-center gap-2 pb-1.5">
-                        <label className="flex items-center gap-1.5 text-xs text-content-muted">
-                          <input
-                            type="checkbox"
-                            checked={tier.enabled}
-                            onChange={(e) => updateTier(i, "enabled", e.target.checked)}
-                            className="rounded border-border text-primary focus:ring-primary/30"
-                          />
-                          Enabled
-                        </label>
-                      </div>
-
-                      {/* Actions */}
-                      <div className="flex items-center gap-1">
-                        <Button size="sm" variant="secondary" onClick={() => testTier(i)} disabled={testState?.loading}>
-                          {testState?.loading ? "Testing..." : "Test"}
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => moveTier(i, -1)} disabled={i === 0} aria-label="Move tier up">
-                          <RefreshCcw weight="bold" className="h-3 w-3" />
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => moveTier(i, 1)} disabled={i === tiers.length - 1} aria-label="Move tier down">
-                          <RefreshCcw weight="bold" className="h-3 w-3 scale-y-[-1]" />
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => removeTier(i)} className="text-rose-500" aria-label="Remove tier">
-                          <Trash2 weight="bold" className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
+                      {testState && !testState.loading && (
+                        <div className={`mt-2 rounded-lg border px-3 py-2 text-xs ${
+                          testState.success
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+                            : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300"
+                        }`}>
+                          <div className="font-medium">{testState.message}</div>
+                          {testState.test_kind && <div className="mt-1 opacity-80">{testState.test_kind}</div>}
+                          {testState.output && <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap text-[11px]">{testState.output}</pre>}
+                        </div>
+                      )}
                     </div>
-
-                    {testState && !testState.loading && (
-                      <div className={`rounded-lg border px-3 py-2 text-xs ${
-                        testState.success
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
-                          : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300"
-                      }`}>
-                        <div className="font-medium">{testState.message}</div>
-                        {testState.test_kind && <div className="mt-1 opacity-80">{testState.test_kind}</div>}
-                        {testState.output && <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap text-[11px]">{testState.output}</pre>}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

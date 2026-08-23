@@ -17,7 +17,6 @@ const SettingsHistoryPage = lazy(() => import('./pages/SettingsHistoryPage').the
 const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then(m => ({default: m.PlaylistsPage})));
 const ShortFilmsPage = lazy(() => import('./pages/ShortFilmsPage').then(m => ({default: m.ShortFilmsPage})));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then(m => ({default: m.AnalyticsPage})));
-const LogsPage = lazy(() => import('./pages/LogsPage').then(m => ({default: m.LogsPage})));
 const BrowserIdentitiesPage = lazy(() => import('./pages/BrowserIdentitiesPage').then(m => ({default: m.BrowserIdentitiesPage})));
 // RenderStudioPage removed — use Settings > Render Studio tab instead
 
@@ -36,7 +35,6 @@ function AppRoutes() {
       <Route path="playlists" element={<PlaylistsPage/>}/>
       <Route path="short-films" element={<ShortFilmsPage/>}/>
       <Route path="analytics" element={<AnalyticsPage/>}/>
-      <Route path="logs" element={<LogsPage/>}/>
       <Route path="settings" element={<SettingsPage/>}/>
       <Route path="settings/history" element={<SettingsHistoryPage/>}/>
       <Route path="browser-identities" element={<BrowserIdentitiesPage/>}/>

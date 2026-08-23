@@ -31,6 +31,23 @@ from sever.services.translation_service import translate_title
 logger = logging.getLogger(__name__)
 
 
+def clean_series_base_title(title: str | None) -> str:
+    """Normalize series title by stripping episode numbers/suffixes."""
+    if not title:
+        return ""
+    t = title.strip()
+    # 1. Chinese episode markers '第2集'
+    t = re.sub(r"第\s*\d+\s*[集话頁页].*$", "", t)
+    # 2. Bracketed episode patterns like '(Tập 2)', '[Tập 02]', '(Ep 2)', '[02]'
+    t = re.sub(r"\s*[\(\[\{](?:Tập|Tap|Ep|Episode|Phần|Part|P)?\s*\d+[\s\w]*[\)\]\}]$", "", t, flags=re.IGNORECASE)
+    # 3. Trailing episode patterns like ' - Tập 2', ' : Tập 02', ' | Ep 2', ' - 02', ' P2', ' Part 1', ' - Phần 2'
+    t = re.sub(r"[\s\-_|:–—~•]+(?:Tập|Tap|Ep|Episode|Phần|Part|P)\s*\d+[\s\w\-_|:–—~•]*$", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"[\s\-_|:–—~•]+\d+[\s\w\-_|:–—~•]*$", "", t)
+    # Clean trailing punctuation and whitespace
+    t = re.sub(r"[\s\-_|:–—~•]+$", "", t).strip()
+    return t or title.strip()
+
+
 def _safe_output_title(title: str | None, *, fallback: str) -> str:
     if not title:
         return fallback
@@ -171,8 +188,16 @@ class MetadataWorker(StageWorkerBase):
         if cached_title:
             return cached_title
 
-        await self._blackboard.set_series_title(series_key, translated_title)
-        return translated_title
+        clean_title = clean_series_base_title(translated_title)
+        await self._blackboard.set_series_title(series_key, clean_title)
+
+        # Update source metadata title if this is a watched playlist/series
+        try:
+            await self._blackboard.sync_playlist_source_title(series_key, clean_title)
+        except Exception:
+            logger.debug("failed to sync clean series title to source metadata for %s", series_key)
+
+        return clean_title
 
     def _move_output_dir_to_title(self, output_dir: str, translated_title: str, job_id: str) -> str:
         source = Path(output_dir)
