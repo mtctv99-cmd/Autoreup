@@ -72,6 +72,11 @@ def build_create_job_fields(
         fields[f"{stage}_state"] = StageState.PENDING.value
     for language in target_languages or ["vi"]:
         if language != "vi":
+            # Every stage the worker CAS-drives with a language-suffixed item
+            # needs its {stage}_state:{lang} seeded PENDING — otherwise the
+            # first CAS RUNNING (expected=PENDING on that field) misses and
+            # the item is stale-skipped forever.
+            fields[f"translate_state:{language}"] = StageState.PENDING.value
             fields[f"final_concat_state:{language}"] = StageState.PENDING.value
             fields[f"publish_state:{language}"] = StageState.PENDING.value
     return fields
