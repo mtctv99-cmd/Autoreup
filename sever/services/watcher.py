@@ -376,7 +376,7 @@ class WatcherService:
                     continue
         profiles = [profile for profile in RenderProfilesDB.list() if profile.get("enabled", True)]
         if not profiles:
-            raise ValueError("No enabled render profile is configured")
+            return "0"
         return str(profiles[0]["id"])
 
     async def _default_voice_id_for_channels_or_render_profile(
