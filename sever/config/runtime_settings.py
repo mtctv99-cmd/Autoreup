@@ -104,7 +104,6 @@ _DEFAULT_RENDER_PROFILE: dict[str, Any] = {
         },
     },
     "output_scale": 480,
-    "orientation": "horizontal",
     "zoom": 1.0,
     "flip": False,
     "background_blur": True,
@@ -388,7 +387,6 @@ def _normalize_render_profile_config(config: dict[str, Any]) -> dict[str, Any]:
     video = config.get("video") if isinstance(config.get("video"), dict) else {}
     for key in (
         "output_scale",
-        "orientation",
         "zoom",
         "crop_w",
         "crop_h",

@@ -46,7 +46,6 @@ export type RenderProfile = {
   };
   video: {
     output_scale: number;
-    orientation: 'horizontal' | 'vertical';
     zoom: number;
     crop_w?: number | null;
     crop_h?: number | null;
@@ -96,11 +95,6 @@ export type RenderProfile = {
     y?: number | null;
     margin_h: number;
     margin_v: number;
-  };
-  lip_sync: {
-    enabled: boolean;
-    model: string;
-    resize_factor: number;
   };
   tts: {
     voice_id: string;
@@ -174,7 +168,6 @@ export function ensureRenderProfile(profile: RenderProfile): RenderProfile {
     },
     video: {
       output_scale: normalized.video?.output_scale ?? 720,
-      orientation: normalized.video?.orientation ?? 'horizontal',
       zoom: normalized.video?.zoom ?? 1,
       crop_w: normalized.video?.crop_w ?? null,
       crop_h: normalized.video?.crop_h ?? null,
@@ -225,11 +218,6 @@ export function ensureRenderProfile(profile: RenderProfile): RenderProfile {
       margin_h: normalized.logo?.margin_h ?? 20,
       margin_v: normalized.logo?.margin_v ?? 20,
     },
-    lip_sync: {
-      enabled: normalized.lip_sync?.enabled ?? false,
-      model: normalized.lip_sync?.model ?? 'wav2lip_gan',
-      resize_factor: normalized.lip_sync?.resize_factor ?? 1,
-    },
     tts: {
       voice_id: normalized.tts?.voice_id ?? 'auto',
       engine: normalized.tts?.engine ?? 'tiktok',
@@ -257,7 +245,6 @@ export function createEmptyRenderProfile(): RenderProfile {
     },
     video: {
       output_scale: 720,
-      orientation: 'horizontal',
       zoom: 1,
       crop_w: null,
       crop_h: null,
@@ -307,11 +294,6 @@ export function createEmptyRenderProfile(): RenderProfile {
       y: 10,
       margin_h: 20,
       margin_v: 20,
-    },
-    lip_sync: {
-      enabled: false,
-      model: 'wav2lip_gan',
-      resize_factor: 1,
     },
     tts: {
       voice_id: 'auto',

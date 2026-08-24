@@ -591,14 +591,11 @@ class OverlayRenderService:
             if isinstance(auto_box, dict):
                 box_y = int(auto_box.get("y", 0))
                 box_h = int(auto_box.get("h", 0))
+                box_w = int(auto_box.get("w", 0))
                 if box_h > 0 and box_y + box_h // 2 > play_res_y * 0.55:
-                    zoom = float(render_config.get("zoom", 1.0))
-                    manual_crop_filter = self._manual_crop_filter(render_config)
-                    if zoom == 1.0 and not manual_crop_filter:
-                        # No zoom/crop → source coords == output coords.
-                        # Render translated sub INSIDE the detected blur box.
-                        sub_inside_box = True
-                    # ponytail: with zoom/crop, video is reframed/cut. Keep margin_v at bottom default instead of pushing above box.
+                    sub_inside_box = True
+                    box_font_size = max(8, int(box_h * 0.55))
+                    font_size = box_font_size
 
             content = f"""[Script Info]
 ScriptType: v4.00+
@@ -637,12 +634,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     y = round(y_base * scale_vertical)
                     dialogue_text = f"{{\\pos({x},{y})}}{dialogue_text}"
                 elif sub_inside_box:
-                    # Place translated sub inside the detected watermark box vertically,
-                    # but always horizontally centered on screen.
-                    # Middle-Center override tag (\an5) at (play_res_x / 2, center_y).
                     center_x = round(play_res_x / 2)
                     center_y = round(box_y + box_h / 2)
-                    dialogue_text = f"{{\\an5\\pos({center_x},{center_y})}}{dialogue_text}"
+                    dialogue_text = (
+                        f"{{\\an5\\pos({center_x},{center_y})"
+                        f"\\fs{box_font_size}"
+                        f"\\1c&H00FFFFFF&\\3c&H00000000&\\bord2\\shad0"
+                        f"}}{dialogue_text}"
+                    )
 
                 content += (
                     f"Dialogue: 0,{start_time},{end_time},Main,,0,0,0,,{dialogue_text}\n"
@@ -722,9 +721,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     @staticmethod
     def _target_dimensions(config: dict[str, Any]) -> tuple[int, int]:
         output_scale = int(config.get("output_scale", 720))
-        orientation = str(config.get("orientation", "horizontal"))
-        if orientation == "vertical":
-            target_w, target_h = output_scale, int(output_scale * 16 / 9)
+        src_w = int(config.get("_source_w", 0))
+        src_h = int(config.get("_source_h", 0))
+        if src_w > 0 and src_h > 0:
+            aspect = src_w / src_h
+            if aspect >= 1.0:
+                target_h = output_scale
+                target_w = int(round(target_h * aspect))
+            else:
+                target_w = output_scale
+                target_h = int(round(target_w / aspect))
         else:
             target_w, target_h = int(output_scale * 16 / 9), output_scale
         return target_w - target_w % 2, target_h - target_h % 2
@@ -909,6 +915,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         ass_path = str(temp_dir / "subtitles.ass")
 
         try:
+            # Step 0: Detect source dimensions for aspect-ratio-aware scaling
+            get_dims = getattr(self._ffmpeg, "get_dimensions", None)
+            if get_dims is not None:
+                src_w, src_h = await get_dims(source_video)
+            else:
+                src_w, src_h = 0, 0
+            if src_w > 0 and src_h > 0:
+                render_config = {**render_config, "_source_w": src_w, "_source_h": src_h}
+
             # Step 1: Build overlay plan
             plan = self._build_overlay_plan(segments, total_duration_ms, render_config)
 
@@ -923,15 +938,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if not isinstance(subtitle_config, dict):
                 subtitle_config = {}
             subtitle_enabled = bool(subtitle_config.get("enabled", True))
-            # Auto-position the subtitle inside the detected blur box. The
-            # box was detected on the *source* frame, so before the ASS
-            # builder uses it as a target rectangle on the output canvas we
-            # must project it through the same reframe transform that the
-            # video filter chain applies (manual crop, or zoom + centre-crop).
             auto_box_src = render_config.get("_subtitle_auto_box")
             if isinstance(auto_box_src, dict) and auto_box_src.get("h"):
-                get_dims = getattr(self._ffmpeg, "get_dimensions", None)
-                src_w, src_h = (await get_dims(source_video)) if get_dims else (0, 0)
                 if src_w > 0 and src_h > 0:
                     projected = self._transform_source_box_to_output(
                         auto_box_src, src_w, src_h, render_config

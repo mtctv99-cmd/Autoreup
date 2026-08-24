@@ -441,7 +441,7 @@ async def test_legacy_render_profile_routes_use_runtime_settings_store(monkeypat
     )
 
     created = await crud.create_render_profile(
-        {"id": "rp1", "name": "Vertical", "config": {"orientation": "vertical", "font_size": 72}}
+        {"id": "rp1", "name": "Vertical", "config": {"output_scale": 480, "font_size": 72}}
     )
     listed = await crud.list_render_profiles()
     fetched = await crud.get_render_profile("rp1")
@@ -452,29 +452,29 @@ async def test_legacy_render_profile_routes_use_runtime_settings_store(monkeypat
     assert listed_rp1 == {
         "id": "rp1",
         "name": "Vertical",
-        "config": {"orientation": "vertical", "font_size": 72},
+        "config": {"output_scale": 480, "font_size": 72},
         "enabled": True,
     }
     assert fetched["data"] == {
         "id": "rp1",
         "name": "Vertical",
-        "config": {"orientation": "vertical", "font_size": 72},
+        "config": {"output_scale": 480, "font_size": 72},
         "enabled": True,
     }
-    assert runtime_profile["orientation"] == "vertical"
+    assert runtime_profile["output_scale"] == 480
     assert runtime_profile["font_size"] == 72
 
-    await crud.update_render_profile("rp1", {"settings": {"orientation": "horizontal", "font_size": 64}, "enabled": False})
+    await crud.update_render_profile("rp1", {"settings": {"output_scale": 720, "font_size": 64}, "enabled": False})
     updated = await crud.get_render_profile("rp1")
     updated_runtime = await get_runtime_render_profile("rp1")
 
     assert updated["data"] == {
         "id": "rp1",
         "name": "Vertical",
-        "config": {"orientation": "horizontal", "font_size": 64},
+        "config": {"output_scale": 720, "font_size": 64},
         "enabled": False,
     }
-    assert updated_runtime["orientation"] == "horizontal"
+    assert updated_runtime["output_scale"] == 720
     assert updated_runtime["font_size"] == 64
 
     deleted = await crud.delete_render_profile("rp1")
@@ -485,7 +485,7 @@ async def test_legacy_render_profile_routes_use_runtime_settings_store(monkeypat
 
     assert deleted["success"] is True
     assert missing["success"] is False
-    assert deleted_runtime["orientation"] == "horizontal"
+    assert deleted_runtime["output_scale"] == 480
     assert deleted_runtime["subtitle"]["font_size"] == 48
     # render_profiles no longer in settings payload — SQLite is source of truth
     assert "render_profiles" not in settings_after_render_changes.data.settings

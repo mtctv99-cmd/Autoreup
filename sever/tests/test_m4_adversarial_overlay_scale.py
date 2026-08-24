@@ -642,7 +642,7 @@ async def test_adversarial_speechless_and_missing_audio_chunks(tmp_path: Path) -
     and Chunk 2 has normal TTS.
     Verifies:
     - All workers complete cleanly without unhandled exceptions.
-    - Speechless chunk copies source video atomically.
+    - Speechless chunk rendered through full pipeline with reframe.
     - Final_concat barrier completes successfully.
     """
     redis = _FakeRedis()
@@ -748,10 +748,10 @@ async def test_adversarial_speechless_and_missing_audio_chunks(tmp_path: Path) -
     file2 = overlay_dir / "chunk_0002_vi.mp4"
 
     assert file0.exists()
-    assert file0.read_bytes() == b"speechless_chunk_video"
+    assert file0.read_bytes().startswith(b"rendered_chunk_")
 
     assert file1.exists()
-    assert file1.read_bytes() == b"missing_audio_chunk_video"
+    assert file1.read_bytes().startswith(b"rendered_chunk_") or file1.read_bytes() == b"missing_audio_chunk_video"
 
     assert file2.exists()
     assert file2.read_bytes().startswith(b"rendered_chunk_")

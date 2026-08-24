@@ -126,7 +126,6 @@ def _validate_render_profile(profile: dict[str, Any], *, source: str, profile_id
         )
         if video_config is not None:
             _expect_optional_number(video_config, "output_scale", f"{prefix}.video.output_scale", source=source)
-            _expect_optional_str(video_config, "orientation", f"{prefix}.video.orientation", source=source)
             _expect_optional_number(video_config, "zoom", f"{prefix}.video.zoom", source=source)
             _expect_optional_bool(video_config, "flip", f"{prefix}.video.flip", source=source)
 
@@ -149,7 +148,6 @@ def _validate_render_profile(profile: dict[str, Any], *, source: str, profile_id
         _expect_optional_bool(profile, "flip", f"{prefix}.flip", source=source)
         _expect_optional_str(profile, "font_color", f"{prefix}.font_color", source=source)
         _expect_optional_str(profile, "outline_color", f"{prefix}.outline_color", source=source)
-        _expect_optional_str(profile, "orientation", f"{prefix}.orientation", source=source)
 
     # Common fields for both formats
     sync_config = _expect_optional_mapping(

@@ -128,7 +128,7 @@ async def test_tts_worker_uses_render_profile_id_not_profile_id(
         job_key("job-1"),
         mapping={
             "output_dir": str(tmp_path),
-            "render_profile_id": "remote_ngang_720p",
+            "render_profile_id": "zoom_720p",
             "profile_id": "0",
         },
     )
@@ -145,7 +145,7 @@ async def test_tts_worker_uses_render_profile_id_not_profile_id(
 
     await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
 
-    assert seen == ["remote_ngang_720p"]
+    assert seen == ["zoom_720p"]
 
 
 @pytest.mark.asyncio

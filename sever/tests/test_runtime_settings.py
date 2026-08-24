@@ -822,7 +822,7 @@ async def test_frontend_editable_settings_returns_isolated_copy(monkeypatch: pyt
 async def test_runtime_settings_helpers_share_single_authority(monkeypatch: pytest.MonkeyPatch) -> None:
     from sever.data.db import RenderProfilesDB
 
-    RenderProfilesDB.upsert("1", "Test Profile", {"orientation": "vertical"}, enabled=True)
+    RenderProfilesDB.upsert("1", "Test Profile", {"output_scale": 480}, enabled=True)
 
     monkeypatch.setenv(
         "SEVER_SETTINGS_JSON",
@@ -840,7 +840,7 @@ async def test_runtime_settings_helpers_share_single_authority(monkeypatch: pyte
 
     assert translate_tiers == [{"name": "balanced"}]
     assert voice == "edge_vi"
-    assert render_profile["orientation"] == "vertical"
+    assert render_profile["output_scale"] == 480
     assert render_profile["subtitle"]["font_size"] == 48
 
     # Cleanup
@@ -863,7 +863,6 @@ async def test_get_render_profile_flattens_video_section_for_overlay_service(mon
                 "config": {
                     "video": {
                         "output_scale": 720,
-                        "orientation": "horizontal",
                         "zoom": 1.3,
                         "crop_w": 720,
                         "crop_h": 1280,
@@ -885,7 +884,6 @@ async def test_get_render_profile_flattens_video_section_for_overlay_service(mon
     render_profile = await get_render_profile("zoom-profile")
 
     assert render_profile["output_scale"] == 720
-    assert render_profile["orientation"] == "horizontal"
     assert render_profile["zoom"] == 1.3
     assert render_profile["crop_w"] == 720
     assert render_profile["crop_h"] == 1280

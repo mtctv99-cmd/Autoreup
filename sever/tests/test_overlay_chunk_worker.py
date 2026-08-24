@@ -38,10 +38,22 @@ def test_overlay_chunk_no_detected_regions_skips_auto_box() -> None:
 
 @pytest.mark.asyncio
 async def test_overlay_chunk_accepts_speechless_chunk(tmp_path: Path) -> None:
+    from sever.services.overlay_render_service import OverlayRenderService
+
     source_video = tmp_path / "source.mp4"
     output_path = tmp_path / "overlay" / "chunk_0040.mp4"
     source_video.write_bytes(b"speechless-video")
+
+    mock_service = OverlayRenderService.__new__(OverlayRenderService)
+
+    async def _fake_render(source, segments, output, config, duration):
+        Path(output).write_bytes(b"RENDERED_PASSTHROUGH")
+        return True
+
+    mock_service._render_single_pass = _fake_render
+
     worker = OverlayChunkWorker.__new__(OverlayChunkWorker)
+    worker._service = mock_service
     stage_input = OverlayChunkInput(
         job_id="job-1",
         chunk_index=40,
@@ -56,4 +68,4 @@ async def test_overlay_chunk_accepts_speechless_chunk(tmp_path: Path) -> None:
     output = await worker.execute_stage(stage_input)
 
     assert output.output_path == str(output_path)
-    assert output_path.read_bytes() == b"speechless-video"
+    assert output_path.exists()

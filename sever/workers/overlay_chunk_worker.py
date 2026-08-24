@@ -4,7 +4,6 @@ import json
 import asyncio
 import logging
 import os
-import shutil
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -149,7 +148,7 @@ class OverlayChunkWorker(StageWorkerBase):
     async def validate_preconditions(self, stage_input: OverlayChunkInput) -> None:
         if not stage_input.segments:
             logger.info(
-                "overlay_chunk: no TTS segments for job %s chunk %d; copying source chunk",
+                "overlay_chunk: no TTS segments for job %s chunk %d; will render passthrough with reframe",
                 stage_input.job_id,
                 stage_input.chunk_index,
             )
@@ -160,16 +159,10 @@ class OverlayChunkWorker(StageWorkerBase):
         output_path = Path(stage_input.output_path)
         temp_output_path = str(output_path.with_name(f".{output_path.stem}.{uuid.uuid4().hex}.tmp{output_path.suffix}"))
         if not stage_input.segments:
-            shutil.copy2(source_video, temp_output_path)
-            os.replace(temp_output_path, stage_input.output_path)
-            return OverlayChunkOutput(
-                job_id=stage_input.job_id,
-                chunk_index=stage_input.chunk_index,
-                output_path=stage_input.output_path,
-                duration_ms=stage_input.duration_ms,
-                language=stage_input.language,
+            logger.info(
+                "overlay_chunk: no TTS segments for job %s chunk %d; rendering passthrough with reframe",
+                stage_input.job_id, stage_input.chunk_index,
             )
-
         render_config = stage_input.render_config
         try:
             success = await self._service._render_single_pass(

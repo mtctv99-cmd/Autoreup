@@ -726,8 +726,6 @@ class WatcherWorker(WorkerRuntimeBase):
                 "target_channels": json.dumps(target_channels),
             })
             if profile_config:
-                if profile_config.get("orientation"):
-                    fields["orientation"] = str(profile_config["orientation"])
                 if profile_config.get("video"):
                     fields["video_config"] = json.dumps(profile_config["video"])
                 fields["render_config"] = json.dumps(profile_config)

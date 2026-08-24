@@ -390,7 +390,6 @@ function defaultConfig(): RenderProfileConfig {
     name: "",
     video: {
       output_scale: 1080,
-      orientation: "horizontal",
       zoom: 1,
       crop_w: 0,
       crop_h: 0,
@@ -463,11 +462,6 @@ function defaultConfig(): RenderProfileConfig {
       tiers: [],
       tier_configs: [],
     },
-    lip_sync: {
-      enabled: false,
-      model: "wav2lip_gan",
-      resize_factor: 1,
-    },
   };
 }
 
@@ -486,11 +480,6 @@ function RenderStudioSection() {
   const setVideo = useCallback(
     (patch: Partial<RenderProfileConfig["video"]>) =>
       setConfig((c) => ({ ...c, video: { ...c.video, ...patch } })),
-    [],
-  );
-  const setLipSync = useCallback(
-    (patch: Partial<RenderProfileConfig["lip_sync"]>) =>
-      setConfig((c) => ({ ...c, lip_sync: { ...c.lip_sync, ...patch } })),
     [],
   );
   const setWorkflow = useCallback(
@@ -587,35 +576,10 @@ function RenderStudioSection() {
     }
   };
 
-  /* ── blur region helpers ── */
-  const addBlurRegion = () => {
-    setVideo({
-      blur_regions: [
-        ...config.video.blur_regions,
-        { x: 0, y: 0, w: 100, h: 100, sigma: 15 },
-      ],
-    });
-  };
-  const updateBlurRegion = (
-    i: number,
-    patch: Partial<{ x: number; y: number; w: number; h: number; sigma: number }>,
-  ) => {
-    const regions = config.video.blur_regions.map((r, j) =>
-      j === i ? { ...r, ...patch } : r,
-    );
-    setVideo({ blur_regions: regions });
-  };
-  const removeBlurRegion = (i: number) => {
-    setVideo({
-      blur_regions: config.video.blur_regions.filter((_, j) => j !== i),
-    });
-  };
-
   /* ── display helpers ── */
   const resolutionLabel = (c: RenderProfileConfig): string => {
     const scale = c.video.output_scale;
-    const orient = c.video.orientation === "vertical" ? "Vertical" : "Horizontal";
-    return `${scale}p ${orient}`;
+    return `${scale}p`;
   };
   const workflowLabel = (mode: string): string =>
     mode === "subtitle_only" ? "Subtitle Only" : "TTS Dubbed";
@@ -726,20 +690,7 @@ function RenderStudioSection() {
                   onChange={(e) => setVideo({ output_scale: Number(e.target.value) })}
                 />
               </Field>
-              <Field label="Orientation">
-                <select
-                  className={inputClass}
-                  value={config.video.orientation}
-                  onChange={(e) =>
-                    setVideo({
-                      orientation: e.target.value as "horizontal" | "vertical",
-                    })
-                  }
-                >
-                  <option value="horizontal">Horizontal</option>
-                  <option value="vertical">Vertical</option>
-                </select>
-              </Field>
+
               <Field label="Zoom">
                 <input
                   className={inputClass}
@@ -762,129 +713,9 @@ function RenderStudioSection() {
                 />
                 Flip
               </label>
-              <label className="flex items-center gap-2 text-sm text-content">
-                <input
-                  type="checkbox"
-                  checked={config.video.background_blur}
-                  onChange={(e) => setVideo({ background_blur: e.target.checked })}
-                  className="rounded border-border"
-                />
-                Background blur
-              </label>
-            </div>
-            {/* Blur regions */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-content">Blur regions</span>
-                <Button type="button" variant="ghost" size="sm" onClick={addBlurRegion}>
-                  <Plus size={12} />
-                  Add region
-                </Button>
-              </div>
-              {config.video.blur_regions.map((r, i) => (
-                <div
-                  key={i}
-                  className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-surface p-2"
-                >
-                  <Field label="X">
-                    <input
-                      className={`${inputClass} w-20`}
-                      type="number"
-                      value={r.x}
-                      onChange={(e) => updateBlurRegion(i, { x: Number(e.target.value) })}
-                    />
-                  </Field>
-                  <Field label="Y">
-                    <input
-                      className={`${inputClass} w-20`}
-                      type="number"
-                      value={r.y}
-                      onChange={(e) => updateBlurRegion(i, { y: Number(e.target.value) })}
-                    />
-                  </Field>
-                  <Field label="W">
-                    <input
-                      className={`${inputClass} w-20`}
-                      type="number"
-                      value={r.w}
-                      onChange={(e) => updateBlurRegion(i, { w: Number(e.target.value) })}
-                    />
-                  </Field>
-                  <Field label="H">
-                    <input
-                      className={`${inputClass} w-20`}
-                      type="number"
-                      value={r.h}
-                      onChange={(e) => updateBlurRegion(i, { h: Number(e.target.value) })}
-                    />
-                  </Field>
-                  <Field label="Sigma">
-                    <input
-                      className={`${inputClass} w-20`}
-                      type="number"
-                      value={r.sigma}
-                      onChange={(e) => updateBlurRegion(i, { sigma: Number(e.target.value) })}
-                    />
-                  </Field>
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="sm"
-                    onClick={() => removeBlurRegion(i)}
-                    aria-label="Remove blur region"
-                  >
-                    <Trash2 size={12} />
-                  </Button>
-                </div>
-              ))}
             </div>
           </div>
 
-          {/* Lip Sync */}
-          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold text-content uppercase tracking-wider">
-                Lip Sync
-              </p>
-              <label className="flex items-center gap-2 text-sm text-content">
-                <input
-                  type="checkbox"
-                  checked={config.lip_sync.enabled}
-                  onChange={(e) => setLipSync({ enabled: e.target.checked })}
-                  className="rounded border-border"
-                />
-                Enabled
-              </label>
-            </div>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-              <Field label="Model">
-                <select
-                  className={inputClass}
-                  value={config.lip_sync.model}
-                  onChange={(e) =>
-                    setLipSync({
-                      model: e.target.value as "wav2lip_gan" | "wav2lip",
-                    })
-                  }
-                >
-                  <option value="wav2lip_gan">Wav2Lip GAN</option>
-                  <option value="wav2lip">Wav2Lip</option>
-                </select>
-              </Field>
-              <Field label="Resize factor">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={1}
-                  max={4}
-                  value={config.lip_sync.resize_factor}
-                  onChange={(e) =>
-                    setLipSync({ resize_factor: Number(e.target.value) })
-                  }
-                />
-              </Field>
-            </div>
-          </div>
 
           {/* Form actions */}
           <div className="flex justify-end gap-2">

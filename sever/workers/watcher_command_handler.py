@@ -151,8 +151,6 @@ class WatcherCommandHandler:
             profile_config = await get_render_profile(render_profile_id)
             if profile_config:
                 fields["render_profile_id"] = render_profile_id
-                if profile_config.get("orientation"):
-                    fields["orientation"] = str(profile_config["orientation"])
                 if profile_config.get("video"):
                     fields["video_config"] = json.dumps(profile_config["video"])
                 fields["render_config"] = json.dumps(profile_config)

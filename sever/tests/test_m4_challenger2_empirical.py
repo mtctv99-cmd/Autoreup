@@ -629,10 +629,23 @@ async def test_adversarial_concurrent_jobs_chunk_isolation(tmp_path: Path) -> No
 
 @pytest.mark.asyncio
 async def test_adversarial_zero_segments_atomic_copy_fallback(tmp_path: Path) -> None:
-    """When a chunk has no TTS segments, execute_stage performs a safe copy from source video
-    using atomic temp staging without leaving leftover temporary files.
+    """When a chunk has no TTS segments, execute_stage still renders through the
+    full visual pipeline (reframe/scale/blur) so output dimensions match the
+    render profile, avoiding dimension mismatches in final_concat.
     """
+    from unittest.mock import AsyncMock
+    from sever.services.overlay_render_service import OverlayRenderService
+
+    mock_service = OverlayRenderService.__new__(OverlayRenderService)
+
+    async def _fake_render(source, segments, output, config, duration):
+        Path(output).write_bytes(b"RENDERED_PASSTHROUGH")
+        return True
+
+    mock_service._render_single_pass = _fake_render
+
     worker = OverlayChunkWorker.__new__(OverlayChunkWorker)
+    worker._service = mock_service
     output_dir = tmp_path / "zero_seg_job" / "overlay_chunks"
     output_dir.mkdir(parents=True, exist_ok=True)
     out_file = output_dir / "chunk_0000_vi.mp4"
@@ -644,7 +657,7 @@ async def test_adversarial_zero_segments_atomic_copy_fallback(tmp_path: Path) ->
         job_id="zero_seg_job",
         chunk_index=0,
         source_video=str(src_video),
-        segments=[],  # No segments
+        segments=[],
         output_path=str(out_file),
         render_config={},
         duration_ms=2000.0,
@@ -654,8 +667,7 @@ async def test_adversarial_zero_segments_atomic_copy_fallback(tmp_path: Path) ->
     out = await worker.execute_stage(stage_input)
     assert out.output_path == str(out_file)
     assert out_file.exists()
-    assert out_file.read_bytes() == b"SILENT_VIDEO_CONTENT_12345"
+    assert out_file.read_bytes() == b"RENDERED_PASSTHROUGH"
 
-    # Verify no temp files exist
     assert list(output_dir.glob("*.tmp*")) == []
 
