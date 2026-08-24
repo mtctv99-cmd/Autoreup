@@ -350,6 +350,9 @@ def _build_voice_engine_map() -> dict[str, str]:
             # Normalise remote-prefix providers → "remote_tts" engine key
             engine = "remote_tts" if provider.startswith("remote:") else provider
             mapping[voice_id] = engine
+            # Also register full compound key if provider has remote: prefix
+            if provider.startswith("remote:"):
+                mapping[f"{provider}:{voice_id}"] = engine
     return mapping
 
 
@@ -374,7 +377,10 @@ async def get_engine_for_voice(voice_id: str) -> str | None:
         except Exception:  # pragma: no cover - registry read is best-effort
             logger.warning("voice_engine: failed to load tts_voices registry", exc_info=True)
             return None
-        return _VOICE_ENGINE_CACHE.get(normalized)
+        engine = _VOICE_ENGINE_CACHE.get(normalized)
+        if not engine and normalized.startswith("remote:"):
+            return "remote_tts"
+        return engine
 
 
 def reset_voice_engine_cache() -> None:
