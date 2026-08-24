@@ -178,9 +178,11 @@ class RemoteTTSEngine:
             from sever.data.db import ProvidersDB
             provider = await asyncio.to_thread(ProvidersDB.get, provider_id)
             if provider is None:
-                return ("", "")
-            base_url = provider.get("base_url") or ""
-            api_key = provider.get("api_key") or ""
+                base_url = "http://localhost:8090"
+                api_key = ""
+            else:
+                base_url = provider.get("base_url") or "http://localhost:8090"
+                api_key = provider.get("api_key") or ""
             self._global_cache[provider_id] = (base_url, api_key)
             return (base_url, api_key)
 
