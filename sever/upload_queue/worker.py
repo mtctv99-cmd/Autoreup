@@ -560,6 +560,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
                                 channel_id, series_key, job_data.get("episode_number", "?"), job_id
                             )
                             continue
+                        # Fresh uploading job: legitimately in progress, block earlier
+                        return True
 
                     # This earlier episode is not yet uploaded — check whether
                     # it has any filesystem manifest at all. If not, block.
@@ -600,9 +602,27 @@ class UploadQueueWorker(WorkerRuntimeBase):
                             )
                             continue
 
+                        # Check if the output directory and final video actually exist on disk
+                        od = str(job_data.get("output_dir") or "").strip()
+                        has_video_file = False
+                        if od and Path(od).is_dir():
+                            has_video_file = any(
+                                p.suffix == ".mp4" and not p.name.startswith(".")
+                                for p in Path(od).iterdir()
+                            )
+
+                        if not has_video_file:
+                            # Job has no valid video on disk — mark failed and prune to prevent permanent deadlock
+                            await self._redis.zrem(zkey, job_id)
+                            await self._blackboard.set_job_fields(job_id, {"status": "upload_failed", "upload_state": "failed"})
+                            logger.warning(
+                                "upload_queue: auto-pruned missing-media ghost from ZSET — chan=%s series=%s ep=%s job=%s (output_dir has no final mp4). UNBLOCKING.",
+                                channel_id, series_key, job_data.get("episode_number", "?"), job_id
+                            )
+                            continue
+
                         logger.warning(
-                            "upload_queue: ghost episode detected — chan=%s series=%s ep=%s job=%s. "
-                            "Job is in ordering ZSET but has no manifest on disk. BLOCKING.",
+                            "upload_queue: ghost episode waiting for publish manifest — chan=%s series=%s ep=%s job=%s. BLOCKING.",
                             channel_id, series_key, job_data.get("episode_number", "?"), job_id
                         )
                         return True
