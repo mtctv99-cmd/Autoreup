@@ -18,7 +18,19 @@ class _Detector:
     async def detect_regions(self, *, video_path: str, job_data: dict[str, str]) -> list[dict]:
         self.calls.append((video_path, job_data))
         return [
-            {"x": 10, "y": 20, "w": 100, "h": 40, "sigma": 12, "label": "subtitle"},
+            {
+                "x": 10,
+                "y": 20,
+                "w": 100,
+                "h": 40,
+                "sigma": 12,
+                "label": "subtitle",
+                "inpaint_type": "telea",
+                "start_s": 1.5,
+                "end_s": 4.25,
+                "polygons": [[[0, 0], [10, 0], [10, 10]]],
+                "segment_index": 3,
+            },
             {"x": -1, "y": 5, "width": 50, "height": 20},
             {"x": 0, "y": 0, "w": 1, "h": 10},
         ]
@@ -48,8 +60,20 @@ async def test_watermark_worker_detects_and_persists_blur_regions(tmp_path: Path
     assert not (tmp_path / "watermark_output.mp4").exists()
     stored = await redis.hget(job_key("job-1"), "watermark_blur_regions")
     assert json.loads(stored.decode()) == [
-        {"x": 10, "y": 20, "w": 100, "h": 40, "sigma": 12, "label": "subtitle"},
-        {"x": 0, "y": 5, "w": 50, "h": 20, "sigma": 10},
+        {
+            "x": 10,
+            "y": 20,
+            "w": 100,
+            "h": 40,
+            "sigma": 12,
+            "label": "subtitle",
+            "inpaint_type": "telea",
+            "start_s": 1.5,
+            "end_s": 4.25,
+            "polygons": [[[0, 0], [10, 0], [10, 10]]],
+            "segment_index": 3,
+        },
+        {"x": 0, "y": 5, "w": 50, "h": 20, "sigma": 10, "inpaint_type": "telea"},
     ]
 
 

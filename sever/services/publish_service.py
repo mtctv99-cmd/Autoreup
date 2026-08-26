@@ -58,8 +58,16 @@ class PublishService:
         if scheduled_time is None and not upload_immediately:
             scheduled_time = self._next_scheduled_time(channel_id, upload_window, now or datetime.now(tz=timezone.utc))
 
+        target_name = f"{job_id}_{artifact_kind}" if artifact_kind else job_id
+        done_dir = self.base_dir / channel_id / "done"
+        if done_dir.exists():
+            for existing_done in done_dir.glob(f"{target_name}*"):
+                if existing_done.is_dir():
+                    logger.info("publish_service: job %s already uploaded in %s, skipping duplicate manifest", target_name, existing_done)
+                    return str(existing_done)
+
         channel_dir = self.base_dir / channel_id / "pending"
-        job_dir = channel_dir / (f"{job_id}_{artifact_kind}" if artifact_kind else job_id)
+        job_dir = channel_dir / target_name
         job_dir.mkdir(parents=True, exist_ok=True)
 
         try:

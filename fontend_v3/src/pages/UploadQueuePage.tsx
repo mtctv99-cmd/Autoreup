@@ -113,6 +113,7 @@ function UploadQueuePage() {
 
   /* Filters */
   const [activeTab, setActiveTab] = useState("pending");
+  const [search, setSearch] = useState("");
   const [platformFilter, setPlatformFilter] = useState("");
   const [channelFilter, setChannelFilter] = useState<string | null>(null);
   const [seriesFilter, setSeriesFilter] = useState<string | null>(null);
@@ -753,6 +754,12 @@ function UploadQueuePage() {
                 </span>
               </button>
             ))}
+          </div>
+          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <Search weight="bold" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-subtle" />
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by title, job ID, channel, series, tag..."
+              className="w-full rounded-xl border border-border bg-surface py-1.5 pl-9 pr-4 text-xs text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
           </div>
         </div>
 

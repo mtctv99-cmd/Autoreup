@@ -82,6 +82,24 @@ def build_job_creation_fields(source_url: str, title: str | None, now: str) -> d
     return fields
 
 
+LANGUAGE_STATE_STAGES = ("translate", "final_concat", "publish")
+
+
+def seed_language_stage_states(fields: dict[str, str], target_languages: list[str]) -> None:
+    """Seed ``{stage}_state:{lang}`` PENDING for every non-vi target language.
+
+    Workers CAS-drive these fields with a language suffix; when the field is
+    missing the first RUNNING transition (expected=PENDING) misses and the
+    item stale-skips forever. Callers must re-seed whenever they reset or
+    overwrite ``target_languages`` on an existing job.
+    """
+    for language in target_languages:
+        if language == "vi":
+            continue
+        for stage in LANGUAGE_STATE_STAGES:
+            fields[f"{stage}_state:{language}"] = StageState.PENDING.value
+
+
 QUEUE_ITEM_SCHEMAS = {
     "watcher": QueueItemSchema(QueueItemScope.JOB, ("source_id", "item_id")),
     "job_init": QueueItemSchema(QueueItemScope.JOB, ("job_id", "item_id")),

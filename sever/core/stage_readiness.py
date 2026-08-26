@@ -357,7 +357,7 @@ async def _check_segment_stage(
     language: str | None = None,
 ) -> StageReadiness:
     translated_field = f"translated_{language}" if language and language != "vi" else "translated"
-    text = (segment.get(translated_field) or segment.get("text") or "").strip()
+    text = (segment.get(translated_field) or "").strip()
 
     if stage == "tts" or stage.startswith("tts:"):
         missing = []

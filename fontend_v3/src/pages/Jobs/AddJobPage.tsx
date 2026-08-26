@@ -144,13 +144,7 @@ function AddJobPage() {
           </div>
 
           <div className="space-y-3">
-            <input type="text" value={url} onChange={(e) => {
-              setUrl(e.target.value);
-              const val = e.target.value.trim();
-              if (/https?:\/\/(www\.)?bilibili\.com\/(video\/)?BV[\w]+.*[?&](p=(\d+|series)|series_id=|season_id=)/i.test(val) || /\/video\/BV[\w]+\/[^?]*\?p=\d+/i.test(val)) {
-                setDownloadType("playlist");
-              }
-            }}
+            <input type="text" value={url} onChange={(e) => setUrl(e.target.value)}
               placeholder="https://www.bilibili.com/video/BV1..." autoFocus
               className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none" />
           </div>

@@ -141,7 +141,6 @@ class JobInitWorker(StageWorkerBase):
             fields = {
                 "updated_at": datetime.now(tz=timezone.utc).isoformat(),
                 "source_kind": "direct",
-                "job_init_state": StageState.DONE.value,
             }
             if profile_id is not None:
                 fields["profile_id"] = profile_id
@@ -238,7 +237,7 @@ class JobInitWorker(StageWorkerBase):
                 await self._blackboard.redis_client.hset(playlist_source_key(source_id), "voice_id", voice_id)
 
     async def persist_done(self, output: JobInitOutput) -> None:
-        """Ghi updated_at + job_init_state."""
+        """Ghi updated_at + job_init_state (chuyển sang DONE)."""
         await self._blackboard.set_job_fields(
             output.job_id,
             {

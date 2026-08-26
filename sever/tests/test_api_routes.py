@@ -197,6 +197,21 @@ def test_build_create_job_fields_uses_declared_job_and_stage_states() -> None:
     assert fields["publish_state"] == StageState.PENDING.value
 
 
+def test_build_create_job_fields_seeds_language_suffixed_states_for_non_vi_targets() -> None:
+    fields = build_create_job_fields(
+        source_url="https://example.com/a",
+        title="A",
+        now="2026-01-01T00:00:00+00:00",
+        target_languages=["vi", "en"],
+    )
+
+    assert fields["translate_state"] == StageState.PENDING.value
+    assert fields["translate_state:en"] == StageState.PENDING.value
+    assert fields["final_concat_state:en"] == StageState.PENDING.value
+    assert fields["publish_state:en"] == StageState.PENDING.value
+    assert not [key for key in fields if key.endswith("_state:vi")]
+
+
 def test_worker_control_targets_keep_worker_route_policy_in_service_layer() -> None:
     assert worker_start_target({}) == ("running", 1)
     assert worker_start_target({"desired_scale": "3"}) == ("running", 3)
@@ -486,7 +501,7 @@ async def test_legacy_render_profile_routes_use_runtime_settings_store(monkeypat
     assert deleted["success"] is True
     assert missing["success"] is False
     assert deleted_runtime["output_scale"] == 480
-    assert deleted_runtime["subtitle"]["font_size"] == 48
+    assert deleted_runtime["subtitle"]["font_size"] == 32
     # render_profiles no longer in settings payload — SQLite is source of truth
     assert "render_profiles" not in settings_after_render_changes.data.settings
 

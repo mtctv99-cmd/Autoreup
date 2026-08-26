@@ -841,7 +841,7 @@ async def test_runtime_settings_helpers_share_single_authority(monkeypatch: pyte
     assert translate_tiers == [{"name": "balanced"}]
     assert voice == "edge_vi"
     assert render_profile["output_scale"] == 480
-    assert render_profile["subtitle"]["font_size"] == 48
+    assert render_profile["subtitle"]["font_size"] == 32
 
     # Cleanup
     RenderProfilesDB.delete("1")

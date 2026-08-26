@@ -175,14 +175,15 @@ class RemoteTTSEngine:
         async with self._global_cache_lock:
             if provider_id in self._global_cache:
                 return self._global_cache[provider_id]
+            from sever.config.static import get_omni_tts_api_key, get_omni_tts_base_url
             from sever.data.db import ProvidersDB
             provider = await asyncio.to_thread(ProvidersDB.get, provider_id)
             if provider is None:
-                base_url = "http://localhost:8090"
-                api_key = "omni-secret-key-123"
+                base_url = get_omni_tts_base_url()
+                api_key = get_omni_tts_api_key()
             else:
-                base_url = provider.get("base_url") or "http://localhost:8090"
-                api_key = provider.get("api_key") or "omni-secret-key-123"
+                base_url = provider.get("base_url") or get_omni_tts_base_url()
+                api_key = provider.get("api_key") or get_omni_tts_api_key()
             self._global_cache[provider_id] = (base_url, api_key)
             return (base_url, api_key)
 

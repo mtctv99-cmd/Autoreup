@@ -1456,6 +1456,7 @@ async def _mark_candidate_terminal_failure(
         "recovery_terminal": "true",
         "recovery_terminal_stage": candidate.stage,
         "recovery_terminal_reason": reason,
+        "status": JobStatus.FAILED.value,
     }
     if candidate.segment_index is not None and candidate.chunk_index is not None:
         await blackboard.set_segment_fields(

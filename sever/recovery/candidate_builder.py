@@ -31,6 +31,12 @@ from sever.recovery.models import QueueState, RecoveryCandidate, RuntimeState
 
 logger = logging.getLogger(__name__)
 
+# Stages whose state fields carry a language suffix ("{stage}_state:{lang}").
+# Used by queue-gap detection to treat a MISSING non-vi field as pending.
+LANGUAGE_CAPABLE_STAGES = frozenset(
+    {"translate", "tts", "overlay_chunk", "final_concat", "publish"}
+)
+
 # ---------------------------------------------------------------------------
 # Pipeline stage order and rollback floor
 # ---------------------------------------------------------------------------
@@ -370,6 +376,15 @@ class CandidateBuilder:
             return ""
         target_langs = ["vi"]
         raw_langs = fields.get("target_languages")
+        if (
+            not raw_langs
+            and (chunk_index is not None or segment_index is not None)
+        ):
+            # Chunk/segment hashes don't carry target_languages — the job
+            # hash does. Without this lookup a non-vi lane pending on a
+            # chunk is invisible to gap detection (defaults to ["vi"]).
+            job_fields = await self._blackboard.get_job_fields(job_id)
+            raw_langs = (job_fields or {}).get("target_languages")
         if raw_langs:
             try:
                 parsed = json.loads(raw_langs)
@@ -379,15 +394,35 @@ class CandidateBuilder:
                 pass
 
         for candidate_stage in reversed(stages):
-            is_pending = False
+            pending_lang = ""
             for lang in target_langs:
                 st_key = f"{candidate_stage}_state" if lang == "vi" else f"{candidate_stage}_state:{lang}"
                 if fields.get(st_key) == StageState.PENDING.value:
-                    is_pending = True
+                    pending_lang = lang
+                    break
+                if (
+                    lang != "vi"
+                    # Jobs created before language-lane seeding (or lanes
+                    # reset without re-seeding) have no suffixed field at
+                    # all. A missing non-vi field on a language-capable
+                    # stage is treated as pending so readiness — not field
+                    # presence — decides whether a queue gap exists.
+                    and candidate_stage in LANGUAGE_CAPABLE_STAGES
+                    and st_key not in fields
+                ):
+                    pending_lang = lang
                     break
 
-            if not is_pending:
+            if not pending_lang:
                 continue
+            # Language lanes must be probed (and reported) as suffixed
+            # stages — plain-stage readiness would demand the vi lane's
+            # artifacts and permanently hide a non-vi queue gap.
+            probe_stage = (
+                candidate_stage
+                if pending_lang == "vi"
+                else f"{candidate_stage}:{pending_lang}"
+            )
             item_id = self._target_item_id_from_candidate(
                 RecoveryCandidate(
                     job_id=job_id,
@@ -400,6 +435,7 @@ class CandidateBuilder:
                     last_success_stage=None,
                     chunk_index=chunk_index,
                     segment_index=segment_index,
+                    language=pending_lang,
                 ),
                 candidate_stage,
             )
@@ -410,12 +446,12 @@ class CandidateBuilder:
             readiness = await check_stage_readiness(
                 self._blackboard,
                 job_id,
-                candidate_stage,
+                probe_stage,
                 chunk_index=chunk_index,
                 segment_index=segment_index,
             )
             if readiness.ready:
-                return candidate_stage
+                return probe_stage
         return ""
 
     def _target_item_id_from_candidate(
@@ -612,7 +648,12 @@ class CandidateBuilder:
             # cascade terminal marker from when its target was failed. Once the
             # target recovers, recovery must promote the job — the stale marker
             # must not swallow the candidate before the dependency branch.
-            and not (terminal_stage == "publish" and fields.get("waiting_for_dependency") == "true")
+            # Language-lane markers store the suffixed stage ("publish:th"),
+            # so compare on the base stage.
+            and not (
+                terminal_stage.split(":", 1)[0] == "publish"
+                and fields.get("waiting_for_dependency") == "true"
+            )
         ):
             await remove_queue_item(self._redis, terminal_stage, key)
             await clear_queued_state_for_key(
@@ -699,7 +740,15 @@ class CandidateBuilder:
             return None
 
         inferred_runtime_state = RuntimeState.IDLE.value
-        stage_state = fields.get(f"{stage}_state")
+        # Language-lane stages arrive as "stage:lang" (e.g. "publish:th");
+        # their state field is "{base}_state:{lang}", not "{stage}_state".
+        base_stage, _, stage_lang = stage.partition(":")
+        stage_state_key = (
+            f"{base_stage}_state:{stage_lang}" if stage_lang else f"{stage}_state"
+        )
+        stage_state = fields.get(stage_state_key)
+        if stage_state is None and stage_lang:
+            stage_state = fields.get(f"{base_stage}_state")
         if stage_state == StageState.RUNNING.value:
             inferred_runtime_state = RuntimeState.PROCESSING.value
         elif stage_state in {
@@ -752,8 +801,13 @@ class CandidateBuilder:
             and fields.get("recovery_terminal_stage") == stage
             # Same exemption as the pre-stage gate: a publish job in a
             # series-order dependency wait must survive its stale cascade
-            # terminal marker so recovery can promote it.
-            and not (stage == "publish" and fields.get("waiting_for_dependency") == "true")
+            # terminal marker so recovery can promote it. Language-lane
+            # markers store the suffixed stage ("publish:th"), so compare
+            # on the base stage.
+            and not (
+                stage.split(":", 1)[0] == "publish"
+                and fields.get("waiting_for_dependency") == "true"
+            )
         ):
             await remove_queue_item(self._redis, stage, key)
             await clear_queued_state_for_key(

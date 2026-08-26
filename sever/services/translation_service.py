@@ -202,22 +202,26 @@ GENERAL RULES:
 def _base_title_prompt(source_lang: str, target_lang: str) -> str:
     rules = LANGUAGE_RULES.get(target_lang, {})
     name = rules.get("name", target_lang.upper())
-    return f"""Bạn là biên tập viên sáng tạo nội dung video chuyên nghiệp. Nhiệm vụ: Đọc tiêu đề gốc tiếng {source_lang.upper()} và VIẾT LẠI TIÊU ĐỀ BẰNG {name} thật hay, tự nhiên, hấp dẫn, chuẩn văn phong YouTube / Facebook / TikTok.
+    return f"""Bạn là biên tập viên sáng tạo nội dung video và phim ngắn chuyên nghiệp. Nhiệm vụ: Đọc tiêu đề gốc tiếng {source_lang.upper()} và VIẾT LẠI TIÊU ĐỀ BẰNG {name} mang đậm phong cách CEO, tổng tài, drama kịch tính, gay cấn, chuẩn văn phong viral YouTube / Facebook Reels / TikTok.
 
 QUY TẮC QUAN TRỌNG:
-1. KHÔNG DỊCH SÁT NGHĨA TỪNG CHỮ (WORD-BY-WORD). Hãy nắm ý chính, lấy đúng tên phim/tên tác phẩm và diễn đạt lại thật mượt mà, thuần Việt, cuốn hút người xem.
-2. ĐỘ DÀI TỐI ĐA: Dưới 80 ký tự. Ngắn gọn, súc tích, dứt khoát.
-3. LOẠI BỎ TRIỆT ĐỂ:
-   - Các từ rườm rà, câu cảm thán quảng cáo: "trọn bộ", "full bộ", "miễn phí", "xem full", "xem một lần", "không che", "bản chuẩn", "cực hay", "chất lượng cao", "hơn 20 tiếng", "đáng xem nhất năm", v.v.
-   - Các hashtag, tag kênh, ký tự rác (#, 【】, 《》, (), []).
-4. ĐỊNH DẠNG ĐẦU RA BẮT BUỘC:
-   - Video có số tập: "[Tên Phim Viết Lại Hay] - Tập [Số tập]" (ví dụ: "Đêm Luân Hồi - Tập 10").
-   - Video gộp nhiều tập / full phần: "[Tên Phim Viết Lại Hay] - Phần [Số] (Tập 1-[N])" (ví dụ: "Thần Đạo - Phần 1 (Tập 1-78)").
-   - Video lẻ / one-shot: Chỉ lấy đúng tên phim ngắn gọn, trau chuốt (ví dụ: "Thiên Kim Giả Không Cần Giả Vờ Nữa").
-5. KHI CÓ DANH SÁCH RECENT TITLES KÈM THEO:
+1. PHONG CÁCH ĐẶT TÊN (CEO / DRAMA / TỔNG TÀI):
+   - Đặt tên theo lối kịch tính, gay cấn, kích thích tò mò (mô-típ tổng tài, đại lão giả nghèo, vợ cũ trở lại, vạch mặt tra nam trà xanh, hào môn thế gia, trả thù nghịch tập).
+   - Tên phim sắc bén, có điểm nhấn mâu thuẫn cao trào (ví dụ: "Tổng Tài Giả Nghèo Bị Khinh Bỉ", "Đại Lão Hào Môn Trở Lại Trả Thù", "Vợ Cũ Của Tổng Tài Không Dễ Chọc", "Thiên Kim Thật Vạch Trần Trà Xanh").
+2. TUYỆT ĐỐI KHÔNG DÙNG DẤU NGOẶC:
+   - CẤM dùng các loại ngoặc: (), [], 【】, 《》, {{}}. Mọi thông tin viết liền mạch bằng dấu gạch ngang hoặc khoảng trắng.
+3. ĐỘ DÀI TỐI ĐA: Dưới 80 ký tự. Ngắn gọn, súc tích, đắt giá.
+4. LOẠI BỎ TRIỆT ĐỂ:
+   - Các từ rườm rà, quảng cáo: "trọn bộ", "full bộ", "miễn phí", "xem full", "xem một lần", "không che", "bản chuẩn", "cực hay", "chất lượng cao", "hơn 20 tiếng", "đáng xem nhất năm", v.v.
+   - Các hashtag, tag kênh (#, @).
+5. ĐỊNH DẠNG ĐẦU RA BẮT BUỘC (KHÔNG DÙNG NGOẶC):
+   - Video có số tập: "[Tên Phim Drama] - Tập [Số tập]" (ví dụ: "Tổng Tài Bá Đạo Ép Cưới - Tập 10").
+   - Video gộp nhiều tập / full phần: "[Tên Phim Drama] - Phần [Số] Tập 1-[N]" (ví dụ: "Đại Lão Trở Lại - Phần 1 Tập 1-78").
+   - Video lẻ / one-shot: Chỉ lấy đúng tên phim giật gân (ví dụ: "Thiên Kim Thật Quyết Không Giả Vờ Nữa").
+6. KHI CÓ DANH SÁCH RECENT TITLES KÈM THEO:
    - Giữ nguyên Tên Phim đã đặt của các tập trước để đồng bộ cả bộ.
    - Tự động tăng số tập tương ứng lên.
-6. CHỈ XUẤT JSON DUY NHẤT: [{{"index": 0, "translated": "..."}}]
+7. CHỈ XUẤT JSON DUY NHẤT: [{{"index": 0, "translated": "..."}}]
 """
 
 # --- Validator ----------------------------------------------------------------
@@ -302,7 +306,7 @@ class TranslationService:
                         res = await asyncio.wait_for(
                             self._call_tier(tier, sub, batch.history, batch.context, batch.title_mode,
                                            source_language=batch.source_language, target_language=batch.target_language),
-                            timeout=25.0 if not batch.title_mode else 10.0
+                            timeout=float(tier.get("timeout") or (60.0 if not batch.title_mode else 15.0))
                         )
                         if res:
                             for r in res:
@@ -382,12 +386,12 @@ class TranslationService:
         target_language: str = "vi",
     ) -> Optional[List[TranslatedSegment]]:
         url = tier.get("base_url") or tier.get("baseUrl")
-        api_key = tier.get("api_key") or tier.get("apiKey")
+        api_key = tier.get("api_key") or tier.get("apiKey") or "sk-empty"
         tier_name = tier.get("tier_key") or tier.get("provider_name") or tier.get("provider") or f"tier_{tier.get('model')}"
         if not tier_name or tier_name == "unknown":
             tier_name = f"tier_{tier.get('model', 'default')}"
 
-        if not url or not api_key:
+        if not url:
             return None
 
         # Append chat completions path if base_url doesn't include it
@@ -427,9 +431,10 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
 
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
+        tier_timeout = float(tier.get("timeout") or (90.0 if not title_mode else 20.0))
         try:
             async with aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=60)
+                timeout=aiohttp.ClientTimeout(total=tier_timeout)
             ) as session:
                 async with session.post(base, json=payload, headers=headers) as resp:
                     if resp.status in RATE_LIMIT_STATUSES:
@@ -525,17 +530,24 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
         sse_lines = [l for l in lines if l.strip().startswith("data: ")]
 
         if not sse_lines:
-            # Non-SSE: try to extract message.content from OpenAI format
+            # Non-SSE: try standard json.loads or fallback raw_decode
             try:
-                decoder = json.JSONDecoder()
-                start = raw.find("{")
-                if start != -1:
-                    obj, _ = decoder.raw_decode(raw[start:])
+                obj = json.loads(raw.strip())
+                if isinstance(obj, dict):
                     c = obj.get("choices", [{}])[0].get("message", {}).get("content", "")
                     if c:
                         return c
             except Exception:
-                pass
+                try:
+                    decoder = json.JSONDecoder()
+                    start = raw.find("{")
+                    if start != -1:
+                        obj, _ = decoder.raw_decode(raw[start:])
+                        c = obj.get("choices", [{}])[0].get("message", {}).get("content", "")
+                        if c:
+                            return c
+                except Exception:
+                    pass
             return raw
 
         non_sse = [l for l in lines if l.strip() and not l.strip().startswith("data: ")]

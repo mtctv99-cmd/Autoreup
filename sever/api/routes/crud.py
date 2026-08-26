@@ -526,9 +526,22 @@ async def test_tier(request: dict) -> dict:
     tier = request.get("tier", {})
     provider = tier.get("provider", "")
     model = tier.get("model", "")
+    provider_id = tier.get("provider_id")
     base_url = tier.get("base_url") or tier.get("baseUrl") or ""
-    base_url = _validate_base_url(base_url, allow_private=True)
     api_key = tier.get("api_key") or tier.get("apiKey") or ""
+
+    if (not base_url or not api_key) and provider_id is not None:
+        try:
+            db_provider = ProvidersDB.get(int(provider_id))
+            if db_provider:
+                base_url = base_url or db_provider.get("base_url") or ""
+                api_key = api_key or db_provider.get("api_key") or ""
+                if not provider:
+                    provider = db_provider.get("name") or db_provider.get("provider_type") or ""
+        except (TypeError, ValueError):
+            pass
+
+    base_url = _validate_base_url(base_url, allow_private=True)
     provider_key = str(provider).strip().lower()
 
     import httpx
@@ -538,6 +551,8 @@ async def test_tier(request: dict) -> dict:
             headers = {}
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
+            else:
+                headers["Authorization"] = "Bearer sk-empty"
 
             if provider_key == "ollama":
                 ollama_url = base_url or "http://localhost:11434"

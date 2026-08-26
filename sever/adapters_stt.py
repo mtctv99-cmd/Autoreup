@@ -198,17 +198,12 @@ class STTTranscriber:
         current_start = 0.0
         current_end = 0.0
         current_token_ts: list[tuple[float, float]] = []
-        strong_punctuation = "。！？.!?"
-        weak_punctuation = "，,；;：:、"
+        punctuation_marks = "。！？.!?，,；;：:、"
         for char in text:
             if self._is_timestampless_punctuation(char):
                 if current_text:
                     current_text += char
-                    elapsed_ms = current_end - current_start
-                    if char in strong_punctuation or (
-                        char in weak_punctuation
-                        and (elapsed_ms >= self._TARGET_SEGMENT_SECONDS * 1000.0 or len(current_text) >= self._MAX_SEGMENT_CHARS)
-                    ):
+                    if char in punctuation_marks:
                         groups.append((current_text, current_start, current_end, current_token_ts))
                         current_text = ""
                         current_start = 0.0
@@ -321,8 +316,8 @@ class STTAdapter:
     # instead of single-character snippets. A neighbour is merged only when the
     # silence gap is small and the combined phrase stays within target limits.
     _MERGE_MAX_GAP_MS = 350
-    _MERGE_TARGET_SECONDS = 8.0
-    _MERGE_MAX_CHARS = 45
+    _MERGE_TARGET_SECONDS = 4.5
+    _MERGE_MAX_CHARS = 30
     _MERGE_SHORT_DURATION = 1.2
     _MERGE_SHORT_CHARS = 6
 
@@ -345,11 +340,12 @@ class STTAdapter:
         silence gap between them is small and the combined phrase stays within
         target duration/character limits. A merge is only forced when at least
         one side is itself a tiny fragment, so already well-formed sentences are
-        left untouched.
+        left untouched. Never merge across strong sentence-ending punctuation.
         """
         if len(segments) < 2:
             return segments
 
+        no_merge_punctuation = frozenset("。！？.!?，,；;：:、")
         merged: List[Dict[str, Any]] = [dict(segments[0])]
         for seg in segments[1:]:
             prev = merged[-1]
@@ -358,6 +354,10 @@ class STTAdapter:
             gap_ms = float(seg.get("start_ms", 0.0)) - float(prev.get("end_ms", 0.0))
             combined_chars = len(prev_text) + len(seg_text)
             combined_secs = float(seg.get("end", 0.0)) - float(prev.get("start", 0.0))
+
+            if prev_text and prev_text[-1] in no_merge_punctuation:
+                merged.append(dict(seg))
+                continue
 
             prev_is_fragment = (
                 float(prev.get("duration") or 0.0) <= self._MERGE_SHORT_DURATION
@@ -471,11 +471,13 @@ class STTAdapter:
         """
         text = seg.get("text", "") or seg.get("src_text", "")
 
-        # Find which tokens fall within the trimmed window
+        # Find which tokens fall within the trimmed window (+150ms buffer to preserve trailing soft phonemes)
+        padded_start_ms = max(0.0, new_start_ms - 150.0)
+        padded_end_ms = new_end_ms + 150.0
         kept_token_indices: list[int] = []
         for i, (ts_start, ts_end) in enumerate(token_ts):
             # Token overlaps with trimmed window
-            if ts_end >= new_start_ms and ts_start <= new_end_ms:
+            if ts_end >= padded_start_ms and ts_start <= padded_end_ms:
                 kept_token_indices.append(i)
 
         if not kept_token_indices:

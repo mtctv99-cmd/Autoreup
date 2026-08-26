@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from sever.core.keys import (
     playlist_sources_all,
     playlist_source_key,
+    playlist_source_queue_key,
     watcher_source_jobs_key,
 )
 

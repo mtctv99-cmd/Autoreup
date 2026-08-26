@@ -7,7 +7,7 @@ import pytest
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus, StageState
-from sever.core.keys import chunk_key, job_key, segment_key
+from sever.core.keys import chunk_key, inflight_key, job_key, segment_key
 from sever.recovery.classifier import ClassifierDecision, ClassifierDecisionType, classify
 from sever.recovery.models import QueueState, RecoveryAction, RecoveryCandidate, RuntimeState
 from sever.recovery.recovery_worker import RecoveryWorker
@@ -1037,6 +1037,33 @@ async def test_scan_blackboard_terminal_marker_yields_to_dependency_wait() -> No
 
 
 @pytest.mark.asyncio
+async def test_scan_blackboard_language_lane_terminal_marker_yields_to_dependency_wait() -> None:
+    """Same as the plain-lane dependency-wait exemption, but for a marker that
+    stores the language-suffixed stage (``recovery_terminal_stage=publish:th``).
+    The base-stage comparison must still exempt it."""
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "queue_state": QueueState.NONE.value,
+            "runtime_state": RuntimeState.FAILED.value,
+            "publish_state:th": StageState.RETRY_SCHEDULED.value,
+            "recovery_terminal": "true",
+            "recovery_terminal_stage": "publish:th",
+            "waiting_for_dependency": "true",
+            "waiting_for_job_id": "job-0",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert [c.stage for c in candidates] == ["publish:th"]
+
+
+@pytest.mark.asyncio
 async def test_scan_blackboard_skips_recovery_terminal_candidate_for_same_stage() -> None:
     redis = _FakeRedis()
     key = chunk_key("job-1", 0)
@@ -1057,6 +1084,184 @@ async def test_scan_blackboard_skips_recovery_terminal_candidate_for_same_stage(
     candidates = await worker.scan_blackboard()
 
     assert candidates == []
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_includes_language_lane_retry_scheduled() -> None:
+    """A job whose only non-terminal signal lives in a language-suffixed
+    state field (``publish_state:th=retry_scheduled``) must produce a
+    candidate for the ``publish:th`` lane — the builder must resolve the
+    suffixed state key instead of probing a non-existent
+    ``publish:th_state`` field and dropping the item as IDLE."""
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "queue_state": QueueState.NONE.value,
+            "publish_state": StageState.PENDING.value,
+            "publish_state:th": StageState.RETRY_SCHEDULED.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert [c.stage for c in candidates] == ["publish:th"]
+    assert candidates[0].runtime_state == RuntimeState.FAILED
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_recovers_stale_language_lane_segment_running() -> None:
+    """A segment stuck in ``tts_state:th=running`` without a live inflight
+    claim (e.g. killed by a restart) must be scanned as a stale-processing
+    candidate for the ``tts:th`` lane instead of being dropped."""
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "tts_state:th": StageState.RUNNING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    assert candidates[0].item_id == key
+    assert candidates[0].stage == "tts:th"
+    assert candidates[0].runtime_state == RuntimeState.PROCESSING
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_skips_live_language_lane_segment_running() -> None:
+    """A segment actively processed under a language-suffixed item_id
+    (``...:segment:1:th`` claimed by the tts worker) must NOT be treated as
+    stale — the inflight fallback must probe the lane's own suffix."""
+    redis = _FakeRedis()
+    key = segment_key("job-1", 0, 1)
+    await redis.hset(job_key("job-1"), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "tts_state:th": StageState.RUNNING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    worker._blackboard.is_inflight_valid = AsyncMock(
+        side_effect=BlackboardClient(redis).is_inflight_valid
+    )
+    await redis.set(inflight_key("tts", f"{key}:th"), "1")
+
+    candidates = await worker.scan_blackboard()
+
+    assert candidates == []
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_recovers_language_lane_chunk_queue_gap(tmp_path) -> None:
+    """A chunk whose only pending stage is a language lane
+    (``overlay_chunk_state:th``) with no queue item and no inflight claim is a
+    queue gap for the ``overlay_chunk:th`` lane — readiness must be probed
+    against the suffixed stage, not the plain stage (which would demand the
+    vi lane's artifacts and hide the gap forever)."""
+    redis = _FakeRedis()
+    key = chunk_key("job-1", 0)
+    video_chunk = tmp_path / "chunk_0.mp4"
+    video_chunk.write_bytes(b"video")
+    tts_audio = tmp_path / "seg_0_th.mp3"
+    tts_audio.write_bytes(b"audio")
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "watermark_state": StageState.DONE.value,
+            "target_languages": '["th"]',
+        },
+    )
+    await redis.hset(
+        key,
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "overlay_chunk_state:th": StageState.PENDING.value,
+            "video_chunk_path": str(video_chunk),
+            "total_segments": "1",
+        },
+    )
+    await redis.hset(
+        segment_key("job-1", 0, 0),
+        mapping={
+            "tts_state:th": StageState.DONE.value,
+            "audio_path:th": str(tts_audio),
+            "tts_duration_ms:th": "1500",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert [c.stage for c in candidates] == ["overlay_chunk:th"]
+    assert candidates[0].runtime_state == RuntimeState.FAILED
+    assert candidates[0].error_code == "QueueGap"
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_job_queue_gap_missing_language_field(tmp_path) -> None:
+    """A th-only job whose job hash has NO ``final_concat_state:th`` field at
+    all (pre-seeding job) while every chunk overlay is done must still be
+    detected as a ``final_concat:th`` queue gap — a missing non-vi field on a
+    language-capable stage counts as pending and readiness decides."""
+    redis = _FakeRedis()
+    video_chunk = tmp_path / "chunk_0.mp4"
+    video_chunk.write_bytes(b"video")
+    overlay_chunk = tmp_path / "chunk_0_th.mp4"
+    overlay_chunk.write_bytes(b"overlaid")
+    tts_audio = tmp_path / "seg_0_th.mp3"
+    tts_audio.write_bytes(b"audio")
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "queue_state": QueueState.NONE.value,
+            # translate_state:th / final_concat_state:th deliberately absent —
+            # same missing-field class as final_concat_state:th.
+            "target_languages": '["th"]',
+            "num_chunks": "1",
+        },
+    )
+    await redis.hset(
+        chunk_key("job-1", 0),
+        mapping={
+            "queue_state": QueueState.NONE.value,
+            "overlay_chunk_state:th": StageState.DONE.value,
+            "video_chunk_path": str(video_chunk),
+            "overlay_chunk_path:th": str(overlay_chunk),
+            "total_segments": "1",
+        },
+    )
+    await redis.hset(
+        segment_key("job-1", 0, 0),
+        mapping={
+            "tts_state:th": StageState.DONE.value,
+            "audio_path:th": str(tts_audio),
+            "tts_duration_ms:th": "1500",
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert [c.stage for c in candidates] == ["final_concat:th"]
+    assert candidates[0].error_code == "QueueGap"
 
 
 @pytest.mark.asyncio

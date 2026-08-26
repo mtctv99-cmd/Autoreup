@@ -29,7 +29,7 @@ from sever.core.keys import (
     playlist_source_seen_key,
     watcher_source_jobs_key,
 )
-from sever.core.contracts import build_job_creation_fields
+from sever.core.contracts import build_job_creation_fields, seed_language_stage_states
 from sever.services.bilibili_source_service import BilibiliSourceService
 from sever.data.db import RenderProfilesDB, get_db
 from sever.workers.watcher_command_handler import WatcherCommandHandler
@@ -481,6 +481,7 @@ class WatcherWorker(WorkerRuntimeBase):
                     )
                     config["target_languages"] = json.dumps(target_langs)
                     updates.update(config)
+                    seed_language_stage_states(updates, target_langs)
                     if source_options.get("series_title_reuse") is True:
                         updates["series_title_reuse"] = "true"
                     await self._blackboard.set_job_fields(str(existing_job_id), updates)
@@ -533,6 +534,7 @@ class WatcherWorker(WorkerRuntimeBase):
                 job_fields["source_type"] = "short_film"
                 job_fields["series_key"] = source_id
             job_fields.update(config)
+            seed_language_stage_states(job_fields, target_langs)
             if source_options.get("series_title_reuse") is True:
                 job_fields["series_title_reuse"] = "true"
 
@@ -710,6 +712,7 @@ class WatcherWorker(WorkerRuntimeBase):
             title = video.get("title")
             job_id = str(uuid.uuid4())
             now = datetime.now(tz=timezone.utc).isoformat()
+            target_langs = await self._resolve_target_languages(target_channels)
             fields = build_job_creation_fields(url or "", title=title, now=now)
             fields.update({
                 "job_id": job_id,
@@ -724,6 +727,7 @@ class WatcherWorker(WorkerRuntimeBase):
                 "source_type": "short_film",
                 "render_profile_id": render_profile_id,
                 "target_channels": json.dumps(target_channels),
+                "target_languages": json.dumps(target_langs),
             })
             if profile_config:
                 if profile_config.get("video"):
@@ -731,6 +735,7 @@ class WatcherWorker(WorkerRuntimeBase):
                 fields["render_config"] = json.dumps(profile_config)
             if voice_id:
                 fields["voice_id"] = voice_id
+            seed_language_stage_states(fields, target_langs)
             await self._blackboard.create_job_record(job_id, fields)
             await self._blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
             await self._watcher_state.mark_watcher_job(source_id, job_id)

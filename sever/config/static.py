@@ -381,3 +381,21 @@ def get_max_escalation_count() -> int:
         return int(raw)
     except ValueError:
         return 20
+
+
+_OMNI_TTS_DEFAULT_BASE_URL = "http://localhost:8090"
+_OMNI_TTS_DEFAULT_API_KEY = "omni-secret-key-123"
+
+
+def get_omni_tts_base_url() -> str:
+    """Return the fallback OmniVoice TTS base URL (env override: OMNI_TTS_BASE_URL)."""
+    return os.getenv("OMNI_TTS_BASE_URL", "").strip() or _OMNI_TTS_DEFAULT_BASE_URL
+
+
+def get_omni_tts_api_key() -> str:
+    """Return the fallback OmniVoice TTS api key (env override: OMNI_TTS_API_KEY).
+
+    The literal default only applies when neither the DB provider row nor
+    OMNI_TTS_API_KEY supplies a key, preserving local dev behavior.
+    """
+    return os.getenv("OMNI_TTS_API_KEY", "").strip() or _OMNI_TTS_DEFAULT_API_KEY

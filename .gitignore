@@ -85,3 +85,17 @@ docs/superpowers/specs/
 # Thumbnail cache
 upload-thumbnail-*.png
 data/tools/OmniVoice-Studio/
+
+# DB backups (credential-bearing, never track)
+sever/data/*.backup*
+sever/data/*.db.backup*
+
+# Local heavy artifacts / one-off scripts / audit output
+tmp_benchmark/
+gui-test-screenshots/
+*.onnx
+cleanup_playlists.sh
+cleanup_*.sh
+sever_v2_audit.html
+.serena/
+.zcode/

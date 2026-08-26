@@ -290,7 +290,7 @@ class BlackboardClient:
         Returns:
             ``True`` if the key exists (TTL > 0), ``False`` otherwise.
         """
-        base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+        base_stage, _, stage_lang = stage.partition(":")
         key = inflight_key(base_stage, item_id)
         exists: int = await self._redis.exists(key)
         if exists:
@@ -302,8 +302,12 @@ class BlackboardClient:
         # Without this fallback every live item looks stale to recovery and
         # the queue-gap path re-enqueues it while its worker is still running.
         if base_stage in ("tts", "overlay_chunk", "final_concat", "publish") and not item_id.endswith(":vi"):
-            if await self._redis.exists(inflight_key(base_stage, f"{item_id}:vi")):
-                return True
+            probe_langs = [stage_lang] if stage_lang else []
+            if "vi" not in probe_langs:
+                probe_langs.append("vi")
+            for lang in probe_langs:
+                if await self._redis.exists(inflight_key(base_stage, f"{item_id}:{lang}")):
+                    return True
         return False
 
     # ------------------------------------------------------------------

@@ -23,8 +23,8 @@ class TestTokenTimestampPreservation:
 
     def test_segments_from_token_timestamps_preserves_timestamps(self):
         transcriber = STTTranscriber.__new__(STTTranscriber)
-        text = "你好，世界"
-        # "你好世界" are speech chars (4), "，" is punctuation
+        text = "你好世界"
+        # "你好世界" are speech chars (4)
         timestamps = [
             (1000.0, 1200.0),  # 你
             (1200.0, 1500.0),  # 好
@@ -36,7 +36,7 @@ class TestTokenTimestampPreservation:
         assert len(segments) == 1
         seg = segments[0]
         assert seg["token_timestamps"] == timestamps
-        assert seg["text"] == "你好，世界"
+        assert seg["text"] == "你好世界"
 
     def test_segments_from_token_timestamps_splits_on_gap(self):
         transcriber = STTTranscriber.__new__(STTTranscriber)

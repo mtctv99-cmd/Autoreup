@@ -114,12 +114,15 @@ class FacebookUploadHelpers:
         """Wait for Facebook to confirm the publish action completed.
 
         Success requires a REAL post URL (``/posts/``, ``/reel/`` or
-        ``/videos/`` path) or a page leave from the reels composer to
-        ``business.facebook.com``. In-flight body markers such as "đang xử
-        lý"/"đang tải lên"/"bản nháp đã được lưu" are NOT success — the post
-        is still not published, and treating it as done deletes the source
-        video with no retry possible. Returns the published post URL if
-        detected, otherwise None.
+        ``/videos/`` path), a page leave from the reels composer to
+        ``business.facebook.com``, or the reels async-publish acceptance
+        dialog ("Đang xử lý thước phim … sẽ đăng thước phim") which
+        guarantees publication after processing. In-flight body markers
+        such as "đang tải lên"/"bản nháp đã được lưu" are NOT success —
+        the post is still not published, and treating it as done deletes
+        the source video with no retry possible. Returns the published
+        post URL (or the composer URL for the async-acceptance case),
+        otherwise None.
         """
         page = self._page
         if page is None:
@@ -153,6 +156,40 @@ class FacebookUploadHelpers:
                     )
                     logged_wait = True
                 return post_url
+
+            # Check for reels async-publish acceptance dialog. The reels
+            # composer shows "Đang xử lý thước phim — Khi xử lý xong, hệ
+            # thống sẽ đăng thước phim" AFTER Facebook accepted the upload;
+            # the reel is queued and WILL be published. Verified live: the
+            # reel appears on the Page even though no post URL ever renders
+            # in the composer. Treating this as failure caused false
+            # negatives and duplicate re-uploads on retry.
+            try:
+                reel_accepted = page.evaluate("""() => {
+                  const body = (document.body.innerText || '').toLowerCase();
+                  return body.includes('đang xử lý thước phim')
+                    || body.includes('sẽ đăng thước phim')
+                    || body.includes('reel is being processed')
+                    || body.includes('will post your reel');
+                }""")
+                if reel_accepted:
+                    self.logger.info(
+                        "facebook_uploader: reel accepted for async publish — treating as published"
+                    )
+                    for label in ("Xong", "Done", "OK"):
+                        try:
+                            btn = self._find_button(label)
+                            if btn and btn.is_visible():
+                                btn.click()
+                                self.logger.info(
+                                    "facebook_uploader: clicked '%s' button on reel-processing dialog", label
+                                )
+                                break
+                        except Exception:
+                            pass
+                    return page.url
+            except Exception:
+                pass
 
             # Check for success / processing dialog — "Bài viết của bạn đã được chia sẻ", "Video của bạn đang được xử lý"
             try:

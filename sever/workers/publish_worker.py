@@ -209,12 +209,18 @@ class PublishWorker(StageWorkerBase):
 
     async def _resolved_targets(self, stage_input: PublishInput) -> list[tuple[str, dict[str, Any]]]:
         targets = []
+        seen_targets: set[tuple[str, str]] = set()
         for channel_id in stage_input.target_channels:
             target = await get_upload_target(channel_id)
             if target is None:
                 raise ValueError(f"Upload target not found: {channel_id}")
             if str(target.get("language") or "vi").lower() == stage_input.language.lower():
-                targets.append((channel_id, target))
+                platform = str(target.get("platform") or "").lower()
+                target_identity = str(target.get("page_target") or target.get("page_id") or channel_id).strip().lower()
+                target_key = (platform, target_identity)
+                if target_key not in seen_targets:
+                    seen_targets.add(target_key)
+                    targets.append((channel_id, target))
         return targets
 
     def _split_short_film_targets(

@@ -45,7 +45,7 @@ _DEFAULT_RENDER_PROFILE: dict[str, Any] = {
     },
     "subtitle": {
         "font_family": "Arial",
-        "font_size": 48,
+        "font_size": 32,
         "font_color": "#FFFFFF",
         "secondary_color": "#000000",
         "outline_color": "#000000",

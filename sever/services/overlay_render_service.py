@@ -540,7 +540,7 @@ class OverlayRenderService:
             ) else {}
 
             font_family = str(subtitle_config.get("font_family", "Arial")).replace(",", "\\,")
-            font_size = int(subtitle_config.get("font_size") or 20)
+            font_size = int(subtitle_config.get("font_size") or 32)
             font_color = self._html_to_ass(str(subtitle_config.get("font_color") or "#FFFFFF"))
             secondary_color = self._html_to_ass(str(subtitle_config.get("secondary_color") or "#0000FF"))
             outline_color = self._html_to_ass(str(subtitle_config.get("outline_color") or "#000000"))
@@ -620,6 +620,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     entry.plan_start_ms + entry.plan_duration_ms
                 )
                 dialogue_text = self._escape_ass_dialogue(translated_text)
+                dialogue_text = self._wrap_text_lines(dialogue_text, max_chars=36)
 
                 # Position override priority:
                 # 1. Manual position from config (bottom/middle/text inside blur box)
@@ -994,10 +995,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             blur_regions = render_config.get("blur_regions", [])
 
             # Check if OpenCV Telea Inpainting should be applied to source video.
-            # Telea is the only removal path for these regions — on failure raise
-            # so the stage fails and worker retry/rollback takes over instead of
-            # shipping watermark/subs untouched.
-            telea_regions = [r for r in blur_regions if isinstance(r, dict) and r.get("inpaint_type") == "telea"]
+            # Telea is the only removal path for these regions — delogo is
+            # intentionally unused. On failure raise so the stage fails and
+            # worker retry/rollback takes over instead of shipping
+            # watermark/subs untouched.
+            telea_regions = [r for r in blur_regions if isinstance(r, dict)]
             render_source_video = source_video
             if telea_regions:
                 inpainted_path = str(temp_dir / "inpainted_source.mp4")
@@ -1015,64 +1017,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             vis_parts: list[str] = []
             video_label_in = "[0:v]"
             video_label_out = "[vbase]"
-
-            # Step 5a: Delogo over watermark / old-subtitle regions (excluding
-            # already telea-inpainted ones)
-            # FIRST, on the untouched source frame. The watermark detector
-            # reports coordinates in *source* pixels, so removing before the
-            # portrait reframe (zoom + crop + flip) keeps each box aligned with
-            # what it was detected on.
-            active_delogo_regions = [
-                r for r in blur_regions
-                if isinstance(r, dict) and r.get("inpaint_type") != "telea"
-            ]
-            if isinstance(active_delogo_regions, list) and active_delogo_regions:
-                get_dims = getattr(self._ffmpeg, "get_dimensions", None)
-                if get_dims is not None:
-                    src_w, src_h = await get_dims(render_source_video)
-                else:
-                    src_w, src_h = 0, 0
-                current = video_label_in
-                emitted = 0
-                for region in active_delogo_regions:
-                    try:
-                        rx = int(region.get("x", 0))
-                        ry = int(region.get("y", 0))
-                        rw = int(region.get("w", region.get("width", 0)))
-                        rh = int(region.get("h", region.get("height", 0)))
-                    except (TypeError, ValueError):
-                        continue
-                    band = 1
-                    rx = max(band, rx)
-                    ry = max(band, ry)
-                    if src_w > 0 and src_h > 0:
-                        if rx >= src_w - band or ry >= src_h - band:
-                            logger.info(
-                                "overlay_render: skipping delogo region (%s,%s,%sx%s) — "
-                                "outside source %sx%s frame",
-                                rx, ry, rw, rh, src_w, src_h,
-                            )
-                            continue
-                        rw = min(rw, src_w - band - rx)
-                        rh = min(rh, src_h - band - ry)
-                    # Enforce even dimensions for ffmpeg filter pads
-                    rw = rw - (rw % 2)
-                    rh = rh - (rh % 2)
-                    if rw < 2 or rh < 2:
-                        continue
-                    nxt = f"[vsrcdelogo{emitted}]"
-                    start_s = region.get("start_s")
-                    end_s = region.get("end_s")
-                    enable_clause = (
-                        f":enable='between(t,{float(start_s):.3f},{float(end_s):.3f})'"
-                        if (start_s is not None and end_s is not None and float(end_s) > float(start_s))
-                        else ""
-                    )
-                    vis_parts.append(f"{current}delogo=x={rx}:y={ry}:w={rw}:h={rh}{enable_clause}{nxt}")
-                    current = nxt
-                    emitted += 1
-                if emitted:
-                    video_label_in = current
 
             # Step 5b: Reframe (zoom + crop + flip), optionally with a blurred background fill.
             vis_filters: list[str] = []
@@ -1329,7 +1273,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             for reg in regions:
                 start_s = float(reg["start_s"]) if reg.get("start_s") is not None else None
                 end_s = float(reg["end_s"]) if reg.get("end_s") is not None else None
-                
+                label = str(reg.get("label") or "").lower()
+
                 mask = np.zeros((height, width), dtype=np.uint8)
                 polys = reg.get("polygons")
                 if polys and isinstance(polys, list):
@@ -1341,11 +1286,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             continue
                     mask = cv2.dilate(mask, kernel, iterations=1)
                 else:
-                    # Fallback to bounding box with padding
+                    # Fallback to bounding box with padding for small logos/watermarks.
+                    # Guard: never inpaint large rectangular subtitle bars across the entire video,
+                    # which smudges and ruins video frames.
                     rx = int(reg.get("x", 0))
                     ry = int(reg.get("y", 0))
                     rw = int(reg.get("w", 0))
                     rh = int(reg.get("h", 0))
+
+                    if label == "subtitle" and start_s is None and end_s is None:
+                        continue
+                    if (rw * rh) > (width * height * 0.08) and start_s is None and end_s is None:
+                        continue
+
                     if rw > 0 and rh > 0:
                         cv2.rectangle(mask, (rx, ry), (rx + rw, ry + rh), 255, -1)
 
@@ -1524,6 +1477,32 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         text = text.replace("{", "\\{").replace("}", "\\}")
         text = text.replace("\n", "\\N")
         return text
+
+    @staticmethod
+    def _wrap_text_lines(text: str, max_chars: int = 36) -> str:
+        """Wrap dialogue text with \\N so ASS subtitles stay within readable width."""
+        if len(text) <= max_chars or "\\N" in text:
+            return text
+        words = text.split(" ")
+        if len(words) <= 1:
+            return text
+        lines: list[str] = []
+        current_line: list[str] = []
+        current_len = 0
+        for w in words:
+            if not w:
+                continue
+            word_len = len(w) + (1 if current_line else 0)
+            if current_len + word_len > max_chars and current_line:
+                lines.append(" ".join(current_line))
+                current_line = [w]
+                current_len = len(w)
+            else:
+                current_line.append(w)
+                current_len += word_len
+        if current_line:
+            lines.append(" ".join(current_line))
+        return "\\N".join(lines)
 
     @staticmethod
     def _replace_encoder(cmd: List[str], encoder: str) -> List[str]:

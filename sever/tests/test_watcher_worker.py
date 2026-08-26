@@ -415,6 +415,133 @@ async def test_create_reup_job_carries_voice_and_channel_overrides() -> None:
     assert stored[b"target_channels"] == b'["video-channel"]'
 
 
+def test_seed_language_stage_states_seeds_non_vi_only() -> None:
+    from sever.core.contracts import seed_language_stage_states
+
+    fields: dict[str, str] = {}
+    seed_language_stage_states(fields, ["vi"])
+
+    assert fields == {}
+
+    seed_language_stage_states(fields, ["vi", "en", "th"])
+
+    assert fields == {
+        "translate_state:en": StageState.PENDING.value,
+        "final_concat_state:en": StageState.PENDING.value,
+        "publish_state:en": StageState.PENDING.value,
+        "translate_state:th": StageState.PENDING.value,
+        "final_concat_state:th": StageState.PENDING.value,
+        "publish_state:th": StageState.PENDING.value,
+    }
+
+
+@pytest.mark.asyncio
+async def test_create_reup_job_seeds_language_suffixed_states_for_non_vi_targets() -> None:
+    from sever.services.watcher import WatcherService
+    from sever.core.keys import playlist_source_key
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    await redis.hset(playlist_source_key("playlist-1"), mapping={"id": "playlist-1"})
+    await redis.hset(
+        "job:video-1",
+        mapping={"title": "Episode 1", "target_languages": '["vi", "en"]'},
+    )
+
+    assert await service.create_reup_job("playlist-1", "video-1", ["yt-main"])
+
+    stored = await redis.hgetall("job:video-1")
+    assert stored[b"translate_state:en"] == b"pending"
+    assert stored[b"final_concat_state:en"] == b"pending"
+    assert stored[b"publish_state:en"] == b"pending"
+
+
+@pytest.mark.asyncio
+async def test_create_reup_job_vi_only_leaves_no_suffixed_states() -> None:
+    from sever.services.watcher import WatcherService
+    from sever.core.keys import playlist_source_key
+
+    redis = _FakeRedis()
+    service = WatcherService(redis)
+    await redis.hset(playlist_source_key("playlist-1"), mapping={"id": "playlist-1"})
+    await redis.hset(
+        "job:video-1",
+        mapping={"title": "Episode 1", "target_languages": '["vi"]'},
+    )
+
+    assert await service.create_reup_job("playlist-1", "video-1", ["yt-main"])
+
+    stored = await redis.hgetall("job:video-1")
+    assert not [key for key in stored if b"_state:" in key]
+
+
+@pytest.mark.asyncio
+async def test_drip_feed_new_job_seeds_language_suffixed_states(monkeypatch) -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    monkeypatch.setattr(worker, "_resolve_target_languages", AsyncMock(return_value=["vi", "en"]))
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={"id": "playlist-1", "render_profile_id": "render-1", "target_channels": json.dumps(["tiktok-main"])},
+    )
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+        }),
+    )
+
+    await worker._drip_feed_source("playlist-1")
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    stored = await redis.hgetall(f"job:{queued[0]['job_id']}")
+    assert stored[b"target_languages"] == b'["vi", "en"]'
+    assert stored[b"translate_state:en"] == StageState.PENDING.value.encode()
+    assert stored[b"final_concat_state:en"] == StageState.PENDING.value.encode()
+    assert stored[b"publish_state:en"] == StageState.PENDING.value.encode()
+
+
+@pytest.mark.asyncio
+async def test_drip_feed_queued_activation_seeds_language_suffixed_states(monkeypatch) -> None:
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    monkeypatch.setattr(worker, "_resolve_target_languages", AsyncMock(return_value=["vi", "en"]))
+    await redis.hset(
+        playlist_source_key("playlist-1"),
+        mapping={"id": "playlist-1", "profile_id": "source-profile", "voice_id": "source-voice", "target_channels": json.dumps(["source-channel"])},
+    )
+    await redis.hset("job:job-1", mapping={"job_id": "job-1", "status": "queued"})
+    await redis.rpush(
+        playlist_source_queue_key("playlist-1"),
+        json.dumps({
+            "bvid": "BV1",
+            "url": "https://www.bilibili.com/video/BV1?p=1",
+            "title": "Episode 1",
+            "identity": "BV1:p1",
+            "episode": 1,
+            "job_id": "job-1",
+            "id": "job-1",
+            "status": "queued",
+        }),
+    )
+
+    await worker._drip_feed_source("playlist-1")
+
+    stored = await redis.hgetall("job:job-1")
+    assert stored[b"target_languages"] == b'["vi", "en"]'
+    assert stored[b"translate_state:en"] == StageState.PENDING.value.encode()
+    assert stored[b"final_concat_state:en"] == StageState.PENDING.value.encode()
+    assert stored[b"publish_state:en"] == StageState.PENDING.value.encode()
+
+
 @pytest.mark.asyncio
 async def test_delete_playlist_deletes_jobs_referenced_by_json_queue(monkeypatch) -> None:
     from sever.services.watcher import WatcherService

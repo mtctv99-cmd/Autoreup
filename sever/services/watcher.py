@@ -262,9 +262,16 @@ class WatcherService:
             updates["series_title_reuse"] = "true"
 
         from sever.api.services.jobs import STAGES
+        from sever.core.contracts import seed_language_stage_states
 
         for stage in STAGES:
             updates[f"{stage}_state"] = "pending"
+
+        try:
+            target_languages = json.loads(data.get("target_languages") or '["vi"]')
+        except (TypeError, ValueError):
+            target_languages = ["vi"]
+        seed_language_stage_states(updates, target_languages)
 
         await self._blackboard.set_job_fields(video_id, updates)
         await self._redis.sadd("jobs:all", video_id)

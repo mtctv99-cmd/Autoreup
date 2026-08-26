@@ -223,7 +223,7 @@ class TranslateWorker(StageWorkerBase):
 
                 prev_translated.extend(translated)
                 prev_translated = prev_translated[-20:]
-                await self._blackboard.redis_client.set(context_key, json.dumps(prev_translated))
+                await self._blackboard.redis_client.set(context_key, json.dumps(prev_translated), ex=86400)
 
                 all_chunk_results.append({"chunk_index": ci, "segments": translated, "language": lang})
 
@@ -268,8 +268,6 @@ class TranslateWorker(StageWorkerBase):
                     state_field: StageState.DONE.value,
                 },
             )
-        # Set job-level translate_state DONE so stage_readiness checks (which read
-        # job hash) can verify translate is complete before allowing tts/overlay_chunk.
         target_langs = output.languages or ["vi"]
         job_fields = {"translate_state": StageState.DONE.value}
         for lang in set(target_langs) | languages_done:
@@ -303,102 +301,3 @@ class TranslateWorker(StageWorkerBase):
             else:
                 logger.info("translate_worker: skip overlay_chunk emit (waiting for tts) for job=%s chunk=%d lang=%s", output.job_id, ci, lang)
 
-    async def handle_controlled_error(self, item: dict, error: Exception) -> None:
-        item_id: str = item.get("item_id", "unknown")
-        job_id: str = item.get("job_id", "unknown")
-
-        try:
-            await self._inflight.release(self.stage, item_id)
-        except Exception:
-            logger.exception(
-                "handle_controlled_error: failed to release inflight for %s/%s",
-                self.stage, item_id,
-            )
-
-        try:
-            await self._mark_stage_retry_scheduled(item)
-        except Exception:
-            logger.exception(
-                "handle_controlled_error: failed to set RETRY_SCHEDULED for job %s stage %s",
-                job_id, self.stage,
-            )
-
-        try:
-            await self._write_error_fields(item, error)
-        except Exception:
-            logger.exception(
-                "handle_controlled_error: failed to write error fields for job %s stage %s",
-                job_id, self.stage,
-            )
-
-        retry_exceeded = False
-        try:
-            new_retry = await self._increment_retry_count(
-                job_id, chunk_index=None, segment_index=None,
-            )
-            item["retry_count"] = str(new_retry)
-            if new_retry > _MAX_CONTROLLED_RETRY:
-                retry_exceeded = True
-        except Exception:
-            logger.exception(
-                "handle_controlled_error: failed to increment retry_count for job %s",
-                job_id,
-            )
-
-        if retry_exceeded:
-            try:
-                await self._mark_stage_failed(item)
-            except Exception:
-                logger.exception(
-                    "handle_controlled_error: failed to mark FAILED for job %s",
-                    job_id,
-                )
-            logger.warning(
-                "retry budget exhausted for stage=%s item_id=%s retry_count=%s — "
-                "marking FAILED",
-                self.stage, item_id, item.get("retry_count", "?"),
-            )
-        else:
-            delay = min(60 * (2 ** (new_retry - 1)), 900)
-            logger.info(
-                "backoff retry: stage=%s item_id=%s retry=%s delay=%ds",
-                self.stage, item_id, new_retry, delay,
-            )
-            fallback = (
-                self.dequeue_queues[-1]
-                if getattr(self, "dequeue_queues", None)
-                else self.queue_name
-            )
-            await self._queue_consumer.enqueue(
-                item.get("_source_queue") or fallback, item
-            )
-
-        await self._emit_event(
-            event_type="stage_failed",
-            item=item,
-            error_code=type(error).__name__,
-            error_message=str(error),
-        )
-
-        logger.error(
-            "stage %s failed for item %s (job %s): %s: %s",
-            self.stage, item_id, job_id, type(error).__name__, error,
-        )
-
-        try:
-            await self._metrics.record_stage_error(self.stage, type(error).__name__)
-        except Exception:
-            logger.debug("handle_controlled_error: metrics record failed (non-critical)")
-
-    async def _clear_queue_state(self, item: dict) -> None:
-        job_id = item["job_id"]
-        await self._blackboard.set_job_fields(job_id, {"queue_state": "none"})
-
-    async def _clear_error_fields(self, item: dict) -> None:
-        await self._blackboard.clear_job_fields(item["job_id"], ("error_code", "error_message"))
-
-    async def _increment_retry_count(
-        self, job_id: str, *, chunk_index: int | None = None, segment_index: int | None = None,
-        gap_index: int | None = None,
-    ) -> int:
-        return await self._blackboard.increment_retry_count(job_id)

@@ -282,15 +282,26 @@ def _frag(text: str, start: float, end: float) -> dict:
 def test_stt_adapter_merges_fragmented_short_segments() -> None:
     adapter = STTAdapter()
 
-    # "犯我莫北者，" then "杀" with a small gap should glue into one phrase.
+    # "犯我莫北者" then "杀" without trailing punctuation with a small gap should glue into one phrase.
+    segments = adapter._merge_fragmented_segments(
+        [_frag("犯我莫北者", 26.82, 28.06), _frag("杀", 28.20, 28.44)]
+    )
+
+    assert len(segments) == 1
+    assert segments[0]["text"] == "犯我莫北者杀"
+    assert segments[0]["start"] == 26.82
+    assert segments[0]["end"] == 28.44
+
+
+def test_stt_adapter_merge_does_not_merge_across_comma() -> None:
+    adapter = STTAdapter()
+
+    # Segment ending with ， must NOT merge with next fragment
     segments = adapter._merge_fragmented_segments(
         [_frag("犯我莫北者，", 26.82, 28.06), _frag("杀", 28.20, 28.44)]
     )
 
-    assert len(segments) == 1
-    assert segments[0]["text"] == "犯我莫北者，杀"
-    assert segments[0]["start"] == 26.82
-    assert segments[0]["end"] == 28.44
+    assert len(segments) == 2
 
 
 def test_stt_adapter_merge_respects_large_silence_gap() -> None:
@@ -299,6 +310,17 @@ def test_stt_adapter_merge_respects_large_silence_gap() -> None:
     # A ~2.2s silence gap between two fragments must NOT merge.
     segments = adapter._merge_fragmented_segments(
         [_frag("谢", 15.56, 15.80), _frag("谢", 18.00, 18.24)]
+    )
+
+    assert len(segments) == 2
+
+
+def test_stt_adapter_merge_does_not_merge_across_strong_punctuation() -> None:
+    adapter = STTAdapter()
+
+    # Segment ending with 。 must NOT merge with next fragment even if small gap
+    segments = adapter._merge_fragmented_segments(
+        [_frag("退下吧。", 5.82, 6.38), _frag("听说最近有万剑门的人", 6.72, 8.72)]
     )
 
     assert len(segments) == 2

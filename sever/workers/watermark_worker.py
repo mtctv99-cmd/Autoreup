@@ -140,6 +140,25 @@ class WatermarkWorker(StageWorkerBase):
             clean = {"x": x, "y": y, "w": w, "h": h, "sigma": sigma}
             if region.get("label"):
                 clean["label"] = str(region["label"])
+            # Telea is the only removal path (delogo is unused). Tag every
+            # region explicitly so downstream tooling sees one consistent
+            # type; overlay_render_service routes all regions to Telea.
+            clean["inpaint_type"] = str(region.get("inpaint_type") or "telea")
+            for key in ("start_s", "end_s"):
+                value = region.get(key)
+                if value is not None:
+                    try:
+                        clean[key] = float(value)
+                    except (TypeError, ValueError):
+                        pass
+            polygons = region.get("polygons")
+            if isinstance(polygons, list) and polygons:
+                clean["polygons"] = polygons
+            if region.get("segment_index") is not None:
+                try:
+                    clean["segment_index"] = int(region["segment_index"])
+                except (TypeError, ValueError):
+                    pass
             normalized.append(clean)
         return normalized
 

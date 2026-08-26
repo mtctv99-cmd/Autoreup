@@ -9,7 +9,13 @@ import redis.asyncio as aioredis
 from fastapi import HTTPException
 
 from sever.core.blackboard import BlackboardClient
-from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, PIPELINE_STAGES, SEGMENT_STAGES
+from sever.core.contracts import (
+    CHUNK_STAGES,
+    JOB_STAGES,
+    PIPELINE_STAGES,
+    SEGMENT_STAGES,
+    seed_language_stage_states,
+)
 from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord
 from sever.core.keys import audit_key, chunk_key, job_key, segment_key
@@ -70,15 +76,11 @@ def build_create_job_fields(
         fields["series_title_reuse"] = str(series_title_reuse).lower()
     for stage in STAGES:
         fields[f"{stage}_state"] = StageState.PENDING.value
-    for language in target_languages or ["vi"]:
-        if language != "vi":
-            # Every stage the worker CAS-drives with a language-suffixed item
-            # needs its {stage}_state:{lang} seeded PENDING — otherwise the
-            # first CAS RUNNING (expected=PENDING on that field) misses and
-            # the item is stale-skipped forever.
-            fields[f"translate_state:{language}"] = StageState.PENDING.value
-            fields[f"final_concat_state:{language}"] = StageState.PENDING.value
-            fields[f"publish_state:{language}"] = StageState.PENDING.value
+    # Every stage the worker CAS-drives with a language-suffixed item
+    # needs its {stage}_state:{lang} seeded PENDING — otherwise the
+    # first CAS RUNNING (expected=PENDING on that field) misses and
+    # the item is stale-skipped forever.
+    seed_language_stage_states(fields, target_languages or ["vi"])
     return fields
 
 
