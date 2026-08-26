@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Card, Button, Badge, SkeletonTable, EmptyState } from "../../components/ui";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
@@ -53,6 +53,9 @@ function JobListPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  const statusFilter = searchParams.get("status");
+
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
@@ -136,10 +139,20 @@ function JobListPage() {
   }, []);
 
   const loadMore = useCallback(() => { setPage((prev) => prev + 1); }, []);
-  const filteredForDisplay = search ? jobs.filter((j) =>
-    (j.job_id && j.job_id.toLowerCase().includes(search.toLowerCase())) ||
-    (j.title && j.title.toLowerCase().includes(search.toLowerCase())) ||
-    (j.source_url && j.source_url.toLowerCase().includes(search.toLowerCase()))) : jobs;
+  const filteredForDisplay = jobs.filter((j) => {
+    if (statusFilter && (j.status || "").toLowerCase() !== statusFilter.toLowerCase()) {
+      return false;
+    }
+    if (search) {
+      const q = search.toLowerCase();
+      return Boolean(
+        (j.job_id && j.job_id.toLowerCase().includes(q)) ||
+        (j.title && j.title.toLowerCase().includes(q)) ||
+        (j.source_url && j.source_url.toLowerCase().includes(q))
+      );
+    }
+    return true;
+  });
 
   if (loading && jobs.length === 0 && !showAdd) {
     return (

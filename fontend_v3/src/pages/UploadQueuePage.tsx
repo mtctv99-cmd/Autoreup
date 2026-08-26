@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
+import { useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Card, CardTitle, Button, Badge, SkeletonTable, EmptyState, PageHeader,
@@ -111,8 +112,20 @@ function UploadQueuePage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get("tab");
+
   /* Filters */
-  const [activeTab, setActiveTab] = useState("pending");
+  const [activeTab, setActiveTab] = useState(
+    initialTab !== null ? (initialTab === "all" ? "" : initialTab) : "pending"
+  );
+
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam !== null) {
+      setActiveTab(tabParam === "all" ? "" : tabParam);
+    }
+  }, [searchParams]);
   const [search, setSearch] = useState("");
   const [platformFilter, setPlatformFilter] = useState("");
   const [channelFilter, setChannelFilter] = useState<string | null>(null);
@@ -538,6 +551,11 @@ function UploadQueuePage() {
                   {entry.episode_number != null && (
                     <span className="shrink-0 bg-primary/15 border border-primary/25 px-1.5 py-0.5 rounded text-[9px] font-bold text-primary">
                       EP {entry.episode_number}
+                    </span>
+                  )}
+                  {Number(entry.upload_retry_count || 0) > 0 && (
+                    <span className="shrink-0 bg-amber-500/15 border border-amber-500/25 px-1.5 py-0.5 rounded text-[9px] font-bold text-amber-600 dark:text-amber-400" title={`Upload retried ${entry.upload_retry_count} times`}>
+                      Retry {entry.upload_retry_count}
                     </span>
                   )}
                   <span className="truncate text-xs font-semibold text-content group-hover:text-primary transition-colors" title={entry.title || "Untitled"}>

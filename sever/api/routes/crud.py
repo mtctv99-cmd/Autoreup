@@ -1732,7 +1732,19 @@ async def delete_upload_queue(
         entry = delete_upload_queue_entry(channel, job)
     except FileNotFoundError:
         return _envelope(success=False, message="Upload queue entry not found")
-    return _envelope(data=entry, message="Upload deleted")
+
+    # Cascade delete the job in Redis and clean output artifacts
+    try:
+        from sever.api.app import get_redis
+        from sever.core.blackboard import BlackboardClient
+        redis = await get_redis()
+        if redis:
+            blackboard = BlackboardClient(redis)
+            await blackboard.delete_job_cascade(job)
+    except Exception as ex:
+        logger.warning("delete_upload_queue: cascade delete for job %s encountered warning: %s", job, ex)
+
+    return _envelope(data=entry, message="Upload deleted and job purged")
 
 
 @router.post("/upload-queue/requeue")

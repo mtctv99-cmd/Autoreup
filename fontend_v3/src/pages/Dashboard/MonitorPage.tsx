@@ -335,7 +335,7 @@ function MonitorPage() {
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
             {/* Workers */}
-            <Card className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden">
+            <Card onClick={() => navigate("/settings?tab=workers")} className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden cursor-pointer hover:border-primary/50 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-content-muted uppercase tracking-wider">Workers</span>
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface-muted text-content-muted">
@@ -349,7 +349,7 @@ function MonitorPage() {
             </Card>
 
             {/* Total Jobs */}
-            <Card className="p-3 flex flex-col justify-between border-sky-500/20 bg-sky-500/5 shadow-xs relative overflow-hidden">
+            <Card onClick={() => navigate("/jobs")} className="p-3 flex flex-col justify-between border-sky-500/20 bg-sky-500/5 shadow-xs relative overflow-hidden cursor-pointer hover:border-sky-500/50 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Total Jobs</span>
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
@@ -363,7 +363,7 @@ function MonitorPage() {
             </Card>
 
             {/* Running */}
-            <Card className="p-3 flex flex-col justify-between border-emerald-500/20 bg-emerald-500/5 shadow-xs relative overflow-hidden">
+            <Card onClick={() => navigate("/jobs?status=running")} className="p-3 flex flex-col justify-between border-emerald-500/20 bg-emerald-500/5 shadow-xs relative overflow-hidden cursor-pointer hover:border-emerald-500/50 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Running</span>
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
@@ -377,7 +377,7 @@ function MonitorPage() {
             </Card>
 
             {/* Completed */}
-            <Card className="p-3 flex flex-col justify-between border-emerald-500/20 bg-emerald-500/5 shadow-xs relative overflow-hidden">
+            <Card onClick={() => navigate("/jobs?status=completed")} className="p-3 flex flex-col justify-between border-emerald-500/20 bg-emerald-500/5 shadow-xs relative overflow-hidden cursor-pointer hover:border-emerald-500/50 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Completed</span>
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
@@ -391,7 +391,7 @@ function MonitorPage() {
             </Card>
 
             {/* Failed */}
-            <Card className="p-3 flex flex-col justify-between border-rose-500/20 bg-rose-500/5 shadow-xs relative overflow-hidden">
+            <Card onClick={() => navigate("/jobs?status=failed")} className="p-3 flex flex-col justify-between border-rose-500/20 bg-rose-500/5 shadow-xs relative overflow-hidden cursor-pointer hover:border-rose-500/50 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wider">Failed</span>
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
@@ -414,7 +414,7 @@ function MonitorPage() {
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {/* Total Tracked */}
-            <Card className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden">
+            <Card onClick={() => navigate("/queue?tab=all")} className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden cursor-pointer hover:border-primary/50 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-content-muted uppercase tracking-wider">Total Tracked</span>
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -431,7 +431,7 @@ function MonitorPage() {
             </Card>
 
             {/* Pending */}
-            <Card className="p-3 flex flex-col justify-between border-amber-500/20 bg-amber-500/5 shadow-xs relative overflow-hidden">
+            <Card onClick={() => navigate("/queue?tab=pending")} className="p-3 flex flex-col justify-between border-amber-500/20 bg-amber-500/5 shadow-xs relative overflow-hidden cursor-pointer hover:border-amber-500/50 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Pending</span>
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
@@ -448,7 +448,7 @@ function MonitorPage() {
             </Card>
 
             {/* Uploading */}
-            <Card className="p-3 flex flex-col justify-between border-sky-500/20 bg-sky-500/5 shadow-xs relative overflow-hidden">
+            <Card onClick={() => navigate("/queue?tab=uploading")} className="p-3 flex flex-col justify-between border-sky-500/20 bg-sky-500/5 shadow-xs relative overflow-hidden cursor-pointer hover:border-sky-500/50 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Uploading</span>
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
@@ -460,12 +460,12 @@ function MonitorPage() {
                 <span className="text-[10px] text-content-muted font-medium">active stream</span>
               </div>
               <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-sky-500/20">
-                <div className="h-full bg-sky-400 animate-pulse transition-all duration-500" style={{ width: `${queueSummary.totalAll > 0 ? (queueSummary.uploading / queueSummary.totalAll) * 100 : 0}%` }} />
+                <div className="h-full bg-sky-500 transition-all duration-500" style={{ width: `${queueSummary.totalAll > 0 ? (queueSummary.uploading / queueSummary.totalAll) * 100 : 0}%` }} />
               </div>
             </Card>
 
             {/* Failed */}
-            <Card className="p-3 flex flex-col justify-between border-rose-500/20 bg-rose-500/5 shadow-xs relative overflow-hidden">
+            <Card onClick={() => navigate("/queue?tab=failed")} className="p-3 flex flex-col justify-between border-rose-500/20 bg-rose-500/5 shadow-xs relative overflow-hidden cursor-pointer hover:border-rose-500/50 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wider">Failed</span>
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
@@ -483,83 +483,4 @@ function MonitorPage() {
           </div>
         </div>
 
-        {/* ── Channels List / Card Group ── */}
-        {channelStats.length > 0 && (
-          <div>
-            <div className="mb-1.5 flex items-center justify-between px-1">
-              <div className="flex items-center gap-1.5">
-                <UploadCloud weight="bold" className="h-3.5 w-3.5 text-primary" />
-                <span className="text-[11px] font-bold uppercase tracking-wider text-content-muted">
-                  Channels ({channelStats.length})
-                </span>
-              </div>
-              <Link to="/browser-identities" className="text-[11px] font-medium text-primary hover:underline">
-                Manage Channels →
-              </Link>
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-              {channelStats.map((ch) => {
-                const hasActivity = ch.total > 0;
-                return (
-                  <div
-                    key={ch.id}
-                    className={`flex flex-col justify-between rounded-xl border p-2 shadow-xs transition-all ${
-                      hasActivity
-                        ? "border-border/90 bg-surface/90 hover:border-primary/50 hover:shadow-diffuse"
-                        : "border-border/40 bg-surface/40 opacity-60 hover:opacity-100"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <PlatformIcon platform={ch.platform} size="sm" className="h-4 w-4 text-[8px]" />
-                        <span className="text-[11px] font-semibold text-content truncate" title={ch.name}>
-                          {ch.name}
-                        </span>
-                      </div>
-                      <span className="font-mono text-[9px] font-bold text-content-muted shrink-0">
-                        {ch.total} v
-                      </span>
-                    </div>
-
-                    <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono leading-none">
-                      <span
-                        className={ch.uploading > 0 ? "font-bold text-sky-600 dark:text-sky-400" : "text-content-subtle"}
-                        title="Uploading"
-                      >
-                        {ch.uploading} <span className="text-[8px] font-sans opacity-70">up</span>
-                      </span>
-                      <span
-                        className={ch.done > 0 ? "font-bold text-emerald-600 dark:text-emerald-400" : "text-content-subtle"}
-                        title="Done"
-                      >
-                        {ch.done} <span className="text-[8px] font-sans opacity-70">ok</span>
-                      </span>
-                      <span
-                        className={ch.pending > 0 ? "font-bold text-amber-600 dark:text-amber-400" : "text-content-subtle"}
-                        title="Pending"
-                      >
-                        {ch.pending} <span className="text-[8px] font-sans opacity-70">wait</span>
-                      </span>
-                    </div>
-
-                    {hasActivity && (
-                      <div className="mt-1.5 h-0.5 w-full overflow-hidden rounded-full bg-surface-muted">
-                        <div
-                          className="h-full bg-emerald-500 transition-all duration-500"
-                          style={{ width: `${Math.round((ch.done / ch.total) * 100)}%` }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-    </motion.div>
-  );
-}
-
-export { MonitorPage };
-
+        

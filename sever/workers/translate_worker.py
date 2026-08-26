@@ -180,11 +180,6 @@ class TranslateWorker(StageWorkerBase):
 
                 if not segments:
                     logger.info("translate_worker: skip empty chunk %d for job %s", ci, stage_input.job_id)
-                    translate_state_field = f"translate_state:{lang}" if lang != "vi" else "translate_state"
-                    await self._blackboard.set_chunk_fields(
-                        stage_input.job_id, ci,
-                        {translate_state_field: StageState.DONE.value},
-                    )
                     all_chunk_results.append({"chunk_index": ci, "segments": [], "language": lang})
                     continue
 
@@ -232,15 +227,7 @@ class TranslateWorker(StageWorkerBase):
                     ci, stage_input.job_id, lang, len(translated),
                 )
 
-            # Mark translate_state done for this language on each chunk
-            for chunk in stage_input.chunks:
-                ci = chunk["chunk_index"]
-                if chunk["segments"]:
-                    translate_state_field = f"translate_state:{lang}" if lang != "vi" else "translate_state"
-                    await self._blackboard.set_chunk_fields(
-                        stage_input.job_id, ci,
-                        {translate_state_field: StageState.DONE.value},
-                    )
+            # Segments translated successfully for this language
 
         return TranslateOutput(
             job_id=stage_input.job_id,
@@ -258,22 +245,14 @@ class TranslateWorker(StageWorkerBase):
             segs_json = json.dumps(segs, ensure_ascii=False)
             translated_field = f"translated_segments:{lang}" if lang != "vi" else "translated_segments"
             count_field = f"translated_segments_count:{lang}" if lang != "vi" else "translated_segments_count"
-            state_field = f"translate_state:{lang}" if lang != "vi" else "translate_state"
             await self._blackboard.set_chunk_fields(
                 output.job_id,
                 ci,
                 {
                     translated_field: segs_json,
                     count_field: str(len(segs)),
-                    state_field: StageState.DONE.value,
                 },
             )
-        target_langs = output.languages or ["vi"]
-        job_fields = {"translate_state": StageState.DONE.value}
-        for lang in set(target_langs) | languages_done:
-            if lang != "vi":
-                job_fields[f"translate_state:{lang}"] = StageState.DONE.value
-        await self._blackboard.set_job_fields(output.job_id, job_fields)
         logger.info("translate_worker: persist_done for job %s languages=%s", output.job_id, sorted(languages_done))
 
     async def emit_next(self, output: TranslateOutput) -> None:

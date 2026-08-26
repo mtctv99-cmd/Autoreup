@@ -487,23 +487,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             retry_count = int(manifest.get("upload_retry_count", 0))
         except (TypeError, ValueError):
             retry_count = 0
-        if retry_count >= _MAX_UPLOAD_RETRY_COUNT:
-            already_logged = str(manifest.get("retry_exhausted") or "").lower() == "true"
-            if not already_logged:
-                logger.warning(
-                    "upload_queue: entry %s exceeded max retry count %d — leaving in failed status",
-                    entry_dir.name, _MAX_UPLOAD_RETRY_COUNT,
-                )
-                manifest["last_error"] = manifest.get("last_error", "Exceeded max retry count")
-                manifest["retry_exhausted"] = "true"
-                (entry_dir / "manifest.json").write_text(
-                    json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-                )
-            return False
         manifest["last_error"] = manifest.get("last_error", "auto-retry from failed")
-        # Move first; only spend a retry slot when the entry actually leaves
-        # ``failed/`` for ``pending/``. Otherwise a long-running move conflict
-        # would burn the retry budget every 10s without a real upload attempt.
         pending_dir = self._move_or_rename_conflict(entry_dir, "pending")
         if pending_dir is None:
             return False

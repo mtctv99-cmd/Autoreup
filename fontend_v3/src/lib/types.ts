@@ -291,6 +291,7 @@ export interface QueueEntry {
   thumbnail_path?: string;
   episode_number?: number;
   uploaded_at?: string;
+  upload_retry_count?: number | string;
 }
 
 export interface TierTestResult {

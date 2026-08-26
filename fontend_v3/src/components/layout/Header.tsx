@@ -41,7 +41,17 @@ function Header() {
     <header className="sticky top-0 z-40 w-full border-b border-border/80 bg-surface/90 shadow-xs backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between px-4 sm:px-6 lg:px-8">
         {/* Nav Items */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
+          {/* Global Quick Add Job Button */}
+          <NavLink
+            to="/jobs/add"
+            className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-primary/90 transition-all"
+            title="Create New Pipeline Job"
+          >
+            <span className="text-sm font-bold leading-none">+</span>
+            <span>Add Job</span>
+          </NavLink>
+
           {/* Desktop Nav */}
           <nav className="hidden items-center gap-1 md:flex">
             {navItems.map((item) => (
