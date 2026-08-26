@@ -196,13 +196,15 @@ orphan_cleanup() {
 orphan_cleanup
 
 backend_pid=""
-# frontend_pid is obsolete now because frontend runs permanently in Docker
-
+frontend_pid=""
 
 cleanup() {
   local killed=0
   if [[ -n "${backend_pid:-}" ]]; then
     kill "$backend_pid" 2>/dev/null && killed=1
+  fi
+  if [[ -n "${frontend_pid:-}" ]]; then
+    kill "$frontend_pid" 2>/dev/null && killed=1
   fi
   # Give processes time to shut down gracefully (worker kill timeout is 5s)
   [[ "$killed" -eq 1 ]] && sleep 3
@@ -229,6 +231,9 @@ cleanup() {
   fi
   if [[ -n "${backend_pid:-}" ]]; then
     wait "$backend_pid" 2>/dev/null || true
+  fi
+  if [[ -n "${frontend_pid:-}" ]]; then
+    wait "$frontend_pid" 2>/dev/null || true
   fi
 }
 
@@ -271,7 +276,12 @@ backend_pid=$!
 
 _wait_for_backend
 
-# Starting frontend is skipped because it runs permanently in Docker on port 15173
-echo "Frontend is running in Docker on http://$FRONTEND_HOST:$FRONTEND_PORT"
+echo "Starting frontend on http://$FRONTEND_HOST:$FRONTEND_PORT"
+(
+  cd "$FRONTEND_DIR"
+  VITE_BACKEND_PROXY_TARGET="http://127.0.0.1:$BACKEND_PORT" \
+    npm run dev -- --host "$FRONTEND_HOST" --port "$FRONTEND_PORT"
+) &
+frontend_pid=$!
 
-wait "$backend_pid"
+wait "$backend_pid" "$frontend_pid"
