@@ -157,16 +157,31 @@ class DownloadWorker(StageWorkerBase):
         )
 
     async def _apply_default_speed(self, video_path: str, job_id: str = "") -> tuple[str, float]:
-        speed = 0.85  # default only when profile not found
+        speed = 1.0
         if job_id:
             try:
-                from sever.config.runtime_settings import get_runtime_settings
-                settings = await get_runtime_settings()
-                profiles = settings.get("profiles", {}) if isinstance(settings, dict) else {}
                 job_data = await self._blackboard.get_job_fields(job_id)
-                profile_id = job_data.get("profile_id", "")
-                profile = profiles.get(str(profile_id), {}) if isinstance(profiles, dict) else {}
-                speed = float(profile.get("final_speed", 0.85))
+                # 1. Try resolve from target_channels
+                raw_targets = job_data.get("target_channels", "")
+                if raw_targets:
+                    try:
+                        targets = json.loads(raw_targets) if isinstance(raw_targets, str) else raw_targets
+                        if isinstance(targets, list):
+                            from sever.workers.publish_bridge import get_upload_target
+                            for cid in targets:
+                                target = await get_upload_target(cid)
+                                if target and target.get("final_speed") is not None:
+                                    speed = float(target["final_speed"])
+                                    break
+                    except Exception:
+                        pass
+
+                # 2. Fallback to render profile
+                if speed == 1.0:
+                    profile_id = job_data.get("render_profile_id") or job_data.get("profile_id", "0")
+                    from sever.config.runtime_settings import get_render_profile
+                    profile = await get_render_profile(str(profile_id))
+                    speed = float(profile.get("final_speed", 1.0))
             except Exception as e:
                 logger.error("download_worker: failed to load profile for job %s: %s", job_id, e, exc_info=True)
                 await self._blackboard.set_job_fields(job_id, {"download_profile_error": str(e)})

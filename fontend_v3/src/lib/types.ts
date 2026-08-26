@@ -94,6 +94,9 @@ export interface BrowserProfile {
   language?: string;
   voice_id?: string;
   render_profile_id?: string;
+  final_speed?: number;
+  zoom?: number;
+  remove_sub?: boolean;
 }
 
 export interface FacebookPageCandidate {

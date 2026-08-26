@@ -51,6 +51,9 @@ BROWSER_PROFILE_CONFIG_FIELDS = (
     "voice_id",
     "render_profile_id",
     "tts_profile_id",
+    "final_speed",
+    "zoom",
+    "remove_sub",
     "health",
     "has_cookies",
     "cookies_valid",
@@ -96,6 +99,19 @@ def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
     render_profile_id = profile.get("render_profile_id") or config.get("render_profile_id") or ""
     if render_profile_id:
         flattened["render_profile_id"] = render_profile_id
+    if profile.get("final_speed") is not None or config.get("final_speed") is not None:
+        try:
+            flattened["final_speed"] = float(profile.get("final_speed") if profile.get("final_speed") is not None else config.get("final_speed"))
+        except (ValueError, TypeError):
+            pass
+    if profile.get("zoom") is not None or config.get("zoom") is not None:
+        try:
+            flattened["zoom"] = float(profile.get("zoom") if profile.get("zoom") is not None else config.get("zoom"))
+        except (ValueError, TypeError):
+            pass
+    if profile.get("remove_sub") is not None or config.get("remove_sub") is not None:
+        raw_remove = profile.get("remove_sub") if profile.get("remove_sub") is not None else config.get("remove_sub")
+        flattened["remove_sub"] = raw_remove is True or str(raw_remove).lower() in ("true", "1", "yes")
     for key in FACEBOOK_PAGE_METADATA_FIELDS:
         flattened[key] = profile.get(key) if key in profile else config.get(key)
     return flattened
@@ -122,6 +138,12 @@ def upload_target_from_browser_profile(profile: dict[str, object]) -> dict[str, 
     render_profile_id = flattened.get("render_profile_id")
     if render_profile_id:
         target["render_profile_id"] = str(render_profile_id)
+    if flattened.get("final_speed") is not None:
+        target["final_speed"] = flattened["final_speed"]
+    if flattened.get("zoom") is not None:
+        target["zoom"] = flattened["zoom"]
+    if flattened.get("remove_sub") is not None:
+        target["remove_sub"] = flattened["remove_sub"]
     if platform.lower() == "tiktok":
         target["browser_profile_id"] = str(flattened.get("id") or "")
         for key in ("tts_profile_id", "upload_ready", "tts_session_ready", "auth_source", "has_cookies", "cookies_valid"):

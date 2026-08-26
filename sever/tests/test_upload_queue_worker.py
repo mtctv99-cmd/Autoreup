@@ -594,6 +594,35 @@ def test_facebook_wait_publish_success_clicks_done_on_processing_dialog() -> Non
     assert clicked == ["Xong"]
 
 
+def test_facebook_video_already_uploaded_dedup() -> None:
+    uploader = FacebookManifestUploader("profile")
+
+    class FakeDedupPage:
+        def __init__(self, match: bool) -> None:
+            self.match = match
+            self.visited_urls: list[str] = []
+
+        def goto(self, url: str, timeout: int = 0, wait_until: str = "") -> None:
+            self.visited_urls.append(url)
+
+        def evaluate(self, script: str, arg: str = "") -> bool:
+            return self.match
+
+    # Found existing
+    uploader._page = FakeDedupPage(match=True)  # type: ignore[assignment]
+    uploader._dismiss_all_popups = lambda: None  # type: ignore[method-assign]
+    res = uploader._video_already_uploaded("61565768766719", "Tiêu đề video test")
+    assert res is not None
+    assert res["status"] == "published"
+    assert res["note"] == "already-uploaded"
+
+    # Not found
+    uploader._page = FakeDedupPage(match=False)  # type: ignore[assignment]
+    uploader._navigate_composer = lambda target: True  # type: ignore[method-assign]
+    res2 = uploader._video_already_uploaded("61565768766719", "Tiêu đề video mới")
+    assert res2 is None
+
+
 
 def test_tiktok_uploader_closes_browser_after_success(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     uploader = TikTokManifestUploader(str(tmp_path / "profile"))

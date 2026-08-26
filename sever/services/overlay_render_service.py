@@ -610,6 +610,9 @@ Style: Main,{font_family},{font_size},{font_color},{secondary_color},{outline_co
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
+            max_avail_w = max(100, play_res_x - margin_l - margin_r)
+            dynamic_max_chars = max(20, int(max_avail_w / max(1.0, font_size * 0.55)))
+
             for entry in plan.entries:
                 translated_text = entry.translated_text or ""
                 if not translated_text.strip():
@@ -620,7 +623,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     entry.plan_start_ms + entry.plan_duration_ms
                 )
                 dialogue_text = self._escape_ass_dialogue(translated_text)
-                dialogue_text = self._wrap_text_lines(dialogue_text, max_chars=36)
+                dialogue_text = self._wrap_text_lines(dialogue_text, max_chars=dynamic_max_chars)
 
                 # Position override priority:
                 # 1. Manual position from config (bottom/middle/text inside blur box)
@@ -1293,11 +1296,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     ry = int(reg.get("y", 0))
                     rw = int(reg.get("w", 0))
                     rh = int(reg.get("h", 0))
-
-                    if label == "subtitle" and start_s is None and end_s is None:
-                        continue
-                    if (rw * rh) > (width * height * 0.08) and start_s is None and end_s is None:
-                        continue
 
                     if rw > 0 and rh > 0:
                         cv2.rectangle(mask, (rx, ry), (rx + rw, ry + rh), 255, -1)

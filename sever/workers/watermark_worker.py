@@ -112,6 +112,21 @@ class WatermarkWorker(StageWorkerBase):
 
     @staticmethod
     async def _remove_sub_enabled(job_data: dict[str, str]) -> bool:
+        # 1. Try target_channels first
+        raw_targets = job_data.get("target_channels", "")
+        if raw_targets:
+            try:
+                targets = json.loads(raw_targets) if isinstance(raw_targets, str) else raw_targets
+                if isinstance(targets, list):
+                    from sever.workers.publish_bridge import get_upload_target
+                    for cid in targets:
+                        target = await get_upload_target(cid)
+                        if target and target.get("remove_sub") is not None:
+                            return bool(target["remove_sub"])
+            except Exception:
+                pass
+
+        # 2. Fallback to render profile
         profile_id = str(job_data.get("render_profile_id") or "0")
         try:
             profile = await get_render_profile(profile_id)

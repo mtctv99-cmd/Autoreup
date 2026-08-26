@@ -315,21 +315,111 @@ class STTAdapter:
     # Merge fragmented short segments back together so TTS gets natural phrases
     # instead of single-character snippets. A neighbour is merged only when the
     # silence gap is small and the combined phrase stays within target limits.
-    _MERGE_MAX_GAP_MS = 350
-    _MERGE_TARGET_SECONDS = 4.5
-    _MERGE_MAX_CHARS = 30
-    _MERGE_SHORT_DURATION = 1.2
-    _MERGE_SHORT_CHARS = 6
+    _MERGE_MAX_GAP_MS = 250
+    _MERGE_TARGET_SECONDS = 4.0
+    _MERGE_MAX_CHARS = 24
+    _MERGE_SHORT_DURATION = 0.8
+    _MERGE_SHORT_CHARS = 3
 
     async def transcribe_chunk(self, audio_path: str) -> STTResult:
         transcriber = get_stt_transcriber()
         segments = await asyncio.to_thread(transcriber.transcribe_chunk, audio_path)
         segments = self._refine_segments(segments)
         segments = self._split_long_segments(segments)
+        segments = self._split_segments_by_silence(segments, audio_path)
         segments = self._clean_segments_with_audio(segments, audio_path)
         segments.sort(key=lambda s: s.get("start", 0))
         segments = self._merge_fragmented_segments(segments)
         return STTResult(segments=segments, num_segments=len(segments))
+
+    def _split_segments_by_silence(
+        self, segments: List[Dict[str, Any]], audio_path: str, min_silence_ms: int = 300
+    ) -> List[Dict[str, Any]]:
+        from pydub import AudioSegment
+        from pydub.silence import detect_silence
+
+        try:
+            audio = AudioSegment.from_file(audio_path)
+        except Exception:
+            return segments
+
+        silence_thresh = audio.dBFS - self._SILENCE_THRESH_OFFSET_DB if audio.dBFS != float("-inf") else -50
+        result: List[Dict[str, Any]] = []
+
+        for seg in segments:
+            start_ms = max(0, int(float(seg.get("start_ms") or seg.get("start", 0.0) * 1000.0)))
+            end_ms = min(len(audio), max(start_ms, int(float(seg.get("end_ms") or seg.get("end", 0.0) * 1000.0))))
+            token_ts = seg.get("token_timestamps") or []
+            text = str(seg.get("text") or seg.get("src_text") or "").strip()
+
+            if end_ms - start_ms < min_silence_ms + 400 or not token_ts or not text:
+                result.append(seg)
+                continue
+
+            seg_audio = audio[start_ms:end_ms]
+            silences = detect_silence(seg_audio, min_silence_len=min_silence_ms, silence_thresh=silence_thresh)
+            internal_silences = [s for s in silences if s[0] >= 200 and s[1] <= (end_ms - start_ms) - 200]
+
+            if not internal_silences:
+                result.append(seg)
+                continue
+
+            # Split segment iteratively at internal silence gaps
+            curr_list = [seg]
+            for rel_s, rel_e in internal_silences:
+                abs_s = start_ms + rel_s
+                abs_e = start_ms + rel_e
+                mid = (abs_s + abs_e) / 2.0
+                new_list: List[Dict[str, Any]] = []
+                for item in curr_list:
+                    item_toks = item.get("token_timestamps") or []
+                    item_txt = str(item.get("text") or "").strip()
+                    item_s = float(item.get("start_ms", 0.0))
+                    item_e = float(item.get("end_ms", 0.0))
+                    if item_s < abs_s and item_e > abs_e and len(item_toks) >= 2:
+                        before_toks = [t for t in item_toks if (t[0] + t[1]) / 2.0 < mid]
+                        after_toks = [t for t in item_toks if (t[0] + t[1]) / 2.0 >= mid]
+                        if before_toks and after_toks:
+                            split_idx = len(before_toks)
+                            sp_count = 0
+                            ch_idx = len(item_txt)
+                            for ci, ch in enumerate(item_txt):
+                                if not STTTranscriber._is_timestampless_punctuation(ch):
+                                    if sp_count == split_idx:
+                                        ch_idx = ci
+                                        break
+                                    sp_count += 1
+                            t1 = item_txt[:ch_idx].strip()
+                            t2 = item_txt[ch_idx:].strip()
+                            if t1 and t2:
+                                new_list.append({
+                                    "text": t1,
+                                    "src_text": t1,
+                                    "start": round(before_toks[0][0] / 1000.0, 3),
+                                    "end": round(before_toks[-1][1] / 1000.0, 3),
+                                    "start_ms": before_toks[0][0],
+                                    "end_ms": before_toks[-1][1],
+                                    "duration": round((before_toks[-1][1] - before_toks[0][0]) / 1000.0, 3),
+                                    "duration_ms": before_toks[-1][1] - before_toks[0][0],
+                                    "token_timestamps": before_toks,
+                                })
+                                new_list.append({
+                                    "text": t2,
+                                    "src_text": t2,
+                                    "start": round(after_toks[0][0] / 1000.0, 3),
+                                    "end": round(after_toks[-1][1] / 1000.0, 3),
+                                    "start_ms": after_toks[0][0],
+                                    "end_ms": after_toks[-1][1],
+                                    "duration": round((after_toks[-1][1] - after_toks[0][0]) / 1000.0, 3),
+                                    "duration_ms": after_toks[-1][1] - after_toks[0][0],
+                                    "token_timestamps": after_toks,
+                                })
+                                continue
+                    new_list.append(item)
+                curr_list = new_list
+            result.extend(curr_list)
+
+        return result
 
     def _merge_fragmented_segments(self, segments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Glue back over-fragmented neighbours into natural phrases.

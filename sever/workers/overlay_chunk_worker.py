@@ -131,6 +131,29 @@ class OverlayChunkWorker(StageWorkerBase):
 
         render_profile_id = job_data.get("render_profile_id") or "0"
         render_config = await get_render_profile(str(render_profile_id))
+
+        # Check override zoom & remove_sub from target_channels
+        raw_targets = job_data.get("target_channels", "")
+        if raw_targets:
+            try:
+                targets = json.loads(raw_targets) if isinstance(raw_targets, str) else raw_targets
+                if isinstance(targets, list):
+                    from sever.workers.publish_bridge import get_upload_target
+                    for cid in targets:
+                        target = await get_upload_target(cid)
+                        if target:
+                            if target.get("zoom") is not None:
+                                render_config = dict(render_config)
+                                render_config["zoom"] = float(target["zoom"])
+                            if target.get("remove_sub") is not None and not target["remove_sub"]:
+                                render_config = dict(render_config)
+                                subtitle_dict = dict(render_config.get("subtitle", {})) if isinstance(render_config.get("subtitle"), dict) else {}
+                                subtitle_dict["enabled"] = False
+                                render_config["subtitle"] = subtitle_dict
+                            break
+            except Exception:
+                pass
+
         render_config = self._merge_detected_blur_regions(render_config, job_data)
         output_path = str(Path(output_dir) / "overlay_chunks" / f"chunk_{chunk_index:04d}_{language}.mp4")
 

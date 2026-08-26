@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Card, SkeletonPanel } from '../components/ui';
 import { ArrowLeft, ExternalLink, Save, Trash2, Globe } from '../lib/icons';
 import { useNavigate, useParams } from 'react-router-dom';
-import { apiRequest, getLanguages, getRenderProfiles, getVoices, toVietnamTime } from '../lib/api';
+import { apiRequest, getLanguages, getVoices, toVietnamTime } from '../lib/api';
 import { BrowserIdentityListPage } from './browser-identities/BrowserIdentityListPage';
 import {
   clone, fetchBrowserProfiles, updateSchedule,
@@ -23,7 +23,6 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
   const [message, setMessage] = useState<string | null>(null);
   const [languages, setLanguages] = useState<Record<string, string>>({});
   const [voices, setVoices] = useState<{ voice_id: string; name: string; provider?: string }[]>([]);
-  const [renderProfiles, setRenderProfiles] = useState<{ id: string; name: string }[]>([]);
 
   const loadProfiles = async () => {
     setLoading(true); setError(null);
@@ -40,7 +39,6 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
     loadProfiles();
     getLanguages().then(setLanguages).catch(() => {});
     getVoices().then(r => setVoices(r as any[])).catch(() => {});
-    getRenderProfiles().then(r => setRenderProfiles(r as any[])).catch(() => {});
   }, [profileId]);
 
   const selectedProfile = useMemo(() => {
@@ -66,6 +64,9 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
           language: editingProfile.language || 'vi',
           voice_id: editingProfile.voice_id || null,
           render_profile_id: editingProfile.render_profile_id || null,
+          final_speed: editingProfile.final_speed !== undefined ? Number(editingProfile.final_speed) : null,
+          zoom: editingProfile.zoom !== undefined ? Number(editingProfile.zoom) : null,
+          remove_sub: editingProfile.remove_sub !== undefined ? Boolean(editingProfile.remove_sub) : true,
         }),
       });
       setMessage('Saved successfully.');
@@ -191,14 +192,28 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Render Profile</label>
-              <select value={editingProfile.render_profile_id || ''} onChange={(e) => update({ render_profile_id: e.target.value || undefined })}
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
-                <option value="">Default</option>
-                {renderProfiles.map((rp) => (
-                  <option key={rp.id} value={rp.id}>{rp.name}</option>
-                ))}
-              </select>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Speed</label>
+              <input type="number" min={0.5} max={2.0} step={0.05} value={editingProfile.final_speed ?? 1.0}
+                onChange={(e) => update({ final_speed: e.target.value === '' ? undefined : Number(e.target.value) })}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.0" />
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Zoom</label>
+              <input type="number" min={0.5} max={3.0} step={0.05} value={editingProfile.zoom ?? 1.0}
+                onChange={(e) => update({ zoom: e.target.value === '' ? undefined : Number(e.target.value) })}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.0" />
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Remove Sub &amp; Burn Sub</label>
+              <label className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-content cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editingProfile.remove_sub ?? true}
+                  onChange={(e) => update({ remove_sub: e.target.checked })}
+                  className="rounded border-border"
+                />
+                Xoá sub cũ &amp; Đè sub dịch
+              </label>
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Page Target</label>

@@ -62,9 +62,16 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         try:
             path = Path(video_path)
             page_target = str(metadata.get("page_target") or "").strip()
+            caption = _caption_text(metadata)
 
             # Step 1: Connect & Navigate Composer
             self.execute_step(1, "navigate_composer", action=lambda: self._step_navigate_composer(page_target), take_screenshot=self._take_screenshot)
+
+            # Best-effort dedup: check whether post/reel with this caption was already published
+            existing = self._video_already_uploaded(page_target, caption)
+            if existing is not None:
+                self.logger.info("facebook_uploader: video already uploaded — skipping duplicate upload")
+                return existing
 
             # Step 2: Upload File
             self.execute_step(2, "upload_file", action=lambda: self._step_upload_file(str(path.resolve())), take_screenshot=self._take_screenshot)
@@ -283,6 +290,48 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         if target.startswith(("http://", "https://")):
             return target
         return f"{BUSINESS_REELS_COMPOSER_URL}?ref=biz_web_home_create_reel&page_id={target}&context_ref=HOME"
+
+    def _video_already_uploaded(self, page_target: str, caption: str) -> dict[str, Any] | None:
+        """Best-effort dedup: check whether reel with this caption already exists.
+
+        Prevents duplicate re-upload on retries when publish succeeded on Facebook
+        but client-side confirmation or extraction timed out.
+        """
+        if self._page is None or not caption:
+            return None
+        try:
+            target = page_target.strip()
+            url = f"https://business.facebook.com/latest/content_calendar/?asset_id={target}" if target else "https://business.facebook.com/latest/content_calendar/"
+            self._page.goto(url, timeout=20000, wait_until="domcontentloaded")
+            time.sleep(3)
+            self._dismiss_all_popups()
+            first_line = caption.strip().splitlines()[0][:80].strip()
+            if not first_line:
+                return None
+            found = self._page.evaluate("""(searchCaption) => {
+                const body = (document.body.innerText || '');
+                return body.includes(searchCaption);
+            }""", first_line)
+            if found:
+                fallback_url = f"https://www.facebook.com/{page_target}" if page_target else "https://business.facebook.com"
+                return {
+                    "ok": True,
+                    "platform": "facebook",
+                    "status": "published",
+                    "url": fallback_url,
+                    "page_target": page_target,
+                    "timestamp": datetime.now().isoformat(),
+                    "note": "already-uploaded",
+                }
+            # Navigate back to composer if not found
+            self._navigate_composer(page_target)
+        except Exception as exc:
+            self.logger.debug("facebook_uploader: dedup check error: %s", exc)
+            try:
+                self._navigate_composer(page_target)
+            except Exception:
+                pass
+        return None
 
     # ── file upload ────────────────────────────────────────────────────────
 

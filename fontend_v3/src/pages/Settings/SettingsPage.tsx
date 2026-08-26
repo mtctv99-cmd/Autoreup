@@ -27,7 +27,7 @@ import {
   testTranslationTier,
 } from "../../lib/api";
 import type { WorkerInfo, TranslationTierConfig, AIProviderConfig } from "../../lib/types";
-import { TTSSection, RenderStudioSection, DefaultConfigSection, AIProvidersSection } from "./SettingsSections";
+import { TTSSection, DefaultConfigSection, AIProvidersSection } from "./SettingsSections";
 import { openRealtimeChannel } from "../../lib/realtime";
 
 /* ── Tab definitions ── */
@@ -37,7 +37,6 @@ const TABS = [
   { key: "providers", label: "AI Providers" },
   { key: "defaults", label: "Defaults" },
   { key: "tts", label: "TTS Voices" },
-  { key: "render", label: "Render Studio" },
 ] as const;
 
 type TabKey = (typeof TABS)[number]["key"];
@@ -774,11 +773,6 @@ function SettingsPage() {
 
       {/* ── Defaults tab ── */}
       {activeTab === "defaults" && <DefaultConfigSection />}
-
-      {/* ── Render tab ── */}
-      {activeTab === "render" && <RenderStudioSection />}
-
-
     </div>
   );
 }

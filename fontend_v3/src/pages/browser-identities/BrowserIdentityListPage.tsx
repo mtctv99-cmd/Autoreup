@@ -24,9 +24,8 @@ import {
   saveFacebookPages,
   toVietnamTime,
   getVoices,
-  getRenderProfiles,
 } from "../../lib/api";
-import type { BrowserProfile, FacebookPageCandidate, VoiceItem, RenderProfile } from "../../lib/types";
+import type { BrowserProfile, FacebookPageCandidate, VoiceItem } from "../../lib/types";
 import type { BrowserProfileType } from "./types";
 import ConfirmDialog from "../../components/ConfirmDialog";
 
@@ -46,8 +45,6 @@ function BrowserIdentityListPage() {
   const [addVoiceId, setAddVoiceId] = useState("");
   const [addType, setAddType] = useState<BrowserProfileType>("upload");
   const [voices, setVoices] = useState<VoiceItem[]>([]);
-  const [renderProfiles, setRenderProfiles] = useState<RenderProfile[]>([]);
-  const [addRenderProfileId, setAddRenderProfileId] = useState("");
   const [addLoading, setAddLoading] = useState(false);
 
   /* Delete */
@@ -73,7 +70,6 @@ function BrowserIdentityListPage() {
   useEffect(() => {
     fetchProfiles();
     getVoices().then(r => setVoices(r as VoiceItem[])).catch(() => {});
-    getRenderProfiles().then(r => setRenderProfiles(r as RenderProfile[])).catch(() => {});
   }, [fetchProfiles]);
 
   /* ── Add ── */
@@ -88,13 +84,11 @@ function BrowserIdentityListPage() {
         type: addType,
         language: addLanguage || undefined,
         voice_id: addVoiceId || undefined,
-        render_profile_id: addRenderProfileId || undefined,
       });
       setAddName("");
       setAddPlatform("");
       setAddLanguage("");
       setAddVoiceId("");
-      setAddRenderProfileId("");
       setAddType("upload");
       setShowAdd(false);
       setMessage("Profile created");
@@ -367,21 +361,6 @@ function BrowserIdentityListPage() {
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
-                Render Profile
-              </label>
-              <select
-                value={addRenderProfileId}
-                onChange={(e) => setAddRenderProfileId(e.target.value)}
-                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="">Default</option>
-                {renderProfiles.map((rp) => (
-                  <option key={rp.id} value={rp.id}>{rp.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
                 Platform
               </label>
               <select
@@ -489,16 +468,30 @@ function BrowserIdentityListPage() {
                     <span className="font-medium text-content uppercase">{profile.language}</span>
                   </div>
                 )}
-                {profile.render_profile_id && (
-                  <div className="rounded bg-surface-muted px-2 py-1 col-span-2">
-                    <span className="text-content-subtle">Render: </span>
-                    <span className="font-medium text-content">{profile.render_profile_id}</span>
-                  </div>
-                )}
                 {profile.voice_id && (
                   <div className="rounded bg-surface-muted px-2 py-1 col-span-2">
                     <span className="text-content-subtle">Voice: </span>
                     <span className="font-medium text-content">{profile.voice_id}</span>
+                  </div>
+                )}
+                {profile.final_speed !== undefined && profile.final_speed !== null && (
+                  <div className="rounded bg-surface-muted px-2 py-1">
+                    <span className="text-content-subtle">Speed: </span>
+                    <span className="font-medium text-content">{profile.final_speed}x</span>
+                  </div>
+                )}
+                {profile.zoom !== undefined && profile.zoom !== null && (
+                  <div className="rounded bg-surface-muted px-2 py-1">
+                    <span className="text-content-subtle">Zoom: </span>
+                    <span className="font-medium text-content">{profile.zoom}x</span>
+                  </div>
+                )}
+                {profile.remove_sub !== undefined && profile.remove_sub !== null && (
+                  <div className="rounded bg-surface-muted px-2 py-1">
+                    <span className="text-content-subtle">Remove Sub: </span>
+                    <span className={`font-medium ${profile.remove_sub ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
+                      {profile.remove_sub ? "On" : "Off"}
+                    </span>
                   </div>
                 )}
                 {profile.cookies_valid !== undefined && (
