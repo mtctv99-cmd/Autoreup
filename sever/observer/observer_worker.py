@@ -309,10 +309,8 @@ class PipelineObserverWorker(WorkerRuntimeBase):
             )
             for raw_key in keys:
                 key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
-                # Only process job root keys (not chunk/segment keys)
-                if ":chunk:" in key or ":segment:" in key:
-                    continue
-                if not key.startswith("job:"):
+                # Only process job root keys (e.g. "job:<uuid>", exactly 1 colon)
+                if not key.startswith("job:") or key.count(":") != 1:
                     continue
 
                 job_id = key[4:]  # Remove "job:" prefix
@@ -626,7 +624,8 @@ class PipelineObserverWorker(WorkerRuntimeBase):
             )
             for raw_key in keys:
                 key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
-                if ":chunk:" in key or ":segment:" in key or key.endswith(":audit") or not key.startswith("job:"):
+                # Only process job root keys (e.g. "job:<uuid>", exactly 1 colon)
+                if not key.startswith("job:") or key.count(":") != 1:
                     continue
 
                 job_id = key[4:]

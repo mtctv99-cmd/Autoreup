@@ -270,10 +270,16 @@ def _decrypt_chrome_cookie(encrypted_value: bytes) -> str | None:
     pad = decrypted[-1]
     if pad < 1 or pad > 16:
         return None
+    raw = decrypted[:-pad]
     try:
-        return decrypted[:-pad].decode("utf-8")
+        return raw.decode("utf-8")
     except UnicodeDecodeError:
-        return None
+        if len(raw) > 32:
+            try:
+                return raw[32:].decode("utf-8")
+            except UnicodeDecodeError:
+                pass
+    return None
 
 
 def _profile_browser_in_use(profile_id: str) -> bool:
@@ -395,8 +401,18 @@ async def refresh_all_browser_profiles() -> dict[str, bool]:
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
         try:
-            rows = conn.execute("SELECT id, platform, name FROM browser_profiles").fetchall()
-            profiles = [(str(r[0]), str(r[1]), str(r[2])) for r in rows if r[1]]
+            rows = conn.execute("SELECT id, platform, name, config FROM browser_profiles").fetchall()
+            for r in rows:
+                pid, platform, name = str(r[0]), str(r[1] or ""), str(r[2] or "")
+                if not platform:
+                    continue
+                try:
+                    cfg = json.loads(r[3] or "{}") if r[3] else {}
+                except Exception:
+                    cfg = {}
+                if platform.lower() == "facebook" and cfg.get("facebook_role") == "page":
+                    continue
+                profiles.append((pid, platform, name))
         finally:
             conn.close()
     except Exception as exc:

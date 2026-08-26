@@ -159,21 +159,26 @@ class PublishService:
 
     def _scheduled_slots(self, channel_id: str, tz: timezone) -> set[datetime]:
         slots: set[datetime] = set()
-        for manifest_path in self.base_dir.glob(f"{channel_id}/pending/*/manifest.json"):
-            try:
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
-            scheduled_time = manifest.get("scheduled_time")
-            if not scheduled_time:
-                continue
-            try:
-                scheduled_at = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
-            except ValueError:
-                continue
-            if scheduled_at.tzinfo is None:
-                scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
-            slots.add(scheduled_at.astimezone(tz))
+        for status in ("pending", "uploading", "done"):
+            for manifest_path in self.base_dir.glob(f"{channel_id}/{status}/*/manifest.json"):
+                try:
+                    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                scheduled_time = (
+                    manifest.get("scheduled_time")
+                    or manifest.get("uploaded_at")
+                    or manifest.get("uploading_started_at")
+                )
+                if not scheduled_time:
+                    continue
+                try:
+                    scheduled_at = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if scheduled_at.tzinfo is None:
+                    scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+                slots.add(scheduled_at.astimezone(tz))
         return slots
 
 

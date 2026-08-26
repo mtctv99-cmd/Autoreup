@@ -848,6 +848,68 @@ def test_publish_service_rolls_default_upload_slot_after_daily_quota(tmp_path: P
     assert second_manifest["scheduled_time"] == "2026-05-08T18:00:00+00:00"
 
 
+def test_publish_service_considers_done_and_uploading_entries_for_quota(tmp_path: Path) -> None:
+    video_path = tmp_path / "final.mp4"
+    video_path.write_bytes(b"final")
+    service = PublishService(upload_queue_base=str(tmp_path / "upload_queue"))
+    upload_window = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 2,
+        "timezone": "UTC",
+    }
+    # First job written to pending, then simulated completed in done/
+    first_dir = Path(
+        service.write_manifest(
+            job_id="job-1",
+            video_path=str(video_path),
+            channel_id="yt-main",
+            platform="youtube",
+            title="First",
+            upload_window=upload_window,
+            artifact_kind="final",
+            now=datetime(2026, 5, 8, 9, 0, tzinfo=timezone.utc),
+        )
+    )
+    done_dir = tmp_path / "upload_queue" / "yt-main" / "done" / "job-1_final"
+    done_dir.parent.mkdir(parents=True, exist_ok=True)
+    first_dir.rename(done_dir)
+
+    # Second job written to pending at 11:00 (after 10:00) -> gets 18:00
+    second_dir = Path(
+        service.write_manifest(
+            job_id="job-2",
+            video_path=str(video_path),
+            channel_id="yt-main",
+            platform="youtube",
+            title="Second",
+            upload_window=upload_window,
+            artifact_kind="final",
+            now=datetime(2026, 5, 8, 11, 0, tzinfo=timezone.utc),
+        )
+    )
+    # Third job arrives at 12:00. Today has 2 slots (1 in done, 1 in pending), so daily quota is full.
+    # It must roll over to the next day 2026-05-09 10:00!
+    third_dir = Path(
+        service.write_manifest(
+            job_id="job-3",
+            video_path=str(video_path),
+            channel_id="yt-main",
+            platform="youtube",
+            title="Third",
+            upload_window=upload_window,
+            artifact_kind="final",
+            now=datetime(2026, 5, 8, 12, 0, tzinfo=timezone.utc),
+        )
+    )
+
+    second_manifest = json.loads((second_dir / "manifest.json").read_text())
+    third_manifest = json.loads((third_dir / "manifest.json").read_text())
+    assert second_manifest["scheduled_time"] == "2026-05-08T18:00:00+00:00"
+    assert third_manifest["scheduled_time"] == "2026-05-09T10:00:00+00:00"
+
+
 def test_publish_service_copies_thumbnail_per_manifest(tmp_path: Path) -> None:
     video_path = tmp_path / "final.mp4"
     video_path.write_bytes(b"final")

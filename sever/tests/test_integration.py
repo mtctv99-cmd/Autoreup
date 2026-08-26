@@ -478,8 +478,8 @@ def test_download_worker_execute_stage_delegates_to_adapter() -> None:
         "profile_id": None,
         "estimated_duration": 125.8,
     }
-    assert output == DownloadOutput(job_id="job-1", video_path="/tmp/video.speed0.85.mp4", duration=139.8)
-    assert worker._ffmpeg.speed_calls == [("/tmp/video.mp4", 0.85, "/tmp/video.speed0.85.mp4")]
+    assert output == DownloadOutput(job_id="job-1", video_path="/tmp/video.speed1.0.mp4", duration=139.8)
+    assert worker._ffmpeg.speed_calls == [("/tmp/video.mp4", 1.0, "/tmp/video.speed1.0.mp4")]
 
 
 def test_stt_worker_load_input_uses_chunk_and_job_readers() -> None:

@@ -22,7 +22,13 @@ from sever.core.enums import JobStatus
 from sever.core.keys import browser_controller_commands_key, browser_profile_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.services.browser_profile_sessions import browser_profile_devtools_port, tiktok_browser_profile_has_session
-from sever.services.upload_schedule import next_slot_after
+from sever.services.upload_schedule import (
+    _allowed_weekdays,
+    _schedule_timezone,
+    _slot_times,
+    next_slot_after,
+    normalize_upload_schedule,
+)
 from sever.telemetry.client import track
 from sever.upload_queue.facebook_uploader import FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
@@ -357,9 +363,40 @@ class UploadQueueWorker(WorkerRuntimeBase):
     def _read_manifest(self, entry_dir: Path) -> dict[str, Any]:
         return json.loads((entry_dir / "manifest.json").read_text(encoding="utf-8"))
 
-    def _is_due(self, manifest: dict[str, Any]) -> bool:
+    def _count_channel_uploads_today(self, channel_id: str, tz: timezone, today_date: Any) -> int:
+        channel_dir = self._base / channel_id
+        if not channel_dir.exists():
+            return 0
+        count = 0
+        for status in ("done", "uploading"):
+            for entry_dir in channel_dir.glob(f"{status}/*"):
+                if not entry_dir.is_dir():
+                    continue
+                try:
+                    manifest = json.loads((entry_dir / "manifest.json").read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                timestamp = (
+                    manifest.get("uploaded_at")
+                    or manifest.get("uploading_started_at")
+                    or manifest.get("scheduled_time")
+                )
+                if not timestamp:
+                    continue
+                try:
+                    dt = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if dt.astimezone(tz).date() == today_date:
+                    count += 1
+        return count
+
+    def _is_due(self, manifest: dict[str, Any], now_utc: datetime | None = None) -> bool:
         if manifest.get("upload_immediately") is True:
             return True
+        now = now_utc or datetime.now(tz=timezone.utc)
         scheduled_time = manifest.get("scheduled_time")
         if not scheduled_time:
             return True
@@ -369,7 +406,43 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return True
         if due_at.tzinfo is None:
             due_at = due_at.replace(tzinfo=timezone.utc)
-        return due_at <= datetime.now(tz=timezone.utc)
+        if due_at > now:
+            return False
+
+        upload_window = manifest.get("upload_window") or manifest.get("schedule")
+        if not upload_window or not isinstance(upload_window, dict):
+            return True
+
+        tz = _schedule_timezone(upload_window)
+        local_now = now.astimezone(tz)
+        slot_times = _slot_times(upload_window)
+        if not slot_times:
+            return True
+
+        max_per_day = int(upload_window.get("max_per_day") or len(slot_times) or 1)
+        allowed = _allowed_weekdays(upload_window)
+
+        if local_now.date().weekday() not in allowed:
+            return False
+
+        channel_id = str(manifest.get("channel_id") or "")
+        if not channel_id:
+            return True
+
+        uploads_today = self._count_channel_uploads_today(channel_id, tz, local_now.date())
+        if uploads_today >= max_per_day:
+            return False
+
+        passed_slots = sum(
+            1 for slot in slot_times
+            if datetime.combine(local_now.date(), slot, tzinfo=tz) <= local_now
+        )
+        passed_slots = min(passed_slots, max_per_day)
+
+        if uploads_today >= passed_slots:
+            return False
+
+        return True
 
     def _recover_stale_uploading_entry(self, entry_dir: Path, manifest: dict[str, Any]) -> bool:
         started_at = _parse_datetime(manifest.get("uploading_started_at"))

@@ -79,3 +79,17 @@ async def test_cleanup_failed_jobs_removes_old_output_dirs(tmp_path) -> None:
 
     assert not old_job_dir.exists()
     assert fresh_job_dir.exists()
+
+
+@pytest.mark.asyncio
+async def test_cleanup_failed_jobs_ignores_subkeys_with_wrongtype(tmp_path) -> None:
+    redis = _FakeRedis()
+    worker = PipelineObserverWorker(redis=redis, event_emitter=_EventEmitter())
+
+    # String subkeys like job:<id>:job_state
+    await redis.set("job:job-1:job_state", "done")
+    await redis.set("job:job-1:publish:state", "done")
+
+    # Should not raise exception
+    await worker.cleanup_failed_jobs()
+    await worker.observe_stuck_jobs()

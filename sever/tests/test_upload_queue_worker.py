@@ -12,6 +12,7 @@ import pytest
 from sever.control.factory import build_worker_runtime
 from sever.control.registry import WORKER_TYPE_NAMES
 from sever.core.keys import browser_profile_key
+from sever.services.upload_schedule import DEFAULT_UPLOAD_SCHEDULE
 from sever.tests.test_blackboard import _FakeRedis
 from sever.upload_queue.facebook_uploader import FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
@@ -554,7 +555,7 @@ def test_facebook_upload_url_uses_business_suite_asset_id() -> None:
 
     assert uploader._upload_url("428356633693202") == (
         "https://business.facebook.com/latest/reels_composer/"
-        "?ref=biz_web_home_create_reel&page_id=428356633693202&context_ref=HOME"
+        "?ref=biz_web_home_create_reel&asset_id=428356633693202&context_ref=HOME"
     )
 
 
@@ -2103,3 +2104,68 @@ async def test_recover_failed_entry_applies_backoff_for_upload_immediately(tmp_p
     assert "scheduled_time" in stored and stored.get("scheduled_time")
     scheduled_dt = datetime.fromisoformat(stored["scheduled_time"])
     assert scheduled_dt > datetime.now(tz=timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_is_due_enforces_daily_quota_and_passed_slots(tmp_path: Path) -> None:
+    from zoneinfo import ZoneInfo
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+
+    tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    schedule = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 2,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    manifest = {
+        "channel_id": "channel-1",
+        "scheduled_time": "2026-08-26T10:00:00+07:00",
+        "upload_window": schedule,
+        "upload_immediately": False,
+    }
+
+    # 09:00 VN: slot 10:00 not reached yet -> not due
+    t_0900 = datetime(2026, 8, 26, 9, 0, tzinfo=tz).astimezone(timezone.utc)
+    assert worker._is_due(manifest, now_utc=t_0900) is False
+
+    # 10:05 VN: slot 10:00 reached, 0 uploads today -> due!
+    t_1005 = datetime(2026, 8, 26, 10, 5, tzinfo=tz).astimezone(timezone.utc)
+    assert worker._is_due(manifest, now_utc=t_1005) is True
+
+    # Simulate 1 upload finished in done/ for today at 10:10
+    done_dir = base / "channel-1" / "done" / "job-1_final"
+    done_dir.mkdir(parents=True, exist_ok=True)
+    done_manifest = {
+        "channel_id": "channel-1",
+        "uploaded_at": "2026-08-26T03:10:00+00:00",  # 10:10 VN
+    }
+    (done_dir / "manifest.json").write_text(json.dumps(done_manifest), encoding="utf-8")
+
+    # 10:15 VN: 1 slot has passed today, but 1 upload already completed -> not due (must wait for 18:00 slot)!
+    t_1015 = datetime(2026, 8, 26, 10, 15, tzinfo=tz).astimezone(timezone.utc)
+    assert worker._is_due(manifest, now_utc=t_1015) is False
+
+    # 18:05 VN: 2 slots passed, 1 upload completed -> due!
+    t_1805 = datetime(2026, 8, 26, 18, 5, tzinfo=tz).astimezone(timezone.utc)
+    assert worker._is_due(manifest, now_utc=t_1805) is True
+
+    # Simulate second upload finished in done/ for today at 18:10
+    done_dir2 = base / "channel-1" / "done" / "job-2_final"
+    done_dir2.mkdir(parents=True, exist_ok=True)
+    done_manifest2 = {
+        "channel_id": "channel-1",
+        "uploaded_at": "2026-08-26T11:10:00+00:00",  # 18:10 VN
+    }
+    (done_dir2 / "manifest.json").write_text(json.dumps(done_manifest2), encoding="utf-8")
+
+    # 18:15 VN: 2 uploads completed today, max_per_day is 2 -> quota full, not due!
+    t_1815 = datetime(2026, 8, 26, 18, 15, tzinfo=tz).astimezone(timezone.utc)
+    assert worker._is_due(manifest, now_utc=t_1815) is False
+
+    # Immediate upload still bypasses quota
+    manifest["upload_immediately"] = True
+    assert worker._is_due(manifest, now_utc=t_1815) is True

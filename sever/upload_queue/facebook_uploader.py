@@ -289,7 +289,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         target = page_target.strip()
         if target.startswith(("http://", "https://")):
             return target
-        return f"{BUSINESS_REELS_COMPOSER_URL}?ref=biz_web_home_create_reel&page_id={target}&context_ref=HOME"
+        return f"{BUSINESS_REELS_COMPOSER_URL}?ref=biz_web_home_create_reel&asset_id={target}&context_ref=HOME"
 
     def _video_already_uploaded(self, page_target: str, caption: str) -> dict[str, Any] | None:
         """Best-effort dedup: check whether reel with this caption already exists.

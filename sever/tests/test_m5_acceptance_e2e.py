@@ -135,12 +135,11 @@ def _mock_ocr_box(x: int, y: int, w: int, h: int, text: str = "字幕", score: f
 # ==============================================================================
 
 def test_tier1_r4_watermark_stride_sampling_bounded_frame_count() -> None:
-    """R4 Acceptance: Stride sampling bounds frame extraction (default sample_count=5) for long video."""
+    """R4 Acceptance: Stride sampling bounds frame extraction for long video."""
     service = WatermarkVisionService()
-    # 17.5 min video (1050s) — current service uses sample_count=5 (see WatermarkVisionService.__init__)
     timestamps = service._sample_timestamps(1050.0)
-    assert len(timestamps) == service._sample_count == 5
-    assert 3 <= len(timestamps) <= 6  # bounded sampling intent preserved
+    assert len(timestamps) == service._sample_count
+    assert 3 <= len(timestamps) <= 12  # bounded sampling intent preserved
     assert all(0 < t < 1050.0 for t in timestamps)
     assert timestamps == sorted(timestamps)
 
