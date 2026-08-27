@@ -421,127 +421,137 @@ function BrowserIdentityListPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {profiles.map((profile) => (
-            <Card key={profile.id} inset className="space-y-3">
-              {/* Header */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <PlatformIcon platform={profile.platform ?? ''} size="lg" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-content">
-                      {profile.name || profile.id.slice(0, 12)}
-                    </p>
-                    {profile.platform && (
-                      <p className="text-[10px] text-content-muted">{profile.platform}</p>
-                    )}
-                  </div>
+        <div className="space-y-6">
+          {['tiktok', 'facebook', 'youtube', 'other'].map((platformKey) => {
+            const groupProfiles = profiles.filter((p) => {
+              const plat = (p.platform || '').toLowerCase();
+              if (platformKey === 'other') return !['tiktok', 'facebook', 'youtube'].includes(plat);
+              return plat === platformKey;
+            });
+            if (groupProfiles.length === 0) return null;
+
+            const platformTitle =
+              platformKey === 'tiktok' ? 'TikTok Channels' :
+              platformKey === 'facebook' ? 'Facebook Pages' :
+              platformKey === 'youtube' ? 'YouTube Channels' : 'Other Platforms';
+
+            return (
+              <div key={platformKey} className="space-y-3">
+                <div className="flex items-center gap-2.5 px-1 border-b border-border pb-2">
+                  <PlatformIcon platform={platformKey} size="md" />
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-content">
+                    {platformTitle}
+                  </h3>
+                  <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary">
+                    {groupProfiles.length} Profiles
+                  </span>
                 </div>
-                <Badge status={profile.type ?? "upload"} />
-              </div>
 
-              {/* Details */}
-              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                {profile.group_name && (
-                  <div className="rounded bg-surface-muted px-2 py-1">
-                    <span className="text-content-subtle">Group: </span>
-                    <span className="font-medium text-content">{profile.group_name}</span>
-                  </div>
-                )}
-                {profile.channel_name && (
-                  <div className="rounded bg-surface-muted px-2 py-1">
-                    <span className="text-content-subtle">Channel: </span>
-                    <span className="font-medium text-content">{profile.channel_name}</span>
-                  </div>
-                )}
-                {profile.health && (
-                  <div className="rounded bg-surface-muted px-2 py-1">
-                    <span className="text-content-subtle">Health: </span>
-                    <span className={`font-medium ${profile.health === "good" ? "text-emerald-600 dark:text-emerald-400" : profile.health === "bad" ? "text-rose-600 dark:text-rose-400" : "text-content"}`}>
-                      {profile.health}
-                    </span>
-                  </div>
-                )}
-                {profile.language && (
-                  <div className="rounded bg-surface-muted px-2 py-1">
-                    <span className="text-content-subtle">Language: </span>
-                    <span className="font-medium text-content uppercase">{profile.language}</span>
-                  </div>
-                )}
-                {profile.voice_id && (
-                  <div className="rounded bg-surface-muted px-2 py-1 col-span-2">
-                    <span className="text-content-subtle">Voice: </span>
-                    <span className="font-medium text-content">{profile.voice_id}</span>
-                  </div>
-                )}
-                {profile.final_speed !== undefined && profile.final_speed !== null && (
-                  <div className="rounded bg-surface-muted px-2 py-1">
-                    <span className="text-content-subtle">Speed: </span>
-                    <span className="font-medium text-content">{profile.final_speed}x</span>
-                  </div>
-                )}
-                {profile.zoom !== undefined && profile.zoom !== null && (
-                  <div className="rounded bg-surface-muted px-2 py-1">
-                    <span className="text-content-subtle">Zoom: </span>
-                    <span className="font-medium text-content">{profile.zoom}x</span>
-                  </div>
-                )}
-                {profile.remove_sub !== undefined && profile.remove_sub !== null && (
-                  <div className="rounded bg-surface-muted px-2 py-1">
-                    <span className="text-content-subtle">Remove Sub: </span>
-                    <span className={`font-medium ${profile.remove_sub ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
-                      {profile.remove_sub ? "On" : "Off"}
-                    </span>
-                  </div>
-                )}
-                {profile.cookies_valid !== undefined && (
-                  <div className="rounded bg-surface-muted px-2 py-1">
-                    <span className="text-content-subtle">Cookies: </span>
-                    <span className={`font-medium ${profile.cookies_valid ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
-                      {profile.cookies_valid ? "Valid" : "Invalid"}
-                    </span>
-                  </div>
-                )}
-                {profile.last_login && (
-                  <div className="col-span-2 rounded bg-surface-muted px-2 py-1">
-                    <span className="text-content-subtle">Last login: </span>
-                    <span className="font-medium text-content">
-                      {toVietnamTime(profile.last_login)}
-                    </span>
-                  </div>
-                )}
-              </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {groupProfiles.map((profile) => (
+                    <Card key={profile.id} inset className="space-y-3 border-border/90 hover:border-primary/40 transition-all shadow-xs">
+                      {/* Header */}
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2.5">
+                          <PlatformIcon platform={profile.platform ?? ''} size="lg" />
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-content truncate max-w-[200px]" title={profile.name || profile.id}>
+                              {profile.name || profile.id.slice(0, 12)}
+                            </p>
+                            {profile.platform && (
+                              <p className="text-[10px] text-content-muted uppercase font-mono">{profile.platform}</p>
+                            )}
+                          </div>
+                        </div>
+                        <Badge status={profile.type ?? "upload"} />
+                      </div>
 
-              {/* Actions */}
-              <div className="flex items-center gap-1.5 pt-1">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => navigate(`/browser-identities/${profile.id}`)}
-                >
-                  <Globe weight="bold" className="h-3 w-3" />
-                  Edit
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => handleOpen(profile.id)}
-                >
-                  <ExternalLink weight="bold" className="h-3 w-3" />
-                  Open
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setDeleteId(profile.id)}
-                  className="text-rose-500 hover:text-rose-600 ml-auto"
-                  aria-label="Delete profile"
-                >
-                  <Trash2 weight="bold" className="h-3.5 w-3.5" />
-                </Button>
+                      {/* Details */}
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                        {profile.language && (
+                          <div className="rounded bg-surface-muted px-2 py-1">
+                            <span className="text-content-subtle">Language: </span>
+                            <span className="font-semibold text-content uppercase">{profile.language}</span>
+                          </div>
+                        )}
+                        {profile.health && (
+                          <div className="rounded bg-surface-muted px-2 py-1">
+                            <span className="text-content-subtle">Health: </span>
+                            <span className={`font-medium ${profile.health === "good" ? "text-emerald-600 dark:text-emerald-400" : profile.health === "bad" ? "text-rose-600 dark:text-rose-400" : "text-content"}`}>
+                              {profile.health}
+                            </span>
+                          </div>
+                        )}
+                        {profile.voice_id && (
+                          <div className="rounded bg-surface-muted px-2 py-1 col-span-2 truncate">
+                            <span className="text-content-subtle">Voice: </span>
+                            <span className="font-medium text-content">{profile.voice_id}</span>
+                          </div>
+                        )}
+                        {profile.final_speed !== undefined && profile.final_speed !== null && (
+                          <div className="rounded bg-surface-muted px-2 py-1">
+                            <span className="text-content-subtle">Speed: </span>
+                            <span className="font-medium text-content">{profile.final_speed}x</span>
+                          </div>
+                        )}
+                        {profile.zoom !== undefined && profile.zoom !== null && (
+                          <div className="rounded bg-surface-muted px-2 py-1">
+                            <span className="text-content-subtle">Zoom: </span>
+                            <span className="font-medium text-content">{profile.zoom}x</span>
+                          </div>
+                        )}
+                        {profile.remove_sub !== undefined && profile.remove_sub !== null && (
+                          <div className="rounded bg-surface-muted px-2 py-1">
+                            <span className="text-content-subtle">Remove Sub: </span>
+                            <span className={`font-medium ${profile.remove_sub ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
+                              {profile.remove_sub ? "On" : "Off"}
+                            </span>
+                          </div>
+                        )}
+                        {profile.cookies_valid !== undefined && (
+                          <div className="rounded bg-surface-muted px-2 py-1">
+                            <span className="text-content-subtle">Cookies: </span>
+                            <span className={`font-medium ${profile.cookies_valid ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                              {profile.cookies_valid ? "Valid" : "Invalid"}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Actions */}
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => navigate(`/browser-identities/${profile.id}`)}
+                        >
+                          <Globe weight="bold" className="h-3 w-3" />
+                          Edit
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleOpen(profile.id)}
+                        >
+                          <ExternalLink weight="bold" className="h-3 w-3" />
+                          Open
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setDeleteId(profile.id)}
+                          className="text-rose-500 hover:text-rose-600 ml-auto"
+                          aria-label="Delete profile"
+                        >
+                          <Trash2 weight="bold" className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
               </div>
-            </Card>
-          ))}
+            );
+          })}
         </div>
       )}
 
