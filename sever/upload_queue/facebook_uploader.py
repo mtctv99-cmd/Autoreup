@@ -299,18 +299,24 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         """
         if self._page is None or not caption:
             return None
+        first_line = caption.strip().splitlines()[0][:80].strip()
+        if not first_line:
+            return None
         try:
             target = page_target.strip()
-            url = f"https://business.facebook.com/latest/content_calendar/?asset_id={target}" if target else "https://business.facebook.com/latest/content_calendar/"
+            # Check Fanpage wall directly
+            url = f"https://www.facebook.com/{target}" if target else "https://www.facebook.com"
             self._page.goto(url, timeout=20000, wait_until="domcontentloaded")
-            time.sleep(3)
+            time.sleep(2)
+            try:
+                self._page.evaluate("window.scrollBy(0, 1500)")
+                time.sleep(1.5)
+            except Exception:
+                pass
             self._dismiss_all_popups()
-            first_line = caption.strip().splitlines()[0][:80].strip()
-            if not first_line:
-                return None
             found = self._page.evaluate("""(searchCaption) => {
-                const body = (document.body.innerText || '');
-                return body.includes(searchCaption);
+                const body = (document.body.innerText || '').toLowerCase();
+                return body.includes(searchCaption.toLowerCase());
             }""", first_line)
             if found:
                 fallback_url = f"https://www.facebook.com/{page_target}" if page_target else "https://business.facebook.com"
