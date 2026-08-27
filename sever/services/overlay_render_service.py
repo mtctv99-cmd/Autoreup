@@ -827,8 +827,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         margin_v = int(logo_config.get("margin_v", 10))
         position = str(logo_config.get("position", "top-right"))
 
-        # Fixed 100px logo covering top-right watermark zone [630..850, 4..56]
-        fixed_size = int(logo_config.get("size") or 100)
+        # Fixed 200px logo (x2 size) covering top-right watermark zone [630..850, 4..56]
+        fixed_size = int(logo_config.get("size") or 200)
         target_w, target_h = OverlayRenderService._target_dimensions(config)
         # Center logo at cx=743 on 852 canvas -> lx = round(target_w * (743 / 852) - fixed_size / 2)
         scale_x = target_w / 852.0 if target_w else 1.0
