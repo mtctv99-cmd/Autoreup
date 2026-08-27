@@ -176,12 +176,25 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 ],
             )
             self._page = self._context.new_page()
+            self._setup_dialog_handler(self._page)
             return
         cdp_url = f"http://127.0.0.1:{self._devtools_port}"
         self._browser = pw.chromium.connect_over_cdp(cdp_url)
         contexts = self._browser.contexts
         self._context = contexts[0] if contexts else self._browser.new_context()
         self._page = self._context.new_page()
+        self._setup_dialog_handler(self._page)
+
+    def _setup_dialog_handler(self, page: Any) -> None:
+        def _on_dialog(dialog: Any) -> None:
+            try:
+                dialog.accept()
+            except Exception:
+                pass
+        try:
+            page.on("dialog", _on_dialog)
+        except Exception:
+            pass
 
     def _disconnect(self) -> None:
         if self._page is not None:
@@ -221,13 +234,21 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         # Refresh session via main facebook.com before navigating directly to Business Suite composer
         if not self._verify_fb_session():
             self.logger.info("facebook_uploader: refreshing Facebook session via www.facebook.com...")
-            page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
-            self._wait_page_load()
-            time.sleep(3)
+            try:
+                page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
+                self._wait_page_load()
+                time.sleep(3)
+            except Exception:
+                pass
 
         url = self._upload_url(page_target)
-        page.goto(url, timeout=30000, wait_until="domcontentloaded")
-        self._wait_page_load()
+        try:
+            page.goto(url, timeout=30000, wait_until="domcontentloaded")
+            self._wait_page_load()
+        except Exception as exc:
+            self.logger.warning("facebook_uploader: goto %s error: %s — trying clean composer url", url, exc)
+            page.goto(BUSINESS_REELS_COMPOSER_URL, timeout=30000, wait_until="domcontentloaded")
+            self._wait_page_load()
 
         current_url = page.url.lower()
         self.logger.info("facebook_uploader: url=%s", current_url[:120])
@@ -236,6 +257,16 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self._log_cookie_status()
             self.logger.warning("facebook_uploader: login/checkpoint detected — session expired")
             return False
+
+        # If direct asset_id URL gives 'content not available', fallback to clean composer
+        try:
+            body_text = page.inner_text("body")
+            if "không khả dụng" in body_text or "not available" in body_text.lower():
+                self.logger.info("facebook_uploader: asset_id composer unavailable, falling back to clean %s", BUSINESS_REELS_COMPOSER_URL)
+                page.goto(BUSINESS_REELS_COMPOSER_URL, timeout=30000, wait_until="domcontentloaded")
+                self._wait_page_load()
+        except Exception:
+            pass
 
         self._dismiss_all_popups()
         self._dismiss_create_popup_if_present()
@@ -1096,6 +1127,18 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 pass
             try:
                 loc = self._page.locator(f'[role="button"]').filter(has_text=label).first
+                if loc.is_visible():
+                    return loc
+            except Exception:
+                pass
+            try:
+                loc = self._page.get_by_text(label, exact=True).first
+                if loc.is_visible():
+                    return loc
+            except Exception:
+                pass
+            try:
+                loc = self._page.locator(f'div:text-is("{label}"), span:text-is("{label}")').first
                 if loc.is_visible():
                     return loc
             except Exception:
