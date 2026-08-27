@@ -159,21 +159,12 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Name</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Tên Kênh / Profile Name</label>
               <input value={editingProfile.name || ''} onChange={(e) => update({ name: e.target.value })}
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" />
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium" placeholder="Nhập tên hiển thị" />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Channel Name</label>
-              <input value={editingProfile.channel_name || ''} onChange={(e) => update({ channel_name: e.target.value })}
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" />
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Platform</label>
-              <p className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-sm text-content">{editingProfile.platform || '-'}</p>
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Language</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Language (Ngôn ngữ dịch)</label>
               <select value={editingProfile.language || 'vi'} onChange={(e) => update({ language: e.target.value })}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
                 {Object.entries(languages).length === 0
@@ -182,7 +173,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Default Voice</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Default Voice (Giọng đọc)</label>
               <select value={editingProfile.voice_id || ''} onChange={(e) => update({ voice_id: e.target.value || undefined })}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
                 <option value="">Default (auto)</option>
@@ -192,19 +183,19 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Speed</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Speed (Tốc độ video)</label>
               <input type="number" min={0.5} max={2.0} step={0.05} value={editingProfile.final_speed ?? 1.0}
                 onChange={(e) => update({ final_speed: e.target.value === '' ? undefined : Number(e.target.value) })}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.0" />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Zoom</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Zoom (Thu phóng khung hình)</label>
               <input type="number" min={0.5} max={3.0} step={0.05} value={editingProfile.zoom ?? 1.0}
                 onChange={(e) => update({ zoom: e.target.value === '' ? undefined : Number(e.target.value) })}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.0" />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Remove Sub &amp; Burn Sub</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Xoá sub &amp; Đè sub dịch</label>
               <label className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-content cursor-pointer">
                 <input
                   type="checkbox"
@@ -212,13 +203,8 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
                   onChange={(e) => update({ remove_sub: e.target.checked })}
                   className="rounded border-border"
                 />
-                Xoá sub cũ &amp; Đè sub dịch
+                Bật nhận diện AI xoá sub cũ &amp; chèn sub dịch
               </label>
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Page Target</label>
-              <input value={editingProfile.page_target || ''} onChange={(e) => update({ page_target: e.target.value })}
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="e.g. channel URL or ID" />
             </div>
           </div>
           <div className="flex flex-wrap gap-4 text-xs text-content-muted">
