@@ -969,7 +969,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 duck_db = float(
                     bg_audio_config.get("duck_db")
                     if isinstance(bg_audio_config, dict) and bg_audio_config.get("duck_db") is not None
-                    else overlay_config.get("original_audio_duck_db", -20.0)
+                    else overlay_config.get("original_audio_duck_db", -10.0)
                 )
                 # -20dB reduces original audio to 10% (0.1 volume) under speech regions,
                 # retaining background music while removing dominant original vocals.

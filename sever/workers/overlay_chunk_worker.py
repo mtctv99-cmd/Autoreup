@@ -99,16 +99,14 @@ class OverlayChunkWorker(StageWorkerBase):
             if tts_path and not Path(tts_path).exists():
                 tts_path = ""
 
-            if "start_ms" in segment_data:
-                start_ms = float(segment_data["start_ms"])
-                end_ms = float(segment_data["end_ms"])
-                abs_start_ms = max(0.0, start_ms - chunk_start_ms)
-                abs_end_ms = max(0.0, end_ms - chunk_start_ms)
+            raw_s = float(segment_data["start_ms"]) if "start_ms" in segment_data else float(segment_data.get("start", 0.0)) * 1000.0
+            raw_e = float(segment_data["end_ms"]) if "end_ms" in segment_data else float(segment_data.get("end", 0.0)) * 1000.0
+            if raw_s >= chunk_start_ms and chunk_start_ms > 0:
+                abs_start_ms = max(0.0, raw_s - chunk_start_ms)
+                abs_end_ms = max(0.0, raw_e - chunk_start_ms)
             else:
-                start_ms = float(segment_data.get("start", 0.0)) * 1000.0
-                end_ms = float(segment_data.get("end", 0.0)) * 1000.0
-                abs_start_ms = max(0.0, start_ms)
-                abs_end_ms = max(0.0, end_ms)
+                abs_start_ms = max(0.0, raw_s)
+                abs_end_ms = max(0.0, raw_e)
 
             if not tts_path or tts_duration_ms <= 0:
                 logger.debug(
