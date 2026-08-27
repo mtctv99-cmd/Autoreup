@@ -67,6 +67,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
           final_speed: editingProfile.final_speed !== undefined ? Number(editingProfile.final_speed) : null,
           zoom: editingProfile.zoom !== undefined ? Number(editingProfile.zoom) : null,
           remove_sub: editingProfile.remove_sub !== undefined ? Boolean(editingProfile.remove_sub) : true,
+          flip: editingProfile.flip !== undefined ? Boolean(editingProfile.flip) : false,
         }),
       });
       setMessage('Saved successfully.');
@@ -204,6 +205,18 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
                   className="rounded border-border"
                 />
                 Bật nhận diện AI xoá sub cũ &amp; chèn sub dịch
+              </label>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Lật gương video (Flip)</label>
+              <label className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-content cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editingProfile.flip ?? false}
+                  onChange={(e) => update({ flip: e.target.checked })}
+                  className="rounded border-border"
+                />
+                Lật ngang khung hình (Horizontal Flip)
               </label>
             </div>
           </div>

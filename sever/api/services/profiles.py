@@ -54,6 +54,7 @@ BROWSER_PROFILE_CONFIG_FIELDS = (
     "final_speed",
     "zoom",
     "remove_sub",
+    "flip",
     "health",
     "has_cookies",
     "cookies_valid",
@@ -112,6 +113,9 @@ def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
     if profile.get("remove_sub") is not None or config.get("remove_sub") is not None:
         raw_remove = profile.get("remove_sub") if profile.get("remove_sub") is not None else config.get("remove_sub")
         flattened["remove_sub"] = raw_remove is True or str(raw_remove).lower() in ("true", "1", "yes")
+    if profile.get("flip") is not None or config.get("flip") is not None:
+        raw_flip = profile.get("flip") if profile.get("flip") is not None else config.get("flip")
+        flattened["flip"] = raw_flip is True or str(raw_flip).lower() in ("true", "1", "yes")
     for key in FACEBOOK_PAGE_METADATA_FIELDS:
         flattened[key] = profile.get(key) if key in profile else config.get(key)
     return flattened
@@ -144,6 +148,8 @@ def upload_target_from_browser_profile(profile: dict[str, object]) -> dict[str, 
         target["zoom"] = flattened["zoom"]
     if flattened.get("remove_sub") is not None:
         target["remove_sub"] = flattened["remove_sub"]
+    if flattened.get("flip") is not None:
+        target["flip"] = flattened["flip"]
     if platform.lower() == "tiktok":
         target["browser_profile_id"] = str(flattened.get("id") or "")
         for key in ("tts_profile_id", "upload_ready", "tts_session_ready", "auth_source", "has_cookies", "cookies_valid"):

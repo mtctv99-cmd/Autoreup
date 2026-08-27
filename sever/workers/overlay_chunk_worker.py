@@ -150,6 +150,9 @@ class OverlayChunkWorker(StageWorkerBase):
                                 subtitle_dict = dict(render_config.get("subtitle", {})) if isinstance(render_config.get("subtitle"), dict) else {}
                                 subtitle_dict["enabled"] = False
                                 render_config["subtitle"] = subtitle_dict
+                            if target.get("flip") is not None:
+                                render_config = dict(render_config)
+                                render_config["flip"] = bool(target["flip"])
                             break
             except Exception:
                 pass

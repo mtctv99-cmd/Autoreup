@@ -97,6 +97,7 @@ export interface BrowserProfile {
   final_speed?: number;
   zoom?: number;
   remove_sub?: boolean;
+  flip?: boolean;
 }
 
 export interface FacebookPageCandidate {

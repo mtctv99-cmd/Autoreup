@@ -508,6 +508,12 @@ function BrowserIdentityListPage() {
                             </span>
                           </div>
                         )}
+                        {profile.flip && (
+                          <div className="rounded bg-surface-muted px-2 py-1">
+                            <span className="text-content-subtle">Flip: </span>
+                            <span className="font-semibold text-primary">On (Lật hình)</span>
+                          </div>
+                        )}
                         {profile.cookies_valid !== undefined && (
                           <div className="rounded bg-surface-muted px-2 py-1">
                             <span className="text-content-subtle">Cookies: </span>
