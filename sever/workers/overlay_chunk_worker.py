@@ -137,16 +137,14 @@ class OverlayChunkWorker(StageWorkerBase):
                     for cid in targets:
                         target = await get_upload_target(cid)
                         if target:
-                            if target.get("zoom") is not None:
-                                render_config = dict(render_config)
-                                render_config["zoom"] = float(target["zoom"])
+                            render_config = dict(render_config)
+                            target_zoom = target.get("zoom")
+                            render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
                             if target.get("remove_sub") is not None and not target["remove_sub"]:
-                                render_config = dict(render_config)
                                 subtitle_dict = dict(render_config.get("subtitle", {})) if isinstance(render_config.get("subtitle"), dict) else {}
                                 subtitle_dict["enabled"] = False
                                 render_config["subtitle"] = subtitle_dict
                             if target.get("flip") is not None:
-                                render_config = dict(render_config)
                                 render_config["flip"] = bool(target["flip"])
                             break
             except Exception:
