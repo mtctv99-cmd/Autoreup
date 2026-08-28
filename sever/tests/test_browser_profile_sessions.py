@@ -157,3 +157,46 @@ def test_read_tiktok_session_returns_plain_value_when_set(tmp_path: Path) -> Non
     )
 
     assert read_tiktok_session_from_browser_profile(str(profile)) == "plain-sid-abc"
+
+
+def test_has_session_auto_restores_from_backup_when_active_db_missing_session(tmp_path: Path) -> None:
+    """When active Cookies has no session but Cookies.last_valid.bak does, restore it."""
+    profile = tmp_path / "tt-corrupted"
+    active_db = _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (
+                ".tiktok.com",
+                "ttwid",
+                "",
+                b"v11" + b"\x00" * 32,
+                _chrome_expiry_microseconds(60 * 60 * 24 * 30),
+            ),
+        ],
+    )
+    backup_db = profile / "Default" / "Cookies.last_valid.bak"
+    # Build valid backup
+    backup_profile = tmp_path / "tt-backup-src"
+    _build_chrome_cookies_db(
+        backup_profile,
+        rows=[
+            (
+                ".tiktok.com",
+                "sessionid",
+                "",
+                b"v11" + b"\x00" * 80,
+                _chrome_expiry_microseconds(60 * 60 * 24 * 30),
+            ),
+        ],
+    )
+    import shutil
+    shutil.copy2(backup_profile / "Default" / "Cookies", backup_db)
+
+    # Active DB initially has no sessionid
+    assert tiktok_browser_profile_has_session(str(profile)) is True
+    # Verify active DB was overwritten with valid backup
+    conn = sqlite3.connect(f"file:{active_db}?mode=ro", uri=True)
+    row = conn.execute("SELECT name FROM cookies WHERE name = 'sessionid'").fetchone()
+    conn.close()
+    assert row is not None
+

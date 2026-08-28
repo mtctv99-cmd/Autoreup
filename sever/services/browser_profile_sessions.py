@@ -28,42 +28,65 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
     The DevTools fast path is still tried first when *devtools_port* is set so
     callers that already have a live browser can confirm the session via
     Network.getCookies; on failure we fall back to the on-disk presence check.
+    If the active ``Cookies`` file lost the session but ``Cookies.last_valid.bak``
+    has an unexpired session, it auto-restores from backup.
     """
     if devtools_port is not None and _read_tiktok_session_from_devtools(devtools_port):
         return True
 
     cookie_db = Path(profile_path) / "Default" / "Cookies"
-    if not cookie_db.exists():
-        return False
+    backup_db = Path(profile_path) / "Default" / "Cookies.last_valid.bak"
 
-    # Chrome stores expires_utc as microseconds since 1601-01-01 UTC.
-    chrome_now = int((time.time() + 11644473600) * 1_000_000)
-    try:
-        conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
+    def _check_db(db_file: Path) -> bool:
+        if not db_file.exists():
+            return False
+        # Chrome stores expires_utc as microseconds since 1601-01-01 UTC.
+        chrome_now = int((time.time() + 11644473600) * 1_000_000)
         try:
-            row = conn.execute(
-                """
-                SELECT 1
-                FROM cookies
-                WHERE host_key LIKE '%tiktok%'
-                  AND name = 'sessionid'
-                  AND expires_utc > ?
-                  AND (length(value) > 0 OR length(encrypted_value) > 0)
-                LIMIT 1
-                """,
-                (chrome_now,),
-            ).fetchone()
-        finally:
-            conn.close()
-    except sqlite3.Error as exc:
-        logger.warning(
-            "tiktok_browser_profile_has_session: failed to read TikTok cookies from %s: %s",
-            cookie_db,
-            exc,
-        )
-        return False
+            conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+            try:
+                row = conn.execute(
+                    """
+                    SELECT 1
+                    FROM cookies
+                    WHERE host_key LIKE '%tiktok%'
+                      AND name = 'sessionid'
+                      AND expires_utc > ?
+                      AND (length(value) > 0 OR length(encrypted_value) > 0)
+                    LIMIT 1
+                    """,
+                    (chrome_now,),
+                ).fetchone()
+            finally:
+                conn.close()
+            return row is not None
+        except sqlite3.Error as exc:
+            logger.warning(
+                "tiktok_browser_profile_has_session: failed to read TikTok cookies from %s: %s",
+                db_file,
+                exc,
+            )
+            return False
 
-    return row is not None
+    if _check_db(cookie_db):
+        if backup_db.parent.exists():
+            try:
+                import shutil
+                shutil.copy2(cookie_db, backup_db)
+            except Exception:
+                pass
+        return True
+
+    if _check_db(backup_db):
+        try:
+            import shutil
+            shutil.copy2(backup_db, cookie_db)
+            logger.info("tiktok_browser_profile_has_session: auto-restored %s from backup", cookie_db)
+            return True
+        except Exception as exc:
+            logger.warning("tiktok_browser_profile_has_session: failed to restore backup %s: %s", backup_db, exc)
+
+    return False
 
 
 
@@ -376,11 +399,23 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                     logger.info("refresh_profile_session: successfully refreshed and backed up cookies for %s (%s)", profile_id, platform)
                 else:
                     logger.warning("refresh_profile_session: profile %s (%s) requires login (url=%s)", profile_id, platform, curr)
+                    if backup_db.exists():
+                        try:
+                            shutil.copy2(backup_db, cookie_db)
+                            logger.info("refresh_profile_session: rolled back %s from backup after failed refresh", cookie_db)
+                        except Exception as rb_exc:
+                            logger.warning("refresh_profile_session: failed rollback for %s: %s", cookie_db, rb_exc)
                 return is_valid
             finally:
                 await context.close()
     except Exception as exc:
         logger.warning("refresh_profile_session failed for %s (%s): %s", profile_id, platform, exc)
+        if backup_db.exists():
+            try:
+                shutil.copy2(backup_db, cookie_db)
+                logger.info("refresh_profile_session: rolled back %s from backup after exception", cookie_db)
+            except Exception:
+                pass
         return False
 
 
