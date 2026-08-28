@@ -173,8 +173,8 @@ async def test_adversarial_high_concurrency_burst_8_chunks(tmp_path: Path) -> No
             "overlay_chunk_state": StageState.PENDING.value,
         })
         await redis.hset(segment_key(job_id, i, 0), mapping={
-            "start_ms": str(i * 5000.0 + 200),
-            "end_ms": str(i * 5000.0 + 3500),
+            "start_ms": "200",
+            "end_ms": "3500",
             "translated": f"Burst subtitle line {i}",
             "tts_state": StageState.DONE.value,
             "audio_path": str(tts_file),
@@ -306,8 +306,8 @@ async def test_adversarial_chaotic_out_of_order_barrier_gating(tmp_path: Path) -
             "overlay_chunk_state": StageState.PENDING.value,
         })
         await redis.hset(segment_key(job_id, i, 0), mapping={
-            "start_ms": str(i * 3000.0 + 100),
-            "end_ms": str(i * 3000.0 + 2000),
+            "start_ms": "100",
+            "end_ms": "2000",
             "translated": f"Chaos text {i}",
             "tts_state": StageState.DONE.value,
             "audio_path": str(tts_file),
@@ -398,8 +398,8 @@ async def test_adversarial_worker_failure_cleans_temp_and_retry_recovers(tmp_pat
             "overlay_chunk_state": StageState.PENDING.value,
         })
         await redis.hset(segment_key(job_id, i, 0), mapping={
-            "start_ms": str(i * 3000.0 + 100),
-            "end_ms": str(i * 3000.0 + 2000),
+            "start_ms": "100",
+            "end_ms": "2000",
             "translated": f"FR text {i}",
             "tts_state": StageState.DONE.value,
             "audio_path": str(tts_file),
@@ -525,8 +525,8 @@ async def test_adversarial_multi_language_matrix_concurrency(tmp_path: Path) -> 
         await redis.hset(chunk_key(job_id, i), mapping=chunk_mapping)
 
         seg_mapping = {
-            "start_ms": str(i * 4000.0 + 100),
-            "end_ms": str(i * 4000.0 + 3000),
+            "start_ms": "100",
+            "end_ms": "3000",
         }
         for lang in languages:
             tts_file = tmp_path / f"tts_{i}_{lang}.mp3"
@@ -693,8 +693,8 @@ async def test_adversarial_speechless_and_missing_audio_chunks(tmp_path: Path) -
         "overlay_chunk_state": StageState.PENDING.value,
     })
     await redis.hset(segment_key(job_id, 1, 0), mapping={
-        "start_ms": "3100",
-        "end_ms": "5000",
+        "start_ms": "100",
+        "end_ms": "2000",
         "translated": "Missing audio text",
         "tts_state": StageState.DONE.value,
         "audio_path": str(tmp_path / "non_existent_audio.mp3"),
@@ -716,8 +716,8 @@ async def test_adversarial_speechless_and_missing_audio_chunks(tmp_path: Path) -
         "overlay_chunk_state": StageState.PENDING.value,
     })
     await redis.hset(segment_key(job_id, 2, 0), mapping={
-        "start_ms": "6100",
-        "end_ms": "8000",
+        "start_ms": "100",
+        "end_ms": "2000",
         "translated": "Normal audio text",
         "tts_state": StageState.DONE.value,
         "audio_path": str(tts_audio_2),

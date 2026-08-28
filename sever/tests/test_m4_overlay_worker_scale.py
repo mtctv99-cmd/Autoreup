@@ -338,8 +338,8 @@ async def test_four_concurrent_overlay_workers_process_four_chunks(tmp_path: Pat
             "overlay_chunk_state": StageState.PENDING.value,
         })
         await redis.hset(segment_key(job_id, i, 0), mapping={
-            "start_ms": str(i * 3000.0 + 100),
-            "end_ms": str(i * 3000.0 + 2000),
+            "start_ms": "100",
+            "end_ms": "2000",
             "translated": f"Sub text chunk {i}",
             "tts_state": StageState.DONE.value,
             "audio_path": str(aseg),
@@ -624,3 +624,72 @@ async def test_multi_language_concurrent_overlay_rendering(tmp_path: Path) -> No
     assert len(final_items) == 2
     languages_enqueued = {json.loads(it.decode())["language"] for it in final_items}
     assert languages_enqueued == {"vi", "en"}
+
+
+# ==============================================================================
+# Group 8: Chunk-Relative Timestamp Ordering Regression
+# ==============================================================================
+
+@pytest.mark.asyncio
+async def test_chunk_relative_timestamps_keep_tail_segment_order(tmp_path: Path) -> None:
+    """Regression: STT/translate timestamps are chunk-relative (each chunk is
+    transcribed from t=0). Chunk 1's offset (~300s) is smaller than its own
+    duration, so a tail segment whose relative start exceeds the offset must
+    NOT be misread as an absolute time and relocated to the chunk head.
+    """
+    redis = _FakeRedis()
+    bb = BlackboardClient(redis)
+    consumer = QueueConsumerBase(redis)
+    worker = _make_test_overlay_worker(redis, bb, consumer, _MockOverlayRenderService(delay=0.0))
+
+    job_id = "job-tail-order"
+    output_dir = tmp_path / job_id
+    output_dir.mkdir(parents=True, exist_ok=True)
+    vchunk = tmp_path / "vchunk1.mp4"
+    vchunk.write_bytes(b"vchunk1")
+    tts0 = tmp_path / "tts0.mp3"
+    tts0.write_bytes(b"audio0")
+    tts1 = tmp_path / "tts1.mp3"
+    tts1.write_bytes(b"audio1")
+
+    await redis.hset(job_key(job_id), mapping={
+        "output_dir": str(output_dir),
+        "num_chunks": "2",
+        "total_chunks": "2",
+        "target_languages": '["vi"]',
+        "watermark_state": StageState.DONE.value,
+        "download_state": StageState.DONE.value,
+    })
+    await redis.hset(chunk_key(job_id, 1), mapping={
+        "video_chunk_path": str(vchunk),
+        "chunk_start_ms": "300000.0",
+        "chunk_duration_ms": "310000.0",
+        "total_segments": "2",
+        "stt_state": StageState.DONE.value,
+        "translate_state": StageState.DONE.value,
+        "overlay_chunk_state": StageState.PENDING.value,
+    })
+    await redis.hset(segment_key(job_id, 1, 0), mapping={
+        "start": "1.0",
+        "end": "4.0",
+        "translated": "Mo dau",
+        "tts_state": StageState.DONE.value,
+        "audio_path": str(tts0),
+        "tts_duration_ms": "2500",
+    })
+    await redis.hset(segment_key(job_id, 1, 1), mapping={
+        "start": "305.0",
+        "end": "309.0",
+        "translated": "Ket thuc",
+        "tts_state": StageState.DONE.value,
+        "audio_path": str(tts1),
+        "tts_duration_ms": "2500",
+    })
+
+    stage_input = await worker.load_input(
+        {"job_id": job_id, "chunk_index": 1, "item_id": f"{job_id}:chunk:1:vi", "language": "vi"}
+    )
+
+    assert [s["segment_index"] for s in stage_input.segments] == [0, 1]
+    assert stage_input.segments[0]["abs_start_ms"] == pytest.approx(1000.0)
+    assert stage_input.segments[1]["abs_start_ms"] == pytest.approx(305000.0)

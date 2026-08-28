@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import asyncio
 import logging
 import os
 import uuid
@@ -71,21 +70,16 @@ class OverlayChunkWorker(StageWorkerBase):
                     "overlay_chunk: video_chunk_path %s missing — recreating from source_video %s (start=%.2f, dur=%.2f)",
                     target_chunk_file, source_video, start_sec, dur_sec
                 )
-                from sever.config.static import resolve_ffmpeg_path
-                ffmpeg_bin = resolve_ffmpeg_path()
+                from sever.core.ffmpeg import FFmpegRunner
                 Path(target_chunk_file).parent.mkdir(parents=True, exist_ok=True)
-                cmd = [
-                    ffmpeg_bin, "-y", "-ss", str(start_sec), "-i", source_video,
-                    "-t", str(dur_sec), "-c", "copy", target_chunk_file
-                ]
-                proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                await asyncio.wait_for(proc.communicate(), timeout=120)
+                # Frame-accurate re-encode (not -c copy): a keyframe-snapped
+                # copy would start early and drift from the audio timeline.
+                await FFmpegRunner().extract_segment(source_video, target_chunk_file, start_sec, dur_sec)
                 video_chunk_path = target_chunk_file
 
         if not video_chunk_path or not Path(video_chunk_path).exists():
             raise FileNotFoundError(f"Missing video_chunk_path for job {job_id} chunk {chunk_index}: {video_chunk_path}")
 
-        chunk_start_ms = float(chunk_data.get("chunk_start_ms") or float(chunk_data.get("start_time", 0.0)) * 1000.0)
         chunk_duration_ms = float(chunk_data.get("chunk_duration_ms") or float(chunk_data.get("duration", 0.0)) * 1000.0)
         total_segments = int(chunk_data.get("total_segments", 0))
         if total_segments == 0:
@@ -101,12 +95,15 @@ class OverlayChunkWorker(StageWorkerBase):
 
             raw_s = float(segment_data["start_ms"]) if "start_ms" in segment_data else float(segment_data.get("start", 0.0)) * 1000.0
             raw_e = float(segment_data["end_ms"]) if "end_ms" in segment_data else float(segment_data.get("end", 0.0)) * 1000.0
-            if raw_s >= chunk_start_ms and chunk_start_ms > 0:
-                abs_start_ms = max(0.0, raw_s - chunk_start_ms)
-                abs_end_ms = max(0.0, raw_e - chunk_start_ms)
-            else:
-                abs_start_ms = max(0.0, raw_s)
-                abs_end_ms = max(0.0, raw_e)
+            # STT/translate timestamps are ALWAYS chunk-relative: each audio
+            # chunk is transcribed independently from t=0 and translate
+            # persists those values unchanged. Never subtract chunk_start_ms
+            # here — with ~300s chunks, chunk 1's offset (~300000ms) is
+            # smaller than its own duration, so tail segments whose relative
+            # start exceeds the offset would be misread as absolute times and
+            # relocated to the chunk head, scrambling subtitle/TTS order.
+            abs_start_ms = min(max(0.0, raw_s), chunk_duration_ms)
+            abs_end_ms = min(max(0.0, raw_e), chunk_duration_ms)
 
             if not tts_path or tts_duration_ms <= 0:
                 logger.debug(

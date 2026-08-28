@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sever.config.static import get_hwaccel_mode, get_scratch_dir, resolve_ffmpeg_path, resolve_ffprobe_path
 from sever.core.exceptions import FFmpegError, FFmpegTimeoutError
-from sever.core.hwaccel import detect_hwaccel
+from sever.core.hwaccel import build_encode_flags, detect_hwaccel, normalize_preset
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +241,37 @@ class FFmpegRunner:
         else:
             fv = filter_v + suffix if filter_v else suffix.lstrip(",")
         return list(self.hwaccel.pre_flags), fv, self.encoder
+
+    async def extract_segment(self, input_path: str, output_path: str, start_s: float, duration_s: float) -> bool:
+        """Frame-accurate segment extraction via re-encode.
+
+        Stream copy (``-c copy``) can only cut at keyframes: the extracted
+        chunk starts up to one GOP before the requested point and runs long,
+        drifting out of sync with the sample-accurately cut audio chunk and
+        scrambling chunk boundaries in the final concat. Re-encoding keeps the
+        fast input-side ``-ss`` seek but discards decoded frames up to the
+        exact timestamp, so the chunk starts precisely at ``start_s``.
+        """
+        pre_flags, filter_v, encoder = self._hw_encode_options()
+        preset = normalize_preset(encoder, "veryfast")
+        cmd = [self.ffmpeg_path, "-hide_banner", "-y"]
+        if self.use_gpu and "nvenc" in self.encoder:
+            cmd.extend(["-hwaccel", "cuda"])
+        cmd.extend(pre_flags)
+        cmd.extend(["-ss", f"{start_s:.3f}", "-i", input_path, "-t", f"{duration_s:.3f}"])
+        if filter_v:
+            cmd.extend(["-vf", filter_v])
+        else:
+            cmd.extend(["-pix_fmt", "yuv420p"])
+        cmd.extend(["-c:v", encoder, *build_encode_flags(encoder, preset, "19")])
+        cmd.extend([
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-avoid_negative_ts", "make_zero",
+            output_path,
+        ])
+        await self._run_command(cmd, timeout=600)
+        return True
 
     async def convert_to_cfr(self, input_path: str, output_path: str, fps: int = 30) -> bool:
         """Convert variable frame rate to constant frame rate."""

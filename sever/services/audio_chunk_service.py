@@ -270,48 +270,20 @@ class AudioChunkService:
         if not video_path:
             raise ValueError("No video_path provided for video chunk split")
 
+        # Frame-accurate re-encode cut: -c copy would snap each cut to the
+        # preceding keyframe, so video chunks would start up to one GOP before
+        # the matching audio chunk and drift out of order at every boundary.
+        from sever.core.ffmpeg import FFmpegRunner
+
+        ffmpeg = FFmpegRunner()
         paths = []
         for i in range(len(split_points) - 1):
             start = split_points[i]
             duration = split_points[i + 1] - split_points[i]
             chunk_path = os.path.join(output_dir, f"video_chunk_{i}.mp4")
-            cmd = [
-                self._ffmpeg_command(),
-                "-hide_banner",
-                "-y",
-                "-ss",
-                f"{start:.3f}",
-                "-i",
-                video_path,
-                "-t",
-                f"{duration:.3f}",
-                "-c",
-                "copy",
-                "-avoid_negative_ts",
-                "make_zero",
-                chunk_path,
-            ]
-            proc = await asyncio.create_subprocess_exec(
-                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-            )
             try:
-                _, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
-            except Exception:
-                if proc.returncode is None:
-                    try:
-                        proc.kill()
-                        await proc.wait()
-                    except Exception:
-                        pass
-                raise
-            finally:
-                if proc.returncode is None:
-                    try:
-                        proc.kill()
-                        await proc.wait()
-                    except Exception:
-                        pass
-            if proc.returncode != 0:
-                raise RuntimeError(f"FFmpeg video chunk error: {stderr.decode()}")
+                await ffmpeg.extract_segment(video_path, chunk_path, start, duration)
+            except Exception as exc:
+                raise RuntimeError(f"FFmpeg video chunk error: chunk {i}: {exc}") from exc
             paths.append(chunk_path)
         return paths
