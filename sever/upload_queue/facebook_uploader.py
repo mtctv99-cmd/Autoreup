@@ -62,10 +62,11 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         try:
             path = Path(video_path)
             page_target = str(metadata.get("page_target") or "").strip()
+            page_name = str(metadata.get("page_name") or metadata.get("channel_name") or "").strip()
             caption = _caption_text(metadata)
 
             # Step 1: Connect & Navigate Composer
-            self.execute_step(1, "navigate_composer", action=lambda: self._step_navigate_composer(page_target), take_screenshot=self._take_screenshot)
+            self.execute_step(1, "navigate_composer", action=lambda: self._step_navigate_composer(page_target, page_name), take_screenshot=self._take_screenshot)
 
             # Best-effort dedup: check whether post/reel with this caption was already published
             existing = self._video_already_uploaded(page_target, caption)
@@ -83,7 +84,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self.execute_step(4, "share_tab", action=self._step_share_tab, take_screenshot=self._take_screenshot)
 
             # Step 5: Publish & Confirm
-            published_url = self.execute_step(5, "publish_confirm", action=lambda: self._step_publish_confirm(page_target), take_screenshot=self._take_screenshot)
+            published_url = self.execute_step(5, "publish_confirm", action=lambda: self._step_publish_confirm(page_target, caption), take_screenshot=self._take_screenshot)
 
             return {
                 "ok": True,
@@ -122,9 +123,13 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         except Exception:
             return False
 
-    def _step_navigate_composer(self, page_target: str) -> None:
+    def _step_navigate_composer(self, page_target: str, page_name: str = "") -> None:
         self._ensure_page()
-        if not self._navigate_composer(page_target):
+        try:
+            ok = self._navigate_composer(page_target, page_name)
+        except TypeError:
+            ok = self._navigate_composer(page_target)
+        if not ok:
             raise RuntimeError("Facebook fanpage upload page is not available or account is not logged in")
 
     def _step_upload_file(self, resolved_video_path: str) -> None:
@@ -141,7 +146,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             raise RuntimeError("Facebook Share tab not reachable")
         self._ensure_share_to_feed_enabled()
 
-    def _step_publish_confirm(self, page_target: str) -> str:
+    def _step_publish_confirm(self, page_target: str, caption: str = "") -> str:
         if not self._click_blue_publish_button():
             raise RuntimeError("Facebook share/publish button not found or not clickable")
         # Facebook shows a confirmation popup ("Đăng"/"Share"/"Chia sẻ ngay") after the first click
@@ -153,11 +158,34 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             time.sleep(15)
             published_url = self._extract_post_url(page_target)
         if not published_url:
-            # If button was clicked and confirmation was clicked without blocking dialog,
-            # return fallback page target URL to avoid false-negative failure that causes duplicate upload.
-            fallback_url = f"https://www.facebook.com/{page_target}" if page_target else "https://business.facebook.com"
-            self.logger.warning("facebook_uploader: post URL not extracted but publish completed — using fallback: %s", fallback_url)
-            return fallback_url
+            # If URL not extracted, re-verify by scraping the page wall.
+            # If wall confirms the video is already posted, treat as success.
+            verified_url = self._verify_published_on_wall(page_target, caption)
+            if verified_url:
+                self.logger.info("facebook_uploader: post URL not extracted but wall confirms publish — using verified URL: %s", verified_url)
+                return verified_url
+            # Last resort: check if FB is showing async-publish dialog.
+            try:
+                if self._page is not None:
+                    has_async_dialog = self._page.evaluate("""() => {
+                      const body = (document.body.innerText || '').toLowerCase();
+                      return body.includes('đang xử lý thước phim')
+                        || body.includes('sẽ đăng thước phim')
+                        || body.includes('reel is being processed')
+                        || body.includes('will post your reel');
+                    }""")
+                    if has_async_dialog:
+                        self.logger.warning("facebook_uploader: async-publish dialog present — treating as unverified (will retry)")
+            except Exception:
+                pass
+            # No URL, no wall confirmation, no async dialog → truly unverified.
+            # Raise so the upload queue retries from the next cycle. Never mark
+            # ok=True with a fake URL — that caused silent failures and duplicates.
+            raise RuntimeError(
+                "Facebook publish completion could not be verified: "
+                "no post URL extracted, wall scrape returned no match, no async-publish dialog. "
+                "Will retry on next upload queue cycle."
+            )
         return published_url
 
     # ── Playwright connect / disconnect ─────────────────────────────────────
@@ -188,7 +216,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
     def _setup_dialog_handler(self, page: Any) -> None:
         def _on_dialog(dialog: Any) -> None:
             try:
-                dialog.accept()
+                # Only accept alert or beforeunload dialogs automatically; do not auto-dismiss confirm/prompt
+                if getattr(dialog, "type", "") in ("alert", "beforeunload"):
+                    dialog.accept()
             except Exception:
                 pass
         try:
@@ -226,13 +256,59 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
     # ── composer navigation ─────────────────────────────────────────────────
 
-    def _navigate_composer(self, page_target: str) -> bool:
+    def _switch_fb_profile_if_needed(self, page_name: str) -> None:
+        """Switch active Facebook profile on www.facebook.com to page_name if needed."""
+        if self._page is None or not page_name:
+            return
+        target_name = page_name.strip()
+        if not target_name:
+            return
+        page = self._page
+        try:
+            page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
+            self._wait_page_load()
+            time.sleep(2)
+            self._dismiss_all_popups()
+
+            avatar = page.locator('[role="button"][aria-label="Trang cá nhân của bạn"], [role="button"][aria-label="Your profile"]').first
+            if not avatar.is_visible():
+                avatar = page.locator('div[role="banner"] div[role="button"]').last
+
+            if avatar.is_visible():
+                avatar.click()
+                time.sleep(1.5)
+
+                dialog_or_menu = page.locator('[role="dialog"], [role="navigation"]').first
+                menu_text = dialog_or_menu.inner_text() if dialog_or_menu.is_visible() else ""
+                first_line = menu_text.splitlines()[0] if menu_text else ""
+                if target_name.lower() in first_line.lower():
+                    self.logger.info("facebook_uploader: profile %s is already active", target_name)
+                    return
+
+                see_all = page.locator('text=Xem tất cả trang cá nhân, text=See all profiles').first
+                if see_all.is_visible():
+                    see_all.click()
+                    time.sleep(1.5)
+
+                btn = page.locator(f'[role="dialog"] >> text="{target_name}"').first
+                if btn.is_visible():
+                    self.logger.info("facebook_uploader: switching FB profile to %s...", target_name)
+                    btn.click()
+                    time.sleep(4)
+                else:
+                    self.logger.info("facebook_uploader: target profile %s not found in switcher dialog", target_name)
+        except Exception as exc:
+            self.logger.debug("facebook_uploader: profile switch error: %s", exc)
+
+    def _navigate_composer(self, page_target: str, page_name: str = "") -> bool:
         """Navigate to FB Reels composer. Returns True if composer is usable."""
         assert self._page is not None
         page = self._page
 
-        # Refresh session via main facebook.com before navigating directly to Business Suite composer
-        if not self._verify_fb_session():
+        # Ensure correct active profile before navigating to composer
+        if page_name:
+            self._switch_fb_profile_if_needed(page_name)
+        elif not self._verify_fb_session():
             self.logger.info("facebook_uploader: refreshing Facebook session via www.facebook.com...")
             try:
                 page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
@@ -339,15 +415,19 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             url = f"https://www.facebook.com/{target}" if target else "https://www.facebook.com"
             self._page.goto(url, timeout=20000, wait_until="domcontentloaded")
             time.sleep(2)
-            try:
-                self._page.evaluate("window.scrollBy(0, 1500)")
-                time.sleep(1.5)
-            except Exception:
-                pass
+            # Scroll progressively until the wall content is exhausted or 3000px reached
+            for scroll_y in (1500, 3000):
+                try:
+                    self._page.evaluate(f"window.scrollBy(0, {scroll_y})")
+                    time.sleep(1.5)
+                except Exception:
+                    pass
             self._dismiss_all_popups()
             found = self._page.evaluate("""(searchCaption) => {
                 const body = (document.body.innerText || '').toLowerCase();
-                return body.includes(searchCaption.toLowerCase());
+                // Normalize whitespace: collapse all whitespace runs to single space
+                const normalize = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+                return normalize(body).includes(normalize(searchCaption));
             }""", first_line)
             if found:
                 fallback_url = f"https://www.facebook.com/{page_target}" if page_target else "https://business.facebook.com"
@@ -368,6 +448,62 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 self._navigate_composer(page_target)
             except Exception:
                 pass
+        return None
+
+    def _verify_published_on_wall(self, page_target: str, caption: str) -> str | None:
+        """Post-publish verification: scrape the fanpage wall to confirm the
+        video (matched by first 80 chars of caption) actually appears, and try
+        to extract its real post/reel URL. Returns the verified URL if found,
+        otherwise None.
+        """
+        if self._page is None or not caption:
+            return None
+        first_line = caption.strip().splitlines()[0][:80].strip()
+        if not first_line:
+            return None
+        try:
+            target = page_target.strip()
+            url = f"https://www.facebook.com/{target}" if target else "https://www.facebook.com"
+            self._page.goto(url, timeout=20000, wait_until="domcontentloaded")
+            time.sleep(2)
+            for scroll_y in (1500, 3000):
+                try:
+                    self._page.evaluate(f"window.scrollBy(0, {scroll_y})")
+                    time.sleep(1.5)
+                except Exception:
+                    pass
+            self._dismiss_all_popups()
+            found, post_url = self._page.evaluate("""(searchCaption) => {
+                const body = (document.body.innerText || '');
+                const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+                const haystack = norm(body).toLowerCase();
+                const needle = norm(searchCaption).toLowerCase();
+                if (!haystack.includes(needle)) {
+                    return [false, null];
+                }
+                // Try to find the nearest post/reel anchor
+                const anchors = document.querySelectorAll('a[href*="/posts/"], a[href*="/reel/"], a[href*="/videos/"]');
+                for (const a of anchors) {
+                    const href = a.getAttribute('href') || '';
+                    if (href) {
+                        return [true, href];
+                    }
+                }
+                return [true, null];
+            }""", first_line)
+            if found:
+                base = "https://www.facebook.com"
+                verified_url = None
+                if post_url:
+                    if post_url.startswith("http"):
+                        verified_url = post_url.split("?")[0]
+                    elif post_url.startswith("/"):
+                        verified_url = base + post_url.split("?")[0]
+                if not verified_url:
+                    verified_url = f"{base}/{page_target}" if page_target else base
+                return verified_url
+        except Exception as exc:
+            self.logger.debug("facebook_uploader: post-publish wall verification error: %s", exc)
         return None
 
     # ── file upload ────────────────────────────────────────────────────────

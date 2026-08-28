@@ -261,6 +261,19 @@ class UploadQueueWorker(WorkerRuntimeBase):
             if entry_dir.parent.name == "failed":
                 if str(manifest.get("retry_exhausted") or "").lower() == "true":
                     continue
+                try:
+                    retry_count = int(manifest.get("upload_retry_count", 0))
+                except (TypeError, ValueError):
+                    retry_count = 0
+                if retry_count >= _MAX_UPLOAD_RETRY_COUNT:
+                    manifest["retry_exhausted"] = "true"
+                    try:
+                        (entry_dir / "manifest.json").write_text(
+                            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+                        )
+                    except OSError:
+                        pass
+                    continue
                 if self._recover_failed_entry(entry_dir, manifest):
                     processed += 1
                 continue
