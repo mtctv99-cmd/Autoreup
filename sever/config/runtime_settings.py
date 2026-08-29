@@ -77,8 +77,8 @@ _DEFAULT_RENDER_PROFILE: dict[str, Any] = {
     },
     "background_audio": {
         "enabled": True,
-        "volume": "-30dB",
-        "duck_db": -10.0,
+        "volume": "-15dB",
+        "duck_db": -15.0,
         "duck_pad_ms": 300.0,
         "duck_fade_ms": 150.0,
     },

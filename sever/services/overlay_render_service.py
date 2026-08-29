@@ -955,40 +955,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     logger.error("overlay_render: failed to build ASS subtitle")
                     return False
 
-            # Step 4: Build mute mask filter
+            # Step 4: Build background audio volume filter (constant -15dB reduction across entire video)
             overlay_config = render_config.get("overlay", {})
             bg_audio_config = render_config.get("background_audio", {})
             bg_enabled = True
             if isinstance(bg_audio_config, dict) and "enabled" in bg_audio_config:
                 bg_enabled = bool(bg_audio_config.get("enabled", True))
-            mute_original = bool(overlay_config.get("mute_original_in_speech", True))
 
             if not bg_enabled:
                 mute_filter = "volume=0"
-            elif mute_original:
-                duck_db = float(
-                    bg_audio_config.get("duck_db")
-                    if isinstance(bg_audio_config, dict) and bg_audio_config.get("duck_db") is not None
-                    else overlay_config.get("original_audio_duck_db", -10.0)
-                )
-                # -20dB reduces original audio to 10% (0.1 volume) under speech regions,
-                # retaining background music while removing dominant original vocals.
-                duck_volume = 0.0 if duck_db <= -50.0 else 10 ** (duck_db / 20.0)
-                duck_pad_s = float(
-                    bg_audio_config.get("duck_pad_ms")
-                    if isinstance(bg_audio_config, dict) and bg_audio_config.get("duck_pad_ms") is not None
-                    else overlay_config.get("duck_pad_ms", 300.0)
-                ) / 1000.0
-                duck_fade_s = float(
-                    bg_audio_config.get("duck_fade_ms")
-                    if isinstance(bg_audio_config, dict) and bg_audio_config.get("duck_fade_ms") is not None
-                    else overlay_config.get("duck_fade_ms", 150.0)
-                ) / 1000.0
-                mute_filter = self._build_mute_mask(
-                    plan, duck_volume, pad_s=duck_pad_s, fade_s=duck_fade_s
-                )
             else:
-                mute_filter = "anull"
+                raw_vol = bg_audio_config.get("volume") if isinstance(bg_audio_config, dict) else None
+                if raw_vol is None or raw_vol == "":
+                    raw_vol = "-15dB"
+                elif isinstance(raw_vol, (int, float)):
+                    raw_vol = f"{raw_vol}dB" if raw_vol < 0 else f"{raw_vol}"
+                elif isinstance(raw_vol, str) and raw_vol.startswith("-") and not raw_vol.endswith("dB"):
+                    raw_vol = f"{raw_vol}dB"
+                mute_filter = f"volume={raw_vol}"
 
             # Step 5: Build visual filter chain (blur source → zoom + flip + crop + logo)
             target_w, target_h = self._target_dimensions(render_config)
