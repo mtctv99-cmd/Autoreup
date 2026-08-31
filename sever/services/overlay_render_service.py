@@ -955,7 +955,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     logger.error("overlay_render: failed to build ASS subtitle")
                     return False
 
-            # Step 4: Build background audio volume filter (constant -15dB reduction across entire video)
+            # Step 4: Build background audio volume filter (constant -20dB reduction across entire video)
             overlay_config = render_config.get("overlay", {})
             bg_audio_config = render_config.get("background_audio", {})
             bg_enabled = True
@@ -966,8 +966,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 mute_filter = "volume=0"
             else:
                 raw_vol = bg_audio_config.get("volume") if isinstance(bg_audio_config, dict) else None
-                if raw_vol is None or raw_vol == "":
-                    raw_vol = "-15dB"
+                if raw_vol is None or raw_vol == "" or str(raw_vol).strip() in ("-15dB", "-15", "-10dB", "-10"):
+                    raw_vol = "-20dB"
                 elif isinstance(raw_vol, (int, float)):
                     raw_vol = f"{raw_vol}dB" if raw_vol < 0 else f"{raw_vol}"
                 elif isinstance(raw_vol, str) and raw_vol.startswith("-") and not raw_vol.endswith("dB"):
