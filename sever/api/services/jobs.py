@@ -406,8 +406,13 @@ async def _resolve_voice_for_channels(redis, target_channels: list[str] | None) 
     return None
 
 
-async def _resolve_render_profile_for_channels(redis, target_channels: list[str] | None) -> str | None:
-    """Resolve a render_profile_id from the first channel profile that has one, or fallback to first enabled profile."""
+async def _resolve_render_config_for_channels(redis, target_channels: list[str] | None) -> str | None:
+    """Resolve a render_profile_id from the first channel profile that has one.
+
+    Render profiles are deprecated; channels (browser_profiles) carry the render
+    config directly. Returns None when no channel/profile sets one, so jobs fall
+    back to pipeline defaults rather than crashing on a missing table.
+    """
     if target_channels:
         for cid in target_channels:
             try:
@@ -416,11 +421,6 @@ async def _resolve_render_profile_for_channels(redis, target_channels: list[str]
                     return str(target["render_profile_id"])
             except Exception:
                 continue
-    from sever.data.db import RenderProfilesDB
-    profiles = RenderProfilesDB.list()
-    for p in profiles:
-        if p.get("enabled", True):
-            return str(p["id"])
     return None
 
 
@@ -445,7 +445,7 @@ async def create_job_payload(
         voice_id = await _resolve_voice_for_channels(redis, target_channels)
     # Auto-resolve render_profile_id from first channel profile if not set
     if not render_profile_id:
-        render_profile_id = await _resolve_render_profile_for_channels(redis, target_channels)
+        render_profile_id = await _resolve_render_config_for_channels(redis, target_channels)
 
     blackboard = BlackboardClient(redis)
     await blackboard.create_job_record(
@@ -690,7 +690,7 @@ async def update_job_payload(
         raise KeyError(job_id)
 
     # Filter allowed fields to update with type validation
-    allowed_fields = {"title", "target_channels", "voice_id", "render_profile_id"}
+    allowed_fields = {"title", "target_channels", "voice_id"}
     fields_to_set = {}
 
     for k, v in updates.items():
@@ -705,7 +705,7 @@ async def update_job_payload(
             fields_to_set["target_languages"] = json.dumps(target_langs)
             fields_to_set[k] = json.dumps(v)
             continue
-        if k in ("voice_id", "render_profile_id") and v is not None and not isinstance(v, str):
+        if k == "voice_id" and v is not None and not isinstance(v, str):
             raise ValueError(f"Field '{k}' must be a string or null")
         if isinstance(v, (list, dict)):
             fields_to_set[k] = json.dumps(v)

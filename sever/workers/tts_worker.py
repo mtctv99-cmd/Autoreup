@@ -6,6 +6,7 @@ Stage thứ 7 trong pipeline. Phạm vi SEGMENT.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import shutil
@@ -114,6 +115,15 @@ class TTSWorker(StageWorkerBase):
                 )
             return {**tts_cfg, "voice_id": job_voice_id, "engine": engine}
 
+        # Per-channel voice: channels (browser_profiles) are the source of truth
+        # for voice. When the creator didn't set voice_id, adopt the first target
+        # channel's voice so per-channel config drives TTS instead of the global default.
+        channel_voice = await self._first_target_channel_voice(job_data)
+        if channel_voice:
+            engine = await get_engine_for_voice(channel_voice)
+            if engine is not None:
+                return {**tts_cfg, "voice_id": channel_voice, "engine": engine}
+
         # Check settings defaults before falling back to hardcoded BV074_streaming.
         settings = await get_runtime_settings()
         defaults = settings.get("defaults") if isinstance(settings.get("defaults"), dict) else {}
@@ -123,6 +133,24 @@ class TTSWorker(StageWorkerBase):
             return {**tts_cfg, "voice_id": default_voice_id, "engine": engine}
 
         return tts_cfg
+
+    async def _first_target_channel_voice(self, job_data: dict[str, Any]) -> str:
+        raw_targets = job_data.get("target_channels", "")
+        if not raw_targets:
+            return ""
+        try:
+            targets = json.loads(raw_targets) if isinstance(raw_targets, str) else raw_targets
+            if not isinstance(targets, list):
+                return ""
+            from sever.workers.publish_bridge import get_upload_target
+            for cid in targets:
+                target = await get_upload_target(cid)
+                voice_id = (target.get("voice_id") or "").strip() if target else ""
+                if voice_id and voice_id != "auto":
+                    return voice_id
+        except Exception:
+            return ""
+        return ""
 
     async def _find_remote_tts_voice(self, language: str) -> dict | None:
         # Remote voices are stored with provider "remote:{id}", not "remote_tts"

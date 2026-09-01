@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sever.config.runtime_settings import get_render_profile
+from sever.config.runtime_settings import get_render_config
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.services.overlay_render_service import OverlayRenderService
@@ -125,7 +125,7 @@ class OverlayChunkWorker(StageWorkerBase):
             )
 
         render_profile_id = job_data.get("render_profile_id") or "0"
-        render_config = await get_render_profile(str(render_profile_id))
+        render_config = await get_render_config(str(render_profile_id))
 
         # Check override zoom & remove_sub from target_channels
         raw_targets = job_data.get("target_channels", "")

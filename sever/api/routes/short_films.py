@@ -14,7 +14,6 @@ from sever.api.schemas import ApiResponse, ok
 from sever.core.keys import watcher_source_jobs_key
 from sever.core.watcher_state import WatcherStateClient
 from sever.data.db import get_db
-from sever.workers.publish_bridge import get_upload_target
 
 async def _get_redis() -> aioredis.Redis:
     from sever.api.app import get_redis
@@ -25,7 +24,6 @@ router = APIRouter(prefix="/api/v2", tags=["Short Films"])
 class ShortFilmCreateRequest(BaseModel):
     url: AnyUrl
     name: Optional[str] = None
-    render_profile_id: Optional[str] = None
     profile_id: Optional[str] = None
     voice_id: Optional[str] = None
     target_channels: List[str] = Field(default_factory=list)
@@ -36,7 +34,6 @@ async def create_short_film_source(
     *,
     url: str,
     name: str | None = None,
-    render_profile_id: str | None = None,
     voice_id: str | None = None,
     target_channels: list[str] | None = None,
 ) -> dict[str, Any]:
@@ -44,29 +41,17 @@ async def create_short_film_source(
     now = datetime.now(timezone.utc).isoformat()
     source_name = name or f"Short Film {source_id}"
 
-    # Auto-resolve render_profile_id from first channel's config if not set
-    if not render_profile_id and target_channels:
-        for cid in target_channels:
-            try:
-                target = await get_upload_target(cid)
-                if target and target.get("render_profile_id"):
-                    render_profile_id = str(target["render_profile_id"])
-                    break
-            except Exception:
-                continue
-
     # Run blocking SQLite call in thread to avoid blocking the async event loop.
     def _insert() -> None:
         with get_db() as conn:
             conn.execute(
                 """INSERT INTO short_film_sources
-                   (id, url, name, render_profile_id, voice_id, target_channels, status, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (id, url, name, voice_id, target_channels, status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     source_id,
                     str(url),
                     source_name,
-                    render_profile_id,
                     voice_id,
                     json.dumps(target_channels or []),
                     "pending",
@@ -93,7 +78,6 @@ async def create_short_film(
         redis,
         url=request.url,
         name=request.name,
-        render_profile_id=request.render_profile_id or request.profile_id,
         voice_id=request.voice_id,
         target_channels=request.target_channels,
     ))
@@ -113,7 +97,6 @@ async def list_short_films(redis: aioredis.Redis = Depends(_get_redis)) -> ApiRe
             "id": source_id,
             "url": row["url"],
             "name": row["name"],
-            "render_profile_id": row["render_profile_id"],
             "voice_id": row["voice_id"],
             "target_channels": json.loads(row["target_channels"] or "[]"),
             "status": row["status"],

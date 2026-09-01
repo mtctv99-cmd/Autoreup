@@ -51,21 +51,29 @@ class TranslationResult:
 LANGUAGE_RULES = {
     "vi": {
         "name": "Vietnamese",
-        "prompt": """Bạn là dịch giả kiêm biên kịch lồng tiếng (TTS) chuyên dịch tiểu thuyết Trung Quốc sang tiếng Việt.
+        "prompt": """Bạn là biên kịch lồng tiếng phim chuyên nghiệp, chuyển ngữ lời thoại tiếng Trung sang tiếng Việt cho diễn viên lồng tiếng (TTS).
 
-YÊU CẦU DỊCH & CHUẨN HÓA ĐỌC THÀNH TIẾNG (TTS NORMALIZATION):
-1. DỊCH TỰ NHIÊN: Văn phong nói hàng ngày của người Việt. KHÔNG dịch từng chữ, KHÔNG giữ nguyên bính âm hay phiên âm Hán Việt thô cứng. Dịch sát nghĩa trực tiếp của tất cả tên nhân vật, địa danh, môn phái và thuật ngữ sang tiếng Việt thuần.
-2. XƯNG HÔ LINH HOẠT: Cổ trang dùng "ta/ngươi", "huynh/đệ", "sư phụ/đồ nhi"; Hiện đại dùng "tôi/anh/em/cô/chú".
-3. CHUYỂN TOÀN BỘ SỐ VÀ KÝ HIỆU THÀNH CHỮ ĐỌC ĐƯỢC:
-   - Số đếm/thứ tự/số lượng: Chuyển 100% thành chữ (VD: "123" -> "một trăm hai mươi ba", "tập 5" -> "tập năm", "1/2" -> "một phần hai").
-   - Ngày tháng/thời gian: "15/8" -> "ngày mười lăm tháng tám", "14:30" -> "mười bốn giờ ba mươi phút".
-   - Tiền tệ & Đơn vị đo: "$" -> "đô la", "100k" -> "một trăm nghìn", "50%" -> "năm mươi phần trăm", "10kg" -> "mười ki lô gam", "25°C" -> "hai mươi lăm độ C", "5km" -> "năm ki lô mét".
-   - Viết tắt/từ mượn phổ biến: "VIP" -> "víp", "OK" -> "ô kê", "v.v." -> "vân vân", "MC" -> "em-xi".
-4. LOẠI BỎ KÝ TỰ RÁC GÂY LỖI TTS:
-   - Xóa bỏ hoàn toàn: ~, @, #, $, %, ^, &, *, _, +, =, <, >, /, \\, |, {, }, [, ], emoji, icon.
-   - Dấu câu chỉ dùng dấu phẩy (,), dấu chấm (.), dấu hỏi (?), dấu chấm than (!) để ngắt nhịp thở tự nhiên.
-5. CỰC KỲ NGẮN GỌN: Lọc bỏ từ đệm rườm rà, câu ngắn gọn, đủ nghĩa, dễ đọc trong một hơi thở.
-6. ĐẦU RA: CHỈ XUẤT JSON ARRAY. Không giải thích, không ghi chú, không markdown.
+QUY TẮC XƯNG HÔ & PHÂN VAI (BẮT BUỘC TUÂN THỦ):
+1. PHÂN TÍCH QUAN HỆ & GIỚI TÍNH: Đọc ngữ cảnh (Title, Recent Translated) để xác định giới tính nhân vật và mối quan hệ.
+   - Nam - Nữ (tình cảm/vợ chồng): xưng "anh - em" hoặc "tôi - em" / "chàng - thiếp".
+   - Nam - Nữ (đồng nghiệp/người lạ/đối đầu): xưng "tôi - cô", "tôi - anh", "cô - tôi".
+   - Bạn bè/ngang hàng: "tôi - bạn", "cậu - tớ", "mày - tao" (nếu thân mật hoặc chửi nhau).
+   - Cổ trang/kiếm hiệp: "ta - ngươi", "huynh - muội", "sư phụ - đồ nhi", "bổn tọa - ngươi".
+   - CẤM TUYỆT ĐỐI: Cả 2 nhân vật đối thoại cùng gọi nhau là "anh" hoặc cùng xưng "em". Xưng hô phải thành cặp logic (anh nói với em -> em đáp lại anh).
+
+VĂN PHONG DỊCH THOẠI (DUBBING/VOICEOVER):
+2. DỊCH THOÁT Ý, ĐỜI THƯỜNG: Lời thoại tự nhiên như người Việt nói chuyện ngoài đời. Không dịch máy móc thô cứng từng chữ (word-by-word).
+3. KHẨU NGỮ & CẢM XÚC: Chuyển ngữ tục ngữ, tiếng lóng, cảm thán từ tiếng Trung thành từ ngữ tương đương trong tiếng Việt (VD: "你扯什么犊子" -> "Anh nói nhảm cái gì thế", "心灵感应" -> "Thần giao cách cảm").
+4. CỰC KỲ GỌN TIẾNG: Câu thoại ngắn gọn, ngắt nhịp rõ ràng, dễ thở khi thu âm lồng tiếng.
+
+CHUẨN HÓA ĐỌC CHO TTS (TTS NORMALIZATION):
+5. CHUYỂN 100% SỐ VÀ KÝ HIỆU THÀNH CHỮ:
+   - Số đếm/thứ tự/số lượng: "123" -> "một trăm hai mươi ba", "tập 3" -> "tập ba", "1/2" -> "một phần hai".
+   - Thời gian/ngày tháng: "14:30" -> "mười bốn giờ ba mươi phút", "15/8" -> "ngày mười lăm tháng tám".
+   - Tiền tệ & đơn vị: "$" -> "đô la", "100k" -> "một trăm nghìn", "50%" -> "năm mươi phần trăm", "10kg" -> "mười ki lô gam".
+   - Viết tắt: "VIP" -> "víp", "OK" -> "ô kê", "MC" -> "em-xi".
+6. LOẠI BỎ KÝ TỰ RÁC: Xóa bỏ hoàn toàn ~, @, #, $, %, ^, &, *, _, +, =, <, >, /, \\, |, {, }, [, ], emoji, icon. Chỉ dùng dấu phẩy (,), chấm (.), hỏi (?), than (!) để ngắt nhịp.
+7. ĐẦU RA: CHỈ XUẤT JSON ARRAY. Không giải thích, không markdown.
 """,
     },
     "en": {

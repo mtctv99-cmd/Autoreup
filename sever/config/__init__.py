@@ -7,7 +7,7 @@ from sever.config.dynamic import (
     get_worker_bilibili_profile_override,
     get_keep_job_output_artifacts,
 )
-from sever.config.runtime_settings import get_render_profile, get_worker_setting, get_tts_voice_for_profile
+from sever.config.runtime_settings import get_render_config, get_worker_setting, get_tts_voice_for_profile
 
 __all__ = [
     "settings",
@@ -20,5 +20,5 @@ __all__ = [
     "get_worker_setting",
     "get_tts_voice_for_profile",
     "get_target_channels_for_job",
-    "get_render_profile",
+    "get_render_config",
 ]

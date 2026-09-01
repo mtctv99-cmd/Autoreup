@@ -8,29 +8,17 @@ from sever.api.services import settings as settings_service
 from sever.data.db import ProvidersDB, SettingsDB
 from sever.services.admin_config import (
     BROWSER_PROFILES_ALL_KEY,
-    RENDER_PROFILES_ALL_KEY,
     AdminConfigService,
     backfill_sqlite_from_active_settings,
     browser_profile_key,
-    render_profile_key,
 )
 from sever.tests.test_blackboard import _FakeRedis
 
 
 @pytest.mark.asyncio
-async def test_admin_config_service_projects_sqlite_profiles_to_redis(monkeypatch: pytest.MonkeyPatch) -> None:
-    from sever.data.db import BrowserProfilesDB, RenderProfilesDB
+async def test_admin_config_service_projects_browser_profiles_to_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.data.db import BrowserProfilesDB
 
-    monkeypatch.setattr(
-        RenderProfilesDB,
-        "list",
-        staticmethod(lambda: [{"id": "shorts", "name": "Shorts", "enabled": True, "config": {"video": {"zoom": 1.3}}}]),
-    )
-    monkeypatch.setattr(
-        RenderProfilesDB,
-        "get",
-        staticmethod(lambda profile_id: {"id": profile_id, "name": "Shorts", "enabled": True, "config": {"video": {"zoom": 1.3}}}),
-    )
     monkeypatch.setattr(
         BrowserProfilesDB,
         "list",
@@ -63,15 +51,8 @@ async def test_admin_config_service_projects_sqlite_profiles_to_redis(monkeypatc
     redis = _FakeRedis()
     await AdminConfigService(redis).hydrate_redis_projection()
 
-    render_hash = await redis.hgetall(render_profile_key("shorts"))
     browser_hash = await redis.hgetall(browser_profile_key("yt-main"))
 
-    assert {key.decode(): value.decode() for key, value in render_hash.items()} == {
-        "id": "shorts",
-        "name": "Shorts",
-        "enabled": "true",
-        "config": json.dumps({"video": {"zoom": 1.3}}, ensure_ascii=False),
-    }
     assert {key.decode(): value.decode() for key, value in browser_hash.items()} == {
         "id": "yt-main",
         "name": "YouTube Main",
@@ -79,31 +60,17 @@ async def test_admin_config_service_projects_sqlite_profiles_to_redis(monkeypatc
         "type": "upload",
         "config": json.dumps({"profile_path": "/profiles/yt-main"}, ensure_ascii=False),
     }
-    assert await redis.smembers(RENDER_PROFILES_ALL_KEY) == {b"shorts"}
     assert await redis.smembers(BROWSER_PROFILES_ALL_KEY) == {b"yt-main"}
 
 
 def test_backfill_sqlite_from_active_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    from sever.data.db import RenderProfilesDB
-
-    render_upserts: list[tuple[str, str, dict, bool]] = []
     settings: dict[str, object] = {}
 
-    monkeypatch.setattr(
-        RenderProfilesDB,
-        "get",
-        staticmethod(lambda profile_id: None),
-    )
-    monkeypatch.setattr(
-        RenderProfilesDB,
-        "upsert",
-        staticmethod(lambda profile_id, name, config, enabled=True: render_upserts.append((profile_id, name, config, enabled))),
-    )
     monkeypatch.setattr(SettingsDB, "set", staticmethod(lambda key, value: settings.__setitem__(key, value)))
 
     backfill_sqlite_from_active_settings(
         {
-            "render_profiles": {
+            "render_configs": {
                 "shorts": {"name": "Shorts", "enabled": False, "config": {"video": {"zoom": 1.25}}}
             },
             "shared_tier_configs": [{"name": "tier", "provider": "custom", "model": "m1"}],
@@ -111,7 +78,6 @@ def test_backfill_sqlite_from_active_settings(monkeypatch: pytest.MonkeyPatch) -
         }
     )
 
-    assert render_upserts == []
     assert settings == {
         "shared_tier_configs": [{"name": "tier", "provider": "custom", "model": "m1"}],
     }
@@ -119,8 +85,6 @@ def test_backfill_sqlite_from_active_settings(monkeypatch: pytest.MonkeyPatch) -
 
 def test_activate_settings_payload_persists_empty_shared_tiers(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
-
-    from sever.data.db import RenderProfilesDB
 
     captured = {}
 
@@ -145,7 +109,6 @@ def test_activate_settings_payload_persists_empty_shared_tiers(monkeypatch: pyte
     monkeypatch.setattr(settings_service.SettingsDB, "get", staticmethod(lambda key: None))
     monkeypatch.setattr(settings_service.SettingsDB, "hydrated_shared_tier_configs", staticmethod(lambda: []))
     monkeypatch.setattr(settings_service.ProvidersDB, "list", staticmethod(lambda: []))
-    monkeypatch.setattr(RenderProfilesDB, "list", staticmethod(lambda: []))
 
     payload = settings_service.activate_settings_payload(
         {"workers": {"SHARED_TIER_CONFIGS": []}},

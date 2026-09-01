@@ -13,11 +13,11 @@ from sever.tests.test_blackboard import _FakeRedis
 
 @pytest.mark.asyncio
 async def test_segment_render_ready_for_subtitle_only_without_tts_or_audio(monkeypatch, tmp_path: Path) -> None:
-    async def fake_get_render_profile(profile_id: str):
+    async def fake_get_render_config(profile_id: str):
         assert profile_id == "sub-only"
         return {"workflow": {"mode": "subtitle_only"}}
 
-    monkeypatch.setattr("sever.core.stage_readiness.get_render_profile", fake_get_render_profile)
+    monkeypatch.setattr("sever.core.stage_readiness.get_render_config", fake_get_render_config)
     redis = _FakeRedis()
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"clip")
@@ -35,10 +35,10 @@ async def test_segment_render_ready_for_subtitle_only_without_tts_or_audio(monke
 
 @pytest.mark.asyncio
 async def test_segment_render_still_requires_audio_for_tts_dubbed(monkeypatch, tmp_path: Path) -> None:
-    async def fake_get_render_profile(profile_id: str):
+    async def fake_get_render_config(profile_id: str):
         return {"workflow": {"mode": "tts_dubbed"}}
 
-    monkeypatch.setattr("sever.core.stage_readiness.get_render_profile", fake_get_render_profile)
+    monkeypatch.setattr("sever.core.stage_readiness.get_render_config", fake_get_render_config)
     redis = _FakeRedis()
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"clip")

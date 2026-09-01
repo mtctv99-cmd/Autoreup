@@ -283,10 +283,6 @@ function getUploadQueue(params?: QueueParams): Promise<QueueEntry[]> {
   return apiRequest(`/api/upload-queue/entries${qs ? '?' + qs : ''}`).then(r => unwrapArray(r, 'entries') as QueueEntry[]);
 }
 
-function getRenderProfiles(): Promise<unknown[]> {
-  return apiRequest('/api/render-profiles').then(r => unwrapArray(r, 'render_profiles', 'items', 'profiles') as unknown[]);
-}
-
 function getVoices(params?: { engine?: string; language?: string }): Promise<VoiceItem[]> {
   const qs = params
     ? '?' + new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([_, v]) => v))).toString()
@@ -643,7 +639,6 @@ export {
   saveSettings,
   testTranslationTier,
   getUploadQueue,
-  getRenderProfiles,
   getVoices,
   getUploadProfiles,
   startWorker,

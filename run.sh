@@ -36,6 +36,7 @@ BACKEND_DEPENDENCIES=(
   websocket-client
   demucs
   torchcodec
+  piper-tts
 )
 
 if [[ -f "$ENV_FILE" ]]; then

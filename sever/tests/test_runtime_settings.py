@@ -12,10 +12,9 @@ from sever.config.runtime_settings import (
     ConfigPolicy,
     get_config_policies,
     get_config_policy,
-    get_default_render_profile,
-    _normalize_render_profile_config,
+    get_default_render_config,
     get_frontend_editable_settings,
-    get_render_profile,
+    get_render_config,
     get_runtime_settings_activation_record,
     get_runtime_settings,
     get_tts_voice_for_profile,
@@ -335,27 +334,65 @@ async def test_runtime_settings_returns_isolated_defaults(monkeypatch: pytest.Mo
     assert second["publish"] == {}
 
 
-def test_default_render_profile_uses_tts_dubbed_workflow() -> None:
-    profile = get_default_render_profile()
+@pytest.mark.asyncio
+async def test_default_render_profile_uses_tts_dubbed_workflow() -> None:
+    profile = await get_default_render_config()
     assert profile["workflow"] == {"mode": "tts_dubbed"}
 
 
-def test_normalize_render_profile_preserves_workflow_mode() -> None:
-    profile = _normalize_render_profile_config({"workflow": {"mode": "subtitle_only"}})
-    assert profile["workflow"] == {"mode": "subtitle_only"}
+@pytest.mark.asyncio
+async def test_render_profile_merges_web_default_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "SEVER_SETTINGS_JSON",
+        json.dumps(
+            {
+                "defaults": {
+                    "render_config": {
+                        "zoom": 1.25,
+                        "final_speed": 1.1,
+                        "remove_sub": False,
+                        "subtitle": {"font_size": 44},
+                    }
+                }
+            }
+        ),
+    )
+
+    cfg = await get_render_config("x")
+
+    assert cfg["zoom"] == 1.25
+    assert cfg["final_speed"] == 1.1
+    assert cfg["remove_sub"] is False
+    assert cfg["subtitle"]["font_size"] == 44
+    # Untouched keys still come from the hardcoded base
+    assert cfg["subtitle"]["font_family"] == "Arial"
+    assert cfg["workflow"] == {"mode": "tts_dubbed"}
+    assert cfg["output_scale"] == 480
+
+
+@pytest.mark.asyncio
+async def test_render_profile_with_no_web_default_uses_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"defaults": {}}))
+
+    cfg = await get_render_config("missing")
+
+    assert cfg["zoom"] == 1.0
+    assert cfg["workflow"] == {"mode": "tts_dubbed"}
+    # remove_sub is declared in the base default and read by watermark_worker
+    assert cfg["remove_sub"] is True
 
 
 @pytest.mark.asyncio
 async def test_render_profile_returns_isolated_nested_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
 
-    first = await get_render_profile("missing")
+    first = await get_render_config("missing")
     first["sync"]["pre_slow_ratio"] = 0.1
     first["logo"]["enabled"] = False
     first["lip_sync"]["enabled"] = True
 
-    second = await get_render_profile("missing")
-    default_profile = get_default_render_profile()
+    second = await get_render_config("missing")
+    default_profile = await get_default_render_config()
 
     assert second["sync"]["pre_slow_ratio"] == 0.95
     assert second["logo"] == default_profile["logo"]
@@ -820,10 +857,6 @@ async def test_frontend_editable_settings_returns_isolated_copy(monkeypatch: pyt
 
 @pytest.mark.asyncio
 async def test_runtime_settings_helpers_share_single_authority(monkeypatch: pytest.MonkeyPatch) -> None:
-    from sever.data.db import RenderProfilesDB
-
-    RenderProfilesDB.upsert("1", "Test Profile", {"output_scale": 480}, enabled=True)
-
     monkeypatch.setenv(
         "SEVER_SETTINGS_JSON",
         json.dumps(
@@ -836,66 +869,11 @@ async def test_runtime_settings_helpers_share_single_authority(monkeypatch: pyte
 
     translate_tiers = await get_worker_setting("TRANSLATE_TIER_CONFIGS")
     voice = await get_tts_voice_for_profile("p2")
-    render_profile = await get_render_profile("1")
+    render_profile = await get_render_config("1")
 
     assert translate_tiers == [{"name": "balanced"}]
     assert voice == "edge_vi"
-    assert render_profile["output_scale"] == 480
-    assert render_profile["subtitle"]["font_size"] == 32
-
-    # Cleanup
-    RenderProfilesDB.delete("1")
-
-
-@pytest.mark.asyncio
-async def test_get_render_profile_flattens_video_section_for_overlay_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    from sever.data.db import RenderProfilesDB
-
-    monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
-    monkeypatch.setattr(
-        RenderProfilesDB,
-        "get",
-        staticmethod(
-            lambda profile_id: {
-                "id": profile_id,
-                "name": "Zoom profile",
-                "enabled": True,
-                "config": {
-                    "video": {
-                        "output_scale": 720,
-                        "zoom": 1.3,
-                        "crop_w": 720,
-                        "crop_h": 1280,
-                        "crop_x": 120,
-                        "crop_y": 0,
-                        "crop_offset_x": 12,
-                        "crop_offset_y": -4,
-                        "flip": True,
-                        "background_blur": True,
-                        "blur_regions": [{"x": 10, "y": 20, "w": 30, "h": 40, "sigma": 12}],
-                    },
-                    "subtitle": {"font_size": 30},
-                    "sync": {"max_additional_speed": 1.15},
-                },
-            }
-        ),
-    )
-
-    render_profile = await get_render_profile("zoom-profile")
-
-    assert render_profile["output_scale"] == 720
-    assert render_profile["zoom"] == 1.3
-    assert render_profile["crop_w"] == 720
-    assert render_profile["crop_h"] == 1280
-    assert render_profile["crop_x"] == 120
-    assert render_profile["crop_y"] == 0
-    assert render_profile["crop_offset_x"] == 12
-    assert render_profile["crop_offset_y"] == -4
-    assert render_profile["flip"] is True
-    assert render_profile["background_blur"] is True
-    assert render_profile["blur_regions"] == [{"x": 10, "y": 20, "w": 30, "h": 40, "sigma": 12}]
-    assert render_profile["subtitle"]["font_size"] == 30
-    assert render_profile["sync"]["max_additional_speed"] == 1.15
+    assert render_profile["workflow"] == {"mode": "tts_dubbed"}
 
 
 @pytest.mark.asyncio
@@ -944,6 +922,28 @@ async def test_get_engine_for_voice_resolves_provider_from_registry(monkeypatch:
     assert await get_engine_for_voice("ngoc_huyen_omni") == "f5"
     assert await get_engine_for_voice("BV074_streaming") == "tiktok"
     assert await get_engine_for_voice("ngoc_huyen") == "f5"
+    reset_voice_engine_cache()
+
+
+@pytest.mark.asyncio
+async def test_get_engine_for_voice_maps_piper_provider_and_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.data.db import TTSVoicesDB
+    from sever.config.runtime_settings import get_engine_for_voice, reset_voice_engine_cache
+
+    reset_voice_engine_cache()
+    monkeypatch.setattr(
+        TTSVoicesDB,
+        "list",
+        staticmethod(
+            lambda provider=None: [
+                {"voice_id": "piper:ngoc_huyen", "provider": "piper"},
+            ]
+        ),
+    )
+
+    assert await get_engine_for_voice("piper:ngoc_huyen") == "piper"
+    # piper:-prefixed voices resolve even before the registry is seeded.
+    assert await get_engine_for_voice("piper:some_future_voice") == "piper"
     reset_voice_engine_cache()
 
 @pytest.mark.asyncio

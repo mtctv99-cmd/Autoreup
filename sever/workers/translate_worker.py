@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List
 
 from sever.adapters_translate import TranslateAdapter
-from sever.config.runtime_settings import get_render_profile
+from sever.config.runtime_settings import get_render_config
 from sever.core.enums import StageState
 from sever.core.keys import job_key, queue_key
 from sever.core.stage_worker_base import StageWorkerBase
@@ -47,8 +47,8 @@ class TranslateWorker(StageWorkerBase):
     async def _workflow_mode(self, job_id: str) -> str:
         job_data = await self._blackboard.get_job_fields(job_id)
         render_profile_id = str(job_data.get("render_profile_id") or "0")
-        render_profile = await get_render_profile(render_profile_id)
-        workflow = render_profile.get("workflow", {}) if isinstance(render_profile.get("workflow"), dict) else {}
+        render_config = await get_render_config(render_profile_id)
+        workflow = render_config.get("workflow", {}) if isinstance(render_config.get("workflow"), dict) else {}
         return str(workflow.get("mode") or "tts_dubbed")
 
     async def load_input(self, item: dict) -> TranslateInput:
@@ -180,6 +180,8 @@ class TranslateWorker(StageWorkerBase):
 
                 if not segments:
                     logger.info("translate_worker: skip empty chunk %d for job %s", ci, stage_input.job_id)
+                    state_field = f"translate_state:{lang}" if lang != "vi" else "translate_state"
+                    await self._blackboard.set_chunk_fields(stage_input.job_id, ci, {state_field: StageState.DONE.value})
                     all_chunk_results.append({"chunk_index": ci, "segments": [], "language": lang})
                     continue
 
@@ -245,12 +247,14 @@ class TranslateWorker(StageWorkerBase):
             segs_json = json.dumps(segs, ensure_ascii=False)
             translated_field = f"translated_segments:{lang}" if lang != "vi" else "translated_segments"
             count_field = f"translated_segments_count:{lang}" if lang != "vi" else "translated_segments_count"
+            state_field = f"translate_state:{lang}" if lang != "vi" else "translate_state"
             await self._blackboard.set_chunk_fields(
                 output.job_id,
                 ci,
                 {
                     translated_field: segs_json,
                     count_field: str(len(segs)),
+                    state_field: StageState.DONE.value,
                 },
             )
         logger.info("translate_worker: persist_done for job %s languages=%s", output.job_id, sorted(languages_done))

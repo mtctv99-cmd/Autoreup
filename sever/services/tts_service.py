@@ -27,9 +27,10 @@ class TTSService:
     """Orchestrates multiple TTS engines."""
 
     def __init__(self, *, redis: Any | None = None):
-        from sever.adapters_tts import RemoteTTSEngine  # lazy import to avoid circular
+        from sever.adapters_tts import PiperEngine, RemoteTTSEngine  # lazy import to avoid circular
 
         self._remote_tts = RemoteTTSEngine(redis=redis)
+        self._piper = PiperEngine()
 
     async def generate(self, text: str, voice_id: str, engine: str, output_path: str) -> bool:
         logger.info("tts_service: generating speech using engine [%s], voice [%s]", engine, voice_id)
@@ -69,6 +70,7 @@ class TTSService:
     def _engine_resolvers(self) -> dict[str, Callable[[str, str, str], Any]]:
         return {
             "remote_tts": self._remote_tts.generate,
+            "piper": self._piper.generate,
         }
 
 # Singleton

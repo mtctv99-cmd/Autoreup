@@ -13,7 +13,6 @@ import {
 } from "../../components/ui";
 import {
   Microphone,
-  Palette,
   QrCode,
   Save,
   Plus,
@@ -29,7 +28,6 @@ import {
   getBrowserProfiles,
   openBrowserProfile,
   getVoices,
-  getRenderProfiles,
   getSettings,
   saveSettings,
   unwrapSettingsResponse,
@@ -37,12 +35,11 @@ import {
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import { BilibiliLoginCard } from "../../components/BilibiliLoginCard";
 import { showToast } from "../../components/Toast";
-import type { RenderProfile as RenderProfileConfig } from "../../lib/renderStudio";
 import type { BrowserProfile as CanonicalBrowserProfile } from "../../lib/types";
 
-// TODO: Section line ranges — TTSSection (153-617), RenderStudioSection (699-1575),
-// BrowserIdentitiesSection (1597-1810), DefaultConfigSection (1828-1977),
-// AIProvidersSection (1999-2233)
+// TODO: Section line ranges — TTSSection (153-617),
+// BrowserIdentitiesSection, DefaultConfigSection,
+// AIProvidersSection
 
 /* ───────────────────────────────────────────
    Types
@@ -53,13 +50,6 @@ interface Voice {
   name: string;
   language?: string;
   provider: string;
-}
-
-interface RenderProfile {
-  id: string;
-  name: string;
-  config: RenderProfileConfig;
-  enabled: boolean;
 }
 
 // ===== TTSSection =====================================
@@ -379,471 +369,6 @@ function RemoteTTSForm({ onVoicesChanged }: { onVoicesChanged: () => void }) {
   );
 }
 
-// ===== RenderStudioSection ============================
-
-/* ───────────────────────────────────────────
-   RenderStudioSection — nested config
-   ─────────────────────────────────────────── */
-
-function defaultConfig(): RenderProfileConfig {
-  return {
-    name: "",
-    video: {
-      output_scale: 1080,
-      zoom: 1,
-      crop_w: 0,
-      crop_h: 0,
-      crop_x: 0,
-      crop_y: 0,
-      flip: false,
-      crop_offset_x: 0,
-      crop_offset_y: 0,
-      background_blur: false,
-      blur_regions: [],
-    },
-    subtitle: {
-      enabled: true,
-      font_family: "Arial",
-      font_size: 20,
-      font_color: "#FFFFFF",
-      secondary_color: "#0000FF",
-      outline_width: 2,
-      outline_color: "#000000",
-      back_color: "#90181818",
-      shadow: 2.5,
-      position: "bottom",
-      margin_v: 10,
-      margin_l: 10,
-      margin_r: 10,
-      bold: true,
-      italic: false,
-      underline: false,
-      strikeout: false,
-      scale_x: 100,
-      scale_y: 100,
-      spacing: 0,
-      angle: 0,
-      border_style: 1,
-      encoding: 1,
-      alignment: "center",
-      x: 0,
-      y: 0,
-    },
-    logo: {
-      enabled: false,
-      path: "data/assets/logo.png",
-      scale: 1,
-      opacity: 1,
-      position: "top-right",
-      x: 0,
-      y: 0,
-      margin_h: 10,
-      margin_v: 10,
-    },
-    sync: {
-      pre_slow_ratio: 0.8,
-      silence_threshold_db: -30,
-      safe_margin_seconds: 0.5,
-      max_additional_speed: 1.5,
-      min_additional_speed: 0.75,
-    },
-    workflow: {
-      mode: "tts_dubbed",
-    },
-    final_speed: 1,
-    tts: {
-      voice_id: "auto",
-      engine: "remote_tts",
-      rate: "+0%",
-      volume: "+0%",
-    },
-    translation: {
-      target_lang: "vi",
-      tiers: [],
-      tier_configs: [],
-    },
-  };
-}
-
-function RenderStudioSection() {
-  const [profiles, setProfiles] = useState<RenderProfile[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [cloneSaving, setCloneSaving] = useState(false);
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [profileName, setProfileName] = useState("");
-  const [profileEnabled, setProfileEnabled] = useState(true);
-  const [config, setConfig] = useState<RenderProfileConfig>(defaultConfig);
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  /* ── nested-config setters ── */
-  const setVideo = useCallback(
-    (patch: Partial<RenderProfileConfig["video"]>) =>
-      setConfig((c) => ({ ...c, video: { ...c.video, ...patch } })),
-    [],
-  );
-  const setWorkflow = useCallback(
-    (patch: Partial<RenderProfileConfig["workflow"]>) =>
-      setConfig((c) => ({ ...c, workflow: { ...c.workflow, ...patch } })),
-    [],
-  );
-
-  const fetchProfiles = () => {
-    setLoading(true);
-    getRenderProfiles()
-      .then((r) => setProfiles(r as RenderProfile[]))
-      .catch((err) => { console.error("Failed to fetch voices:", err); })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    fetchProfiles();
-  }, []);
-
-  const resetForm = useCallback(() => {
-    setProfileName("");
-    setProfileEnabled(true);
-    setConfig(defaultConfig());
-    setEditingId(null);
-    setShowAddForm(false);
-    setDeleteConfirm(null);
-  }, []);
-
-  const openEdit = useCallback((p: RenderProfile) => {
-    setProfileName(p.name);
-    setProfileEnabled(p.enabled);
-    setConfig(p.config);
-    setEditingId(p.id);
-    setShowAddForm(true);
-  }, []);
-
-  const handleClone = async (p: RenderProfile) => {
-    const body = {
-      name: `${p.name} (copy)`,
-      enabled: p.enabled,
-      config: p.config,
-    };
-    setCloneSaving(true);
-    try {
-      await apiRequest("/api/render-profiles/", {
-        method: "POST",
-        body: JSON.stringify(body),
-      }) as { id?: string };
-      fetchProfiles();
-    } catch (e) {
-      console.error("Render profile clone failed:", e);
-    } finally {
-      setCloneSaving(false);
-    }
-  };
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!profileName.trim()) return;
-    setSaving(true);
-
-    const body = { name: profileName.trim(), enabled: profileEnabled, config };
-
-    try {
-      if (editingId) {
-        await apiRequest(`/api/render-profiles/${editingId}`, {
-          method: "PATCH",
-          body: JSON.stringify(body),
-        });
-      } else {
-        await apiRequest("/api/render-profiles", {
-          method: "POST",
-          body: JSON.stringify(body),
-        });
-      }
-      resetForm();
-      await fetchProfiles();
-    } catch (e) {
-      console.error("Render profile save failed:", e);
-      showToast("error", "Failed to save render profile");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    try {
-      await apiRequest(`/api/render-profiles/${id}`, { method: "DELETE" });
-      setProfiles((prev) => prev.filter((p) => p.id !== id));
-      setDeleteConfirm(null);
-    } catch (e) {
-      console.error("Render profile deletion failed:", e);
-    }
-  };
-
-  /* ── display helpers ── */
-  const resolutionLabel = (c: RenderProfileConfig): string => {
-    const scale = c.video.output_scale;
-    return `${scale}p`;
-  };
-  const workflowLabel = (mode: string): string =>
-    mode === "subtitle_only" ? "Subtitle Only" : "TTS Dubbed";
-
-  if (loading) return <SkeletonPanel lines={6} />;
-
-  return (
-    <Card inset>
-      <CardHeader>
-        <CardTitle>Render Studio</CardTitle>
-        <div className="flex gap-2">
-          <Button variant="ghost" size="sm" onClick={fetchProfiles}>
-            <RefreshCw size={14} />
-            Refresh
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              if (showAddForm && !editingId) {
-                resetForm();
-                return;
-              }
-              resetForm();
-              setShowAddForm(true);
-            }}
-          >
-            <Plus size={14} />
-            {showAddForm && !editingId ? "Close" : "Add Profile"}
-          </Button>
-        </div>
-      </CardHeader>
-
-      {/* ── Add / Edit form ── */}
-      {showAddForm && (
-        <form onSubmit={handleSubmit} className="mb-6 space-y-5">
-          <p className="text-sm font-semibold text-content">
-            {editingId ? "Edit Profile" : "New Profile"}
-          </p>
-
-          {/* General */}
-          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
-            <p className="text-xs font-semibold text-content uppercase tracking-wider">
-              General
-            </p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Name" required>
-                <input
-                  className={inputClass}
-                  placeholder="My profile"
-                  value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
-                />
-              </Field>
-              <label className="flex items-center gap-2 text-sm text-content self-end pb-2">
-                <input
-                  type="checkbox"
-                  checked={profileEnabled}
-                  onChange={(e) => setProfileEnabled(e.target.checked)}
-                  className="rounded border-border"
-                />
-                Enabled
-              </label>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Workflow mode">
-                <select
-                  className={inputClass}
-                  value={config.workflow.mode}
-                  onChange={(e) =>
-                    setWorkflow({
-                      mode: e.target.value as "tts_dubbed" | "subtitle_only",
-                    })
-                  }
-                >
-                  <option value="tts_dubbed">TTS Dubbed</option>
-                  <option value="subtitle_only">Subtitle Only</option>
-                </select>
-              </Field>
-              <Field label="Final speed">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={0.5}
-                  max={2}
-                  step={0.1}
-                  value={config.final_speed}
-                  onChange={(e) =>
-                    setConfig((c) => ({ ...c, final_speed: Number(e.target.value) }))
-                  }
-                />
-              </Field>
-            </div>
-          </div>
-
-          {/* Video & Output */}
-          <div className="rounded-xl border border-border bg-surface-muted p-4 space-y-4">
-            <p className="text-xs font-semibold text-content uppercase tracking-wider">
-              Video &amp; Output
-            </p>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-              <Field label="Output scale (px)">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={1}
-                  value={config.video.output_scale}
-                  onChange={(e) => setVideo({ output_scale: Number(e.target.value) })}
-                />
-              </Field>
-
-              <Field label="Zoom">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={0.5}
-                  max={3}
-                  step={0.1}
-                  value={config.video.zoom}
-                  onChange={(e) => setVideo({ zoom: Number(e.target.value) })}
-                />
-              </Field>
-            </div>
-            <div className="flex flex-wrap gap-6">
-              <label className="flex items-center gap-2 text-sm text-content">
-                <input
-                  type="checkbox"
-                  checked={config.video.flip}
-                  onChange={(e) => setVideo({ flip: e.target.checked })}
-                  className="rounded border-border"
-                />
-                Flip
-              </label>
-            </div>
-          </div>
-
-
-          {/* Form actions */}
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={resetForm} type="button">
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={saving || cloneSaving || !profileName.trim()}
-            >
-              {saving ? (
-                <>
-                  <RefreshCw size={14} className="animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                <>
-                  <Save size={14} />
-                  {editingId ? "Update" : "Save"}
-                </>
-              )}
-            </Button>
-          </div>
-        </form>
-      )}
-
-      {/* ── Profile cards ── */}
-      {profiles.length === 0 && !showAddForm ? (
-        <EmptyState
-          icon={Palette}
-          title="No render profiles"
-          description="Add a profile to define render settings for your videos."
-          action={
-            <Button
-              size="sm"
-              onClick={() => {
-                resetForm();
-                setShowAddForm(true);
-              }}
-            >
-              <Plus size={14} />
-              Add Profile
-            </Button>
-          }
-        />
-      ) : (
-        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {profiles.map((p) => (
-            <div
-              key={p.id}
-              className="rounded-card border border-border bg-surface p-4 space-y-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-content truncate">
-                    {p.name}
-                  </p>
-                  <p className="text-xs text-content-subtle mt-0.5">
-                    {resolutionLabel(p.config)}
-                  </p>
-                </div>
-                {!p.enabled && <Badge status="disabled" />}
-              </div>
-              <div className="flex flex-wrap gap-1.5 text-xs text-content-muted">
-                <span className="rounded-md bg-surface-muted px-2 py-0.5">
-                  {workflowLabel(p.config.workflow.mode)}
-                </span>
-                {p.config.subtitle.enabled && (
-                  <span className="rounded-md bg-surface-muted px-2 py-0.5">
-                    Subtitles
-                  </span>
-                )}
-                {p.config.logo.enabled && (
-                  <span className="rounded-md bg-surface-muted px-2 py-0.5">
-                    Logo
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2 text-[11px] text-content-subtle">
-                <span>Zoom: {p.config.video.zoom}x</span>
-                <span>Speed: {p.config.final_speed}x</span>
-              </div>
-              <div className="flex gap-2 pt-1">
-                <Button variant="ghost" size="sm" onClick={() => openEdit(p)}>
-                  <Settings2 size={14} />
-                  Edit
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => handleClone(p)} disabled={cloneSaving}>
-                  <Plus size={14} />
-                  Clone
-                </Button>
-                {deleteConfirm === p.id ? (
-                  <div className="flex gap-1 items-center">
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      onClick={() => handleDelete(p.id)}
-                    >
-                      Confirm
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setDeleteConfirm(null)}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                ) : (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={() => setDeleteConfirm(p.id)}
-                  >
-                    <Trash2 size={14} />
-                    Delete
-                  </Button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </Card>
-  );
-}
-
 // ===== BrowserIdentitiesSection ========================
 
 /* ───────────────────────────────────────────
@@ -912,7 +437,6 @@ function BrowserIdentitiesSection({
           type,
           language: "",
           voice_id: "",
-          render_profile_id: "",
         }),
       });
       setName("");
@@ -1092,20 +616,292 @@ function BrowserIdentitiesSection({
    DefaultConfigSection — defaults tab
    ─────────────────────────────────────────── */
 
+interface RenderSubtitle {
+  font_family: string;
+  font_size: number;
+  font_color: string;
+  secondary_color: string;
+  outline_color: string;
+  back_color: string;
+  outline_width: number;
+  shadow: number;
+  position: string;
+  alignment: string;
+  margin_v: number;
+  margin_l: number;
+  margin_r: number;
+  bold: boolean;
+  italic: boolean;
+}
+
+interface RenderEncoder {
+  use_gpu: boolean;
+  preset: string;
+  crf: number;
+  audio_bitrate: string;
+  fps: number;
+}
+
+interface RenderBackgroundAudio {
+  enabled: boolean;
+  volume: string;
+  duck_db: number;
+  duck_pad_ms: number;
+  duck_fade_ms: number;
+}
+
+interface RenderLogo {
+  enabled: boolean;
+  path: string;
+  scale: number;
+  opacity: number;
+  position: string;
+  margin_h: number;
+  margin_v: number;
+}
+
+interface RenderSync {
+  pre_slow_ratio: number;
+  max_additional_speed: number;
+  min_additional_speed: number;
+}
+
+interface RenderOverlay {
+  max_atempo: number;
+  min_gap_keep_ms: number;
+  mute_original_in_speech: boolean;
+}
+
+interface RenderConfig {
+  output_scale: number;
+  zoom: number;
+  flip: boolean;
+  remove_sub: boolean;
+  background_blur: boolean;
+  final_speed: number;
+  render_engine: string;
+  workflow: { mode: string };
+  lip_sync: { enabled: boolean };
+  subtitle: RenderSubtitle;
+  encoder: RenderEncoder;
+  background_audio: RenderBackgroundAudio;
+  logo: RenderLogo;
+  sync: RenderSync;
+  overlay: RenderOverlay;
+}
+
+// Mirrors _DEFAULT_RENDER_CONFIG in sever/config/runtime_settings.py for the
+// fields editable here. Untouched keys are always re-merged on the backend.
+const RENDER_CONFIG_DEFAULTS: RenderConfig = {
+  output_scale: 480,
+  zoom: 1.0,
+  flip: false,
+  remove_sub: true,
+  background_blur: true,
+  final_speed: 1.0,
+  render_engine: "legacy_concat",
+  workflow: { mode: "tts_dubbed" },
+  lip_sync: { enabled: false },
+  subtitle: {
+    font_family: "Arial",
+    font_size: 32,
+    font_color: "#FFFFFF",
+    secondary_color: "#000000",
+    outline_color: "#000000",
+    back_color: "#80000000",
+    outline_width: 2,
+    shadow: 2,
+    position: "bottom",
+    alignment: "center",
+    margin_v: 50,
+    margin_l: 20,
+    margin_r: 20,
+    bold: true,
+    italic: false,
+  },
+  encoder: {
+    use_gpu: false,
+    preset: "p4",
+    crf: 26,
+    audio_bitrate: "160k",
+    fps: 30,
+  },
+  background_audio: {
+    enabled: true,
+    volume: "-20dB",
+    duck_db: -20.0,
+    duck_pad_ms: 300.0,
+    duck_fade_ms: 150.0,
+  },
+  logo: {
+    enabled: true,
+    path: "data/assets/logo.png",
+    scale: 0.4,
+    opacity: 0.3,
+    position: "top-right",
+    margin_h: 10,
+    margin_v: 10,
+  },
+  sync: {
+    pre_slow_ratio: 0.95,
+    max_additional_speed: 2.0,
+    min_additional_speed: 0.5,
+  },
+  overlay: {
+    max_atempo: 1.15,
+    min_gap_keep_ms: 200,
+    mute_original_in_speech: true,
+  },
+};
+
+function deepMerge<T>(base: T, override: Partial<T>): T {
+  if (typeof base !== "object" || base === null) {
+    return (override !== undefined ? override : base) as T;
+  }
+  const out: Record<string, unknown> = Array.isArray(base)
+    ? [...(base as unknown[])]
+    : { ...(base as Record<string, unknown>) };
+  for (const key of Object.keys(override ?? {})) {
+    const bv = (base as Record<string, unknown>)[key];
+    const ov = (override as Record<string, unknown>)?.[key];
+    out[key] =
+      typeof bv === "object" && bv !== null && typeof ov === "object" && ov !== null
+        ? deepMerge(bv, ov as typeof bv)
+        : (ov ?? bv);
+  }
+  return out as T;
+}
+
 interface DefaultsData {
-  render_profile_id: string;
   voice_id: string;
   upload_immediately: boolean;
+  render_config: RenderConfig;
 }
 
 const DEFAULTS_EMPTY: DefaultsData = {
-  render_profile_id: "",
   voice_id: "",
   upload_immediately: false,
+  render_config: RENDER_CONFIG_DEFAULTS,
 };
 
+/* ---------- Small field helpers ---------- */
+
+interface RcFieldProps {
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+}
+
+function RcField({ label, children, className }: RcFieldProps) {
+  return (
+    <Field label={label} className={className}>
+      {children}
+    </Field>
+  );
+}
+
+function RcNumber(props: {
+  label: string;
+  value: number;
+  step?: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <RcField label={props.label}>
+      <input
+        type="number"
+        step={props.step ?? 1}
+        className={inputClass}
+        value={Number.isFinite(props.value) ? props.value : 0}
+        onChange={(e) => props.onChange(Number(e.target.value))}
+      />
+    </RcField>
+  );
+}
+
+function RcText(props: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <RcField label={props.label}>
+      <input
+        type="text"
+        className={inputClass}
+        value={props.value}
+        placeholder={props.placeholder}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+    </RcField>
+  );
+}
+
+function RcSelect(props: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <RcField label={props.label}>
+      <select
+        className={inputClass}
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+      >
+        {props.options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    </RcField>
+  );
+}
+
+function RcBool(props: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-sm text-content">
+      <input
+        type="checkbox"
+        className="rounded border-border"
+        checked={props.checked}
+        onChange={(e) => props.onChange(e.target.checked)}
+      />
+      {props.label}
+    </label>
+  );
+}
+
+function RcSectionHeader({ title }: { title: string }) {
+  return (
+    <h3 className="border-t border-border pt-4 text-sm font-semibold text-content first:border-t-0 first:pt-0">
+      {title}
+    </h3>
+  );
+}
+
+function RcGrid(props: { children: React.ReactNode }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {props.children}
+    </div>
+  );
+}
+
+function RcBools(props: { children: React.ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-5">{props.children}</div>;
+}
+
+/* ── DefaultConfigSection ── */
+
 function DefaultConfigSection() {
-  const [profiles, setProfiles] = useState<RenderProfile[]>([]);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [defaults, setDefaults] = useState<DefaultsData>(DEFAULTS_EMPTY);
   const [loading, setLoading] = useState(true);
@@ -1113,24 +909,45 @@ function DefaultConfigSection() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const rc = defaults.render_config;
+
+  const patchTop = <K extends keyof Omit<RenderConfig, "workflow" | "lip_sync" | "subtitle" | "encoder" | "background_audio" | "logo" | "sync" | "overlay">>(
+    key: K,
+    value: RenderConfig[K],
+  ) =>
+    setDefaults((d) => ({ ...d, render_config: { ...d.render_config, [key]: value } }));
+
+  const patchNested = <S extends "workflow" | "lip_sync" | "subtitle" | "encoder" | "background_audio" | "logo" | "sync" | "overlay">(
+    section: S,
+    field: keyof RenderConfig[S],
+    value: RenderConfig[S][keyof RenderConfig[S]],
+  ) =>
+    setDefaults((d) => ({
+      ...d,
+      render_config: {
+        ...d.render_config,
+        [section]: { ...(d.render_config[section] as object), [field]: value },
+      },
+    }));
+
   const fetchAll = useCallback(async () => {
     setError(null);
     try {
-      const [p, v, s] = await Promise.all([
-        getRenderProfiles(),
+      const [v, s] = await Promise.all([
         getVoices(),
         getSettings(),
       ]);
-      setProfiles(p as RenderProfile[]);
       setVoices(v as Voice[]);
 
-      // Extract defaults from settings response
       const sData = unwrapSettingsResponse(s);
       const raw = sData?.defaults ?? {};
       setDefaults({
-        render_profile_id: (raw.render_profile_id ?? "") as string,
         voice_id: (raw.voice_id ?? "") as string,
         upload_immediately: Boolean(raw.upload_immediately),
+        render_config: deepMerge(
+          RENDER_CONFIG_DEFAULTS,
+          ((raw.render_config ?? {}) as Partial<RenderConfig>) ?? {},
+        ),
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load defaults");
@@ -1180,56 +997,144 @@ function DefaultConfigSection() {
       )}
 
       <div className="space-y-5">
-        {/* Default Render Profile */}
-        <Field label="Default Render Profile">
-          <select
-            className={inputClass}
-            value={defaults.render_profile_id}
-            onChange={(e) =>
-              setDefaults((d) => ({ ...d, render_profile_id: e.target.value }))
-            }
-          >
-            <option value="">None (use built-in default)</option>
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {/* General job defaults */}
+        <RcGrid>
+          <Field label="Default Voice">
+            <select
+              className={inputClass}
+              value={defaults.voice_id}
+              onChange={(e) =>
+                setDefaults((d) => ({ ...d, voice_id: e.target.value }))
+              }
+            >
+              <option value="">None (use built-in default)</option>
+              {voices.map((v) => (
+                <option key={v.voice_id} value={v.voice_id}>
+                  {v.name}{v.provider ? ` (${v.provider})` : ''}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="flex items-end">
+            <RcBool
+              label="Upload Immediately"
+              checked={defaults.upload_immediately}
+              onChange={(v) =>
+                setDefaults((d) => ({ ...d, upload_immediately: v }))
+              }
+            />
+          </div>
+        </RcGrid>
 
-        {/* Default Voice */}
-        <Field label="Default Voice">
-          <select
-            className={inputClass}
-            value={defaults.voice_id}
-            onChange={(e) =>
-              setDefaults((d) => ({ ...d, voice_id: e.target.value }))
-            }
-          >
-            <option value="">None (use built-in default)</option>
-            {voices.map((v) => (
-              <option key={v.voice_id} value={v.voice_id}>
-                {v.name}{v.provider ? ` (${v.provider})` : ''}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {/* Video */}
+        <RcSectionHeader title="Video" />
+        <RcGrid>
+          <RcNumber label="Output Scale (px)" value={rc.output_scale} step={10} onChange={(v) => patchTop("output_scale", v)} />
+          <RcNumber label="Zoom" value={rc.zoom} step={0.05} onChange={(v) => patchTop("zoom", v)} />
+          <RcNumber label="Final Speed" value={rc.final_speed} step={0.05} onChange={(v) => patchTop("final_speed", v)} />
+          <RcSelect label="Render Engine" value={rc.render_engine} options={["legacy_concat"]} onChange={(v) => patchTop("render_engine", v)} />
+        </RcGrid>
+        <RcBools>
+          <RcBool label="Flip Video" checked={rc.flip} onChange={(v) => patchTop("flip", v)} />
+          <RcBool label="Remove Original Subtitle" checked={rc.remove_sub} onChange={(v) => patchTop("remove_sub", v)} />
+          <RcBool label="Background Blur" checked={rc.background_blur} onChange={(v) => patchTop("background_blur", v)} />
+        </RcBools>
 
-        {/* Upload Immediately toggle */}
-        <label className="flex items-center gap-2 text-sm text-content">
-          <input
-            type="checkbox"
-            checked={defaults.upload_immediately}
-            onChange={(e) =>
-              setDefaults((d) => ({ ...d, upload_immediately: e.target.checked }))
-            }
-            className="rounded border-border"
+        {/* Workflow */}
+        <RcSectionHeader title="Workflow / TTS" />
+        <RcGrid>
+          <RcSelect
+            label="Workflow Mode"
+            value={rc.workflow.mode}
+            options={["tts_dubbed", "subtitle_only"]}
+            onChange={(v) => patchNested("workflow", "mode", v)}
           />
-          Upload Immediately
-        </label>
+          <RcBool
+            label="Lip Sync"
+            checked={rc.lip_sync.enabled}
+            onChange={(v) => patchNested("lip_sync", "enabled", v)}
+          />
+        </RcGrid>
 
-        <div className="flex justify-end">
+        {/* Subtitle */}
+        <RcSectionHeader title="Subtitle" />
+        <RcGrid>
+          <RcText label="Font Family" value={rc.subtitle.font_family} onChange={(v) => patchNested("subtitle", "font_family", v)} />
+          <RcNumber label="Font Size" value={rc.subtitle.font_size} onChange={(v) => patchNested("subtitle", "font_size", v)} />
+          <RcText label="Font Color" value={rc.subtitle.font_color} onChange={(v) => patchNested("subtitle", "font_color", v)} />
+          <RcText label="Secondary Color" value={rc.subtitle.secondary_color} onChange={(v) => patchNested("subtitle", "secondary_color", v)} />
+          <RcText label="Outline Color" value={rc.subtitle.outline_color} onChange={(v) => patchNested("subtitle", "outline_color", v)} />
+          <RcText label="Back Color" value={rc.subtitle.back_color} onChange={(v) => patchNested("subtitle", "back_color", v)} />
+          <RcNumber label="Outline Width" value={rc.subtitle.outline_width} onChange={(v) => patchNested("subtitle", "outline_width", v)} />
+          <RcNumber label="Shadow" value={rc.subtitle.shadow} onChange={(v) => patchNested("subtitle", "shadow", v)} />
+          <RcSelect label="Position" value={rc.subtitle.position} options={["bottom", "top"]} onChange={(v) => patchNested("subtitle", "position", v)} />
+          <RcSelect label="Alignment" value={rc.subtitle.alignment} options={["center", "left", "right"]} onChange={(v) => patchNested("subtitle", "alignment", v)} />
+          <RcNumber label="Margin V" value={rc.subtitle.margin_v} onChange={(v) => patchNested("subtitle", "margin_v", v)} />
+          <RcNumber label="Margin L" value={rc.subtitle.margin_l} onChange={(v) => patchNested("subtitle", "margin_l", v)} />
+          <RcNumber label="Margin R" value={rc.subtitle.margin_r} onChange={(v) => patchNested("subtitle", "margin_r", v)} />
+        </RcGrid>
+        <RcBools>
+          <RcBool label="Bold" checked={rc.subtitle.bold} onChange={(v) => patchNested("subtitle", "bold", v)} />
+          <RcBool label="Italic" checked={rc.subtitle.italic} onChange={(v) => patchNested("subtitle", "italic", v)} />
+        </RcBools>
+
+        {/* Audio */}
+        <RcSectionHeader title="Background Audio" />
+        <RcGrid>
+          <RcText label="Volume" value={rc.background_audio.volume} onChange={(v) => patchNested("background_audio", "volume", v)} />
+          <RcNumber label="Duck DB" value={rc.background_audio.duck_db} step={0.5} onChange={(v) => patchNested("background_audio", "duck_db", v)} />
+          <RcNumber label="Duck Pad (ms)" value={rc.background_audio.duck_pad_ms} onChange={(v) => patchNested("background_audio", "duck_pad_ms", v)} />
+          <RcNumber label="Duck Fade (ms)" value={rc.background_audio.duck_fade_ms} onChange={(v) => patchNested("background_audio", "duck_fade_ms", v)} />
+        </RcGrid>
+        <RcBools>
+          <RcBool label="Background Audio Enabled" checked={rc.background_audio.enabled} onChange={(v) => patchNested("background_audio", "enabled", v)} />
+        </RcBools>
+
+        {/* Encoder */}
+        <RcSectionHeader title="Encoder" />
+        <RcGrid>
+          <RcText label="Preset" value={rc.encoder.preset} onChange={(v) => patchNested("encoder", "preset", v)} />
+          <RcNumber label="CRF" value={rc.encoder.crf} onChange={(v) => patchNested("encoder", "crf", v)} />
+          <RcText label="Audio Bitrate" value={rc.encoder.audio_bitrate} onChange={(v) => patchNested("encoder", "audio_bitrate", v)} />
+          <RcNumber label="FPS" value={rc.encoder.fps} onChange={(v) => patchNested("encoder", "fps", v)} />
+        </RcGrid>
+        <RcBools>
+          <RcBool label="Use GPU" checked={rc.encoder.use_gpu} onChange={(v) => patchNested("encoder", "use_gpu", v)} />
+        </RcBools>
+
+        {/* Logo */}
+        <RcSectionHeader title="Logo Watermark" />
+        <RcGrid>
+          <RcText label="Path" value={rc.logo.path} onChange={(v) => patchNested("logo", "path", v)} />
+          <RcNumber label="Scale" value={rc.logo.scale} step={0.05} onChange={(v) => patchNested("logo", "scale", v)} />
+          <RcNumber label="Opacity" value={rc.logo.opacity} step={0.05} onChange={(v) => patchNested("logo", "opacity", v)} />
+          <RcSelect label="Position" value={rc.logo.position} options={["top-right", "top-left", "bottom-right", "bottom-left"]} onChange={(v) => patchNested("logo", "position", v)} />
+          <RcNumber label="Margin H" value={rc.logo.margin_h} onChange={(v) => patchNested("logo", "margin_h", v)} />
+          <RcNumber label="Margin V" value={rc.logo.margin_v} onChange={(v) => patchNested("logo", "margin_v", v)} />
+        </RcGrid>
+        <RcBools>
+          <RcBool label="Logo Enabled" checked={rc.logo.enabled} onChange={(v) => patchNested("logo", "enabled", v)} />
+        </RcBools>
+
+        {/* Sync / Speed limits */}
+        <RcSectionHeader title="Speed Sync Limits" />
+        <RcGrid>
+          <RcNumber label="Pre-slow Ratio" value={rc.sync.pre_slow_ratio} step={0.01} onChange={(v) => patchNested("sync", "pre_slow_ratio", v)} />
+          <RcNumber label="Max Additional Speed" value={rc.sync.max_additional_speed} step={0.05} onChange={(v) => patchNested("sync", "max_additional_speed", v)} />
+          <RcNumber label="Min Additional Speed" value={rc.sync.min_additional_speed} step={0.05} onChange={(v) => patchNested("sync", "min_additional_speed", v)} />
+        </RcGrid>
+
+        {/* Overlay */}
+        <RcSectionHeader title="Overlay" />
+        <RcGrid>
+          <RcNumber label="Max Atempo" value={rc.overlay.max_atempo} step={0.01} onChange={(v) => patchNested("overlay", "max_atempo", v)} />
+          <RcNumber label="Min Gap Keep (ms)" value={rc.overlay.min_gap_keep_ms} onChange={(v) => patchNested("overlay", "min_gap_keep_ms", v)} />
+        </RcGrid>
+        <RcBools>
+          <RcBool label="Mute Original in Speech" checked={rc.overlay.mute_original_in_speech} onChange={(v) => patchNested("overlay", "mute_original_in_speech", v)} />
+        </RcBools>
+
+        <div className="flex justify-end pt-2">
           <Button
             size="sm"
             variant="primary"
@@ -1589,4 +1494,4 @@ function AIProvidersSection({ onProvidersChanged }: AIProvidersSectionProps = {}
   );
 }
 
-export { TTSSection, RenderStudioSection, BrowserIdentitiesSection, DefaultConfigSection, AIProvidersSection };
+export { TTSSection, BrowserIdentitiesSection, DefaultConfigSection, AIProvidersSection };

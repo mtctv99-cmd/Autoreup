@@ -63,7 +63,6 @@ export interface ShortFilmItem {
   url: string;
   name: string;
   status: string;
-  render_profile_id?: string;
   voice_id?: string;
   target_channels?: string[];
   progress?: number;
@@ -93,7 +92,6 @@ export interface BrowserProfile {
   channel_name?: string;
   language?: string;
   voice_id?: string;
-  render_profile_id?: string;
   final_speed?: number;
   zoom?: number;
   remove_sub?: boolean;
@@ -174,7 +172,6 @@ export interface Job {
   pipeline_meta?: { stages: PipelineStage[] };
   target_channels?: string[];
   voice_id?: string;
-  render_profile_id?: string;
   num_chunks?: string;
   series_title_reuse?: boolean;
 }
@@ -226,11 +223,7 @@ export interface UploadProfile {
   schedule?: { times?: string[]; max_per_day?: number } | null;
   language?: string;
   voice_id?: string;
-  render_profile_id?: string;
 }
-
-/* Re-export canonical RenderProfile from renderStudio.ts */
-export type { RenderProfile } from './renderStudio';
 
 export interface VoiceItem {
   /** Backend sometimes returns `id`, sometimes `voice_id` — normalize to `voice_id` at read-site. */

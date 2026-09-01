@@ -103,10 +103,10 @@ async def test_translate_worker_emits_each_tts_language_without_overwriting_vi_s
 
 @pytest.mark.asyncio
 async def test_translate_worker_emits_overlay_chunk_only_for_subtitle_only(monkeypatch) -> None:
-    async def fake_get_render_profile(profile_id: str):
+    async def fake_get_render_config(profile_id: str):
         return {"workflow": {"mode": "subtitle_only"}}
 
-    monkeypatch.setattr("sever.workers.translate_worker.get_render_profile", fake_get_render_profile)
+    monkeypatch.setattr("sever.workers.translate_worker.get_render_config", fake_get_render_config)
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
     worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"render_profile_id": "0"})})()
@@ -139,10 +139,10 @@ async def test_translate_worker_skips_overlay_chunk_emit_for_tts_dubbed(monkeypa
     """In tts_dubbed mode, tts_worker enqueues overlay_chunk when all segments finish;
     translate_worker must NOT pre-emit overlay_chunk or overlay_chunk will run before
     TTS audio exists, producing silent/duplicate renders."""
-    async def fake_get_render_profile(profile_id: str):
+    async def fake_get_render_config(profile_id: str):
         return {"workflow": {"mode": "tts_dubbed"}}
 
-    monkeypatch.setattr("sever.workers.translate_worker.get_render_profile", fake_get_render_profile)
+    monkeypatch.setattr("sever.workers.translate_worker.get_render_config", fake_get_render_config)
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
     worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"render_profile_id": "0"})})()

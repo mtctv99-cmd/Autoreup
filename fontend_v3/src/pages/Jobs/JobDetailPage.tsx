@@ -243,7 +243,6 @@ function JobDetailPage() {
     { label: "Created", value: job.created_at ? toVietnamTime(job.created_at) : undefined },
     { label: "Updated", value: job.updated_at ? toVietnamTime(job.updated_at) : undefined },
     { label: "Voice", value: job.voice_id },
-    { label: "Render Profile", value: job.render_profile_id },
     { label: "Chunks", value: job.num_chunks },
     { label: "Series Title Reuse", value: job.series_title_reuse ? "Yes" : "No" },
     { label: "Output Dir", value: job.output_dir },

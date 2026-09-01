@@ -219,7 +219,7 @@ def test_adapter_exports_stay_partitioned_by_intended_vs_temporary_surface() -> 
         "TranslateAdapter",
         "TTSAdapter",
         "generate_tts_audio",
-        "get_render_profile_config",
+        "get_render_config",
         "get_shared_translate_tiers",
     )
     assert TEMPORARY_BRIDGE_EXPORTS == (
@@ -256,8 +256,8 @@ def test_tts_adapter_resolver_table_stays_explicit_and_narrow() -> None:
     adapter = TTSAdapter()
     resolvers = adapter._engine_resolvers()
 
-    # Local TikTok engine removed — remote_tts is the only resolver.
-    assert set(resolvers) == {"remote_tts"}
+    # Local TikTok engine removed — remote_tts and local piper are the resolvers.
+    assert set(resolvers) == {"remote_tts", "piper"}
     assert all(isinstance(resolve, Callable) for resolve in resolvers.values())
 
 
@@ -445,6 +445,39 @@ def test_tts_adapter_f5_uses_in_repo_service_engine() -> None:
     generator, resolved_voice = adapter._resolve_generator("remote_tts", "ngoc_huyen")
     assert resolved_voice == "ngoc_huyen"
     assert generator is not None
+
+
+def test_tts_adapter_piper_resolves_to_local_engine() -> None:
+    adapter = TTSAdapter()
+    generator, resolved_voice = adapter._resolve_generator("piper", "piper:ngoc_huyen")
+    assert resolved_voice == "piper:ngoc_huyen"
+    assert generator is not None
+
+
+def test_piper_engine_strips_voice_prefix() -> None:
+    from sever.adapters_tts import PiperEngine
+
+    assert PiperEngine._parse_voice_id("piper:ngoc_huyen") == "ngoc_huyen"
+    assert PiperEngine._parse_voice_id("ngoc_huyen") == "ngoc_huyen"
+
+
+def test_piper_engine_resolves_nested_and_flat_model_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from sever.adapters_tts import PiperEngine
+
+    monkeypatch.setenv("PIPER_VOICES_DIR", str(tmp_path))
+
+    nested = tmp_path / "voice_a"
+    nested.mkdir()
+    (nested / "voice_a.onnx").write_bytes(b"model")
+    (tmp_path / "voice_b.onnx").write_bytes(b"model")
+
+    assert PiperEngine._resolve_model_path("voice_a") == nested / "voice_a.onnx"
+    assert PiperEngine._resolve_model_path("voice_b") == tmp_path / "voice_b.onnx"
+
+    with pytest.raises(FileNotFoundError):
+        PiperEngine._resolve_model_path("missing_voice")
 
 def test_tts_adapter_reuses_single_tts_service_across_resolves(monkeypatch: pytest.MonkeyPatch) -> None:
     """Regression: a fresh TTSService per call reloads GPU models every segment.

@@ -179,8 +179,8 @@ class DownloadWorker(StageWorkerBase):
                 # 2. Fallback to render profile
                 if speed == 1.0:
                     profile_id = job_data.get("render_profile_id") or job_data.get("profile_id", "0")
-                    from sever.config.runtime_settings import get_render_profile
-                    profile = await get_render_profile(str(profile_id))
+                    from sever.config.runtime_settings import get_render_config
+                    profile = await get_render_config(str(profile_id))
                     speed = float(profile.get("final_speed", 1.0))
             except Exception as e:
                 logger.error("download_worker: failed to load profile for job %s: %s", job_id, e, exc_info=True)

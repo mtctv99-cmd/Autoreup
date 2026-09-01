@@ -31,11 +31,11 @@ _DEFAULT_RUNTIME_SETTINGS: dict[str, Any] = {
     },
     "profiles": {},
     "publish": {},
-    "defaults": {"render_profile_id": "", "voice_id": "", "upload_immediately": False},
+    "defaults": {"voice_id": "", "upload_immediately": False, "render_config": {}},
 }
 _TOP_LEVEL_SETTINGS_SECTIONS = frozenset(_DEFAULT_RUNTIME_SETTINGS)
 
-_DEFAULT_RENDER_PROFILE: dict[str, Any] = {
+_DEFAULT_RENDER_CONFIG: dict[str, Any] = {
     "sync": {
         "pre_slow_ratio": 0.95,
         "max_additional_speed": 2.0,
@@ -106,6 +106,7 @@ _DEFAULT_RENDER_PROFILE: dict[str, Any] = {
     "output_scale": 480,
     "zoom": 1.0,
     "flip": False,
+    "remove_sub": True,
     "background_blur": True,
     "blur_regions": [],
     "logo": {
@@ -338,7 +339,8 @@ def _build_voice_engine_map() -> dict[str, str]:
 
     Provider values prefixed with ``remote:`` (e.g. ``remote:{provider_id}``) map
     to the ``remote_tts`` engine; the prefix is stripped so the engine key matches
-    ``TTSAdapter._engine_resolvers()``.
+    ``TTSAdapter._engine_resolvers()``.  Provider ``piper`` maps to the local
+    ``piper`` engine.
     """
     from sever.data.db import TTSVoicesDB
 
@@ -380,6 +382,8 @@ async def get_engine_for_voice(voice_id: str) -> str | None:
         engine = _VOICE_ENGINE_CACHE.get(normalized)
         if not engine and normalized.startswith("remote:"):
             return "remote_tts"
+        if not engine and normalized.startswith("piper:"):
+            return "piper"
         return engine
 
 
@@ -388,61 +392,26 @@ def reset_voice_engine_cache() -> None:
     _VOICE_ENGINE_CACHE.clear()
 
 
-def _normalize_render_profile_config(config: dict[str, Any]) -> dict[str, Any]:
-    normalized = dict(config)
-    video = config.get("video") if isinstance(config.get("video"), dict) else {}
-    for key in (
-        "output_scale",
-        "zoom",
-        "crop_w",
-        "crop_h",
-        "crop_x",
-        "crop_y",
-        "crop_offset_x",
-        "crop_offset_y",
-        "flip",
-        "background_blur",
-        "blur_regions",
-    ):
-        if key in video:
-            normalized[key] = video[key]
-    return normalized
+async def get_render_config(profile_id: str = "0") -> dict[str, Any]:
+    """Return the effective pipeline default render config.
 
-
-def _validate_render_profile(profile: dict[str, Any]) -> bool:
-    """Validate render profile structure by delegating to schemas validator.
-
-    Args:
-        profile: Profile dict to validate
-
-    Returns:
-        True if valid, False otherwise
+    ``_DEFAULT_RENDER_CONFIG`` is the hardcoded base; the web settings page can
+    persist overrides under ``defaults.render_config`` which are deep-merged on
+    top (partial edits keep every untouched key from the base). Channels
+    (browser_profiles) carry their own render config and fall back to this
+    effective default when unset. ``profile_id`` is accepted for backward
+    compatibility with callers that pass a job field, and is otherwise ignored.
     """
     try:
-        from sever.config.schemas import _validate_render_profile as _schema_validate
-
-        _schema_validate(profile, source="runtime", profile_id="0")
-        return True
-    except (ValueError, TypeError, Exception) as exc:
-        logger.warning("render_profile: validation failed: %s", exc)
-        return False
-
-
-async def get_render_profile(profile_id: str = "0") -> dict[str, Any]:
-    from sever.data.db import RenderProfilesDB
-
-    profile = RenderProfilesDB.get(str(profile_id))
-    if isinstance(profile, dict):
-        config = profile.get("config") if isinstance(profile.get("config"), dict) else {}
-        normalized = _normalize_render_profile_config(config)
-        merged = _deep_merge(_DEFAULT_RENDER_PROFILE, normalized)
-        if not _validate_render_profile(merged):
-            logger.warning("render_profile: validation failed for profile_id=%s, using default", profile_id)
-            return copy.deepcopy(_DEFAULT_RENDER_PROFILE)
-        return merged
-
-    return copy.deepcopy(_DEFAULT_RENDER_PROFILE)
+        settings = await get_runtime_settings()
+    except Exception:
+        settings = {}
+    defaults = settings.get("defaults") if isinstance(settings, dict) else None
+    user_config = defaults.get("render_config") if isinstance(defaults, dict) else None
+    if isinstance(user_config, dict) and user_config:
+        return _deep_merge(_DEFAULT_RENDER_CONFIG, user_config)
+    return copy.deepcopy(_DEFAULT_RENDER_CONFIG)
 
 
-def get_default_render_profile() -> dict[str, Any]:
-    return copy.deepcopy(_DEFAULT_RENDER_PROFILE)
+async def get_default_render_config() -> dict[str, Any]:
+    return await get_render_config()

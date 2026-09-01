@@ -31,7 +31,7 @@ from sever.core.keys import (
 )
 from sever.core.contracts import build_job_creation_fields, seed_language_stage_states
 from sever.services.bilibili_source_service import BilibiliSourceService
-from sever.data.db import RenderProfilesDB, get_db
+from sever.data.db import get_db
 from sever.workers.watcher_command_handler import WatcherCommandHandler
 
 logger = logging.getLogger(__name__)
@@ -403,8 +403,6 @@ class WatcherWorker(WorkerRuntimeBase):
         return [str(value)] if value else []
 
     def _video_config_block_reason(self, config: dict[str, str]) -> str:
-        if not config.get("render_profile_id"):
-            return "missing render_profile_id"
         if not self._parse_target_channels(config.get("target_channels")):
             return "missing target_channels"
         return ""
@@ -419,11 +417,13 @@ class WatcherWorker(WorkerRuntimeBase):
         return []
 
     async def _resolve_short_film_defaults(self) -> tuple[str, list[str]]:
-        """Fallback resolution: first enabled render profile + first upload profile."""
+        """Fallback resolution: first upload profile for target_channels.
+
+        Render profiles are no longer a source of truth; per-channel config is.
+        Returns an empty render-profile id plus the first upload channel for
+        target_channels (so a source with no channels can still be dripped).
+        """
         rp = ""
-        profiles = [p for p in RenderProfilesDB.list() if p.get("enabled", True)]
-        if profiles:
-            rp = str(profiles[0]["id"])
         tc: list[str] = []
         try:
             from sever.data.db import BrowserProfilesDB
@@ -575,14 +575,17 @@ class WatcherWorker(WorkerRuntimeBase):
     async def _short_film_source(self, source_id: str) -> dict[str, Any] | None:
         def _query():
             with get_db() as conn:
-                row = conn.execute("SELECT * FROM short_film_sources WHERE id = ?", (source_id,)).fetchone()
+                row = conn.execute(
+                    "SELECT id, url, name, voice_id, target_channels, status "
+                    "FROM short_film_sources WHERE id = ?",
+                    (source_id,),
+                ).fetchone()
                 if row is None:
                     return None
                 return {
                     "id": row["id"],
                     "url": row["url"],
                     "name": row["name"],
-                    "render_profile_id": row["render_profile_id"],
                     "voice_id": row["voice_id"],
                     "target_channels": row["target_channels"] or "[]",
                     "status": row["status"],
@@ -592,13 +595,15 @@ class WatcherWorker(WorkerRuntimeBase):
     async def _short_film_sources(self) -> list[dict[str, Any]]:
         def _query():
             with get_db() as conn:
-                rows = conn.execute("SELECT * FROM short_film_sources ORDER BY created_at").fetchall()
+                rows = conn.execute(
+                    "SELECT id, url, name, voice_id, target_channels, status "
+                    "FROM short_film_sources ORDER BY created_at"
+                ).fetchall()
                 return [
                     {
                         "id": row["id"],
                         "url": row["url"],
                         "name": row["name"],
-                        "render_profile_id": row["render_profile_id"],
                         "voice_id": row["voice_id"],
                         "target_channels": row["target_channels"] or "[]",
                         "status": row["status"],
@@ -676,17 +681,16 @@ class WatcherWorker(WorkerRuntimeBase):
         target_channels = self._parse_target_channels(source.get("target_channels"))
         render_profile_id = str(source.get("render_profile_id") or "")
         voice_id = str(source.get("voice_id") or "")
-        # Auto-resolve missing config from first available upload profile
-        if not render_profile_id or not target_channels:
+        # Auto-resolve missing target_channels from first available upload profile.
+        if not target_channels:
             default_rp, default_tc = await self._resolve_short_film_defaults()
-            if not render_profile_id:
-                render_profile_id = default_rp
             if not target_channels:
                 target_channels = default_tc
-        profile_config: dict[str, Any] = {}
+        from sever.config.runtime_settings import get_default_render_config, get_render_config
         if render_profile_id:
-            from sever.config.runtime_settings import get_render_profile
-            profile_config = await get_render_profile(render_profile_id)
+            profile_config = await get_render_config(render_profile_id)
+        else:
+            profile_config = await get_default_render_config()
         for raw_item in queued_items:
             video = decode_watcher_video_item(raw_item)
             status = str(video.get("watcher_status") or video.get("status") or "queued").lower()
@@ -696,8 +700,8 @@ class WatcherWorker(WorkerRuntimeBase):
             if limit is not None and pushed >= limit:
                 rewritten.append(encode_watcher_video_item(video))
                 continue
-            if not render_profile_id or not target_channels:
-                reason = "missing render_profile_id" if not render_profile_id else "missing target_channels"
+            if not target_channels:
+                reason = "missing target_channels"
                 if pushed == 0 and not any(j.get("watcher_status") == "blocked" for j in rewritten):
                     logger.warning("Watcher: short film %s items blocked — %s", source_id, reason)
                 video["watcher_status"] = "blocked"

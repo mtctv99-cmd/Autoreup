@@ -399,3 +399,14 @@ def get_omni_tts_api_key() -> str:
     OMNI_TTS_API_KEY supplies a key, preserving local dev behavior.
     """
     return os.getenv("OMNI_TTS_API_KEY", "").strip() or _OMNI_TTS_DEFAULT_API_KEY
+
+
+_PIPER_VOICES_DIR_DEFAULT = "/media/reup/Data_sv4/ttsoioer/models"
+
+
+def get_piper_voices_dir() -> str:
+    """Return the directory holding local Piper voice models (env override: PIPER_VOICES_DIR).
+
+    Each voice resolves to ``{dir}/{name}/{name}.onnx`` or ``{dir}/{name}.onnx``.
+    """
+    return os.getenv("PIPER_VOICES_DIR", "").strip() or _PIPER_VOICES_DIR_DEFAULT

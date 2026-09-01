@@ -6,15 +6,10 @@ from typing import Any
 import redis.asyncio as aioredis
 
 from sever.api.services.profiles import BROWSER_PROFILE_CONFIG_FIELDS, flatten_browser_profile
-from sever.data.db import BrowserProfilesDB, RenderProfilesDB, SettingsDB
+from sever.data.db import BrowserProfilesDB, SettingsDB
 from sever.services.upload_schedule import apply_default_schedule
 
-RENDER_PROFILES_ALL_KEY = "render_profiles:all"
 BROWSER_PROFILES_ALL_KEY = "browser_profiles:all"
-
-
-def render_profile_key(profile_id: str) -> str:
-    return f"render_profile:{profile_id}"
 
 
 def browser_profile_key(profile_id: str) -> str:
@@ -31,25 +26,6 @@ class AdminConfigService:
 
     def set_setting(self, key: str, value: Any) -> None:
         SettingsDB.set(key, value)
-
-    def list_render_profiles(self) -> list[dict[str, Any]]:
-        return RenderProfilesDB.list()
-
-    def get_render_profile_record(self, profile_id: str) -> dict[str, Any] | None:
-        return RenderProfilesDB.get(profile_id)
-
-    def save_render_profile(
-        self,
-        profile_id: str,
-        name: str,
-        config: dict[str, Any],
-        *,
-        enabled: bool = True,
-    ) -> None:
-        RenderProfilesDB.upsert(profile_id, name, config, enabled=enabled)
-
-    def delete_render_profile(self, profile_id: str) -> None:
-        RenderProfilesDB.delete(profile_id)
 
     def list_browser_profiles(self, type_filter: str | None = None) -> list[dict[str, Any]]:
         return [flatten_browser_profile(profile) for profile in BrowserProfilesDB.list(type_filter=type_filter)]
@@ -96,20 +72,6 @@ class AdminConfigService:
     async def hydrate_redis_projection(self) -> None:
         if self.redis is None:
             return
-        for profile in RenderProfilesDB.list():
-            pid = str(profile["id"])
-            profile_data = RenderProfilesDB.get(pid)
-            if profile_data:
-                await self.redis.hset(
-                    render_profile_key(pid),
-                    mapping={
-                        "id": pid,
-                        "name": str(profile_data.get("name") or pid),
-                        "enabled": "true" if profile_data.get("enabled", True) else "false",
-                        "config": json.dumps(profile_data.get("config") or {}, ensure_ascii=False),
-                    },
-                )
-                await self.redis.sadd(RENDER_PROFILES_ALL_KEY, pid)
         for profile in BrowserProfilesDB.list():
             await self.project_browser_profile(str(profile["id"]))
 

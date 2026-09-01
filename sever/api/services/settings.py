@@ -154,8 +154,8 @@ async def build_current_settings_payload() -> dict[str, object]:
 def build_settings_schema_payload() -> dict[str, object]:
     return {
         "schema_version": 1,
-        "sections": ["workers", "profiles", "render_profiles", "publish"],
-        "editable_sections": ["workers", "profiles", "render_profiles", "publish"],
+        "sections": ["workers", "profiles", "publish"],
+        "editable_sections": ["workers", "profiles", "publish"],
         "secret_mask": "********",
     }
 

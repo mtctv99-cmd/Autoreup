@@ -11,9 +11,8 @@ import redis.asyncio as aioredis
 from pydantic import BaseModel, Field
 
 from sever.api.services.profiles import ProfileService
-from sever.config.runtime_settings import get_render_profile
+from sever.config.runtime_settings import get_render_config
 from sever.core.blackboard import BlackboardClient
-from sever.data.db import RenderProfilesDB
 from sever.core.watcher_state import WatcherStateClient
 from sever.core.keys import (
     playlist_source_key,
@@ -239,7 +238,7 @@ class WatcherService:
         raw_options = source.get("options", "{}")
         source_options = json.loads(raw_options) if isinstance(raw_options, str) else (raw_options or {})
         job = data
-        render_profile_id = job.get("render_profile_id") or job.get("profile_id") or source.get("profile_id")
+        render_config_id = job.get("render_profile_id") or job.get("profile_id") or source.get("profile_id")
         voice_id = job.get("voice_id") or source.get("voice_id")
         effective_target_channels = self._effective_target_channels(job, target_channels, source)
         updates = {
@@ -254,8 +253,8 @@ class WatcherService:
             updates["content_type"] = "short_film"
             updates["source_type"] = "short_film"
             updates["series_key"] = playlist_id
-        if render_profile_id:
-            updates["render_profile_id"] = str(render_profile_id)
+        if render_config_id:
+            updates["render_profile_id"] = str(render_config_id)
         if voice_id:
             updates["voice_id"] = str(voice_id)
         if source_options.get("series_title_reuse") is True:
@@ -317,8 +316,8 @@ class WatcherService:
         logger.info("add_playlist: url=%s detected source_type=%s", request.url, source_type)
 
         target_channels = request.target_channels or await self._default_target_channels()
-        render_profile_id = await self._resolve_render_profile_id(request.profile_id, target_channels)
-        voice_id = str(request.options.get("voice_id") or "").strip() or await self._default_voice_id_for_channels_or_render_profile(target_channels, render_profile_id)
+        render_config_id = await self._resolve_render_config_id(request.profile_id, target_channels)
+        voice_id = str(request.options.get("voice_id") or "").strip() or await self._default_voice_id_for_channels_or_render_config(target_channels, render_config_id)
         existing = await self._watcher_state.get_source_metadata(playlist_id)
         now = datetime.now(tz=timezone.utc).isoformat()
         anchor_url = request.url
@@ -331,8 +330,8 @@ class WatcherService:
             "anchor_url": anchor_url,
             "anchor_video_id": anchor_video_id,
             "name": name,
-            "profile_id": render_profile_id,
-            "render_profile_id": render_profile_id,
+            "profile_id": render_config_id,
+            "render_profile_id": render_config_id,
             "voice_id": voice_id,
             "target_channels": json.dumps(target_channels),
             "active": "true" if request.active else "false",
@@ -367,9 +366,9 @@ class WatcherService:
             return [channel_id]
         return []
 
-    async def _resolve_render_profile_id(self, profile_id: str | None, target_channels: list[str] | None = None) -> str:
+    async def _resolve_render_config_id(self, profile_id: str | None, target_channels: list[str] | None = None) -> str:
         requested = str(profile_id or "").strip()
-        if requested and RenderProfilesDB.get(requested):
+        if requested:
             return requested
         # Auto-resolve from target_channels profile config if not explicitly requested
         if target_channels:
@@ -381,13 +380,10 @@ class WatcherService:
                         return str(target["render_profile_id"])
                 except Exception:
                     continue
-        profiles = [profile for profile in RenderProfilesDB.list() if profile.get("enabled", True)]
-        if not profiles:
-            return "0"
-        return str(profiles[0]["id"])
+        return "0"
 
-    async def _default_voice_id_for_channels_or_render_profile(
-        self, target_channels: list[str] | None, render_profile_id: str
+    async def _default_voice_id_for_channels_or_render_config(
+        self, target_channels: list[str] | None, render_config_id: str
     ) -> str:
         if target_channels:
             from sever.workers.publish_bridge import get_upload_target
@@ -398,11 +394,11 @@ class WatcherService:
                         return str(target["voice_id"])
                 except Exception:
                     continue
-        return await self._default_voice_id_for_render_profile(render_profile_id)
+        return await self._default_voice_id_for_render_config(render_config_id)
 
-    async def _default_voice_id_for_render_profile(self, render_profile_id: str) -> str:
-        render_profile = await get_render_profile(render_profile_id)
-        tts_cfg = render_profile.get("tts", {}) if isinstance(render_profile.get("tts"), dict) else {}
+    async def _default_voice_id_for_render_config(self, render_config_id: str) -> str:
+        render_config = await get_render_config(render_config_id)
+        tts_cfg = render_config.get("tts", {}) if isinstance(render_config.get("tts"), dict) else {}
         voice_id = str(tts_cfg.get("voice_id") or "").strip()
         return "" if voice_id == "auto" else voice_id
 

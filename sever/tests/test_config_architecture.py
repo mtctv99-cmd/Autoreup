@@ -36,6 +36,7 @@ _STATIC_CONFIG_DIRECT_ENV_NAMES = {
     "FFPROBE_PATH",
     "OMNI_TTS_API_KEY",
     "OMNI_TTS_BASE_URL",
+    "PIPER_VOICES_DIR",
     "REDIS_HOST",
     "REDIS_PASSWORD",
     "REDIS_URL",
@@ -404,7 +405,7 @@ def test_config_package_reexports_runtime_settings_helpers_directly() -> None:
     config_init_runtime_imports = _imported_names_from_module(REPO_ROOT / "config" / "__init__.py", "sever.config.runtime_settings")
     config_init_dynamic_imports = _imported_names_from_module(REPO_ROOT / "config" / "__init__.py", "sever.config.dynamic")
 
-    assert {"get_worker_setting", "get_tts_voice_for_profile", "get_render_profile"} <= config_init_runtime_imports
+    assert {"get_worker_setting", "get_tts_voice_for_profile", "get_render_config"} <= config_init_runtime_imports
     assert {
         "get_shared_tier_configs",
         "get_target_channels_for_job",
@@ -499,7 +500,7 @@ def test_settings_compatibility_cleanup_preserves_config_package_surface() -> No
     config_init_text = (REPO_ROOT / "config" / "__init__.py").read_text()
 
     assert "get_shared_tier_configs" in config_init_text
-    assert "get_render_profile" in config_init_text
+    assert "get_render_config" in config_init_text
     assert "get_target_channels_for_job" in config_init_text
     assert "get_worker_setting" in config_init_text
     assert "get_tts_voice_for_profile" in config_init_text
@@ -624,8 +625,8 @@ def test_settings_compatibility_cleanup_keeps_config_dynamic_out_of_activation_i
 
 
 
-def test_settings_compatibility_cleanup_keeps_services_package_render_profile_import() -> None:
-    assert {"get_render_profile"} <= _imported_names_from_module(REPO_ROOT / "services" / "__init__.py", "sever.services.render_profiles")
+def test_settings_compatibility_cleanup_keeps_services_package_render_config_import() -> None:
+    assert {"get_render_config"} <= _imported_names_from_module(REPO_ROOT / "services" / "__init__.py", "sever.config.runtime_settings")
 
 
 

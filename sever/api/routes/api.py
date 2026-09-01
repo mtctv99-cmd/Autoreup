@@ -347,7 +347,6 @@ async def create_job(
             redis,
             url=body.source_url,
             name=body.title,
-            render_profile_id=body.render_profile_id,
             voice_id=body.voice_id,
             target_channels=body.target_channels,
         )
@@ -713,7 +712,6 @@ async def create_playlist(
             redis,
             url=request.url,
             name=request.name,
-            render_profile_id=request.profile_id,
             target_channels=request.target_channels,
         )
         await track("short_film.created", {

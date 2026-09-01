@@ -63,7 +63,6 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
           schedule: editingProfile.schedule || null,
           language: editingProfile.language || 'vi',
           voice_id: editingProfile.voice_id || null,
-          render_profile_id: editingProfile.render_profile_id || null,
           final_speed: editingProfile.final_speed !== undefined ? Number(editingProfile.final_speed) : null,
           zoom: editingProfile.zoom !== undefined ? Number(editingProfile.zoom) : null,
           remove_sub: editingProfile.remove_sub !== undefined ? Boolean(editingProfile.remove_sub) : true,

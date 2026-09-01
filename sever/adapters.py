@@ -9,7 +9,7 @@ from sever.adapters_stt import STTAdapter, STTResult
 from sever.adapters_translate import TranslateAdapter
 from sever.adapters_tts import TTSAdapter
 from sever.config.dynamic import get_shared_tier_configs
-from sever.config.runtime_settings import get_render_profile
+from sever.config.runtime_settings import get_render_config
 
 
 TEMPORARY_COMPATIBILITY_EXCEPTIONS: dict[str, dict[str, str]] = {}
@@ -26,7 +26,7 @@ INTENDED_ADAPTER_EXPORTS: tuple[str, ...] = (
     "TranslateAdapter",
     "TTSAdapter",
     "generate_tts_audio",
-    "get_render_profile_config",
+    "get_render_config",
     "get_shared_translate_tiers",
 )
 
@@ -40,10 +40,6 @@ _TTS = TTSAdapter()
 
 async def get_shared_translate_tiers() -> list[dict[str, Any]]:
     return await get_shared_tier_configs()
-
-
-async def get_render_profile_config(profile_id: str) -> dict[str, Any]:
-    return await get_render_profile(profile_id)
 
 
 async def generate_tts_audio(*, text: str, voice_id: str, output_path: str, engine: str) -> bool:

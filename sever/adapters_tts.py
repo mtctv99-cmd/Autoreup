@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import subprocess
+import tempfile
+import threading
 import httpx
 from collections.abc import Callable
 from typing import Any
@@ -193,6 +196,92 @@ class RemoteTTSEngine:
         cls._global_cache.clear()
 
 
+class PiperEngine:
+    """Local Piper TTS engine (``piper-tts`` package) — fast CPU inference.
+
+    Voices are referenced as ``piper:{model_name}``; the model resolves under
+    ``get_piper_voices_dir()`` as ``{name}/{name}.onnx`` or ``{name}.onnx``.
+    Models stay loaded in-process across segments (no per-call reload), and
+    synthesis runs in a worker thread serialized per engine so the event loop
+    never blocks and the onnx session is never used concurrently.  Piper emits
+    WAV, which is transcoded to the pipeline's mp3 expectation via ffmpeg.
+    """
+
+    def __init__(self) -> None:
+        self._voices: dict[str, Any] = {}
+        self._load_lock = threading.Lock()
+        self._synth_lock = threading.Lock()
+
+    @staticmethod
+    def _parse_voice_id(voice_id: str) -> str:
+        """Strip the ``piper:`` prefix to get the model name."""
+        return voice_id.split(":", 1)[1] if voice_id.startswith("piper:") else voice_id
+
+    @staticmethod
+    def _resolve_model_path(name: str) -> Path:
+        from sever.config.static import get_piper_voices_dir
+
+        base = Path(get_piper_voices_dir())
+        for candidate in (base / name / f"{name}.onnx", base / f"{name}.onnx"):
+            if candidate.exists():
+                return candidate
+        raise FileNotFoundError(
+            f"piper: no model for voice '{name}' in {base} "
+            f"(looked for {name}/{name}.onnx and {name}.onnx)"
+        )
+
+    def _load_voice(self, name: str) -> Any:
+        with self._load_lock:
+            voice = self._voices.get(name)
+            if voice is None:
+                from piper import PiperVoice
+
+                model_path = self._resolve_model_path(name)
+                logger.info("piper: loading model %s", model_path)
+                voice = PiperVoice.load(str(model_path))
+                self._voices[name] = voice
+            return voice
+
+    def _synthesize_to_file(self, voice: Any, text: str, output_path: str) -> None:
+        import wave
+
+        from sever.config.static import resolve_ffmpeg_path
+
+        with self._synth_lock:
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+                wav_path = tmp.name
+            try:
+                with wave.open(wav_path, "wb") as wav_file:
+                    voice.synthesize_wav(text, wav_file)
+                proc = subprocess.run(
+                    [
+                        resolve_ffmpeg_path(), "-y", "-v", "error",
+                        "-i", wav_path,
+                        "-codec:a", "libmp3lame", "-qscale:a", "4",
+                        output_path,
+                    ],
+                    capture_output=True,
+                    timeout=120,
+                )
+                if proc.returncode != 0:
+                    raise RuntimeError(
+                        f"piper: ffmpeg transcode failed: {proc.stderr.decode(errors='replace')}"
+                    )
+            finally:
+                Path(wav_path).unlink(missing_ok=True)
+
+    async def generate(
+        self, text: str, voice_id: str, output_path: str, language: str = "vi"
+    ) -> bool:
+        try:
+            voice = await asyncio.to_thread(self._load_voice, self._parse_voice_id(voice_id))
+            await asyncio.to_thread(self._synthesize_to_file, voice, text, output_path)
+            return True
+        except Exception:
+            logger.exception("piper: synthesis failed for voice %s", voice_id)
+            return False
+
+
 class TTSAdapter:
     def __init__(self, *, redis: Any | None = None) -> None:
         self._redis = redis
@@ -248,7 +337,7 @@ class TTSAdapter:
         from sever.config.runtime_settings import (
             get_engine_for_voice,
             get_profile,
-            get_render_profile,
+            get_render_config,
             get_runtime_settings,
         )
         from sever.data.db import BrowserProfilesDB
@@ -274,7 +363,7 @@ class TTSAdapter:
             # settings.profiles is often empty (config snapshot carries no
             # per-profile entries). Fall back to the DB render profile, which is
             # the real authority for tts.voice_id/engine on each channel.
-            profile = await get_render_profile(profile_id)
+            profile = await get_render_config(profile_id)
         if not profile:
             # Check settings defaults before hardcoded fallback.
             settings = await get_runtime_settings()
@@ -309,6 +398,7 @@ class TTSAdapter:
     def _engine_resolvers(self) -> dict[str, Callable[[str], tuple[Any, str]]]:
         return {
             "remote_tts": self._resolve_remote_tts,
+            "piper": self._resolve_piper,
         }
 
     def _resolve_generator(self, engine: str, voice_id: str) -> tuple[Any, str]:
@@ -316,12 +406,15 @@ class TTSAdapter:
         if resolver is None:
             raise ValueError(
                 f"Unknown TTS engine: {engine}. Local engines ('tiktok', 'gtts') were "
-                "removed — re-point this voice at a remote: provider voice."
+                "removed — re-point this voice at a remote: or piper: provider voice."
             )
         return resolver(voice_id)
 
     def _resolve_remote_tts(self, voice_id: str) -> tuple[Any, str]:
         return self._tts_service()._remote_tts, voice_id
+
+    def _resolve_piper(self, voice_id: str) -> tuple[Any, str]:
+        return self._tts_service()._piper, voice_id
 
 
 async def invalidate_provider_cache() -> None:

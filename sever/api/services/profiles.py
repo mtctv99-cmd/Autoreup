@@ -49,7 +49,6 @@ BROWSER_PROFILE_CONFIG_FIELDS = (
     "page_target",
     "language",
     "voice_id",
-    "render_profile_id",
     "tts_profile_id",
     "final_speed",
     "zoom",
@@ -97,9 +96,6 @@ def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
     voice_id = profile.get("voice_id") or config.get("voice_id") or ""
     if voice_id:
         flattened["voice_id"] = voice_id
-    render_profile_id = profile.get("render_profile_id") or config.get("render_profile_id") or ""
-    if render_profile_id:
-        flattened["render_profile_id"] = render_profile_id
     if profile.get("final_speed") is not None or config.get("final_speed") is not None:
         try:
             flattened["final_speed"] = float(profile.get("final_speed") if profile.get("final_speed") is not None else config.get("final_speed"))
@@ -139,9 +135,6 @@ def upload_target_from_browser_profile(profile: dict[str, object]) -> dict[str, 
     voice_id = flattened.get("voice_id")
     if voice_id:
         target["voice_id"] = str(voice_id)
-    render_profile_id = flattened.get("render_profile_id")
-    if render_profile_id:
-        target["render_profile_id"] = str(render_profile_id)
     if flattened.get("final_speed") is not None:
         target["final_speed"] = flattened["final_speed"]
     if flattened.get("zoom") is not None:

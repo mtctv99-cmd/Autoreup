@@ -71,7 +71,7 @@ from sever.api.services.system import (
     worker_stop_target,
 )
 from sever.adapters import get_shared_translate_tiers
-from sever.config.runtime_settings import get_render_profile as get_runtime_render_profile
+
 from sever.core.enums import JobStatus, StageState
 
 
@@ -302,7 +302,7 @@ def test_settings_payload_helpers_preserve_sanitized_route_contract(monkeypatch:
     assert "downloader_bilibili_profile" in payload["settings"]
     assert "keep_job_output_artifacts" in payload["settings"]
     assert validate_settings_payload(snapshot) == {"valid": True, "errors": []}
-    assert build_settings_schema_payload()["sections"] == ["workers", "profiles", "render_profiles", "publish"]
+    assert build_settings_schema_payload()["sections"] == ["workers", "profiles", "publish"]
 
 
 def test_settings_validation_error_uses_api_http_contract() -> None:
@@ -354,7 +354,7 @@ async def test_api_settings_read_schema_validate_and_activate_routes(monkeypatch
     )
 
     assert current.data.settings["profiles"]["default"]["tts"]["voice_id"] == "v1"
-    assert schema.data["sections"] == ["workers", "profiles", "render_profiles", "publish"]
+    assert schema.data["sections"] == ["workers", "profiles", "publish"]
     assert validation.data == {"valid": True, "errors": []}
     assert activated.data.settings["profiles"]["default"]["tts"]["voice_id"] == "v3"
     assert activated.data.version["actor"] == "tester"
@@ -407,103 +407,6 @@ async def test_api_settings_history_and_rollback_routes(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
-async def test_render_profile_crud_uses_sqlite_not_settings_activation(monkeypatch: pytest.MonkeyPatch) -> None:
-    from sever.data.db import RenderProfilesDB
-
-    calls: list[tuple[str, dict]] = []
-
-    def fail_if_activate_config(*args, **kwargs):
-        calls.append(("activate", kwargs))
-        raise AssertionError("render profile CRUD must not activate full settings snapshots")
-
-    monkeypatch.setattr(crud, "activate_config", fail_if_activate_config)
-    monkeypatch.setattr(RenderProfilesDB, "list", staticmethod(lambda: []))
-
-    created: dict[str, object] = {}
-
-    def fake_create(profile_id: str, name: str, config: dict, enabled: bool = True) -> None:
-        created[profile_id] = {"id": profile_id, "name": name, "config": config, "enabled": enabled}
-
-    monkeypatch.setattr(RenderProfilesDB, "upsert", staticmethod(fake_create))
-
-    response = await crud.create_render_profile(
-        {
-            "id": "shorts",
-            "name": "Shorts",
-            "enabled": True,
-            "config": {"final_speed": 1.25, "video": {"zoom": 1.4}},
-        }
-    )
-
-    assert response["success"] is True
-    assert response["data"]["id"] == "shorts"
-    assert created["shorts"]["config"] == {"final_speed": 1.25, "video": {"zoom": 1.4}}
-    assert calls == []
-
-
-@pytest.mark.asyncio
-async def test_legacy_render_profile_routes_use_runtime_settings_store(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    monkeypatch.setenv("SEVER_CONFIG_HISTORY", str(tmp_path / "history.json"))
-    monkeypatch.setenv("SEVER_CONFIG_ACTIVE", str(tmp_path / "active.json"))
-    monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
-
-    await activate_settings(
-        ActivateSettingsRequest(
-            settings={"workers": {"SHARED_TIER_CONFIGS": [{"name": "web-tier", "provider": "custom", "model": "m1"}]}},
-            actor="tester",
-            reason="seed shared tiers",
-        )
-    )
-
-    created = await crud.create_render_profile(
-        {"id": "rp1", "name": "Vertical", "config": {"output_scale": 480, "font_size": 72}}
-    )
-    listed = await crud.list_render_profiles()
-    fetched = await crud.get_render_profile("rp1")
-    runtime_profile = await get_runtime_render_profile("rp1")
-
-    assert created["data"] == {"id": "rp1"}
-    listed_rp1 = next(profile for profile in listed["data"]["render_profiles"] if profile["id"] == "rp1")
-    assert listed_rp1 == {
-        "id": "rp1",
-        "name": "Vertical",
-        "config": {"output_scale": 480, "font_size": 72},
-        "enabled": True,
-    }
-    assert fetched["data"] == {
-        "id": "rp1",
-        "name": "Vertical",
-        "config": {"output_scale": 480, "font_size": 72},
-        "enabled": True,
-    }
-    assert runtime_profile["output_scale"] == 480
-    assert runtime_profile["font_size"] == 72
-
-    await crud.update_render_profile("rp1", {"settings": {"output_scale": 720, "font_size": 64}, "enabled": False})
-    updated = await crud.get_render_profile("rp1")
-    updated_runtime = await get_runtime_render_profile("rp1")
-
-    assert updated["data"] == {
-        "id": "rp1",
-        "name": "Vertical",
-        "config": {"output_scale": 720, "font_size": 64},
-        "enabled": False,
-    }
-    assert updated_runtime["output_scale"] == 720
-    assert updated_runtime["font_size"] == 64
-
-    deleted = await crud.delete_render_profile("rp1")
-    missing = await crud.get_render_profile("rp1")
-    deleted_runtime = await get_runtime_render_profile("rp1")
-
-    settings_after_render_changes = await get_settings()
-
-    assert deleted["success"] is True
-    assert missing["success"] is False
-    assert deleted_runtime["output_scale"] == 480
-    assert deleted_runtime["subtitle"]["font_size"] == 32
-    # render_profiles no longer in settings payload — SQLite is source of truth
-    assert "render_profiles" not in settings_after_render_changes.data.settings
 
 
 @pytest.mark.asyncio

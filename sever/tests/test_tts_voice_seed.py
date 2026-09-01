@@ -26,6 +26,11 @@ def test_tts_voices_are_seeded_when_database_is_empty(tmp_path, monkeypatch):
     assert genders["BV074_streaming"] == "female"
     assert names["BV075_streaming"] == "Giọng nam Việt Nam"
     assert genders["BV075_streaming"] == "male"
+    # Local Piper voice is seeded alongside the remote voices.
+    assert "piper:ngoc_huyen" in voice_ids
+    assert providers["piper:ngoc_huyen"] == "piper"
+    assert names["piper:ngoc_huyen"] == "Ngọc Huyền (Piper Local)"
+    assert genders["piper:ngoc_huyen"] == "female"
 
 
 @pytest.mark.skip(reason="F5 TTS voices not yet added to DEFAULT_TTS_VOICES in db.py")

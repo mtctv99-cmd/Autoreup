@@ -6,7 +6,6 @@ Provides endpoints that map to the frontend's expected envelope format:
 Routes:
     /api/settings/*       - Settings (tier configs, worker profiles)
     /api/providers/*     - AI providers CRUD
-    /api/render-profiles/* - Render profiles CRUD
     /api/profiles/*       - Browser profiles, TTS voices
     /api/bilibili/*     - Bilibili login/cookies
     /api/playlists/*     - Playlists and videos
@@ -50,7 +49,6 @@ from sever.data.db import (
     BrowserProfilesDB,
     PlaylistsDB,
     ProvidersDB,
-    RenderProfilesDB,
     SettingsDB,
     TikTokAccountDB,
     TTSVoicesDB,
@@ -830,96 +828,8 @@ async def delete_provider(provider_id: int) -> dict:
     return _envelope(message="Provider deleted")
 
 
-# ---------------------------------------------------------------------------
-# Render Profiles
-# ---------------------------------------------------------------------------
-
-
 def _admin_config_service() -> AdminConfigService:
     return AdminConfigService()
-
-
-def _render_profile_payload(profile_id: str, profile: dict[str, object]) -> dict[str, object]:
-    config = profile.get("config") if isinstance(profile.get("config"), dict) else profile
-    return {
-        "id": profile_id,
-        "name": str(profile.get("name") or profile_id),
-        "config": dict(config),
-        "enabled": bool(profile.get("enabled", True)),
-    }
-
-
-@router.get("/render-profiles/")
-@router.get("/render-profiles")
-@router.get("/profiles/render")
-@router.get("/profiles/render/")
-async def list_render_profiles() -> dict:
-    profiles = _admin_config_service().list_render_profiles()
-    items = [_render_profile_payload(str(profile["id"]), profile) for profile in profiles]
-    return _envelope(data={"render_profiles": items})
-
-
-@router.post("/render-profiles/")
-@router.post("/render-profiles")
-@router.post("/profiles/render")
-@router.post("/profiles/render/")
-async def create_render_profile(request: dict) -> dict:
-    profile_id = request.get("id") or request.get("profile_id") or str(uuid.uuid4())[:8]
-    name = request.get("name") or "New Profile"
-    config = request.get("config", request.get("settings", {}))
-    enabled = bool(request.get("enabled", True))
-    if not isinstance(config, dict):
-        config = {}
-
-    _admin_config_service().save_render_profile(str(profile_id), str(name), config, enabled=enabled)
-    return _envelope(data={"id": str(profile_id)}, message="Profile created")
-
-
-@router.get("/render-profiles/{profile_id}")
-@router.get("/profiles/render/{profile_id}")
-async def get_render_profile(
-    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
-) -> dict:
-    profile = _admin_config_service().get_render_profile_record(profile_id)
-    if not isinstance(profile, dict):
-        return _envelope(success=False, message="Profile not found")
-    return _envelope(data=_render_profile_payload(profile_id, profile))
-
-
-@router.patch("/render-profiles/{profile_id}")
-@router.patch("/profiles/render/{profile_id}")
-@router.put("/render-profiles/{profile_id}")
-@router.put("/profiles/render/{profile_id}")
-async def update_render_profile(
-    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
-    request: dict = None,
-) -> dict:
-    service = _admin_config_service()
-    profile = service.get_render_profile_record(profile_id)
-    if not isinstance(profile, dict):
-        return _envelope(success=False, message="Profile not found")
-
-    name = str(request.get("name", profile.get("name") or profile_id))
-    config = request.get("config", request.get("settings", profile.get("config") or {}))
-    enabled = bool(request.get("enabled", profile.get("enabled", True)))
-    if not isinstance(config, dict):
-        config = {}
-
-    service.save_render_profile(profile_id, name, config, enabled=enabled)
-    return _envelope(message="Profile updated")
-
-
-@router.delete("/render-profiles/{profile_id}")
-@router.delete("/profiles/render/{profile_id}")
-async def delete_render_profile(
-    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
-) -> dict:
-    service = _admin_config_service()
-    if service.get_render_profile_record(profile_id) is None:
-        return _envelope(success=False, message="Profile not found")
-
-    service.delete_render_profile(profile_id)
-    return _envelope(message="Profile deleted")
 
 
 # ---------------------------------------------------------------------------

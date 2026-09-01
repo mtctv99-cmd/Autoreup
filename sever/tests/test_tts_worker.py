@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -146,6 +147,45 @@ async def test_tts_worker_uses_render_profile_id_not_profile_id(
     await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
 
     assert seen == ["zoom_720p"]
+
+
+@pytest.mark.asyncio
+async def test_tts_worker_uses_per_channel_voice_when_job_voice_unset(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Per-channel voice must be used when job.voice_id is empty.
+
+    Per-channel migration: channels (browser_profiles) are the source of truth
+    for voice. A job whose creator didn't set voice_id should adopt the first
+    target channel's voice instead of falling to the global default.
+    """
+    async def fake_engine_for_voice(voice_id: str):
+        return {"piper:ngoc_huyen": "piper"}.get(voice_id)
+
+    async def fake_upload_target(cid: str):
+        if cid == "upload-1":
+            return {"voice_id": "piper:ngoc_huyen"}
+        return {}
+
+    monkeypatch.setattr("sever.workers.tts_worker.get_engine_for_voice", fake_engine_for_voice)
+    monkeypatch.setattr("sever.workers.publish_bridge.get_upload_target", fake_upload_target)
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "output_dir": str(tmp_path),
+            "profile_id": "0",
+            "target_channels": json.dumps(["upload-1"]),
+        },
+    )
+    await redis.hset(segment_key("job-1", 0, 1), mapping={"translated": "xin chào"})
+    worker = _worker(redis)
+
+    stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
+
+    assert stage_input.voice_id == "piper:ngoc_huyen"
+    assert stage_input.engine == "piper"
 
 
 @pytest.mark.asyncio
@@ -339,7 +379,7 @@ async def test_tts_worker_fails_when_generated_audio_is_invalid(tmp_path: Path) 
 def test_tts_service_keeps_explicit_engine_slots() -> None:
     service = TTSService()
 
-    assert set(service._engine_resolvers()) == {"remote_tts"}
+    assert set(service._engine_resolvers()) == {"remote_tts", "piper"}
 
 
 @pytest.mark.asyncio

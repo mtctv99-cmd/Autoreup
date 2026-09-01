@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from sever.core.stage_worker_base import StageWorkerBase
-from sever.services.render_profiles import get_render_profile
+from sever.config.runtime_settings import get_render_config
 from sever.services.watermark_vision_service import detect_video_blur_regions
 
 logger = logging.getLogger(__name__)
@@ -129,7 +129,7 @@ class WatermarkWorker(StageWorkerBase):
         # 2. Fallback to render profile
         profile_id = str(job_data.get("render_profile_id") or "0")
         try:
-            profile = await get_render_profile(profile_id)
+            profile = await get_render_config(profile_id)
         except Exception:
             logger.debug("watermark: failed to load render profile %s", profile_id, exc_info=True)
             return True

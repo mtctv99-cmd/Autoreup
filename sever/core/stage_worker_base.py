@@ -69,7 +69,7 @@ _DEFAULT_INFLIGHT_TTL: int = 45
 
 # Default heartbeat interval (seconds).
 _DEFAULT_HEARTBEAT_INTERVAL: int = 10
-_STAGE_INFLIGHT_TTL_OVERRIDES = {"download": 180, "stt": 90}
+_STAGE_INFLIGHT_TTL_OVERRIDES = {"download": 180, "stt": 180, "overlay_chunk": 300, "final_concat": 300}
 
 # Safety cap for auto-requeue in handle_controlled_error.
 # If retry_count exceeds this after increment, the item is marked FAILED

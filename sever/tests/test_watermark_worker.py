@@ -101,11 +101,11 @@ async def test_watermark_worker_skips_detection_when_render_profile_disables_rem
         },
     )
 
-    async def fake_get_render_profile(profile_id: str):
+    async def fake_get_render_config(profile_id: str):
         return {"workflow": {"mode": "tts_dubbed"}, "remove_sub": False}
 
     monkeypatch.setattr(
-        "sever.workers.watermark_worker.get_render_profile", fake_get_render_profile
+        "sever.workers.watermark_worker.get_render_config", fake_get_render_config
     )
 
     stage_input = await worker.load_input({"job_id": "job-1", "item_id": "job-1"})

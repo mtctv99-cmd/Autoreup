@@ -59,6 +59,53 @@ def test_tts_adapter_passes_redis_to_tts_service(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_piper_engine_generate_success(tmp_path):
+    from unittest.mock import patch
+
+    from sever.adapters_tts import PiperEngine
+
+    engine = PiperEngine()
+    out = str(tmp_path / "seg.mp3")
+
+    with patch.object(engine, "_load_voice", return_value=object()) as load, \
+         patch.object(engine, "_synthesize_to_file") as synth:
+        result = await engine.generate("xin chào", "piper:ngoc_huyen", out)
+
+    assert result is True
+    load.assert_called_once_with("ngoc_huyen")
+    synth.assert_called_once()
+    assert synth.call_args[0][1] == "xin chào"
+    assert synth.call_args[0][2] == out
+
+
+@pytest.mark.asyncio
+async def test_piper_engine_generate_returns_false_on_missing_model(tmp_path):
+    from sever.adapters_tts import PiperEngine
+
+    engine = PiperEngine()
+    result = await engine.generate("xin chào", "piper:does_not_exist", str(tmp_path / "o.mp3"))
+
+    assert result is False
+
+
+@pytest.mark.asyncio
+async def test_tts_service_routes_piper_engine_to_piper_generator(tmp_path):
+    from unittest.mock import AsyncMock
+
+    from sever.services.tts_service import TTSService
+
+    service = TTSService()
+    service._piper.generate = AsyncMock(return_value=True)
+    service._remote_tts.generate = AsyncMock(return_value=True)
+
+    result = await service.generate("xin chào", "piper:ngoc_huyen", "piper", str(tmp_path / "o.mp3"))
+
+    assert result is True
+    service._piper.generate.assert_awaited_once()
+    service._remote_tts.generate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_tts_worker_constructs_default_adapter_with_redis():
     from sever.workers.tts_worker import TTSWorker
 

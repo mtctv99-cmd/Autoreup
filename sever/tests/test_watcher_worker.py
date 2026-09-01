@@ -185,42 +185,6 @@ async def test_add_playlist_defaults_to_first_upload_profile_when_target_channel
 
 
 @pytest.mark.asyncio
-async def test_add_playlist_normalizes_legacy_profile_id_to_enabled_render_profile(monkeypatch) -> None:
-    from sever.services.watcher import PlaylistCreateRequest, WatcherService
-    from sever.core.keys import playlist_source_key
-
-    redis = _FakeRedis()
-    service = WatcherService(redis)
-
-    async def fake_resolve_source_context(self, url: str):
-        return {"type": "video", "bvid": "BV1s1421o7a1", "is_multi_part": False}
-
-    monkeypatch.setattr(
-        "sever.services.bilibili_source_service.BilibiliSourceService.resolve_source_context",
-        fake_resolve_source_context,
-    )
-    monkeypatch.setattr(
-        "sever.services.watcher.RenderProfilesDB.get",
-        staticmethod(lambda profile_id: None),
-    )
-    monkeypatch.setattr(
-        "sever.services.watcher.RenderProfilesDB.list",
-        staticmethod(lambda: [{"id": "shorts", "name": "Shorts", "config": {}, "enabled": True}]),
-    )
-    monkeypatch.setattr(
-        "sever.services.watcher.get_render_profile",
-        AsyncMock(return_value={"tts": {"voice_id": "BV074_streaming"}}),
-    )
-
-    source = await service.add_playlist(PlaylistCreateRequest(url="https://www.bilibili.com/video/BV1s1421o7a1/", profile_id="1"))
-
-    stored = await redis.hgetall(playlist_source_key(source["id"]))
-    assert stored[b"profile_id"] == b"shorts"
-    assert stored[b"render_profile_id"] == b"shorts"
-    assert stored[b"voice_id"] == b"BV074_streaming"
-
-
-@pytest.mark.asyncio
 async def test_add_playlist_reuses_series_source_id_for_episode_urls(monkeypatch) -> None:
     from sever.services.watcher import PlaylistCreateRequest, WatcherService
     from sever.core.keys import playlist_sources_all
@@ -315,8 +279,7 @@ async def test_add_playlist_stores_anchor_and_canonical_source_url(monkeypatch) 
         "sever.services.bilibili_source_service.BilibiliSourceService.resolve_source_context",
         fake_context,
     )
-    monkeypatch.setattr("sever.services.watcher.RenderProfilesDB.get", staticmethod(lambda profile_id: {"id": profile_id, "enabled": True}))
-    monkeypatch.setattr("sever.services.watcher.get_render_profile", AsyncMock(return_value={"tts": {"voice_id": "voice-1"}}))
+    monkeypatch.setattr("sever.services.watcher.get_render_config", AsyncMock(return_value={"tts": {"voice_id": "voice-1"}}))
     monkeypatch.setattr("sever.api.services.profiles.ProfileService.list_browser_profiles", AsyncMock(return_value=[{"id": "upload-1"}]))
 
     service = WatcherService(redis)
@@ -1019,6 +982,43 @@ async def test_drip_feed_source_applies_config_when_activating_existing_queued_j
 
 
 @pytest.mark.asyncio
+async def test_drip_activates_video_without_render_profile_id() -> None:
+    """A video source with target_channels but NO render_profile_id must NOT be blocked.
+
+    Per-channel migration: render_profile_id is optional; channels carry the
+    zoom/remove_sub/speed/voice config. The gate only requires target_channels.
+    """
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    source_id = "source-no-rp"
+    await redis.hset(
+        playlist_source_key(source_id),
+        mapping={
+            "id": source_id,
+            "url": "https://example/source",
+            "target_channels": json.dumps(["upload-1"]),
+        },
+    )
+    await redis.rpush(
+        playlist_source_queue_key(source_id),
+        json.dumps({"identity": "BV1", "bvid": "BV1", "url": "https://example/BV1", "title": "Video 1", "episode": 1, "watcher_status": "queued"}),
+    )
+
+    await worker._drip_feed_source(source_id, limit=1)
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    assert len(queued) == 1
+    job_id = queued[0]["job_id"]
+    stored = await redis.hgetall(f"job:{job_id}")
+    assert stored[b"target_channels"] == b'["upload-1"]'
+    assert stored.get(b"render_profile_id", b"") == b""
+    item = json.loads((await redis.lrange(playlist_source_queue_key(source_id), 0, -1))[0])
+    assert item["watcher_status"] == "running"
+
+
+@pytest.mark.asyncio
 async def test_drip_feed_source_copies_source_target_channels() -> None:
     from sever.core.keys import playlist_source_key, playlist_source_queue_key
 
@@ -1073,6 +1073,56 @@ async def test_drip_feed_source_copies_source_render_profile_and_voice() -> None
     stored = await redis.hgetall(f"job:{queued[0]['job_id']}")
     assert stored[b"render_profile_id"] == b"shorts"
     assert stored[b"voice_id"] == b"gtts:vi"
+
+
+@pytest.mark.asyncio
+async def test_short_film_drip_without_render_profile_uses_defaults() -> None:
+    """DB short-film source with target_channels but no render_profile_id must still create a job.
+
+    Per-channel migration: render_profile_id is optional; base config falls back to
+    the default render profile so video_config/render_config stay well-formed.
+    """
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    queue_key = "source:shortfilm:short-film-1:queue"
+
+    class _FakeState:
+        async def mark_watcher_job(self, source_id: str, job_id: str) -> None:
+            return None
+
+        async def rewrite_queue(self, key: str, items: list[str]) -> None:
+            await redis.delete(key)
+            for it in items:
+                await redis.rpush(key, it)
+
+    async def _fake_source(source_id: str) -> dict:
+        return {
+            "id": "short-film-1",
+            "url": "https://example/sf",
+            "name": "SF",
+            "render_profile_id": None,
+            "voice_id": None,
+            "target_channels": json.dumps(["upload-1"]),
+            "status": "queued",
+        }
+
+    await redis.rpush(
+        queue_key,
+        json.dumps({"identity": "BV1:p1", "bvid": "BV1", "url": "https://example/BV1", "title": "E1", "episode": 1, "watcher_status": "queued"}),
+    )
+    worker._short_film_source = _fake_source
+    worker._watcher_state = _FakeState()
+    worker._update_short_film_status = AsyncMock()
+
+    await worker._drip_short_film_source("short-film-1", limit=None)
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:job_init", 0, -1)]
+    assert len(queued) == 1
+    job_id = queued[0]["job_id"]
+    stored = await redis.hgetall(f"job:{job_id}")
+    assert stored[b"content_type"] == b"short_film"
+    assert stored[b"target_channels"] == b'["upload-1"]'
+    assert stored.get(b"render_profile_id", b"") == b""
 
 
 @pytest.mark.asyncio

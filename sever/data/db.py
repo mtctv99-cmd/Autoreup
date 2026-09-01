@@ -1,6 +1,6 @@
 """SQLite database module for sever application data.
 
-Tables: settings, providers, render_profiles, browser_profiles, tts_voices, bilibili_cookies, playlists
+Tables: settings, providers, browser_profiles, tts_voices, bilibili_cookies, playlists
 """
 
 from __future__ import annotations
@@ -25,6 +25,9 @@ _DB_PATH = _PROJECT_ROOT / "data" / "sever.db"
 DEFAULT_TTS_VOICES = (
     ("BV074_streaming", "Giọng nữ Việt Nam", "vi-VN", "female", "remote:160115"),
     ("BV075_streaming", "Giọng nam Việt Nam", "vi-VN", "male", "remote:160115"),
+    # Local Piper voice (fast CPU inference). voice_id carries the piper: prefix
+    # so PiperEngine can strip it to resolve models/{name}/{name}.onnx.
+    ("piper:ngoc_huyen", "Ngọc Huyền (Piper Local)", "vi-VN", "female", "piper"),
 )
 
 _INIT_SQL = """
@@ -41,15 +44,6 @@ CREATE TABLE IF NOT EXISTS providers (
     base_url TEXT,
     api_key TEXT,
     cached_models TEXT DEFAULT '[]',
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME
-);
-
-CREATE TABLE IF NOT EXISTS render_profiles (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    config TEXT NOT NULL,
-    enabled BOOLEAN DEFAULT 1,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME
 );
@@ -120,7 +114,6 @@ CREATE TABLE IF NOT EXISTS short_film_sources (
     id TEXT PRIMARY KEY,
     url TEXT NOT NULL,
     name TEXT NOT NULL,
-    render_profile_id TEXT,
     voice_id TEXT,
     target_channels TEXT DEFAULT '[]',
     status TEXT DEFAULT 'pending',
@@ -385,91 +378,6 @@ class ProvidersDB:
     def delete(provider_id: int) -> None:
         with get_db() as conn:
             conn.execute("DELETE FROM providers WHERE id = ?", (provider_id,))
-            conn.commit()
-
-
-class RenderProfilesDB:
-    @staticmethod
-    def list() -> list[dict]:
-        with get_db() as conn:
-            cur = conn.execute("SELECT * FROM render_profiles ORDER BY name")
-            return [
-                {
-                    "id": row["id"],
-                    "name": row["name"],
-                    "config": json_loads(row["config"]),
-                    "enabled": bool(row["enabled"]),
-                    "created_at": row["created_at"],
-                    "updated_at": row["updated_at"],
-                }
-                for row in cur
-            ]
-
-    @staticmethod
-    def get(profile_id: str) -> dict | None:
-        with get_db() as conn:
-            cur = conn.execute(
-                "SELECT * FROM render_profiles WHERE id = ?", (profile_id,)
-            )
-            row = cur.fetchone()
-            if row is None:
-                return None
-            return {
-                "id": row["id"],
-                "name": row["name"],
-                "config": json_loads(row["config"]),
-                "enabled": bool(row["enabled"]),
-                "created_at": row["created_at"],
-                "updated_at": row["updated_at"],
-            }
-
-    @staticmethod
-    def create(profile_id: str, name: str, config: dict, enabled: bool = True) -> None:
-        RenderProfilesDB.upsert(profile_id, name, config, enabled=enabled)
-
-    @staticmethod
-    def upsert(profile_id: str, name: str, config: dict, enabled: bool = True) -> None:
-        with get_db() as conn:
-            conn.execute(
-                """INSERT INTO render_profiles (id, name, config, enabled, updated_at)
-                   VALUES (?, ?, ?, ?, ?)
-                   ON CONFLICT(id) DO UPDATE SET
-                   name = excluded.name,
-                   config = excluded.config,
-                   enabled = excluded.enabled,
-                   updated_at = excluded.updated_at""",
-                (profile_id, name, json_dumps(config), 1 if enabled else 0, now_iso()),
-            )
-            conn.commit()
-
-    @staticmethod
-    def update(profile_id: str, name: str | None = None, config: dict | None = None, enabled: bool | None = None) -> None:
-        with get_db() as conn:
-            updates = []
-            params = []
-            if name is not None:
-                updates.append("name = ?")
-                params.append(name)
-            if config is not None:
-                updates.append("config = ?")
-                params.append(json_dumps(config))
-            if enabled is not None:
-                updates.append("enabled = ?")
-                params.append(1 if enabled else 0)
-            if updates:
-                updates.append("updated_at = ?")
-                params.append(now_iso())
-                params.append(profile_id)
-                conn.execute(
-                    f"UPDATE render_profiles SET {', '.join(updates)} WHERE id = ?",
-                    params,
-                )
-                conn.commit()
-
-    @staticmethod
-    def delete(profile_id: str) -> None:
-        with get_db() as conn:
-            conn.execute("DELETE FROM render_profiles WHERE id = ?", (profile_id,))
             conn.commit()
 
 

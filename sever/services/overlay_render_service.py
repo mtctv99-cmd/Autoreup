@@ -1324,6 +1324,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         writer.write(frame)
 
                     frame_idx += 1
+                    if frame_idx % 25 == 0:
+                        await asyncio.sleep(0)
             finally:
                 cap.release()
                 writer.release()
