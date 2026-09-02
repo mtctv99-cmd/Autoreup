@@ -257,6 +257,12 @@ class TranslateWorker(StageWorkerBase):
                     state_field: StageState.DONE.value,
                 },
             )
+        job_fields = {
+            (f"translate_state:{lang}" if lang != "vi" else "translate_state"): StageState.DONE.value
+            for lang in languages_done
+        }
+        if job_fields:
+            await self._blackboard.set_job_fields(output.job_id, job_fields)
         logger.info("translate_worker: persist_done for job %s languages=%s", output.job_id, sorted(languages_done))
 
     async def emit_next(self, output: TranslateOutput) -> None:

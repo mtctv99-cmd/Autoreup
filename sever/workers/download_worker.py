@@ -170,6 +170,9 @@ class DownloadWorker(StageWorkerBase):
                             from sever.workers.publish_bridge import get_upload_target
                             for cid in targets:
                                 target = await get_upload_target(cid)
+                                if target and target.get("download_speed") is not None:
+                                    speed = float(target["download_speed"])
+                                    break
                                 if target and target.get("final_speed") is not None:
                                     speed = float(target["final_speed"])
                                     break
@@ -181,7 +184,7 @@ class DownloadWorker(StageWorkerBase):
                     profile_id = job_data.get("render_profile_id") or job_data.get("profile_id", "0")
                     from sever.config.runtime_settings import get_render_config
                     profile = await get_render_config(str(profile_id))
-                    speed = float(profile.get("final_speed", 1.0))
+                    speed = float(profile.get("download_speed", profile.get("final_speed", 1.0)))
             except Exception as e:
                 logger.error("download_worker: failed to load profile for job %s: %s", job_id, e, exc_info=True)
                 await self._blackboard.set_job_fields(job_id, {"download_profile_error": str(e)})
@@ -194,6 +197,13 @@ class DownloadWorker(StageWorkerBase):
             return str(output_path), duration
         await self._ffmpeg.apply_speed(str(source), speed, str(output_path))
         duration = await self._ffmpeg.get_duration(str(output_path))
+        if job_id:
+            try:
+                # Record download_speed so final_concat can compute its adjustment
+                # relative to the already-downloaded 0.85x baseline, not on top of it.
+                await self._blackboard.set_job_fields(job_id, {"download_speed": str(speed)})
+            except Exception:
+                pass
         return str(output_path), duration
 
     async def persist_done(self, output: DownloadOutput) -> None:

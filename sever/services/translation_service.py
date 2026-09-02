@@ -61,10 +61,13 @@ QUY TẮC XƯNG HÔ & PHÂN VAI (BẮT BUỘC TUÂN THỦ):
    - Cổ trang/kiếm hiệp: "ta - ngươi", "huynh - muội", "sư phụ - đồ nhi", "bổn tọa - ngươi".
    - CẤM TUYỆT ĐỐI: Cả 2 nhân vật đối thoại cùng gọi nhau là "anh" hoặc cùng xưng "em". Xưng hô phải thành cặp logic (anh nói với em -> em đáp lại anh).
 
-VĂN PHONG DỊCH THOẠI (DUBBING/VOICEOVER):
+VĂN PHONG DỊCH THOẠI (DUBBING/VOICEOVER) & RÀNG BUỘC ĐỘ DÀI:
 2. DỊCH THOÁT Ý, ĐỜI THƯỜNG: Lời thoại tự nhiên như người Việt nói chuyện ngoài đời. Không dịch máy móc thô cứng từng chữ (word-by-word).
 3. KHẨU NGỮ & CẢM XÚC: Chuyển ngữ tục ngữ, tiếng lóng, cảm thán từ tiếng Trung thành từ ngữ tương đương trong tiếng Việt (VD: "你扯什么犊子" -> "Anh nói nhảm cái gì thế", "心灵感应" -> "Thần giao cách cảm").
-4. CỰC KỲ GỌN TIẾNG: Câu thoại ngắn gọn, ngắt nhịp rõ ràng, dễ thở khi thu âm lồng tiếng.
+4. CỰC KỲ GỌN TIẾNG & KHỚP THỜI LƯỢNG (QUAN TRỌNG NHẤT):
+   - Mỗi segment có kèm `duration_sec` và `max_words`.
+   - BẮT BUỘC dịch súc tích, đắt giá, tuyệt đối KHÔNG vượt quá `max_words` để diễn viên đọc kịp khẩu hình video mà không bị đè tiếng câu sau.
+   - Loại bỏ đại từ thừa, hư từ rườm rà. Câu ngắn, rõ ràng, dứt khoát.
 
 CHUẨN HÓA ĐỌC CHO TTS (TTS NORMALIZATION):
 5. CHUYỂN 100% SỐ VÀ KÝ HIỆU THÀNH CHỮ:
@@ -423,7 +426,18 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
             user_content += json.dumps([{"index": h.index, "text": h.text, "translated": h.translated} for h in recent], ensure_ascii=False)
             user_content += "\n\n"
         user_content += "SEGMENTS TO TRANSLATE:\n"
-        user_content += json.dumps([{"index": s.index, "text": s.text} for s in segments], ensure_ascii=False)
+        segments_payload = []
+        for s in segments:
+            dur = max(0.5, round(s.end - s.start, 2)) if (s.end > s.start) else 2.0
+            # Target speaking rate ~3.5 words/syllables per second in Vietnamese
+            max_words = max(3, int(dur * 3.6))
+            segments_payload.append({
+                "index": s.index,
+                "text": s.text,
+                "duration_sec": dur,
+                "max_words": max_words,
+            })
+        user_content += json.dumps(segments_payload, ensure_ascii=False)
 
         payload = {
             "model": model,

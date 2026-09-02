@@ -276,9 +276,9 @@ def get_upload_agent_enabled() -> bool:
 
 def get_stt_device() -> str:
     device = os.getenv("STT_DEVICE", "cpu").strip().lower()
-    if device not in _ALLOWED_STT_DEVICES:
-        raise ValueError(f"Invalid STT_DEVICE={device!r}; expected one of {sorted(_ALLOWED_STT_DEVICES)}")
-    return device
+    if device in _ALLOWED_STT_DEVICES or device.startswith("cuda:"):
+        return device
+    raise ValueError(f"Invalid STT_DEVICE={device!r}; expected 'cpu', 'cuda', or 'cuda:<id>'")
 
 
 def get_render_timeout() -> int:

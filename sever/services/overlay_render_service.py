@@ -82,10 +82,11 @@ class OverlayRenderService:
             OverlayPlan with positioned entries.
         """
         overlay_config = config.get("overlay", {})
-        max_atempo = float(overlay_config.get("max_atempo", 1.15))
-        min_gap_keep_ms = float(overlay_config.get("min_gap_keep_ms", 200))
+        max_atempo = float(overlay_config.get("max_atempo", 1.25))
+        min_gap_keep_ms = float(overlay_config.get("min_gap_keep_ms", 100))
 
         entries: List[OverlayPlanEntry] = []
+        last_occupied_end_ms = 0.0
 
         for i, seg in enumerate(segments):
             abs_start = float(seg["abs_start_ms"])
@@ -94,7 +95,7 @@ class OverlayRenderService:
             tts_path = str(seg["tts_path"])
             translated_text = str(seg.get("translated_text", seg.get("translated", "")))
 
-            window = abs_end - abs_start
+            window = max(0.0, abs_end - abs_start)
 
             entry = OverlayPlanEntry(
                 segment_index=i,
@@ -105,76 +106,50 @@ class OverlayRenderService:
                 translated_text=translated_text,
             )
 
-            if tts_duration <= window:
-                # TTS fits within the segment window — center it
+            # 1. Start time must never precede the previous segment's end
+            earliest_start = last_occupied_end_ms + (min_gap_keep_ms if i > 0 else 0.0)
+            candidate_start = max(abs_start, earliest_start)
+
+            # 2. Determine right deadline before next segment start
+            if i < len(segments) - 1:
+                next_start = float(segments[i + 1]["abs_start_ms"])
+                hard_deadline = max(candidate_start + 100.0, next_start - min_gap_keep_ms)
+            else:
+                hard_deadline = total_duration_ms
+
+            available_span = max(100.0, hard_deadline - candidate_start)
+
+            if tts_duration <= window and candidate_start <= abs_start:
+                # TTS fits within original segment window — center or natural start
                 offset = (window - tts_duration) / 2.0
-                entry.plan_start_ms = abs_start + offset
+                plan_start = max(candidate_start, abs_start + offset)
+                entry.plan_start_ms = plan_start
                 entry.plan_duration_ms = tts_duration
                 entry.atempo = 1.0
                 entry.borrow_left_ms = 0.0
                 entry.borrow_right_ms = 0.0
+            elif tts_duration <= available_span:
+                # Fits within available span without speeding up — shift right/left smoothly
+                plan_start = min(candidate_start, hard_deadline - tts_duration)
+                plan_start = max(earliest_start, plan_start)
+                entry.plan_start_ms = plan_start
+                entry.plan_duration_ms = tts_duration
+                entry.atempo = 1.0
+                entry.borrow_left_ms = max(0.0, abs_start - plan_start)
+                entry.borrow_right_ms = max(0.0, (plan_start + tts_duration) - abs_end)
             else:
-                # TTS overflows — try to borrow from adjacent gaps.
-                # Interior gaps are shared by the two segments on either side, so
-                # each neighbour may only claim half of a gap's usable space.
-                # Otherwise segment i borrowing right and segment i+1 borrowing
-                # left into the same gap can overlap, and amix would sum the two
-                # TTS clips into doubled/clipping audio. Boundary gaps (before the
-                # first segment / after the last) belong to a single segment and
-                # can be claimed in full.
-                overflow = tts_duration - window
+                # Overflows available span — apply dynamic atempo capped at max_atempo
+                needed_atempo = tts_duration / available_span
+                atempo = min(needed_atempo, max_atempo)
+                effective_dur = tts_duration / atempo
 
-                # Calculate available gap on the left
-                if i > 0:
-                    prev_end = float(segments[i - 1]["abs_end_ms"])
-                    left_gap = abs_start - prev_end
-                    available_left = max(0.0, (left_gap - min_gap_keep_ms) / 2.0)
-                else:
-                    left_gap = abs_start  # gap from video start
-                    available_left = max(0.0, left_gap - min_gap_keep_ms)
+                entry.atempo = atempo
+                entry.plan_start_ms = candidate_start
+                entry.plan_duration_ms = effective_dur
+                entry.borrow_left_ms = max(0.0, abs_start - candidate_start)
+                entry.borrow_right_ms = max(0.0, (candidate_start + effective_dur) - abs_end)
 
-                # Calculate available gap on the right
-                if i < len(segments) - 1:
-                    next_start = float(segments[i + 1]["abs_start_ms"])
-                    right_gap = next_start - abs_end
-                    available_right = max(0.0, (right_gap - min_gap_keep_ms) / 2.0)
-                else:
-                    right_gap = total_duration_ms - abs_end  # gap to video end
-                    available_right = max(0.0, right_gap - min_gap_keep_ms)
-
-                # Distribute borrow: split overflow evenly, capped by available
-                half_overflow = overflow / 2.0
-                borrow_left = min(half_overflow, available_left)
-                remaining = overflow - borrow_left
-                borrow_right = min(remaining, available_right)
-
-                # If right couldn't cover remaining, try to take more from left
-                if borrow_right < remaining:
-                    extra_needed = remaining - borrow_right
-                    extra_left = min(extra_needed, available_left - borrow_left)
-                    borrow_left += extra_left
-
-                effective_window = window + borrow_left + borrow_right
-
-                if tts_duration <= effective_window:
-                    # Fits with borrowing — no atempo needed
-                    entry.plan_start_ms = abs_start - borrow_left
-                    entry.plan_duration_ms = tts_duration
-                    entry.atempo = 1.0
-                elif effective_window > 0:
-                    # Still overflows — apply atempo to speed up TTS
-                    entry.atempo = min(tts_duration / effective_window, max_atempo)
-                    entry.plan_start_ms = abs_start - borrow_left
-                    entry.plan_duration_ms = tts_duration / entry.atempo
-                else:
-                    # Zero-width window with no gap to borrow — cap at max atempo
-                    entry.atempo = max_atempo
-                    entry.plan_start_ms = abs_start
-                    entry.plan_duration_ms = tts_duration / max_atempo
-
-                entry.borrow_left_ms = borrow_left
-                entry.borrow_right_ms = borrow_right
-
+            last_occupied_end_ms = entry.plan_start_ms + entry.plan_duration_ms
             entries.append(entry)
 
         return OverlayPlan(entries=entries, total_duration_ms=total_duration_ms)

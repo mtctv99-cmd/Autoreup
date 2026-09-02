@@ -172,8 +172,10 @@ def test_config_policy_contract_rejects_unknown_class() -> None:
 
 def test_get_stt_device_returns_explicit_env_value(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STT_DEVICE", "cuda")
-
     assert get_stt_device() == "cuda"
+
+    monkeypatch.setenv("STT_DEVICE", "cuda:0")
+    assert get_stt_device() == "cuda:0"
 
 
 def test_get_stt_device_rejects_unknown_explicit_env_value(monkeypatch: pytest.MonkeyPatch) -> None:
