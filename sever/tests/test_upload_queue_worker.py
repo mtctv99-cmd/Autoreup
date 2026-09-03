@@ -1954,6 +1954,26 @@ def test_set_job_upload_state_skips_terminal_status_transition(tmp_path: Path) -
     assert (status.decode() if isinstance(status, bytes) else status) == JobStatus.UPLOADED.value
 
 
+def test_set_job_upload_state_bridges_running_status(tmp_path: Path) -> None:
+    """Worker cleanly transitions from RUNNING -> READY_FOR_UPLOAD -> UPLOADING."""
+    from sever.core.enums import JobStatus
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
+
+    # Job is still marked RUNNING in redis
+    asyncio.run(redis.hset("job:job-running", mapping={"status": JobStatus.RUNNING.value}))
+    manifest = {"job_id": "job-running", "channel_id": "ch", "platform": "youtube"}
+
+    # Should bridge RUNNING -> READY_FOR_UPLOAD -> UPLOADING without InvalidTransitionError
+    asyncio.run(worker._set_job_upload_state(manifest, "uploading"))
+
+    status = asyncio.run(redis.hget("job:job-running", "status"))
+    assert (status.decode() if isinstance(status, bytes) else status) == JobStatus.UPLOADING.value
+
+
+
 
 def test_youtube_upload_file_waits_before_sending_to_avoid_trust_tiers_wizard(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

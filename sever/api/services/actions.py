@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 from typing import Any
 
@@ -112,6 +111,12 @@ async def enqueue_manual_retry(
             chunk_index=target_chunk_index,
             segment_index=target_segment_index,
         )
+
+    # Reactivate failed job so stage workers do not drop it as terminal
+    current_job_status = await blackboard.get_job_status(job_id)
+    if current_job_status in {JobStatus.FAILED, JobStatus.CANCELLED}:
+        await blackboard.reactivate_job_for_retry(job_id)
+
     await blackboard.enqueue_stage_item(target.stage, payload)
     return {"status": "queued", "job_id": job_id, "stage": target.stage}
 

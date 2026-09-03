@@ -55,6 +55,12 @@ class DownloadOutput:
 class DownloadWorker(StageWorkerBase):
     """Worker download video — stage thứ 3 trong pipeline."""
 
+    _PERMANENT_ERROR_MARKERS: tuple[str, ...] = (
+        "Bilibili VIP required",
+        "VIP required",
+        "bilibili_vip_required",
+    )
+
     def __init__(self, *args, downloader: DownloadAdapter | None = None, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._downloader = downloader or DownloadAdapter()
@@ -157,39 +163,10 @@ class DownloadWorker(StageWorkerBase):
         )
 
     async def _apply_default_speed(self, video_path: str, job_id: str = "") -> tuple[str, float]:
-        speed = 1.0
-        if job_id:
-            try:
-                job_data = await self._blackboard.get_job_fields(job_id)
-                # 1. Try resolve from target_channels
-                raw_targets = job_data.get("target_channels", "")
-                if raw_targets:
-                    try:
-                        targets = json.loads(raw_targets) if isinstance(raw_targets, str) else raw_targets
-                        if isinstance(targets, list):
-                            from sever.workers.publish_bridge import get_upload_target
-                            for cid in targets:
-                                target = await get_upload_target(cid)
-                                if target and target.get("download_speed") is not None:
-                                    speed = float(target["download_speed"])
-                                    break
-                                if target and target.get("final_speed") is not None:
-                                    speed = float(target["final_speed"])
-                                    break
-                    except Exception:
-                        pass
-
-                # 2. Fallback to render profile
-                if speed == 1.0:
-                    profile_id = job_data.get("render_profile_id") or job_data.get("profile_id", "0")
-                    from sever.config.runtime_settings import get_render_config
-                    profile = await get_render_config(str(profile_id))
-                    speed = float(profile.get("download_speed", profile.get("final_speed", 1.0)))
-            except Exception as e:
-                logger.error("download_worker: failed to load profile for job %s: %s", job_id, e, exc_info=True)
-                await self._blackboard.set_job_fields(job_id, {"download_profile_error": str(e)})
+        """Luôn giảm tốc video tải về xuống 0.9x làm baseline cho STT và TTS."""
+        speed = 0.9
         source = Path(video_path)
-        # Include speed in filename so the path is idempotent across speed changes
+        # Ghi speed vào tên file để đảm bảo tính idempotent
         speed_suffix = f".speed{speed}"
         output_path = source.with_name(f"{source.stem}{speed_suffix}{source.suffix}")
         if output_path.exists():
@@ -199,8 +176,7 @@ class DownloadWorker(StageWorkerBase):
         duration = await self._ffmpeg.get_duration(str(output_path))
         if job_id:
             try:
-                # Record download_speed so final_concat can compute its adjustment
-                # relative to the already-downloaded 0.85x baseline, not on top of it.
+                # Ghi nhận download_speed để các stage sau nắm được baseline
                 await self._blackboard.set_job_fields(job_id, {"download_speed": str(speed)})
             except Exception:
                 pass

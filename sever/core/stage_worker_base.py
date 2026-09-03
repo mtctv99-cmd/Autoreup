@@ -356,6 +356,18 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                     "handle_controlled_error: failed to mark FAILED for job %s",
                     job_id,
                 )
+            if permanent:
+                try:
+                    await self._blackboard.set_job_fields(
+                        job_id,
+                        {
+                            "status": "failed",
+                            "error_code": "BilibiliVipRequired" if "VIP" in str(error) else type(error).__name__,
+                            "error_message": str(error),
+                        },
+                    )
+                except Exception:
+                    pass
             logger.warning(
                 "retry budget exhausted or permanent error for stage=%s item_id=%s retry_count=%s%s — "
                 "marking FAILED instead of requeueing",
@@ -729,6 +741,10 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         applied = await self._blackboard.cas_stage_state_for_item(
             item, self.stage, StageState.RUNNING, StageState.FAILED,
         )
+        if not applied:
+            applied = await self._blackboard.cas_stage_state_for_item(
+                item, self.stage, StageState.RETRY_SCHEDULED, StageState.FAILED,
+            )
         if not applied:
             logger.warning(
                 "_mark_stage_failed CAS failed for job %s stage %s item_id=%s",

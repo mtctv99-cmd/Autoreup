@@ -114,42 +114,56 @@ class DownloadAdapter:
                     self._clean_output_dir(output_dir)
 
                 failures: list[str] = []
-                result: str | None = None
+                async def _verify_and_accept(file_path: str, tier_name: str) -> DownloadResult | None:
+                    cand_duration = await self._get_video_duration(file_path)
+                    logger.info("download: tier=%s job_id=%s duration=%.1fs video=%s", tier_name, job_id, cand_duration, file_path)
+                    try:
+                        self._validate_duration(job_id, cand_duration, estimated_duration)
+                        return DownloadResult(video_path=file_path, duration=cand_duration)
+                    except RuntimeError as exc:
+                        logger.warning(
+                            "download: tier=%s output too short for job_id=%s (%s), cleaning up to try next tier",
+                            tier_name, job_id, exc,
+                        )
+                        account_failures.append(f"{label} ({tier_name}) video too short ({cand_duration:.1f}s)")
+                        self._clean_output_dir(output_dir)
+                        return None
 
+                # Tier 1: BBDown (for Bilibili)
                 if "bilibili.com" in video_url or "BV" in video_url:
-                    result = await self._download_bbdown(
+                    bbdown_result = await self._download_bbdown(
                         video_url=video_url, output_dir=output_dir,
                         cookie_path=cookie, profile_id=profile,
                         estimated_duration=estimated_duration, failures=failures,
                     )
+                    if bbdown_result:
+                        accepted = await _verify_and_accept(bbdown_result, "BBDown")
+                        if accepted:
+                            return accepted
 
-                if not result:
-                    result = await self._download_ytdlp(
-                        job_id=job_id, video_url=video_url, output_dir=output_dir,
-                        download_type=download_type, cookie_path=cookie,
-                        profile_id=profile, estimated_duration=estimated_duration,
-                        failures=failures,
-                    )
+                # Tier 2: Browser (DrissionPage stream sniffer + ffmpeg - faster & bypasses 412)
+                browser_result = await self._download_browser(
+                    video_url=video_url, output_dir=output_dir,
+                    download_type=download_type, cookie_path=cookie,
+                    profile_id=profile, estimated_duration=estimated_duration,
+                    failures=failures,
+                )
+                if browser_result:
+                    accepted = await _verify_and_accept(browser_result, "Browser+ffmpeg")
+                    if accepted:
+                        return accepted
 
-                if not result:
-                    result = await self._download_browser(
-                        video_url=video_url, output_dir=output_dir,
-                        download_type=download_type, cookie_path=cookie,
-                        profile_id=profile, estimated_duration=estimated_duration,
-                        failures=failures,
-                    )
-
-                if not result:
-                    continue
-
-                duration = await self._get_video_duration(result)
-                logger.info("download: job_id=%s duration=%.1fs video=%s", job_id, duration, result)
-                try:
-                    self._validate_duration(job_id, duration, estimated_duration)
-                except RuntimeError:
-                    account_failures.append(f"{label} video too short ({duration:.1f}s)")
-                    break
-                return DownloadResult(video_path=result, duration=duration)
+                # Tier 3: yt-dlp (fallback)
+                ytdlp_result = await self._download_ytdlp(
+                    job_id=job_id, video_url=video_url, output_dir=output_dir,
+                    download_type=download_type, cookie_path=cookie,
+                    profile_id=profile, estimated_duration=estimated_duration,
+                    failures=failures,
+                )
+                if ytdlp_result:
+                    accepted = await _verify_and_accept(ytdlp_result, "yt-dlp")
+                    if accepted:
+                        return accepted
 
             account_failures.append(f"{label} failed")
             return None
@@ -168,6 +182,13 @@ class DownloadAdapter:
             return result
 
         detail = "; ".join(account_failures) if account_failures else "no alive accounts"
+        is_vip_paywall = any("video too short" in f for f in account_failures) and (
+            estimated_duration is not None and estimated_duration > max(_MIN_VIDEO_DURATION, 600.0)
+        )
+        if is_vip_paywall:
+            raise RuntimeError(
+                f"Bilibili VIP required: Video yêu cầu tài khoản VIP Bilibili (thời lượng ước tính {estimated_duration:.0f}s nhưng chỉ tải được bản xem thử). Đã bỏ qua job {job_id}."
+            )
         raise RuntimeError(f"Download failed for job {job_id}: {detail}")
 
     @staticmethod
@@ -590,11 +611,15 @@ class DownloadAdapter:
                 f"Downloaded video too short ({duration:.1f}s < {_MIN_VIDEO_DURATION}s) "
                 f"for job {job_id} — possibly a trailer or corrupted download"
             )
-        # Flag if actual is << expected: video must be at least 20% of estimated
-        # duration AND not shorter than the absolute floor. Using ``max()`` (not
-        # ``min()``) so the check enforces BOTH bounds rather than only the
-        # smallest one — a 180s trailer of an 8-hour show used to slip past the
-        # ``min(5, 5811)=5`` guard and reach final_concat.
+        # If the downloaded video is already substantial (>= 600s / 10 minutes),
+        # accept it as a valid full episode. Large estimated_duration (e.g. 28h)
+        # often reflects the whole playlist/series duration, whereas the user
+        # only selected a single video/part to download.
+        if duration >= 600.0:
+            return
+
+        # For shorter downloads (< 10 minutes), ensure it's at least 20% of estimated duration
+        # to avoid trailers slipping through.
         if estimated_duration and duration > 0 and duration < max(_MIN_VIDEO_DURATION, estimated_duration * 0.2):
             raise RuntimeError(
                 f"Downloaded video too short ({duration:.1f}s vs estimated {estimated_duration:.0f}s) "

@@ -13,7 +13,7 @@ import logging
 import re
 from pathlib import Path
 from urllib import parse as urlparse_lib
-from typing import Any, Optional
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,14 @@ async def fetch_metadata(
     # Tầng 1: Bilibili API
     if "bilibili.com" in video_url or "BV" in video_url:
         result = await _try_bilibili_api(video_url)
+        if result:
+            return result
+        # Tầng 1b: Cào HTML __INITIAL_STATE__ (vượt qua lỗi HTTP 412 của API)
+        result = await _try_bilibili_html(video_url, cookie_path)
+        if result:
+            return result
+        # Tầng 1c: BBDown --only-show-info
+        result = await _try_bbdown_info(video_url, cookie_path)
         if result:
             return result
 
@@ -145,6 +153,187 @@ def _extract_bvid(video_url: str) -> str | None:
             return candidate
     match = re.search(r"BV[0-9A-Za-z]+", video_url)
     return match.group(0) if match else None
+
+
+def _parse_cookie_file(cookie_path: Optional[str]) -> dict[str, str]:
+    if not cookie_path or not Path(cookie_path).exists():
+        return {}
+    cookies = {}
+    try:
+        content = Path(cookie_path).read_text(encoding="utf-8")
+        try:
+            payload = json.loads(content)
+            if isinstance(payload, list):
+                for item in payload:
+                    if isinstance(item, dict) and item.get("name"):
+                        cookies[item["name"]] = str(item.get("value", ""))
+            elif isinstance(payload, dict) and isinstance(payload.get("cookies"), list):
+                for item in payload["cookies"]:
+                    if isinstance(item, dict) and item.get("name"):
+                        cookies[item["name"]] = str(item.get("value", ""))
+        except json.JSONDecodeError:
+            pass
+        if not cookies:
+            for line in content.splitlines():
+                if line.startswith("#") or not line.strip():
+                    continue
+                parts = line.strip().split("\t")
+                if len(parts) >= 7 and parts[5]:
+                    cookies[parts[5]] = parts[6]
+    except Exception:
+        pass
+    return cookies
+
+
+async def _try_bilibili_html(video_url: str, cookie_path: Optional[str] = None) -> Optional[MetadataResult]:
+    """Cào metadata trực tiếp từ window.__INITIAL_STATE__ trong trang web HTML Bilibili.
+
+    Vượt qua lỗi HTTP 412 (Precondition Failed) của public API.
+    """
+    bvid = _extract_bvid(video_url)
+    if not bvid:
+        return None
+
+    html_url = f"https://www.bilibili.com/video/{bvid}/"
+    cookies = _parse_cookie_file(cookie_path)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Referer": "https://www.bilibili.com/",
+    }
+    try:
+        import httpx
+        async with httpx.AsyncClient(headers=headers, cookies=cookies, follow_redirects=True, timeout=15) as client:
+            resp = await client.get(html_url)
+            if resp.status_code != 200:
+                logger.warning("metadata: Bilibili HTML HTTP %s for bvid=%s", resp.status_code, bvid)
+                return None
+            html = resp.text
+
+        match = re.search(r'window\.__INITIAL_STATE__\s*=\s*(\{.*?\});', html, re.DOTALL)
+        if not match:
+            logger.warning("metadata: Bilibili HTML missing __INITIAL_STATE__ for bvid=%s", bvid)
+            return None
+
+        state = json.loads(match.group(1))
+        info = state.get("videoData")
+        if not info or not isinstance(info, dict):
+            logger.warning("metadata: Bilibili HTML missing videoData for bvid=%s", bvid)
+            return None
+
+        duration = int(info.get("duration") or 0)
+        title = info.get("title", "")
+
+        # Resolve multi-part duration and title (?p=...)
+        if "?p=" in video_url or "&p=" in video_url:
+            qs = urlparse_lib.parse_qs(urlparse_lib.urlparse(video_url).query)
+            page_number = int((qs.get("p") or ["0"])[0])
+            pages = info.get("pages") or []
+            for page in pages:
+                if int(page.get("page", 0)) == page_number:
+                    page_dur = page.get("duration")
+                    if page_dur is not None and int(page_dur) > 0:
+                        duration = int(page_dur)
+                    part_title = page.get("part")
+                    if part_title and len(pages) > 1:
+                        title = f"{title} - {part_title}"
+                    break
+
+        logger.info("metadata: Bilibili HTML __INITIAL_STATE__ success bvid=%s title=%s duration=%s", bvid, title, duration)
+        return MetadataResult(
+            title=title,
+            video_id=bvid,
+            webpage_url=video_url,
+            duration=duration,
+            description=info.get("desc", ""),
+            uploader=(info.get("owner") or {}).get("name", ""),
+            thumbnail=info.get("pic", ""),
+        )
+    except Exception as exc:
+        logger.warning("metadata: Bilibili HTML scraping failed for bvid=%s: %s", bvid, exc)
+        return None
+
+
+async def _try_bbdown_info(video_url: str, cookie_path: Optional[str] = None) -> Optional[MetadataResult]:
+    """Sử dụng BBDown --only-show-info để trích xuất metadata video Bilibili."""
+    bvid = _extract_bvid(video_url)
+    if not bvid:
+        return None
+
+    from sever.config.static import get_tools_dir
+    bbdown_path = get_tools_dir() / "BBDown"
+    if not bbdown_path.exists():
+        bbdown_path = get_tools_dir() / "BBDown.exe"
+    if not bbdown_path.exists():
+        return None
+
+    from sever.workers.downloader.strategies.bbdown import _to_cookie_header
+    cookie_file = cookie_path
+    if not cookie_file or not Path(cookie_file).exists():
+        default_candidate = _PROJECT_ROOT / "data" / "cookies" / "cookies_bilibili_default.txt"
+        if default_candidate.exists():
+            cookie_file = str(default_candidate)
+    cookie_header = _to_cookie_header(cookie_file) if cookie_file else ""
+
+    cmd = [str(bbdown_path), video_url, "--only-show-info"]
+    if cookie_header:
+        cmd.extend(["-c", cookie_header])
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+        if proc.returncode == 0 and stdout:
+            out = stdout.decode("utf-8", errors="ignore")
+            title_match = re.search(r"视频标题:\s*(.+)", out)
+            title = title_match.group(1).strip() if title_match else ""
+            uploader_match = re.search(r"UP主页:\s*(.+)", out)
+            uploader = uploader_match.group(1).strip() if uploader_match else ""
+
+            duration = 0
+            page_number = 1
+            if "?p=" in video_url or "&p=" in video_url:
+                qs = urlparse_lib.parse_qs(urlparse_lib.urlparse(video_url).query)
+                page_number = int((qs.get("p") or ["1"])[0])
+
+            # Trích xuất duration từng part: P1: [aid] [title] [09h52m58s]
+            part_pattern = rf"P{page_number}:\s*\[.*?\]\s*\[(.*?)\]\s*\[(\d+h\d+m\d+s|\d+m\d+s|\d+s)\]"
+            part_match = re.search(part_pattern, out)
+            if part_match:
+                part_title = part_match.group(1).strip()
+                time_str = part_match.group(2).strip()
+                h, m, s = 0, 0, 0
+                h_m = re.search(r"(\d+)h", time_str)
+                m_m = re.search(r"(\d+)m", time_str)
+                s_m = re.search(r"(\d+)s", time_str)
+                if h_m:
+                    h = int(h_m.group(1))
+                if m_m:
+                    m = int(m_m.group(1))
+                if s_m:
+                    s = int(s_m.group(1))
+                duration = h * 3600 + m * 60 + s
+                if part_title and part_title != str(page_number):
+                    title = f"{title} - {part_title}"
+                elif page_number > 1:
+                    title = f"{title} - {page_number}"
+
+            if title:
+                logger.info("metadata: BBDown --only-show-info success bvid=%s title=%s duration=%s", bvid, title, duration)
+                return MetadataResult(
+                    title=title,
+                    video_id=bvid,
+                    webpage_url=video_url,
+                    duration=duration,
+                    description="",
+                    uploader=uploader,
+                    thumbnail="",
+                )
+    except Exception as exc:
+        logger.warning("metadata: BBDown info failed for %s: %s", video_url, exc)
+    return None
 
 
 async def _try_ytdlp(

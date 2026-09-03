@@ -56,3 +56,95 @@ async def test_final_concat_persists_final_and_emits_publish() -> None:
         "queue:publish",
         {"job_id": "job-1", "item_id": "job-1:vi", "language": "vi"},
     )
+
+
+@pytest.mark.asyncio
+async def test_final_concat_applies_channel_final_speed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.workers.final_concat_worker import FinalConcatInput
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+
+    chunk0 = tmp_path / "chunk0.mp4"
+    chunk0.write_bytes(b"video")
+    out_video = tmp_path / "output.mp4"
+
+    # Mock ffmpeg
+    speed_calls: list[tuple[str, float, str]] = []
+
+    async def fake_concat(paths, out, reencode=False):
+        Path(out).write_bytes(b"concatenated")
+        return True
+
+    async def fake_apply_speed(in_path, speed, out_path):
+        speed_calls.append((in_path, speed, out_path))
+        Path(out_path).write_bytes(b"speeded")
+        return True
+
+    worker._ffmpeg = AsyncMock()
+    worker._ffmpeg.concat_videos = AsyncMock(side_effect=fake_concat)
+    worker._ffmpeg.apply_speed = AsyncMock(side_effect=fake_apply_speed)
+
+    # Channel final_speed = 1.15
+    async def fake_get_upload_target(cid):
+        return {"final_speed": 1.15}
+
+    monkeypatch.setattr("sever.workers.publish_bridge.get_upload_target", fake_get_upload_target)
+    await redis.hset(job_key("job-1"), mapping={"target_channels": '["chan-1"]'})
+
+    stage_input = FinalConcatInput(
+        job_id="job-1",
+        chunk_paths=[str(chunk0)],
+        output_path=str(out_video),
+        language="vi",
+    )
+
+    output = await worker.execute_stage(stage_input)
+    assert output.final_video_path == str(out_video)
+    assert len(speed_calls) == 1
+    assert speed_calls[0][1] == 1.15
+
+
+@pytest.mark.asyncio
+async def test_final_concat_skips_speed_when_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.workers.final_concat_worker import FinalConcatInput
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+
+    chunk0 = tmp_path / "chunk0.mp4"
+    chunk0.write_bytes(b"video")
+    out_video = tmp_path / "output.mp4"
+
+    speed_calls: list[tuple[str, float, str]] = []
+
+    async def fake_concat(paths, out, reencode=False):
+        Path(out).write_bytes(b"concatenated")
+        return True
+
+    async def fake_apply_speed(in_path, speed, out_path):
+        speed_calls.append((in_path, speed, out_path))
+        Path(out_path).write_bytes(b"speeded")
+        return True
+
+    worker._ffmpeg = AsyncMock()
+    worker._ffmpeg.concat_videos = AsyncMock(side_effect=fake_concat)
+    worker._ffmpeg.apply_speed = AsyncMock(side_effect=fake_apply_speed)
+
+    # Channel final_speed = 1.0 -> no apply_speed call
+    async def fake_get_upload_target(cid):
+        return {"final_speed": 1.0}
+
+    monkeypatch.setattr("sever.workers.publish_bridge.get_upload_target", fake_get_upload_target)
+    await redis.hset(job_key("job-1"), mapping={"target_channels": '["chan-1"]'})
+
+    stage_input = FinalConcatInput(
+        job_id="job-1",
+        chunk_paths=[str(chunk0)],
+        output_path=str(out_video),
+        language="vi",
+    )
+
+    output = await worker.execute_stage(stage_input)
+    assert output.final_video_path == str(out_video)
+    assert len(speed_calls) == 0

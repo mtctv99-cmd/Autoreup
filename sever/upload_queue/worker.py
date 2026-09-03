@@ -4,7 +4,6 @@ import asyncio
 import inspect
 import json
 import logging
-import os
 import shutil
 import socket
 import time
@@ -27,7 +26,6 @@ from sever.services.upload_schedule import (
     _schedule_timezone,
     _slot_times,
     next_slot_after,
-    normalize_upload_schedule,
 )
 from sever.telemetry.client import track
 from sever.upload_queue.facebook_uploader import FacebookManifestUploader
@@ -1255,30 +1253,48 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 )
                 return
             else:
-                try:
-                    await self._blackboard.set_job_status(job_id, current_status, target_status)
-                except Exception as exc:
-                    logger.warning(
-                        "upload_queue: status transition %s -> %s failed for job %s: %s",
-                        current_status.value, target_status.value, job_id, exc,
-                    )
-                    # CAS divergence: the expected current status did not match Redis.
-                    # Common when another process raced the same transition.  Fall
-                    # back to a direct hset so the job status *does* get set even
-                    # when the CAS misses — leaving it at PENDING would strand the
-                    # job when a subsequent call tries PENDING -> UPLOADED (invalid
-                    # transition).  The fallback is gated on the target status being
-                    # a valid next step from where we think we are: if not we bail.
-                    from sever.core.transitions import validate_job_transition
+                # Chuyển trạng thái trung gian nếu job vẫn ở RUNNING hoặc READY_FOR_UPLOAD
+                if current_status == JobStatus.RUNNING:
                     try:
-                        validate_job_transition(current_status, target_status)
-                        mapping["status"] = target_status.value
-                    except Exception:
+                        await self._blackboard.set_job_status(job_id, JobStatus.RUNNING, JobStatus.READY_FOR_UPLOAD)
+                        current_status = JobStatus.READY_FOR_UPLOAD
+                    except Exception as bridge_exc:
+                        logger.debug("upload_queue: could not bridge RUNNING -> READY_FOR_UPLOAD for %s: %s", job_id, bridge_exc)
+                        current_status = await self._blackboard.get_job_status(job_id) or current_status
+
+                if current_status == JobStatus.READY_FOR_UPLOAD and target_status in {JobStatus.UPLOADED, JobStatus.UPLOAD_FAILED}:
+                    try:
+                        await self._blackboard.set_job_status(job_id, JobStatus.READY_FOR_UPLOAD, JobStatus.UPLOADING)
+                        current_status = JobStatus.UPLOADING
+                    except Exception as bridge_exc:
+                        logger.debug("upload_queue: could not bridge READY_FOR_UPLOAD -> UPLOADING for %s: %s", job_id, bridge_exc)
+                        current_status = await self._blackboard.get_job_status(job_id) or current_status
+
+                if current_status != target_status:
+                    try:
+                        await self._blackboard.set_job_status(job_id, current_status, target_status)
+                    except Exception as exc:
                         logger.warning(
-                            "upload_queue: cannot fallback-set status for job %s: "
-                            "%s -> %s is not a valid transition",
-                            job_id, current_status.value, target_status.value,
+                            "upload_queue: status transition %s -> %s failed for job %s: %s",
+                            current_status.value, target_status.value, job_id, exc,
                         )
+                        # CAS divergence: the expected current status did not match Redis.
+                        # Common when another process raced the same transition.  Fall
+                        # back to a direct hset so the job status *does* get set even
+                        # when the CAS misses — leaving it at PENDING would strand the
+                        # job when a subsequent call tries PENDING -> UPLOADED (invalid
+                        # transition).  The fallback is gated on the target status being
+                        # a valid next step from where we think we are: if not we bail.
+                        from sever.core.transitions import validate_job_transition
+                        try:
+                            validate_job_transition(current_status, target_status)
+                            mapping["status"] = target_status.value
+                        except Exception:
+                            logger.warning(
+                                "upload_queue: cannot fallback-set status for job %s: "
+                                "%s -> %s is not a valid transition",
+                                job_id, current_status.value, target_status.value,
+                            )
         await self._blackboard.set_job_fields(job_id, mapping)
 
 

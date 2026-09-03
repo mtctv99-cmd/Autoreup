@@ -14,7 +14,6 @@ from sever.config.static import get_scratch_dir
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import playlist_source_queue_key
 from sever.data.db import get_db
-from datetime import datetime
 from sever.core.stage_worker_base import StageWorkerBase
 
 logger = logging.getLogger(__name__)
@@ -121,6 +120,20 @@ class FinalConcatWorker(StageWorkerBase):
         if not success:
             raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
 
+        # Áp dụng final_speed cấu hình trên channel đích nếu khác 1.0
+        final_speed = await self._resolve_final_speed(stage_input.job_id)
+        if abs(final_speed - 1.0) > 0.001:
+            tmp_speed = str(Path(get_scratch_dir()) / f"sever-finalspeed-{uuid.uuid4().hex}.mp4")
+            speed_ok = await self._ffmpeg.apply_speed(tmp_output, final_speed, tmp_speed)
+            if speed_ok and Path(tmp_speed).exists():
+                try:
+                    Path(tmp_output).unlink(missing_ok=True)
+                except Exception:
+                    pass
+                tmp_output = tmp_speed
+            else:
+                logger.warning("final_concat: apply_speed %s failed for %s, keeping unadjusted", final_speed, stage_input.job_id)
+
         shutil.move(tmp_output, stage_input.output_path)
 
         full_series_path = ""
@@ -133,6 +146,34 @@ class FinalConcatWorker(StageWorkerBase):
             full_series_video_path=full_series_path,
             language=stage_input.language,
         )
+
+    async def _resolve_final_speed(self, job_id: str) -> float:
+        """Lấy final_speed từ cấu hình channel đích hoặc fallback render profile."""
+        if not job_id:
+            return 1.0
+        try:
+            job_data = await self._blackboard.get_job_fields(job_id)
+            raw_targets = job_data.get("target_channels", "")
+            if raw_targets:
+                try:
+                    targets = json.loads(raw_targets) if isinstance(raw_targets, str) else raw_targets
+                    if isinstance(targets, list):
+                        from sever.workers.publish_bridge import get_upload_target
+                        for cid in targets:
+                            target = await get_upload_target(cid)
+                            if target and target.get("final_speed") is not None:
+                                return float(target["final_speed"])
+                except Exception:
+                    pass
+
+            profile_id = job_data.get("render_profile_id") or job_data.get("profile_id", "0")
+            from sever.config.runtime_settings import get_render_config
+            profile = await get_render_config(str(profile_id))
+            if profile and profile.get("final_speed") is not None:
+                return float(profile["final_speed"])
+        except Exception as e:
+            logger.error("final_concat: failed to resolve final_speed for job %s: %s", job_id, e)
+        return 1.0
 
     async def _concat_short_film_series(self, stage_input: FinalConcatInput) -> str:
         episodes = await self._short_film_episode_jobs(stage_input.series_key)

@@ -599,6 +599,24 @@ class BilibiliAccountDB:
             conn.commit()
 
     @staticmethod
+    def update_data(account_id: int, data: dict, tier: str | None = None, name: str | None = None) -> None:
+        with get_db() as conn:
+            updates = ["data = ?", "updated_at = ?"]
+            params = [json_dumps(data), now_iso()]
+            if tier is not None:
+                updates.append("tier = ?")
+                params.append(tier)
+            if name is not None:
+                updates.append("name = ?")
+                params.append(name)
+            params.append(account_id)
+            conn.execute(
+                f"UPDATE bilibili_accounts SET {', '.join(updates)} WHERE id = ?",
+                params,
+            )
+            conn.commit()
+
+    @staticmethod
     def delete(account_id: int) -> None:
         with get_db() as conn:
             conn.execute("DELETE FROM bilibili_accounts WHERE id = ?", (account_id,))

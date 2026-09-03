@@ -27,6 +27,7 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (BLACKBOARD_PATH, "clear_no_transcript_fields", "BlackboardClient", "hdel"),
     (BLACKBOARD_PATH, "clear_gap_fields", "BlackboardClient", "hdel"),
     (BLACKBOARD_PATH, "delete_key", "BlackboardClient", "delete"),
+    (BLACKBOARD_PATH, "reactivate_job_for_retry", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "set_job_fields", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "heal_corrupt_job_status", "BlackboardClient", "hset"),
     (BLACKBOARD_PATH, "set_job_status", "BlackboardClient", "hset"),

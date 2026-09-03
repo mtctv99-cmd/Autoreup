@@ -99,3 +99,4 @@ cleanup_*.sh
 sever_v2_audit.html
 .serena/
 .zcode/
+debug_*.json

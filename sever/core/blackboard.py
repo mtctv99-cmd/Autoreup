@@ -148,6 +148,19 @@ class BlackboardClient:
         """Remove *job_id* from ``jobs:active``. Returns 1 if removed, 0 if absent."""
         return await self._redis.srem(active_jobs_key(), job_id)
 
+    async def reactivate_job_for_retry(self, job_id: str) -> None:
+        """Kích hoạt lại job đã thất bại hoặc bị hủy khi thực hiện retry thủ công."""
+        await self._redis.hset(
+            job_key(job_id),
+            mapping={
+                "status": JobStatus.RUNNING.value,
+                "error": "",
+                "error_message": "",
+                "error_code": "",
+            },
+        )
+        await self.add_job_to_active(job_id)
+
     async def get_job_fields(self, job_id: str) -> dict[str, str]:
         raw: dict = await self._redis.hgetall(job_key(job_id))
         return {

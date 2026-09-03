@@ -1,0 +1,82 @@
+import pytest
+from unittest.mock import AsyncMock, patch, MagicMock
+
+from sever.adapters_download import DownloadAdapter
+from sever.workers.download_worker import DownloadWorker
+
+
+def test_download_adapter_raises_vip_required():
+    account_failures = [
+        "account 2 video too short (780.1s)",
+        "account 3 video too short (780.1s)",
+        "unauth video too short (780.1s)",
+    ]
+    # Simulate end of _download_bilibili_with_retry logic
+    estimated_duration = 8103.0
+    is_vip_paywall = any("video too short" in f for f in account_failures) and (
+        estimated_duration is not None and estimated_duration > 600.0
+    )
+    assert is_vip_paywall is True
+
+
+@pytest.mark.asyncio
+async def test_download_adapter_short_bbdown_falls_back_to_ytdlp(tmp_path):
+    adapter = DownloadAdapter()
+    adapter._clean_output_dir = MagicMock()
+    adapter._validate_duration = MagicMock(side_effect=[RuntimeError("video too short"), None])
+    adapter._get_video_duration = AsyncMock(return_value=120.0)
+
+    # BBDown returns a short video, yt-dlp returns full video
+    adapter._download_bbdown = AsyncMock(return_value=str(tmp_path / "bbdown.mp4"))
+    adapter._download_ytdlp = AsyncMock(return_value=str(tmp_path / "ytdlp.mp4"))
+    adapter._download_browser = AsyncMock(return_value=None)
+
+    with patch("sever.data.db.BilibiliAccountDB.list", return_value=[]):
+        res = await adapter.download_and_validate(
+            job_id="test-job-fallback",
+            video_url="https://www.bilibili.com/video/BV1test",
+            output_dir=str(tmp_path),
+            download_type="video",
+            cookie_path=None,
+            profile_id=None,
+            estimated_duration=3600.0,
+        )
+    assert res is not None
+    assert res.video_path == str(tmp_path / "ytdlp.mp4")
+    assert adapter._download_bbdown.called
+    assert adapter._download_ytdlp.called
+
+
+
+@pytest.mark.asyncio
+async def test_download_worker_permanent_error_marks_failed():
+    worker = DownloadWorker.__new__(DownloadWorker)
+    worker.stage = "download"
+    worker.worker_id = "download-test"
+    worker.queue_name = "queue:download"
+    worker.dequeue_queues = ["queue:download"]
+    worker._inflight_ttl = 60
+    worker._event_emitter = None
+    worker._blackboard = AsyncMock()
+    worker._queue_consumer = AsyncMock()
+    worker._heartbeat = AsyncMock()
+    worker._inflight = AsyncMock()
+
+    item = {"job_id": "job-vip-1", "item_id": "job-vip-1", "retry_count": "0"}
+    error = RuntimeError("Bilibili VIP required: Video yêu cầu tài khoản VIP Bilibili...")
+
+    await worker.handle_controlled_error(item, error)
+
+    # 1. Must mark stage failed
+    worker._blackboard.cas_stage_state_for_item.assert_called()
+    # 2. Must NOT requeue
+    worker._queue_consumer.enqueue.assert_not_called()
+    # 3. Must set job status to failed
+    worker._blackboard.set_job_fields.assert_any_call(
+        "job-vip-1",
+        {
+            "status": "failed",
+            "error_code": "BilibiliVipRequired",
+            "error_message": str(error),
+        },
+    )

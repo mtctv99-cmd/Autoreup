@@ -27,7 +27,7 @@ import re
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from urllib.request import urlopen
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.params import Path as PathParam
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
@@ -471,6 +471,52 @@ def sync_tiktok_session_from_browser_profile(profile: dict) -> bool:
     data["browser_profile_id"] = str(profile.get("id") or data.get("browser_profile_id") or "")
     data["sessionid"] = session_id
     TikTokAccountDB.update_data(int(tts_profile_id), data)
+    return True
+
+
+def sync_bilibili_session_from_browser_profile(profile: dict) -> bool:
+    if str(profile.get("platform") or "").lower() != "bilibili":
+        return False
+
+    profile_id = str(profile.get("id") or "")
+    profile_path = str(profile.get("profile_path") or profile.get("path") or _default_browser_profile_path(profile_id))
+    cookie_db = Path(profile_path) / "Default" / "Cookies"
+    if not cookie_db.exists():
+        return False
+
+    try:
+        conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
+        cur = conn.cursor()
+        rows = cur.execute(
+            "SELECT name, value, encrypted_value FROM cookies WHERE host_key LIKE '%bilibili%'"
+        ).fetchall()
+        conn.close()
+    except Exception as exc:
+        logger.warning("sync_bilibili_session: failed to read %s: %s", cookie_db, exc)
+        return False
+
+    from sever.services.browser_profile_sessions import _decrypt_chrome_cookie
+    cookies = {}
+    for name, val, enc in rows:
+        if val:
+            cookies[name] = val
+        elif enc:
+            dec = _decrypt_chrome_cookie(enc)
+            if dec:
+                cookies[name] = dec
+
+    if not cookies.get("SESSDATA"):
+        return False
+
+    from sever.services.bilibili_service import BilibiliService
+    service = BilibiliService()
+    account_id = service.save_login_session(
+        name=str(profile.get("name") or "bilibili"),
+        cookies=cookies,
+        tier="member",
+        dedeuserid=cookies.get("DedeUserID"),
+    )
+    service._sync_default_cookie_files(account_id)
     return True
 
 
@@ -1028,6 +1074,7 @@ async def open_browser_profile(
     profile["open_url"] = browser_profile_open_url(profile)
 
     tiktok_session_synced = sync_tiktok_session_from_browser_profile(profile)
+    sync_bilibili_session_from_browser_profile(profile)
 
     await enqueue_browser_controller_command(
         {
@@ -1308,7 +1355,6 @@ async def list_languages() -> dict:
 async def list_bilibili_accounts() -> dict:
     """List all Bilibili accounts."""
     accounts = BilibiliAccountDB.list()
-    # Mask sensitive data
     for acc in accounts:
         acc.pop("data", None)
     return _envelope(data=accounts)
@@ -1316,54 +1362,138 @@ async def list_bilibili_accounts() -> dict:
 
 @router.get("/bilibili/status")
 async def bilibili_status() -> dict:
-    """Check Bilibili login status (legacy compatibility, returns first account)."""
+    """Check Bilibili login status with full profile details."""
     accounts = BilibiliAccountDB.list()
-    if accounts:
-        acc = accounts[0]
-        return _envelope(data={"logged_in": True, "account_name": acc["name"], "status": acc["status"]})
-    return _envelope(data={"logged_in": False})
+    profiles = []
+    for acc in accounts:
+        acc_data = acc.get("data")
+        data_dict = {}
+        if isinstance(acc_data, dict):
+            data_dict = acc_data
+        elif isinstance(acc_data, str):
+            try:
+                data_dict = json.loads(acc_data)
+            except Exception:
+                pass
+
+        logged_in = acc.get("status") == "alive"
+        profiles.append({
+            "profile_name": acc.get("name", "Default"),
+            "logged_in": logged_in,
+            "is_valid": logged_in,
+            "username": acc.get("name", "Default"),
+            "dedeuserid": str(data_dict.get("DedeUserID", "")),
+            "has_sessdata": bool(data_dict.get("SESSDATA")),
+            "has_bili_jct": bool(data_dict.get("bili_jct")),
+            "updated_at": acc.get("updated_at"),
+            "tier": acc.get("tier", "member"),
+        })
+
+    is_any_logged_in = any(p["logged_in"] for p in profiles)
+    primary = profiles[0] if profiles else None
+    return _envelope(
+        data={
+            "logged_in": is_any_logged_in,
+            "account_name": primary["username"] if primary else None,
+            "status": "alive" if is_any_logged_in else "expired",
+            "profiles": profiles,
+        }
+    )
 
 
 @router.post("/bilibili/qr-generate")
 async def bilibili_qr_generate() -> dict:
-    """Generate Bilibili QR code."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+    """Generate Bilibili login QR code."""
+    from sever.services.bilibili_service import BilibiliService
+    service = BilibiliService()
+    try:
+        data = await service.generate_qr_code()
+        return _envelope(data=data)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to generate Bilibili QR: {exc}")
 
 
 @router.get("/bilibili/qr-poll")
-async def bilibili_qr_poll(qr_key: str) -> dict:
-    """Poll QR code result."""
-    raise HTTPException(status_code=501, detail="Not Implemented")
+async def bilibili_qr_poll(
+    qr_key: str | None = Query(None),
+    qrcode_key: str | None = Query(None),
+) -> dict:
+    """Poll Bilibili login QR code status."""
+    key = qrcode_key or qr_key
+    if not key:
+        raise HTTPException(status_code=400, detail="Missing qr_key or qrcode_key parameter")
+
+    from sever.services.bilibili_service import BilibiliService
+    service = BilibiliService()
+    try:
+        data = await service.poll_qr_code(key)
+        return _envelope(data=data)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to poll Bilibili QR: {exc}")
 
 
 @router.post("/bilibili/refresh")
 async def bilibili_refresh(request: dict) -> dict:
-    """Re-verify the Bilibili account session against the nav API.
-
-    There is no server-side cookie refresh for Bilibili — a real refresh
-    requires re-login (QR/import). What we CAN do honestly is verify the
-    current session and surface the result instead of faking success.
-    """
+    """Verify and refresh the Bilibili account session against the nav API."""
     from sever.services.bilibili_service import BilibiliService
+    service = BilibiliService()
 
     accounts = BilibiliAccountDB.list()
     if not accounts:
         raise HTTPException(status_code=404, detail="No Bilibili account configured")
-    account_id = request.get("account_id") or accounts[0]["id"]
-    valid = await BilibiliService().verify_account(int(account_id))
+
+    account_id = request.get("account_id")
+    if not account_id:
+        profile_name = request.get("profile_name")
+        if profile_name:
+            for acc in accounts:
+                if acc.get("name") == profile_name:
+                    account_id = acc["id"]
+                    break
+    if not account_id:
+        account_id = accounts[0]["id"]
+
+    valid = await service.verify_account(int(account_id))
     if not valid:
         return _envelope(success=False, message="Session expired — re-login required (QR or import cookies)")
-    return _envelope(message="Session verified")
+
+    # Session is valid: sync cookie files and refresh user info
+    acc = BilibiliAccountDB.get(int(account_id))
+    if acc and isinstance(acc.get("data"), dict):
+        user_info = await service._fetch_user_nav(acc["data"])
+        if user_info.get("uname"):
+            vip_status = user_info.get("vipStatus", 0)
+            vip_type = user_info.get("vipType", 0)
+            tier = "vip" if (vip_status == 1 or vip_type > 0) else "member"
+            BilibiliAccountDB.update_data(int(account_id), acc["data"], tier=tier, name=f"Default ({user_info['uname']})")
+    service._sync_default_cookie_files(int(account_id))
+    return _envelope(message="Session verified and active")
 
 
 @router.post("/bilibili/import-cookies")
 async def bilibili_import_cookies(request: dict) -> dict:
     """Import Bilibili cookies."""
-    name = request.get("name", "Default Account")
-    data = request.get("cookies", {})
-    tier = request.get("tier", "guest")
-    BilibiliAccountDB.add(name, data, tier)
-    return _envelope(message="Cookies imported")
+    from sever.services.bilibili_service import BilibiliService
+    service = BilibiliService()
+
+    name = request.get("name") or request.get("profile_name", "Default Account")
+    # Support both {cookies: {...}} and direct {sessdata, bili_jct, dedeuserid}
+    cookies = request.get("cookies")
+    if not cookies or not isinstance(cookies, dict):
+        cookies = {}
+        for k in ["sessdata", "bili_jct", "dedeuserid", "SESSDATA", "bili_jct", "DedeUserID"]:
+            val = request.get(k)
+            if val:
+                canon = "SESSDATA" if k.lower() == "sessdata" else ("bili_jct" if k.lower() == "bili_jct" else "DedeUserID")
+                cookies[canon] = str(val).strip()
+
+    if not cookies.get("SESSDATA"):
+        raise HTTPException(status_code=400, detail="Missing SESSDATA cookie")
+
+    tier = request.get("tier", "vip")
+    account_id = service.save_login_session(name=name, cookies=cookies, tier=tier, dedeuserid=cookies.get("DedeUserID"))
+    await service.verify_account(account_id)
+    return _envelope(message="Cookies imported successfully", data={"account_id": account_id})
 
 
 # ---------------------------------------------------------------------------
