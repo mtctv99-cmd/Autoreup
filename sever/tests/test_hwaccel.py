@@ -132,3 +132,41 @@ def test_normalize_preset_maps_nvenc_names_for_software_encoders() -> None:
     assert normalize_preset("h264_qsv", "p7") == "slower"
     assert normalize_preset("h264_vaapi", "medium") == "medium"
 
+
+def test_build_encode_flags_with_gpu_index() -> None:
+    flags = build_encode_flags("h264_nvenc", "p4", "26", gpu_index=1)
+    assert flags[:2] == ("-gpu", "1")
+    assert "-preset" in flags
+
+
+def test_pick_best_nvenc_gpu_respects_manual_pin(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.core.hwaccel import pick_best_nvenc_gpu
+    monkeypatch.setenv("SEVER_RENDER_GPU", "1")
+    assert pick_best_nvenc_gpu() == 1
+
+
+def test_pick_best_nvenc_gpu_dynamic_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+    import subprocess
+    from sever.core.hwaccel import pick_best_nvenc_gpu, HWAccelConfig
+
+    monkeypatch.setenv("SEVER_RENDER_GPU", "auto")
+
+    # Mock nvidia-smi: GPU 0 has 50% encoder util, GPU 1 has 10% encoder util
+    fake_output = "0, 6000, 50\n1, 4000, 10\n"
+    mock_run = MagicMock(return_value=subprocess.CompletedProcess([], 0, stdout=fake_output, stderr=""))
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    # GPU 1 should be selected because encoder util is lower (10 < 50)
+    assert pick_best_nvenc_gpu() == 1
+
+    # Now simulate equal encoder util (0%), but GPU 0 has more free VRAM (8000 > 6000)
+    fake_output_ties = "0, 8000, 0\n1, 6000, 0\n"
+    mock_run.return_value = subprocess.CompletedProcess([], 0, stdout=fake_output_ties, stderr="")
+    assert pick_best_nvenc_gpu() == 0
+
+    # HWAccelConfig.resolve_gpu_index calls pick_best_nvenc_gpu when unpinned
+    cfg = HWAccelConfig.for_encoder("h264_nvenc")
+    assert cfg.resolve_gpu_index() == 0
+
+

@@ -99,10 +99,16 @@ class _MockFFmpegWithTimings(FFmpegRunner):
         self._mock_duration = duration
         self._mock_size = size
         self._delay_s = delay_s
+        self._durations: dict[str, float] = {}
         self.extracted_timestamps: list[float] = []
         self.commands_executed: list[list[str]] = []
 
+    def set_duration(self, path: str, duration: float) -> None:
+        self._durations[path] = duration
+
     async def get_duration(self, path: str) -> float:
+        if path in self._durations:
+            return self._durations[path]
         return self._mock_duration
 
     async def get_dimensions(self, path: str) -> Tuple[int, int]:
@@ -530,6 +536,7 @@ async def test_tier4_scenario4_stream_copy_concat_integrity(tmp_path: Path) -> N
         Path(p).write_bytes(b"CHUNK_VIDEO_STREAM")
 
     out_concat = str(tmp_path / "final_output.mp4")
+    mock_ff.set_duration(out_concat, 400.0)
 
     t0 = time.perf_counter()
     success = await mock_ff.concat_videos(chunk_paths, out_concat, reencode=False)

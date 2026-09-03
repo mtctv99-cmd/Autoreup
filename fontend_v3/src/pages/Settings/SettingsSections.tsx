@@ -677,6 +677,7 @@ interface RenderConfig {
   zoom: number;
   flip: boolean;
   remove_sub: boolean;
+  remove_watermark: boolean;
   background_blur: boolean;
   final_speed: number;
   render_engine: string;
@@ -697,6 +698,7 @@ const RENDER_CONFIG_DEFAULTS: RenderConfig = {
   zoom: 1.0,
   flip: false,
   remove_sub: true,
+  remove_watermark: true,
   background_blur: true,
   final_speed: 1.0,
   render_engine: "legacy_concat",
@@ -1037,6 +1039,7 @@ function DefaultConfigSection() {
         <RcBools>
           <RcBool label="Flip Video" checked={rc.flip} onChange={(v) => patchTop("flip", v)} />
           <RcBool label="Remove Original Subtitle" checked={rc.remove_sub} onChange={(v) => patchTop("remove_sub", v)} />
+          <RcBool label="Remove Watermark / Logo" checked={rc.remove_watermark} onChange={(v) => patchTop("remove_watermark", v)} />
           <RcBool label="Background Blur" checked={rc.background_blur} onChange={(v) => patchTop("background_blur", v)} />
         </RcBools>
 

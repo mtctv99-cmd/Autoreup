@@ -203,6 +203,12 @@ def get_hwaccel_mode() -> str:
     return mode
 
 
+def get_render_gpu() -> str:
+    """Return SEVER_RENDER_GPU or CUDA_VISIBLE_DEVICES setting (default 'auto')."""
+    raw = os.getenv("SEVER_RENDER_GPU") or os.getenv("CUDA_VISIBLE_DEVICES", "auto")
+    return raw.strip() if raw else "auto"
+
+
 _SCRATCH_MIN_FREE_BYTES = 512 * 1024 * 1024
 _STALE_SCRATCH_AGE_SECONDS = 3600
 

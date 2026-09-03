@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -195,4 +196,60 @@ async def test_detect_segment_subtitles_bridges_gaps_and_pads() -> None:
     # Vertical strip Y and H are locked
     assert res[0]["y"] == res[1]["y"] == res[2]["y"]
     assert res[0]["h"] == res[1]["h"] == res[2]["h"]
+
+
+@pytest.mark.asyncio
+async def test_refine_regions_with_ai(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = WatermarkVisionService()
+    regions = [
+        {"x": 10, "y": 10, "w": 100, "h": 30, "text": "@channel_logo", "label": "logo"},
+        {"x": 100, "y": 900, "w": 300, "h": 40, "text": "nhân vật nói chuyện", "label": "subtitle"},
+        {"x": 50, "y": 300, "w": 80, "h": 20, "text": "Quán Cơm", "label": "logo"},
+    ]
+
+    async def fake_get_shared_tier_configs():
+        return [
+            {"provider": "ollama", "model": "llama", "base_url": "http://ollama:11434"},  # Should be skipped!
+            {"provider": "proxyapi", "model": "gemini", "base_url": "http://proxy:8080/v1"},
+        ]
+
+    monkeypatch.setattr("sever.config.dynamic.get_shared_tier_configs", fake_get_shared_tier_configs)
+
+    # Mock aiohttp ClientSession post
+    ai_response = json.dumps([
+        {"id": 0, "category": "watermark_logo"},
+        {"id": 1, "category": "subtitle"},
+        {"id": 2, "category": "scene_text"},  # Must be dropped!
+    ])
+
+    class _MockResponse:
+        status = 200
+        async def json(self):
+            return {"choices": [{"message": {"content": ai_response}}]}
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            pass
+
+    class _MockSession:
+        def post(self, url, **kwargs):
+            assert "ollama" not in url  # Verify ollama is never invoked
+            return _MockResponse()
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            pass
+
+    import aiohttp
+    monkeypatch.setattr(aiohttp, "ClientSession", _MockSession)
+
+    refined = await service._refine_regions_with_ai(regions, width=1080, height=1000)
+
+    # Region 2 (Quán Cơm - scene_text) must be dropped
+    assert len(refined) == 2
+    assert refined[0]["label"] == "logo"
+    assert refined[0]["text"] == "@channel_logo"
+    assert refined[1]["label"] == "subtitle"
+    assert refined[1]["text"] == "nhân vật nói chuyện"
+
 

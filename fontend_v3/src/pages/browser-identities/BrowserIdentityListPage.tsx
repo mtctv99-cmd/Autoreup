@@ -508,6 +508,14 @@ function BrowserIdentityListPage() {
                             </span>
                           </div>
                         )}
+                        {profile.remove_watermark !== undefined && profile.remove_watermark !== null && (
+                          <div className="rounded bg-surface-muted px-2 py-1">
+                            <span className="text-content-subtle">Remove Watermark: </span>
+                            <span className={`font-medium ${profile.remove_watermark ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
+                              {profile.remove_watermark ? "On" : "Off"}
+                            </span>
+                          </div>
+                        )}
                         {profile.flip && (
                           <div className="rounded bg-surface-muted px-2 py-1">
                             <span className="text-content-subtle">Flip: </span>

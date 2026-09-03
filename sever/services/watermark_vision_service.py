@@ -256,7 +256,8 @@ class WatermarkVisionService:
         frame_paths = await self._extract_frames(video_path, timestamps)
         try:
             per_frame = [self._detect_text_boxes(str(path)) for path in frame_paths]
-            return self._vote_regions(per_frame, width, height)
+            voted = self._vote_regions(per_frame, width, height)
+            return await self._refine_regions_with_ai(voted, width, height)
         finally:
             for path in frame_paths:
                 path.unlink(missing_ok=True)
@@ -483,6 +484,9 @@ class WatermarkVisionService:
         else:
             label = "logo"
 
+        texts = [str(b.get("text", "")).strip() for b in boxes if b.get("text")]
+        sample_text = max(texts, key=len) if texts else ""
+
         return {
             "x": x0,
             "y": y0,
@@ -490,15 +494,16 @@ class WatermarkVisionService:
             "h": h,
             "sigma": _DEFAULT_SIGMA,
             "label": label,
+            "text": sample_text,
             "_votes": votes,
         }
 
     def _filter_target_regions(
         self, regions: list[dict[str, Any]], width: int, height: int
     ) -> list[dict[str, Any]]:
-        """Keep only top-corner logos and one lower-centred subtitle band."""
+        """Lọc các dải phụ đề và logo/watermark/text cố định có số vote cao."""
         subtitles: list[dict[str, Any]] = []
-        logos_by_side: dict[str, dict[str, Any]] = {}
+        logos: list[dict[str, Any]] = []
 
         for region in regions:
             x = int(region.get("x", 0))
@@ -514,27 +519,13 @@ class WatermarkVisionService:
                     subtitles.append(region)
                 continue
 
-            is_top = y <= height * 0.22 and h <= height * 0.12 and w <= width * 0.25
-            side = "left" if x <= width * 0.35 else "right" if x + w >= width * 0.65 else ""
-            if not is_top or not side:
-                continue
-
-            current = logos_by_side.get(side)
-            current_score = (
-                int(current.get("_votes", 0)),
-                int(current.get("w", 0)) * int(current.get("h", 0)),
-            ) if current is not None else (-1, -1)
-            new_score = (votes, w * h)
-            if new_score > current_score:
-                logos_by_side[side] = region
+            # Giữ lại các vùng logo / watermark / text cố định có kích thước phù hợp
+            if w <= width * 0.75 and h <= height * 0.25:
+                logos.append(region)
 
         selected: list[dict[str, Any]] = []
-        for side in ("left", "right"):
-            region = logos_by_side.get(side)
-            if region is not None:
-                selected.append(region)
-
         if subtitles:
+            # Ưu tiên dải subtitle nằm sát đáy màn hình nhất
             subtitles.sort(
                 key=lambda item: (
                     int(item.get("y", 0)) + int(item.get("h", 0)) / 2.0,
@@ -544,7 +535,158 @@ class WatermarkVisionService:
             )
             selected.append(subtitles[0])
 
+        # Sắp xếp các logo/watermark theo số lần xuất hiện (votes) và diện tích
+        logos.sort(
+            key=lambda item: (
+                int(item.get("_votes", 0)),
+                int(item.get("w", 0)) * int(item.get("h", 0)),
+            ),
+            reverse=True,
+        )
+        remaining_slots = max(0, self._max_regions - len(selected))
+        selected.extend(logos[:remaining_slots])
+
         selected.sort(key=lambda item: (item.get("_votes", 0), item.get("w", 0)), reverse=True)
-        for item in selected:
-            item.pop("_votes", None)
         return selected
+
+    async def _refine_regions_with_ai(
+        self, regions: list[dict[str, Any]], width: int, height: int
+    ) -> list[dict[str, Any]]:
+        """Dùng Shared Tier AI (OpenAI/Gemini, KHÔNG dùng Ollama) để phân loại
+        thông minh các vùng text/watermark đã bắt được toạ độ pixel bởi OCR.
+        """
+        if not regions:
+            return []
+
+        # Kiểm tra xem có region nào có text cần AI hỗ trợ phân loại không
+        has_text = any(bool(str(r.get("text", "")).strip()) for r in regions)
+        if not has_text:
+            for item in regions:
+                item.pop("_votes", None)
+            return regions
+
+        try:
+            from sever.config.dynamic import get_shared_tier_configs
+            tiers = await get_shared_tier_configs()
+        except Exception as exc:
+            logger.debug("watermark vision: failed to fetch shared tiers: %s", exc)
+            for item in regions:
+                item.pop("_votes", None)
+            return regions
+
+        # Lọc các tier khả dụng, TUYỆT ĐỐI KHÔNG dùng Ollama theo yêu cầu
+        valid_tiers = [
+            t for t in (tiers or [])
+            if isinstance(t, dict)
+            and t.get("enabled", True) is not False
+            and str(t.get("provider", "")).strip().lower() != "ollama"
+            and (t.get("base_url") or t.get("baseUrl"))
+        ]
+
+        if not valid_tiers:
+            for item in regions:
+                item.pop("_votes", None)
+            return regions
+
+        candidates = []
+        for idx, r in enumerate(regions):
+            y_mid = r["y"] + r["h"] / 2.0
+            x_mid = r["x"] + r["w"] / 2.0
+            if y_mid >= height * 0.55:
+                pos = "nửa dưới màn hình (vị trí phụ đề)"
+            elif y_mid <= height * 0.25:
+                if x_mid <= width * 0.35:
+                    pos = "góc trên bên trái (vị trí logo/watermark)"
+                elif x_mid >= width * 0.65:
+                    pos = "góc trên bên phải (vị trí logo/watermark)"
+                else:
+                    pos = "phía trên ở giữa (vị trí tiêu đề/watermark)"
+            else:
+                pos = "ở giữa khung hình"
+
+            candidates.append({
+                "id": idx,
+                "text": str(r.get("text", "")),
+                "position": pos,
+                "current_label": str(r.get("label", "unknown")),
+            })
+
+        import json
+        prompt = (
+            f"Dưới đây là danh sách các vùng văn bản xuất hiện cố định trong video (kích thước {width}x{height}):\n"
+            f"{json.dumps(candidates, ensure_ascii=False, indent=2)}\n\n"
+            "Hãy phân loại từng vùng (theo id) thành 1 trong 3 loại:\n"
+            "- \"subtitle\": Phụ đề lời thoại hoặc thuyết minh phim.\n"
+            "- \"watermark_logo\": Logo đài/kênh, watermark, tài khoản mạng xã hội (@..., TikTok ID, Tên kênh...), text quảng cáo thừa cần xoá.\n"
+            "- \"scene_text\": Chữ tự nhiên trong bối cảnh phim (biển hiệu, chữ trên áo nhân vật, sách báo) KHÔNG ĐƯỢC XOÁ.\n\n"
+            "Trả về DUY NHẤT một JSON array dạng:\n"
+            "[{\"id\": 0, \"category\": \"subtitle\" | \"watermark_logo\" | \"scene_text\"}]\n"
+            "Chỉ trả về JSON thuần túy, không có markdown fences hay giải thích."
+        )
+
+        classification_map: dict[int, str] = {}
+        for tier in valid_tiers[:2]:
+            try:
+                base_url = str(tier.get("base_url") or tier.get("baseUrl")).rstrip("/")
+                if not base_url.endswith("/chat/completions"):
+                    endpoint = f"{base_url}/chat/completions"
+                else:
+                    endpoint = base_url
+
+                model = str(tier.get("model") or "gpt-3.5-turbo")
+                api_key = str(tier.get("api_key") or tier.get("apiKey") or "sk-empty")
+                headers = {"Authorization": f"Bearer {api_key}"}
+
+                payload = {
+                    "model": model,
+                    "stream": False,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.1,
+                }
+
+                import aiohttp
+                async with aiohttp.ClientSession() as session:
+                    async with session.post(endpoint, json=payload, headers=headers, timeout=10) as resp:
+                        if resp.status != 200:
+                            continue
+                        data = await resp.json()
+                        content = data["choices"][0]["message"]["content"].strip()
+                        if content.startswith("```json"):
+                            content = content[7:]
+                        if content.startswith("```"):
+                            content = content[3:]
+                        if content.endswith("```"):
+                            content = content[:-3]
+                        parsed = json.loads(content.strip())
+                        if isinstance(parsed, list):
+                            for item in parsed:
+                                if isinstance(item, dict) and "id" in item and "category" in item:
+                                    classification_map[int(item["id"])] = str(item["category"]).lower()
+                            if classification_map:
+                                break
+            except Exception as exc:
+                logger.debug("watermark vision: tier %s classify failed: %s", tier.get("provider_name"), exc)
+                continue
+
+        refined: list[dict[str, Any]] = []
+        for idx, r in enumerate(regions):
+            r.pop("_votes", None)
+            cat = classification_map.get(idx)
+            if cat == "scene_text":
+                logger.info(
+                    "watermark vision: AI identified region %d ('%s') as scene text — keeping untouched",
+                    idx,
+                    r.get("text"),
+                )
+                continue
+            elif cat == "subtitle":
+                r["label"] = "subtitle"
+                # Chuẩn hóa subtitle: căn giữa và mở rộng chiều ngang nếu cần
+                target_w = min(width, max(r["w"], int(width * self._subtitle_width_ratio)))
+                r["x"] = max(0, min(int(round((width - target_w) / 2.0)), width - target_w))
+                r["w"] = target_w
+            elif cat == "watermark_logo":
+                r["label"] = "logo"
+            refined.append(r)
+
+        return refined

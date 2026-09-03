@@ -590,8 +590,12 @@ class DownloadAdapter:
                 f"Downloaded video too short ({duration:.1f}s < {_MIN_VIDEO_DURATION}s) "
                 f"for job {job_id} — possibly a trailer or corrupted download"
             )
-        # Also flag if actual is << expected (metadata says 600s, we got 5s).
-        if estimated_duration and duration > 0 and duration < min(_MIN_VIDEO_DURATION, estimated_duration * 0.2):
+        # Flag if actual is << expected: video must be at least 20% of estimated
+        # duration AND not shorter than the absolute floor. Using ``max()`` (not
+        # ``min()``) so the check enforces BOTH bounds rather than only the
+        # smallest one — a 180s trailer of an 8-hour show used to slip past the
+        # ``min(5, 5811)=5`` guard and reach final_concat.
+        if estimated_duration and duration > 0 and duration < max(_MIN_VIDEO_DURATION, estimated_duration * 0.2):
             raise RuntimeError(
                 f"Downloaded video too short ({duration:.1f}s vs estimated {estimated_duration:.0f}s) "
                 f"for job {job_id} — possibly wrong page or corrupted download"

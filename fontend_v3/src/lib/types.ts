@@ -95,6 +95,7 @@ export interface BrowserProfile {
   final_speed?: number;
   zoom?: number;
   remove_sub?: boolean;
+  remove_watermark?: boolean;
   flip?: boolean;
 }
 

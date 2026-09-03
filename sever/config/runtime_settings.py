@@ -107,6 +107,7 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
     "zoom": 1.0,
     "flip": False,
     "remove_sub": True,
+    "remove_watermark": True,
     "background_blur": True,
     "blur_regions": [],
     "logo": {

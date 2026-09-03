@@ -263,7 +263,7 @@ class FFmpegRunner:
             cmd.extend(["-vf", filter_v])
         else:
             cmd.extend(["-pix_fmt", "yuv420p"])
-        cmd.extend(["-c:v", encoder, *build_encode_flags(encoder, preset, "19")])
+        cmd.extend(["-c:v", encoder, *build_encode_flags(encoder, preset, "19", gpu_index=self.hwaccel.resolve_gpu_index() if self.use_gpu else None)])
         cmd.extend([
             "-c:a", "aac",
             "-b:a", "192k",
@@ -369,7 +369,7 @@ class FFmpegRunner:
                 "-max_muxing_queue_size", "9999",
             ])
             if self.use_gpu and "nvenc" in self.encoder:
-                cmd.extend(["-preset", "p4", "-cq", "26"])
+                cmd.extend(["-gpu", str(self.hwaccel.resolve_gpu_index()), "-preset", "p4", "-cq", "26"])
             elif self.use_gpu and ("qsv" in self.encoder or "vaapi" in self.encoder):
                 cmd.extend(["-preset", "veryfast", "-global_quality", "26"])
             else:
@@ -449,7 +449,7 @@ class FFmpegRunner:
                 stderr=asyncio.subprocess.DEVNULL,
             )
             rc = await proc.wait()
-            if rc == 0:
+            if rc == 0 and os.path.exists(path + ".tmp"):
                 shutil.move(path + ".tmp", path)
                 return
             # qt-faststart failed — remove residue
@@ -464,7 +464,7 @@ class FFmpegRunner:
             stderr=asyncio.subprocess.DEVNULL,
         )
         rc = await proc.wait()
-        if rc == 0:
+        if rc == 0 and os.path.exists(tmp):
             shutil.move(tmp, path)
         else:
             Path(tmp).unlink(missing_ok=True)

@@ -12,11 +12,14 @@ from sever.workers.watermark_worker import WatermarkWorker
 
 
 class _Detector:
-    def __init__(self) -> None:
+    def __init__(self, regions: list[dict] | None = None) -> None:
         self.calls: list[tuple[str, dict[str, str]]] = []
+        self._regions = regions
 
     async def detect_regions(self, *, video_path: str, job_data: dict[str, str]) -> list[dict]:
         self.calls.append((video_path, job_data))
+        if self._regions is not None:
+            return list(self._regions)
         return [
             {
                 "x": 10,
@@ -116,3 +119,46 @@ async def test_watermark_worker_skips_detection_when_render_profile_disables_rem
     assert detector.calls == []
     stored = await redis.hget(job_key("job-1"), "watermark_blur_regions")
     assert json.loads(stored.decode()) == []
+
+
+@pytest.mark.asyncio
+async def test_watermark_worker_filters_sub_and_watermark_separately(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redis = _FakeRedis()
+    sample_regions = [
+        {"x": 100, "y": 800, "w": 400, "h": 50, "label": "subtitle"},
+        {"x": 20, "y": 20, "w": 100, "h": 40, "label": "logo"},
+    ]
+    detector = _Detector(regions=sample_regions)
+    worker = _worker(redis, detector)
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"video")
+    await redis.hset(
+        job_key("job-2"),
+        mapping={
+            "video_path": str(video),
+            "output_dir": str(tmp_path),
+            "render_profile_id": "shorts",
+        },
+    )
+
+    # Case 1: Only remove_sub is enabled -> logo is filtered out
+    async def fake_get_render_config_sub_only(profile_id: str):
+        return {"remove_sub": True, "remove_watermark": False}
+
+    monkeypatch.setattr("sever.workers.watermark_worker.get_render_config", fake_get_render_config_sub_only)
+    stage_input = await worker.load_input({"job_id": "job-2", "item_id": "job-2"})
+    out1 = await worker.execute_stage(stage_input)
+    assert len(out1.blur_regions) == 1
+    assert out1.blur_regions[0]["label"] == "subtitle"
+
+    # Case 2: Only remove_watermark is enabled -> subtitle is filtered out
+    async def fake_get_render_config_wm_only(profile_id: str):
+        return {"remove_sub": False, "remove_watermark": True}
+
+    monkeypatch.setattr("sever.workers.watermark_worker.get_render_config", fake_get_render_config_wm_only)
+    out2 = await worker.execute_stage(stage_input)
+    assert len(out2.blur_regions) == 1
+    assert out2.blur_regions[0]["label"] == "logo"
+

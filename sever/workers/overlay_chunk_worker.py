@@ -140,10 +140,14 @@ class OverlayChunkWorker(StageWorkerBase):
                             render_config = dict(render_config)
                             target_zoom = target.get("zoom")
                             render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
-                            if target.get("remove_sub") is not None and not target["remove_sub"]:
-                                subtitle_dict = dict(render_config.get("subtitle", {})) if isinstance(render_config.get("subtitle"), dict) else {}
-                                subtitle_dict["enabled"] = False
-                                render_config["subtitle"] = subtitle_dict
+                            if target.get("remove_sub") is not None:
+                                render_config["remove_sub"] = bool(target["remove_sub"])
+                                if not target["remove_sub"]:
+                                    subtitle_dict = dict(render_config.get("subtitle", {})) if isinstance(render_config.get("subtitle"), dict) else {}
+                                    subtitle_dict["enabled"] = False
+                                    render_config["subtitle"] = subtitle_dict
+                            if target.get("remove_watermark") is not None:
+                                render_config["remove_watermark"] = bool(target["remove_watermark"])
                             if target.get("flip") is not None:
                                 render_config["flip"] = bool(target["flip"])
                             break
@@ -235,15 +239,32 @@ class OverlayChunkWorker(StageWorkerBase):
         if not isinstance(profile_regions, list):
             profile_regions = []
         detected_regions = self._parse_blur_regions(job_data.get("watermark_blur_regions") or "[]")
-        config["blur_regions"] = [*profile_regions, *detected_regions]
-        if detected_regions:
-            bottom = max(detected_regions, key=lambda r: int(r.get("y", 0)) + int(r.get("h", 0)))
+        remove_sub = bool(config.get("remove_sub", True))
+        remove_watermark = bool(config.get("remove_watermark", True))
+
+        active_detected = []
+        for r in detected_regions:
+            label = str(r.get("label", "")).lower()
+            is_logo = label == "logo"
+            is_sub = label == "subtitle" or not label
+            if is_sub and not remove_sub:
+                continue
+            if is_logo and not remove_watermark:
+                continue
+            active_detected.append(r)
+
+        config["blur_regions"] = [*profile_regions, *active_detected]
+        sub_regions = [r for r in active_detected if str(r.get("label", "")).lower() != "logo"]
+        if sub_regions:
+            bottom = max(sub_regions, key=lambda r: int(r.get("y", 0)) + int(r.get("h", 0)))
             config["_subtitle_auto_box"] = {
                 "x": int(bottom.get("x", 0)),
                 "y": int(bottom.get("y", 0)),
                 "w": int(bottom.get("w", bottom.get("width", 0))),
                 "h": int(bottom.get("h", 0)),
             }
+        else:
+            config.pop("_subtitle_auto_box", None)
         return config
 
     def _parse_blur_regions(self, raw: str) -> list[dict[str, Any]]:

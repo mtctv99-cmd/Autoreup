@@ -160,6 +160,17 @@ class ProcessWorkerManager:
         log_path = os.path.join(self._log_dir, f"worker_{worker_name}_{count}.log")
 
         env = self._build_env()
+        # Enable NVENC hardware acceleration and dynamic GPU picking across both GPUs.
+        # hwaccel.py dynamically queries the least loaded GPU (RTX 3080 / RTX 3060 Ti)
+        # at render-time instead of rigid static round-robin pinning.
+        if worker_name in ("overlay_chunk", "final_concat", "watermark", "audio_chunk", "download"):
+            env.setdefault("SEVER_RENDER_GPU", "auto")
+            env.setdefault("SEVER_HWACCEL", "nvenc")
+            env.setdefault("SEVER_FFMPEG_PATH", "/usr/bin/ffmpeg")
+        elif worker_name == "stt":
+            # Keep STT purely on CPU as requested to free up VRAM and GPU compute
+            env["STT_DEVICE"] = "cpu"
+
         python_bin = self._resolve_python()
         cmd = [python_bin, "-m", "sever.runtime", "worker", worker_name]
 

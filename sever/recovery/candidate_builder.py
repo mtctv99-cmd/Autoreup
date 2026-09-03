@@ -767,6 +767,8 @@ class CandidateBuilder:
         runtime_state_raw = fields.get(
             "runtime_state", inferred_runtime_state
         )
+        if runtime_state_raw == "running":
+            runtime_state_raw = RuntimeState.PROCESSING.value
         try:
             queue_state = QueueState(queue_state_raw)
             runtime_state = RuntimeState(runtime_state_raw)

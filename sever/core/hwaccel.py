@@ -13,6 +13,8 @@ import subprocess
 from dataclasses import dataclass
 from typing import Tuple
 
+from sever.config.static import get_render_gpu
+
 logger = logging.getLogger(__name__)
 
 # Render profiles use NVENC-style p1..p7 preset names; map them onto the
@@ -32,6 +34,54 @@ _ENCODER_ORDER = ("h264_nvenc", "h264_qsv", "h264_vaapi")
 _VAAPI_DEVICE = "/dev/dri/renderD128"
 
 
+def pick_best_nvenc_gpu(fallback: int = 0) -> int:
+    """Dynamically pick the least busy NVIDIA GPU for NVENC encoding.
+
+    Checks SEVER_RENDER_GPU / CUDA_VISIBLE_DEVICES setting via static config:
+    - If a specific integer is set, respects that physical GPU index.
+    - If 'auto' (default), queries nvidia-smi for encoder utilization & free VRAM,
+      and picks the GPU with the lowest encoder load and highest free memory.
+    """
+    raw = get_render_gpu()
+    if raw != "auto":
+        first = raw.split(",", 1)[0].strip()
+        try:
+            return max(0, int(first))
+        except ValueError:
+            pass
+
+    try:
+        proc = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=index,memory.free,utilization.encoder",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            candidates: list[tuple[int, float, float]] = []
+            for line in proc.stdout.strip().splitlines():
+                parts = [p.strip() for p in line.split(",")]
+                if len(parts) >= 3:
+                    try:
+                        idx = int(parts[0])
+                        mem_free = float(parts[1])
+                        enc_util = float(parts[2])
+                        candidates.append((idx, mem_free, enc_util))
+                    except ValueError:
+                        continue
+            if candidates:
+                # Prioritize lowest encoder utilization; break ties with highest free VRAM
+                candidates.sort(key=lambda c: (c[2], -c[1]))
+                logger.debug("hwaccel: dynamic GPU pick candidates=%s -> selected=%d", candidates, candidates[0][0])
+                return candidates[0][0]
+    except Exception as exc:
+        logger.debug("hwaccel: dynamic GPU pick failed (%s); fallback to %d", exc, fallback)
+    return fallback
+
 
 @dataclass(frozen=True)
 class HWAccelConfig:
@@ -43,15 +93,25 @@ class HWAccelConfig:
     pre_flags: Tuple[str, ...] = ()
     # Filter-chain suffix (e.g. hwupload) appended after CPU filters.
     filter_suffix: str = ""
+    # Explicit GPU index pin (None means dynamically pick via pick_best_nvenc_gpu).
+    gpu_index: int | None = None
+
+    def resolve_gpu_index(self) -> int:
+        """Resolve physical GPU index, dynamically picking the best GPU if not pinned."""
+        if not self.use_gpu or "nvenc" not in self.encoder:
+            return 0
+        if self.gpu_index is not None and self.gpu_index >= 0:
+            return self.gpu_index
+        return pick_best_nvenc_gpu(fallback=0)
 
     @classmethod
     def cpu(cls) -> "HWAccelConfig":
         return cls()
 
     @classmethod
-    def for_encoder(cls, encoder: str) -> "HWAccelConfig":
+    def for_encoder(cls, encoder: str, gpu_index: int | None = None) -> "HWAccelConfig":
         if encoder == "h264_nvenc":
-            return cls(encoder=encoder, use_gpu=True)
+            return cls(encoder=encoder, use_gpu=True, gpu_index=gpu_index)
         if encoder == "h264_qsv":
             return cls(
                 encoder=encoder,
@@ -97,7 +157,7 @@ def _encoder_available(ffmpeg_path: str, encoder: str) -> bool:
         cmd.extend(["-pix_fmt", "yuv420p"])
     cmd.extend(["-c:v", encoder, "-f", "null", "-"])
     try:
-        return subprocess.run(cmd, capture_output=True, timeout=5).returncode == 0
+        return subprocess.run(cmd, capture_output=True, timeout=15).returncode == 0
     except Exception:
         logger.debug("hwaccel: encoder %s probe failed", encoder)
         return False
@@ -155,17 +215,21 @@ def normalize_preset(encoder: str, preset: str) -> str:
     return _NVENC_TO_SOFTWARE_PRESETS.get(preset, preset)
 
 
-def build_encode_flags(encoder: str, preset: str, crf: str) -> Tuple[str, ...]:
+def build_encode_flags(encoder: str, preset: str, crf: str, gpu_index: int | None = None) -> Tuple[str, ...]:
     """Build encoder-specific quality flags for the given encoder."""
     if encoder == "h264_nvenc":
-        return (
+        flags: list[str] = []
+        if gpu_index is not None:
+            flags.extend(["-gpu", str(gpu_index)])
+        flags.extend([
             "-preset", preset,
             "-rc:v", "vbr",
             "-cq", str(crf),
             "-b:v", "0",
             "-spatial-aq", "1",
             "-temporal-aq", "1",
-        )
+        ])
+        return tuple(flags)
     if encoder in ("h264_qsv", "h264_vaapi"):
         return ("-preset", preset, "-global_quality", str(crf))
     return (

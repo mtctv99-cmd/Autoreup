@@ -64,10 +64,10 @@ QUY TẮC XƯNG HÔ & PHÂN VAI (BẮT BUỘC TUÂN THỦ):
 VĂN PHONG DỊCH THOẠI (DUBBING/VOICEOVER) & RÀNG BUỘC ĐỘ DÀI:
 2. DỊCH THOÁT Ý, ĐỜI THƯỜNG: Lời thoại tự nhiên như người Việt nói chuyện ngoài đời. Không dịch máy móc thô cứng từng chữ (word-by-word).
 3. KHẨU NGỮ & CẢM XÚC: Chuyển ngữ tục ngữ, tiếng lóng, cảm thán từ tiếng Trung thành từ ngữ tương đương trong tiếng Việt (VD: "你扯什么犊子" -> "Anh nói nhảm cái gì thế", "心灵感应" -> "Thần giao cách cảm").
-4. CỰC KỲ GỌN TIẾNG & KHỚP THỜI LƯỢNG (QUAN TRỌNG NHẤT):
-   - Mỗi segment có kèm `duration_sec` và `max_words`.
-   - BẮT BUỘC dịch súc tích, đắt giá, tuyệt đối KHÔNG vượt quá `max_words` để diễn viên đọc kịp khẩu hình video mà không bị đè tiếng câu sau.
-   - Loại bỏ đại từ thừa, hư từ rườm rà. Câu ngắn, rõ ràng, dứt khoát.
+4. TỰ CÂN ĐỐI THỜI LƯỢNG & ĐỘ DÀI CÂU (QUAN TRỌNG):
+   - Mỗi segment có kèm mốc thời gian `start`, `end` và `duration_sec` (thời lượng phát âm gốc).
+   - Tự tính toán dung lượng từ ngữ hợp lý để diễn viên đọc vừa khớp thời lượng. Cho phép đọc lệch tối đa trong khoảng dung sai ~500ms (khoảng lặng đầu/cuối và biên độ chồng lấn an toàn).
+   - Không dịch rườm rà thừa thãi vượt quá dung sai 500ms làm đè tiếng câu kế tiếp; đồng thời không cắt xén làm cụt ý, thiếu từ hay tối nghĩa.
 
 CHUẨN HÓA ĐỌC CHO TTS (TTS NORMALIZATION):
 5. CHUYỂN 100% SỐ VÀ KÝ HIỆU THÀNH CHỮ:
@@ -429,13 +429,12 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
         segments_payload = []
         for s in segments:
             dur = max(0.5, round(s.end - s.start, 2)) if (s.end > s.start) else 2.0
-            # Target speaking rate ~3.5 words/syllables per second in Vietnamese
-            max_words = max(3, int(dur * 3.6))
             segments_payload.append({
                 "index": s.index,
                 "text": s.text,
+                "start": round(s.start, 2),
+                "end": round(s.end, 2),
                 "duration_sec": dur,
-                "max_words": max_words,
             })
         user_content += json.dumps(segments_payload, ensure_ascii=False)
 

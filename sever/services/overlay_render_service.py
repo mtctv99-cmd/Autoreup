@@ -1059,6 +1059,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 # Hardware upload must run after all CPU filters (ASS burn-in).
                 filter_complex = filter_complex.replace("[video_out]", hw.filter_suffix + "[video_out]")
 
+            gpu_idx = hw.resolve_gpu_index() if hw.use_gpu else None
+            if hw.use_gpu:
+                logger.info("overlay_render: encoding with %s on GPU %s", hw.encoder, gpu_idx)
+
             cmd = [
                 self._ffmpeg.ffmpeg_path,
                 "-hide_banner",
@@ -1070,7 +1074,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 "-map", "[video_out]",
                 "-map", "[audio_out]",
                 "-c:v", hw.encoder,
-                *build_encode_flags(hw.encoder, preset, crf),
+                *build_encode_flags(hw.encoder, preset, crf, gpu_index=gpu_idx),
                 "-c:a", "aac",
                 "-b:a", audio_bitrate,
                 "-ar", "44100",

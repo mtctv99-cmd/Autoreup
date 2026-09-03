@@ -205,10 +205,16 @@ async def _try_ytdlp(
 
 
 async def _try_browser_scraper(video_url: str) -> Optional[MetadataResult]:
-    """Thử Browser scraper."""
-    try:
-        from shared.bilibili_scraper import BilibiliScraper
+    """Thử Browser scraper fallback.
 
+    Lưu ý: ``shared.bilibili_scraper`` thuộc repo ``sever_desktop`` (legacy)
+    và không có sẵn trong Python path của sever_v2. Import bên trong khối
+    ``try`` chỉ để giữ tính tương thích khi chạy trong monorepo, nhưng
+    trong production (sever_v2 độc lập) import luôn ném ``ModuleNotFoundError``
+    và được nuốt trong except. Trả về ``None`` ngay để caller tự xử lý.
+    """
+    try:
+        from shared.bilibili_scraper import BilibiliScraper  # noqa: F401
         profile_dir = str(_PROJECT_ROOT / "workers" / "browser_profiles" / "bilibili" / "default")
         scraper = BilibiliScraper(profile_dir=profile_dir, port=9251)
         metadata = await asyncio.to_thread(scraper.get_video_metadata, video_url)
@@ -223,6 +229,9 @@ async def _try_browser_scraper(video_url: str) -> Optional[MetadataResult]:
                 uploader=metadata.get("uploader", ""),
                 thumbnail=metadata.get("thumbnail", ""),
             )
+    except (ImportError, ModuleNotFoundError):
+        # shared module not present in sever_v2 deployment — skip silently
+        return None
     except Exception as exc:
         logger.warning("metadata: Browser scraper failed: %s", exc)
     return None

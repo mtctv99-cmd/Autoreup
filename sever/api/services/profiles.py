@@ -53,6 +53,7 @@ BROWSER_PROFILE_CONFIG_FIELDS = (
     "final_speed",
     "zoom",
     "remove_sub",
+    "remove_watermark",
     "flip",
     "health",
     "has_cookies",
@@ -109,6 +110,9 @@ def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
     if profile.get("remove_sub") is not None or config.get("remove_sub") is not None:
         raw_remove = profile.get("remove_sub") if profile.get("remove_sub") is not None else config.get("remove_sub")
         flattened["remove_sub"] = raw_remove is True or str(raw_remove).lower() in ("true", "1", "yes")
+    if profile.get("remove_watermark") is not None or config.get("remove_watermark") is not None:
+        raw_wm = profile.get("remove_watermark") if profile.get("remove_watermark") is not None else config.get("remove_watermark")
+        flattened["remove_watermark"] = raw_wm is True or str(raw_wm).lower() in ("true", "1", "yes")
     if profile.get("flip") is not None or config.get("flip") is not None:
         raw_flip = profile.get("flip") if profile.get("flip") is not None else config.get("flip")
         flattened["flip"] = raw_flip is True or str(raw_flip).lower() in ("true", "1", "yes")
@@ -141,6 +145,8 @@ def upload_target_from_browser_profile(profile: dict[str, object]) -> dict[str, 
         target["zoom"] = flattened["zoom"]
     if flattened.get("remove_sub") is not None:
         target["remove_sub"] = flattened["remove_sub"]
+    if flattened.get("remove_watermark") is not None:
+        target["remove_watermark"] = flattened["remove_watermark"]
     if flattened.get("flip") is not None:
         target["flip"] = flattened["flip"]
     if platform.lower() == "tiktok":

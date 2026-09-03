@@ -90,13 +90,10 @@ class WatermarkWorker(StageWorkerBase):
             raise ValueError(f"No source video for job {stage_input.job_id}")
 
     async def execute_stage(self, stage_input: WatermarkInput) -> WatermarkOutput:
-        # ``remove_sub=False`` on the render profile lets clean re-uploads and
-        # AMV-style sources skip the AI subtitle detector entirely. We bail out
-        # before extracting frames or hitting Ollama; downstream stages see an
-        # empty region list and apply no blur.
-        if not await self._remove_sub_enabled(stage_input.job_data):
+        remove_sub, remove_watermark = await self._get_removal_flags(stage_input.job_data)
+        if not remove_sub and not remove_watermark:
             logger.info(
-                "watermark: job_id=%s render profile has remove_sub=false — skipping detection",
+                "watermark: job_id=%s has remove_sub=false and remove_watermark=false — skipping detection",
                 stage_input.job_id,
             )
             return WatermarkOutput(job_id=stage_input.job_id, blur_regions=[])
@@ -105,13 +102,33 @@ class WatermarkWorker(StageWorkerBase):
             video_path=stage_input.source_video,
             job_data=stage_input.job_data,
         )
+        normalized = self._normalize_regions(regions)
+        filtered: list[dict[str, Any]] = []
+        for r in normalized:
+            label = str(r.get("label", "")).lower()
+            is_logo = label == "logo"
+            is_sub = label == "subtitle" or not label
+            if is_sub and not remove_sub:
+                continue
+            if is_logo and not remove_watermark:
+                continue
+            filtered.append(r)
+
         return WatermarkOutput(
             job_id=stage_input.job_id,
-            blur_regions=self._normalize_regions(regions),
+            blur_regions=filtered,
         )
 
+    @classmethod
+    async def _remove_sub_enabled(cls, job_data: dict[str, str]) -> bool:
+        sub, _ = await cls._get_removal_flags(job_data)
+        return sub
+
     @staticmethod
-    async def _remove_sub_enabled(job_data: dict[str, str]) -> bool:
+    async def _get_removal_flags(job_data: dict[str, str]) -> tuple[bool, bool]:
+        remove_sub: bool | None = None
+        remove_watermark: bool | None = None
+
         # 1. Try target_channels first
         raw_targets = job_data.get("target_channels", "")
         if raw_targets:
@@ -121,8 +138,11 @@ class WatermarkWorker(StageWorkerBase):
                     from sever.workers.publish_bridge import get_upload_target
                     for cid in targets:
                         target = await get_upload_target(cid)
-                        if target and target.get("remove_sub") is not None:
-                            return bool(target["remove_sub"])
+                        if target:
+                            if remove_sub is None and target.get("remove_sub") is not None:
+                                remove_sub = bool(target["remove_sub"])
+                            if remove_watermark is None and target.get("remove_watermark") is not None:
+                                remove_watermark = bool(target["remove_watermark"])
             except Exception:
                 pass
 
@@ -132,10 +152,17 @@ class WatermarkWorker(StageWorkerBase):
             profile = await get_render_config(profile_id)
         except Exception:
             logger.debug("watermark: failed to load render profile %s", profile_id, exc_info=True)
-            return True
-        # Default true preserves existing behaviour for profiles that have not
-        # been migrated yet — only an explicit false opts out.
-        return bool(profile.get("remove_sub", True))
+            profile = {}
+
+        if remove_sub is None:
+            remove_sub = bool(profile.get("remove_sub", True))
+        if remove_watermark is None:
+            if "remove_watermark" in profile:
+                remove_watermark = bool(profile["remove_watermark"])
+            else:
+                remove_watermark = bool(profile.get("remove_sub", True))
+
+        return remove_sub, remove_watermark
 
     def _normalize_regions(self, regions: list[dict[str, Any]]) -> list[dict[str, Any]]:
         normalized: list[dict[str, Any]] = []
