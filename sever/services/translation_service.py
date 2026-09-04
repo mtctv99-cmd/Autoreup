@@ -282,7 +282,7 @@ class TranslationService:
         self.tiers = [t for t in tier_configs if t.get("enabled", True)]
         self._redis = redis
         self.validator = TranslationValidator()
-        self.max_retries = 1
+        self.max_retries = 3
         self._local_tier_cooldowns: Dict[str, float] = {}
 
     async def translate_batch(
@@ -317,7 +317,7 @@ class TranslationService:
                         res = await asyncio.wait_for(
                             self._call_tier(tier, sub, batch.history, batch.context, batch.title_mode,
                                            source_language=batch.source_language, target_language=batch.target_language),
-                            timeout=float(tier.get("timeout") or (60.0 if not batch.title_mode else 15.0))
+                            timeout=float(tier.get("timeout") or (120.0 if not batch.title_mode else 20.0))
                         )
                         if res:
                             for r in res:

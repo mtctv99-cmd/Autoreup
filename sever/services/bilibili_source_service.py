@@ -319,11 +319,15 @@ class BilibiliSourceService:
 
         # --- TIER 2: Browser Scraper (Vạn bất đắc dĩ) ---
         logger.info("Falling back to Tier 2 Browser Scraper for URL: %s", url)
-        raw_videos = await asyncio.to_thread(self.scraper.get_playlist_videos, url)
-        for v in raw_videos:
-            if "identity" not in v:
-                v["identity"] = v.get("bvid")
-        return raw_videos
+        try:
+            raw_videos = await asyncio.to_thread(self.scraper.get_playlist_videos, url)
+            for v in raw_videos:
+                if "identity" not in v:
+                    v["identity"] = v.get("bvid")
+            return raw_videos
+        except Exception as exc:
+            logger.warning("Tier 2 Browser Scraper failed for %s: %s", url, exc)
+            return []
 
     def _url_requests_series(self, url: str) -> bool:
         return bool(re.search(r"(?:[?&]sid=|/lists/|/series/)", url))

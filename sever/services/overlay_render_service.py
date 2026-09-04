@@ -551,26 +551,43 @@ class OverlayRenderService:
             # glyph size and manual position stay identical to before — only the
             # anamorphic distortion is removed. For 16:9 output both ratios equal
             # output_scale/1080, so horizontal profiles render unchanged.
+            # Rescale baseline 1080p authored values to canvas dimensions
             scale_horizontal = play_res_x / 1920.0
             scale_vertical = play_res_y / 1080.0
-            font_size = max(1, round(font_size * scale_vertical))
-            outline_width = round(outline_width * scale_vertical)
-            shadow = round(shadow * scale_vertical)
-            margin_v = round(margin_v * scale_vertical)
-            margin_l = round(margin_l * scale_horizontal)
-            margin_r = round(margin_r * scale_horizontal)
+            font_size = max(16, round(font_size * scale_vertical))
+
+            # Dilated high-contrast stroke (CapCut/TikTok style):
+            # If explicit outline_width > 2.0 in config, scale it from baseline.
+            # Otherwise use dilated stroke (~28% of font_size, ~11px border on 38px text).
+            raw_outline = subtitle_config.get("outline_width")
+            if raw_outline is not None and float(raw_outline) > 2.0:
+                outline_width = max(2.5, round(float(raw_outline) * scale_vertical, 1))
+            else:
+                outline_width = max(3.0, round(font_size * 0.28, 1))
+            shadow = 0.0  # Zero shadow to eliminate blurry bleed behind dilated stroke
+            margin_v = max(35, round(margin_v * scale_vertical))
+            margin_l = max(20, round(margin_l * scale_horizontal))
+            margin_r = max(20, round(margin_r * scale_horizontal))
             spacing = round(spacing * scale_horizontal)
+
+            # Zoom-safe positioning:
+            # If video is zoomed (zoom > 1.0) or manually cropped, avoid snapping to old subtitle box
+            # because zoom/center-crop shifts and clips box near bottom border.
+            zoom_val = float(render_config.get("zoom", 1.0) or 1.0)
+            has_crop = bool(render_config.get("crop_w") and render_config.get("crop_h"))
+            is_zoomed_or_cropped = (zoom_val > 1.02) or has_crop
 
             auto_box = render_config.get("_subtitle_auto_box")
             sub_inside_box = False
-            if isinstance(auto_box, dict):
+            box_y = 0
+            box_h = 0
+            if isinstance(auto_box, dict) and not is_zoomed_or_cropped:
                 box_y = int(auto_box.get("y", 0))
                 box_h = int(auto_box.get("h", 0))
-                box_w = int(auto_box.get("w", 0))
-                if box_h > 0 and box_y + box_h // 2 > play_res_y * 0.55:
+                # Only use box if safely inside output canvas (not clipped by bottom margin)
+                safe_bottom_bound = play_res_y - int(margin_v * 0.8)
+                if box_h > 0 and (box_y + box_h) < safe_bottom_bound and (box_y + box_h // 2) > play_res_y * 0.55:
                     sub_inside_box = True
-                    box_font_size = max(8, int(box_h * 0.55))
-                    font_size = box_font_size
 
             content = f"""[Script Info]
 ScriptType: v4.00+
@@ -617,8 +634,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     center_y = round(box_y + box_h / 2)
                     dialogue_text = (
                         f"{{\\an5\\pos({center_x},{center_y})"
-                        f"\\fs{box_font_size}"
-                        f"\\1c&H00FFFFFF&\\3c&H00000000&\\bord2\\shad0"
+                        f"\\fs{font_size}"
+                        f"\\bord{outline_width}\\shad0"
                         f"}}{dialogue_text}"
                     )
 
@@ -1442,30 +1459,34 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         return text
 
     @staticmethod
-    def _wrap_text_lines(text: str, max_chars: int = 36) -> str:
-        """Wrap dialogue text with \\N so ASS subtitles stay within readable width."""
-        if len(text) <= max_chars or "\\N" in text:
+    def _wrap_text_lines(text: str, max_chars: int = 34) -> str:
+        """Wrap dialogue text with \\N so ASS subtitles stay within readable 2-line width.
+
+        Balances split evenly across maximum 2 lines to avoid ragged or orphan words.
+        """
+        if "\\N" in text:
             return text
-        words = text.split(" ")
-        if len(words) <= 1:
+        words = [w for w in text.split(" ") if w]
+        if len(words) <= 1 or len(text) <= max_chars:
             return text
-        lines: list[str] = []
-        current_line: list[str] = []
-        current_len = 0
-        for w in words:
-            if not w:
-                continue
-            word_len = len(w) + (1 if current_line else 0)
-            if current_len + word_len > max_chars and current_line:
-                lines.append(" ".join(current_line))
-                current_line = [w]
-                current_len = len(w)
-            else:
-                current_line.append(w)
-                current_len += word_len
-        if current_line:
-            lines.append(" ".join(current_line))
-        return "\\N".join(lines)
+
+        # Find best split point near the middle to balance line lengths evenly
+        total_len = len(text)
+        mid_point = total_len / 2.0
+        best_split_idx = 1
+        min_diff_from_mid = float("inf")
+
+        running_len = 0
+        for i in range(len(words) - 1):
+            running_len += len(words[i]) + (1 if i > 0 else 0)
+            diff = abs(running_len - mid_point)
+            if diff < min_diff_from_mid:
+                min_diff_from_mid = diff
+                best_split_idx = i + 1
+
+        line1 = " ".join(words[:best_split_idx])
+        line2 = " ".join(words[best_split_idx:])
+        return f"{line1}\\N{line2}"
 
     @staticmethod
     def _replace_encoder(cmd: List[str], encoder: str) -> List[str]:

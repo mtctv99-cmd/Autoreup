@@ -65,9 +65,52 @@ class FFmpegRunner:
         if proc.returncode != 0:
             cmd_str = " ".join(str(c) for c in cmd)
             err_msg = stderr.decode(errors="replace").strip()
+            # If a hardware encoder failed (NVENC/VAAPI/CUDA session error), retry automatically with CPU libx264
+            hw_error_markers = (
+                "h264_nvenc",
+                "OpenEncodeSessionEx",
+                "Error while opening encoder",
+                "incompatible client key",
+                "Cannot load libcuda.so",
+                "Device creation failed",
+                "Failed to initialise VAAPI connection",
+            )
+            if any(marker in err_msg for marker in hw_error_markers) and any(c in cmd for c in ("h264_nvenc", "h264_vaapi", "h264_qsv", "-hwaccel")):
+                logger.warning(
+                    "FFmpeg hardware encoder error detected. Retrying with CPU libx264 fallback:\n%s",
+                    err_msg,
+                )
+                cpu_cmd = self._rewrite_to_cpu_cmd(cmd)
+                return await self._run_command(cpu_cmd, timeout=timeout)
+
             logger.error("FFmpeg command failed: %s\nstderr: %s", cmd_str, err_msg)
             raise FFmpegError(f"FFmpeg failed with exit code {proc.returncode}: {err_msg}")
         return stdout, stderr
+
+    def _rewrite_to_cpu_cmd(self, cmd: List[str]) -> List[str]:
+        """Convert a hardware-accelerated FFmpeg command to CPU libx264 software encoding."""
+        new_cmd = []
+        skip_next = False
+        for i, token in enumerate(cmd):
+            if skip_next:
+                skip_next = False
+                continue
+            if token in ("-hwaccel", "-filter_hw_device", "-gpu", "-init_hw_device"):
+                skip_next = True
+                continue
+            if token in ("h264_nvenc", "h264_vaapi", "h264_qsv"):
+                new_cmd.append("libx264")
+                continue
+            if token == "-filter:v" or token == "-vf":
+                if i + 1 < len(cmd):
+                    val = cmd[i + 1]
+                    # strip hwupload and nv12 conversions if present
+                    val = val.replace(",format=nv12,hwupload", "").replace(",hwupload", "").replace("format=nv12,hwupload", "null")
+                    new_cmd.extend([token, val])
+                    skip_next = True
+                    continue
+            new_cmd.append(token)
+        return new_cmd
 
     async def get_duration(self, path: str) -> float:
         """Get media duration."""

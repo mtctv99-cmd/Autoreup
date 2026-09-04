@@ -185,6 +185,25 @@ class TranslateWorker(StageWorkerBase):
                     all_chunk_results.append({"chunk_index": ci, "segments": [], "language": lang})
                     continue
 
+                # Check if chunk was already translated in a previous partial run
+                chunk_fields = await self._blackboard.get_chunk_fields(stage_input.job_id, ci)
+                chunk_trans_field = f"translated_segments:{lang}" if lang != "vi" else "translated_segments"
+                existing_segs_raw = chunk_fields.get(chunk_trans_field)
+                if existing_segs_raw:
+                    try:
+                        cached_translated = json.loads(existing_segs_raw)
+                        if len(cached_translated) == len(segments):
+                            logger.info(
+                                "translate_worker: chunk %d already translated (%d segs) — reusing cached translation",
+                                ci, len(cached_translated),
+                            )
+                            prev_translated.extend(cached_translated)
+                            prev_translated = prev_translated[-20:]
+                            all_chunk_results.append({"chunk_index": ci, "segments": cached_translated, "language": lang})
+                            continue
+                    except Exception:
+                        pass
+
                 history = prev_translated[-20:] if prev_translated else []
                 service = await self._adapter.get_translator()
                 batch = self._adapter.to_translation_batch(

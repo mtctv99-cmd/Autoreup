@@ -31,7 +31,8 @@ class BilibiliScraperService:
             raise
         co = ChromiumOptions()
         co.set_user_data_path(self.profile_dir)
-        co.set_argument('--headless=new')
+        co.headless(True)
+        co.auto_port()
         co.set_argument('--mute-audio')
         co.set_argument('--no-sandbox')
         try:
@@ -70,7 +71,58 @@ class BilibiliScraperService:
             logger.info("Scraping playlist with UI-JSON hybrid logic: %s", url)
             self.page.get(url)
             time.sleep(5)
-            
+
+            # Ưu tiên bóc tách trực tiếp window.__INITIAL_STATE__ từ runtime DOM
+            try:
+                state_json = self.page.run_js("return window.__INITIAL_STATE__;")
+                if isinstance(state_json, dict):
+                    video_data = state_json.get("videoData", {}) or {}
+                    title = video_data.get("title", "")
+                    bvid = video_data.get("bvid", "")
+
+                    # Case A: UGC Season
+                    ugc_season = video_data.get("ugc_season", {}) or {}
+                    sections = ugc_season.get("sections", []) if ugc_season else (state_json.get("sections") or [])
+                    if sections:
+                        all_episodes = []
+                        for section in sections:
+                            all_episodes.extend(section.get("episodes", []))
+                        for ep in all_episodes:
+                            ep_bvid = ep.get("bvid")
+                            if not ep_bvid:
+                                continue
+                            videos.append({
+                                "bvid": ep_bvid,
+                                "title": ep.get("title") or title,
+                                "url": f"https://www.bilibili.com/video/{ep_bvid}",
+                                "identity": ep_bvid,
+                            })
+                            if len(videos) >= max_count:
+                                break
+                        if videos:
+                            logger.info("Successfully extracted %d episodes from window.__INITIAL_STATE__ (UGC Season)", len(videos))
+                            return videos
+
+                    # Case B: Multi-part pages
+                    pages = video_data.get("pages", [])
+                    if len(pages) > 1 and bvid:
+                        for p in pages:
+                            p_num = p.get("page", 1)
+                            videos.append({
+                                "bvid": bvid,
+                                "title": p.get("part", f"P{p_num}"),
+                                "url": f"https://www.bilibili.com/video/{bvid}?p={p_num}",
+                                "episode": p_num,
+                                "identity": f"{bvid}?p={p_num}",
+                            })
+                            if len(videos) >= max_count:
+                                break
+                        if videos:
+                            logger.info("Successfully extracted %d multi-part pages from window.__INITIAL_STATE__", len(videos))
+                            return videos
+            except Exception as e:
+                logger.debug("bilibili_scraper: error extracting from window.__INITIAL_STATE__: %s", e)
+
             # 1. Tìm khung chứa Playlist (Container)
             container = None
             selectors = [

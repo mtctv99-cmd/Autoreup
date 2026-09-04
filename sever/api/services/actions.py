@@ -117,8 +117,37 @@ async def enqueue_manual_retry(
     if current_job_status in {JobStatus.FAILED, JobStatus.CANCELLED}:
         await blackboard.reactivate_job_for_retry(job_id)
 
+    # If this job was an earlier series episode blocking downstream episodes,
+    # auto-reactivate dependent series episodes waiting for it
+    await _reactivate_dependent_series_jobs(blackboard, job_id)
+
     await blackboard.enqueue_stage_item(target.stage, payload)
     return {"status": "queued", "job_id": job_id, "stage": target.stage}
+
+
+async def _reactivate_dependent_series_jobs(blackboard: BlackboardClient, parent_job_id: str) -> None:
+    """Find and reactivate jobs that were blocked waiting on parent_job_id."""
+    try:
+        active_and_all = await blackboard.redis_client.keys("job:*")
+        job_ids = [k.decode().split(":")[1] for k in active_and_all if k.decode().count(":") == 1]
+        for jid in job_ids:
+            if jid == parent_job_id:
+                continue
+            fields = await blackboard.get_job_fields(jid)
+            if fields.get("waiting_for_job_id") == parent_job_id or (
+                fields.get("error_message") and parent_job_id in fields.get("error_message")
+            ):
+                st = await blackboard.get_job_status(jid)
+                if st in {JobStatus.FAILED, JobStatus.CANCELLED}:
+                    await blackboard.reactivate_job_for_retry(jid)
+                    await blackboard.set_job_fields(jid, {
+                        "publish_state": StageState.RETRY_SCHEDULED.value,
+                        "waiting_for_dependency": "true",
+                        "waiting_for_job_id": parent_job_id,
+                    })
+                    logger.info("Auto-reactivated dependent series job %s waiting on %s", jid, parent_job_id)
+    except Exception as exc:
+        logger.warning("Failed to auto-reactivate dependent series jobs for %s: %s", parent_job_id, exc)
 
 
 async def _clear_recovery_terminal_fields(

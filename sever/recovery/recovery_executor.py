@@ -360,16 +360,17 @@ async def _execute_recovery(
 
             # CAS state to RETRY_SCHEDULED after enqueue.  If CAS fails (state
             # diverged), remove the queue item so we don't orphan work.
-            cas_applied = await _mark_candidate_retry_scheduled(blackboard, target_candidate)
-            if not cas_applied:
-                await remove_queue_item(redis, base_target_stage, target_candidate.item_id)
-                logger.info(
-                    "execute_recovery: CAS not applied for item_id=%s stage=%s — enqueued item removed",
-                    candidate.item_id,
-                    target_stage,
-                )
-                await write_audit_trail(redis, action)
-                return
+            if action.action_type != "rollback":
+                cas_applied = await _mark_candidate_retry_scheduled(blackboard, target_candidate)
+                if not cas_applied:
+                    await remove_queue_item(redis, base_target_stage, target_candidate.item_id)
+                    logger.info(
+                        "execute_recovery: CAS not applied for item_id=%s stage=%s — enqueued item removed",
+                        candidate.item_id,
+                        target_stage,
+                    )
+                    await write_audit_trail(redis, action)
+                    return
 
             logger.info(
                 "execute_recovery: requeued item_id=%s to stage=%s action=%s",

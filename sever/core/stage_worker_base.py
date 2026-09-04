@@ -726,6 +726,22 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             item, self.stage, StageState.RUNNING, StageState.DONE,
         )
         if not applied:
+            # If the stage is already DONE (e.g. persisted during stage execution or completed concurrently),
+            # treat as idempotent success instead of failing and causing retry storms.
+            chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
+            segment_index = _parse_segment_index(item)
+            language = item.get("language")
+            state_kw = dict(chunk_index=chunk_index, segment_index=segment_index)
+            if language:
+                state_kw["language"] = language
+            current = await self._blackboard.get_stage_state(job_id, self.stage, **state_kw)
+            if current == StageState.DONE:
+                logger.debug(
+                    "_mark_stage_done CAS was no-op (already DONE) for job %s stage %s item_id=%s",
+                    job_id, self.stage, item.get("item_id", "unknown"),
+                )
+                return
+
             # A lost DONE CAS means the state was rolled back by recovery or a
             # racing duplicate owns the stage. Reporting success anyway leaves
             # the durable state diverged and recovery later re-runs completed

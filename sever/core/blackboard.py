@@ -304,23 +304,23 @@ class BlackboardClient:
             ``True`` if the key exists (TTL > 0), ``False`` otherwise.
         """
         base_stage, _, stage_lang = stage.partition(":")
-        key = inflight_key(base_stage, item_id)
-        exists: int = await self._redis.exists(key)
-        if exists:
-            return True
-        # Workers claim language-scoped items with a language-suffixed item_id
-        # (e.g. ``job:{id}:chunk:{c}:segment:{s}:vi``, ``job:{id}:chunk:{c}:vi``,
-        # ``job:{id}:vi``, see queue_consumer / workers) while recovery builds
-        # item_ids from the raw hash key (no language suffix).
-        # Without this fallback every live item looks stale to recovery and
-        # the queue-gap path re-enqueues it while its worker is still running.
-        if base_stage in ("tts", "overlay_chunk", "final_concat", "publish") and not item_id.endswith(":vi"):
-            probe_langs = [stage_lang] if stage_lang else []
-            if "vi" not in probe_langs:
-                probe_langs.append("vi")
-            for lang in probe_langs:
-                if await self._redis.exists(inflight_key(base_stage, f"{item_id}:{lang}")):
-                    return True
+        probe_ids = {item_id}
+        if item_id.startswith("job:"):
+            probe_ids.add(item_id.removeprefix("job:"))
+        else:
+            probe_ids.add(f"job:{item_id}")
+
+        probe_langs = [stage_lang] if stage_lang else []
+        if "vi" not in probe_langs:
+            probe_langs.append("vi")
+
+        for pid in probe_ids:
+            if await self._redis.exists(inflight_key(base_stage, pid)):
+                return True
+            if base_stage in ("tts", "overlay_chunk", "final_concat", "publish"):
+                for lang in probe_langs:
+                    if not pid.endswith(f":{lang}") and await self._redis.exists(inflight_key(base_stage, f"{pid}:{lang}")):
+                        return True
         return False
 
     # ------------------------------------------------------------------
