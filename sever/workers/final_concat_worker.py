@@ -245,6 +245,11 @@ class FinalConcatWorker(StageWorkerBase):
                 item = json.loads(text)
             except json.JSONDecodeError:
                 continue
+            # Items already converted to pipeline jobs (status running/done or has job_id)
+            # are not pending in watcher; only un-dripped items count as pending queue.
+            status = str(item.get("watcher_status") or item.get("status") or "queued").lower()
+            if status not in {"queued", "blocked"} and item.get("job_id"):
+                continue
             episode_number = self._parse_episode_number(item.get("episode") or item.get("episode_number"))
             if episode_number is not None:
                 episodes.add(episode_number)
