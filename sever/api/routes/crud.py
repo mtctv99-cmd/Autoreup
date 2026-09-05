@@ -737,16 +737,18 @@ async def _fetch_voices_elevenlabs(base_url: str, headers: dict) -> list[dict]:
 
 
 def _normalize_voice_list(voices: list[dict]) -> list[dict]:
-    """Normalize voice dicts to ``{voice_id, name}``."""
+    """Normalize voice dicts to ``{voice_id, name, language, gender}``."""
     result = []
     for v in voices:
         if isinstance(v, str):
-            result.append({"voice_id": v, "name": v})
+            result.append({"voice_id": v, "name": v, "language": "multi", "gender": None})
         elif isinstance(v, dict):
             vid = v.get("voice_id") or v.get("id") or v.get("name") or ""
             name = v.get("name") or vid
+            lang = v.get("language") or "multi"
+            gender = v.get("gender")
             if vid:
-                result.append({"voice_id": vid, "name": name})
+                result.append({"voice_id": vid, "name": name, "language": lang, "gender": gender})
     return result
 
 
@@ -808,9 +810,8 @@ async def connect_provider(provider_id: int) -> dict:
                 return _envelope(data={"models": models, "count": len(models)}, message="Connected")
 
             if provider_type == "remote_tts":
-                import asyncio
-                # Fetch voices from the TTS server (sync httpx in thread)
-                voices_data = await asyncio.to_thread(_fetch_voices_openai, base_url, headers)
+                # Fetch voices from the TTS server (async httpx)
+                voices_data = await _fetch_voices_openai(base_url, headers)
                 voices = _normalize_voice_list(voices_data)
                 if not voices:
                     return _envelope(success=False, message="No voices found on TTS server")
@@ -829,7 +830,8 @@ async def connect_provider(provider_id: int) -> dict:
                     TTSVoicesDB.create(
                         voice_id=remote_voice_id,
                         name=v.get("name", v["voice_id"]),
-                        language="multi",
+                        language=v.get("language") or "multi",
+                        gender=v.get("gender"),
                         provider=f"remote:{provider_id}",
                     )
                     registered += 1

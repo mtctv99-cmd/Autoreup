@@ -506,6 +506,10 @@ class PublishWorker(StageWorkerBase):
                 continue
             if job_data.get("queued_for_upload") == "true" or job_data.get("status") == "ready_for_upload":
                 continue
+            # Short film individual episodes with non-TikTok targets do not queue manifests
+            # until full_series is ready; their publish_state reaches DONE without queued_for_upload.
+            if job_data.get("publish_state") == StageState.DONE.value and job_data.get("content_type") == "short_film":
+                continue
             ep = self._parse_episode_number(job_data.get("episode_number"))
             return job_id, ep
         return None, None
