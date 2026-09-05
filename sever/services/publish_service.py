@@ -56,7 +56,13 @@ class PublishService:
         """Create a manifest and video in the pending folder for a specific channel."""
         upload_window = upload_window or {}
         if scheduled_time is None and not upload_immediately:
-            scheduled_time = self._next_scheduled_time(channel_id, upload_window, now or datetime.now(tz=timezone.utc))
+            scheduled_time = self._next_scheduled_time(
+                channel_id,
+                upload_window,
+                now or datetime.now(tz=timezone.utc),
+                series_key=series_key,
+                episode_number=episode_number,
+            )
 
         target_name = f"{job_id}_{artifact_kind}" if artifact_kind else job_id
         done_dir = self.base_dir / channel_id / "done"
@@ -129,20 +135,35 @@ class PublishService:
         logger.info("publish_service: wrote manifest for job %s to channel %s", job_id, channel_id)
         return str(job_dir)
 
-    def _next_scheduled_time(self, channel_id: str, upload_window: dict, now: datetime) -> str | None:
+    def _next_scheduled_time(
+        self,
+        channel_id: str,
+        upload_window: dict,
+        now: datetime,
+        series_key: str = "",
+        episode_number: int | None = None,
+    ) -> str | None:
         slot_times = _slot_times(upload_window)
         if not slot_times:
             return None
         max_per_day = int(upload_window.get("max_per_day") or len(slot_times))
         tz = _schedule_timezone(upload_window)
         local_now = now.astimezone(tz) if now.tzinfo else now.replace(tzinfo=timezone.utc).astimezone(tz)
+
+        # If this is part of an ordered series, find the latest scheduled slot of earlier episodes
+        min_candidate_time = local_now
+        if series_key and episode_number is not None and episode_number > 1:
+            earlier_slot = self._latest_earlier_episode_slot(channel_id, series_key, episode_number, tz)
+            if earlier_slot and earlier_slot >= min_candidate_time:
+                min_candidate_time = earlier_slot
+
         scheduled_slots = self._scheduled_slots(channel_id, tz)
         scheduled_counts: dict[str, int] = {}
         for scheduled_at in scheduled_slots:
             day = scheduled_at.date().isoformat()
             scheduled_counts[day] = scheduled_counts.get(day, 0) + 1
         allowed = _allowed_weekdays(upload_window)
-        for day_offset in range(14):
+        for day_offset in range(30):
             day = local_now.date() + timedelta(days=day_offset)
             if day.weekday() not in allowed:
                 continue
@@ -150,12 +171,53 @@ class PublishService:
                 continue
             for slot in slot_times:
                 candidate = datetime.combine(day, slot, tzinfo=tz)
-                if candidate <= local_now or candidate in scheduled_slots:
+                if candidate <= min_candidate_time or candidate in scheduled_slots:
                     continue
                 if scheduled_counts.get(day.isoformat(), 0) >= max_per_day:
                     break
                 return candidate.isoformat()
         return None
+
+    def _latest_earlier_episode_slot(
+        self,
+        channel_id: str,
+        series_key: str,
+        episode_number: int,
+        tz: timezone,
+    ) -> datetime | None:
+        latest: datetime | None = None
+        for status in ("pending", "uploading", "done"):
+            for manifest_path in self.base_dir.glob(f"{channel_id}/{status}/*/manifest.json"):
+                try:
+                    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if str(manifest.get("series_key") or "") != series_key:
+                    continue
+                ep = manifest.get("episode_number")
+                try:
+                    ep_num = int(ep) if ep is not None else None
+                except (ValueError, TypeError):
+                    continue
+                if ep_num is None or ep_num >= episode_number:
+                    continue
+                timestamp = (
+                    manifest.get("scheduled_time")
+                    or manifest.get("uploaded_at")
+                    or manifest.get("uploading_started_at")
+                )
+                if not timestamp:
+                    continue
+                try:
+                    dt = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                local_dt = dt.astimezone(tz)
+                if latest is None or local_dt > latest:
+                    latest = local_dt
+        return latest
 
     def _scheduled_slots(self, channel_id: str, tz: timezone) -> set[datetime]:
         slots: set[datetime] = set()

@@ -87,6 +87,18 @@ function getQueueStatusStyle(status: string) {
   };
 }
 
+function isRecentOrToday(dateStr?: string): boolean {
+  if (!dateStr) return false;
+  try {
+    const d = new Date(dateStr).getTime();
+    const now = Date.now();
+    // Video added within last 24 hours
+    return now - d < 24 * 60 * 60 * 1000;
+  } catch {
+    return false;
+  }
+}
+
 function normalizeForDisplay(raw: string): string {
   const map: Record<string, string> = {
     queued: "pending", uploading: "uploading", uploaded: "done",
@@ -235,6 +247,21 @@ function UploadQueuePage() {
     return { totalAll, failed, uploading, done, pending, pctDone };
   }, [stats]);
 
+  /* Find Next Up entries (earliest scheduled pending upload per channel) */
+  const nextUpJobIds = useMemo(() => {
+    const nextMap = new Map<string, { jobId: string; time: number }>();
+    for (const e of entries) {
+      if (e.normalizedStatus !== "pending" || !e.job_id) continue;
+      const targetCh = e.channel_name || e.channel_id || "default";
+      const schedTime = e.scheduled_time ? new Date(e.scheduled_time).getTime() : Infinity;
+      const current = nextMap.get(targetCh);
+      if (!current || schedTime < current.time) {
+        nextMap.set(targetCh, { jobId: e.job_id, time: schedTime });
+      }
+    }
+    return new Set(Array.from(nextMap.values()).map((v) => v.jobId));
+  }, [entries]);
+
   const groups = useMemo(() => {
     const g = new Map<string, EnrichedEntry[]>();
     const noSeries: EnrichedEntry[] = [];
@@ -246,9 +273,26 @@ function UploadQueuePage() {
         noSeries.push(e);
       }
     }
+
+    // Sort items within each series by episode_number ascending, then scheduled/created time
+    for (const items of g.values()) {
+      items.sort((a, b) => {
+        if (a.episode_number != null && b.episode_number != null) {
+          return a.episode_number - b.episode_number;
+        }
+        if (a.episode_number != null) return -1;
+        if (b.episode_number != null) return 1;
+        const timeA = a.scheduled_time || a.created_at || "";
+        const timeB = b.scheduled_time || b.created_at || "";
+        return timeA.localeCompare(timeB);
+      });
+    }
+
     return {
       noSeries,
-      series: Array.from(g.entries()).map(([key, items]) => ({ key, items })).sort((a, b) => b.items.length - a.items.length),
+      series: Array.from(g.entries())
+        .map(([key, items]) => ({ key, items }))
+        .sort((a, b) => b.items.length - a.items.length),
     };
   }, [filteredEntries]);
 
@@ -524,12 +568,14 @@ function UploadQueuePage() {
     const isSelected = selected.has(entry.job_id ?? "");
     const isExpanded = expandedRow === rowId;
     const statusStyle = getQueueStatusStyle(entry.normalizedStatus);
+    const isToday = isRecentOrToday(entry.created_at);
+    const isNextUp = Boolean(entry.job_id && nextUpJobIds.has(entry.job_id));
 
     return (
       <tbody key={rowId}>
         <tr className={`border-b border-border transition-all duration-150 last:border-0 group ${statusStyle.row} ${
           isSelected ? "bg-primary/10" : ""
-        }`}
+        } ${isNextUp ? "bg-amber-500/[0.05] dark:bg-amber-500/[0.08]" : ""}`}
           onContextMenu={(e) => showContext(e, entry)}>
           {/* Bulk checkbox */}
           {bulkMode && (
@@ -546,8 +592,8 @@ function UploadQueuePage() {
                 className={`mt-1 h-2 w-2 rounded-full shrink-0 ${statusStyle.dot}`}
                 title={statusStyle.title}
               />
-              <div className="flex flex-col min-w-0 max-w-[340px]">
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-col min-w-0 max-w-[360px]">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   {entry.episode_number != null && (
                     <span className="shrink-0 bg-primary/15 border border-primary/25 px-1.5 py-0.5 rounded text-[9px] font-bold text-primary">
                       EP {entry.episode_number}
@@ -589,12 +635,31 @@ function UploadQueuePage() {
               </span>
             )}
           </td>
-          {/* Timings */}
-          <td className="px-3 py-2 text-[10px] text-content-muted font-medium whitespace-nowrap">
-            <span className="block text-content-muted">📅 {formatTime(entry.created_at).slice(0, 16)}</span>
-            {entry.uploaded_at && (
-              <span className="block text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">✓ {formatTime(entry.uploaded_at).slice(0, 16)}</span>
-            )}
+          {/* Schedule / Status Badges */}
+          <td className="px-3 py-2 text-[11px] whitespace-nowrap">
+            <div className="flex flex-col gap-1 items-start">
+              {isNextUp && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 animate-pulse">
+                  ⚡ Sắp đăng đợt tới
+                </span>
+              )}
+              {isToday && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                  ✨ Mới thêm hôm nay
+                </span>
+              )}
+              {entry.uploaded_at ? (
+                <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                  ✓ Đã đăng: {formatTime(entry.uploaded_at).slice(0, 16)}
+                </span>
+              ) : entry.scheduled_time ? (
+                <span className="text-[10px] font-medium text-content-muted flex items-center gap-1">
+                  ⏱ Hẹn giờ: {formatTime(entry.scheduled_time).slice(0, 16)}
+                </span>
+              ) : (
+                <span className="text-[10px] text-content-subtle italic">Chờ xếp lịch</span>
+              )}
+            </div>
           </td>
           {/* Series col */}
           {showSeriesCol && (
@@ -628,7 +693,7 @@ function UploadQueuePage() {
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Episode</th>
                 <th className="px-3 py-2">Target Channel</th>
-                <th className="px-3 py-2">Timestamp</th>
+                <th className="px-3 py-2">Đợt đăng & Trạng thái</th>
                 {showSeriesCol && <th className="px-3 py-2">Series Key</th>}
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
@@ -651,7 +716,7 @@ function UploadQueuePage() {
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Episode</th>
                 <th className="px-3 py-2">Target Channel</th>
-                <th className="px-3 py-2">Timestamp</th>
+                <th className="px-3 py-2">Đợt đăng & Trạng thái</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>

@@ -97,6 +97,8 @@ export interface BrowserProfile {
   remove_sub?: boolean;
   remove_watermark?: boolean;
   flip?: boolean;
+  tags?: string[];
+  notes?: string;
 }
 
 export interface FacebookPageCandidate {

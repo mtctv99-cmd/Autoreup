@@ -62,6 +62,8 @@ BROWSER_PROFILE_CONFIG_FIELDS = (
     "tts_session_ready",
     "auth_source",
     "fanpage_ready",
+    "tags",
+    "notes",
     *FACEBOOK_PAGE_METADATA_FIELDS,
 )
 
@@ -118,6 +120,14 @@ def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
         flattened["flip"] = raw_flip is True or str(raw_flip).lower() in ("true", "1", "yes")
     for key in FACEBOOK_PAGE_METADATA_FIELDS:
         flattened[key] = profile.get(key) if key in profile else config.get(key)
+    raw_tags = profile.get("tags") if "tags" in profile else config.get("tags")
+    if isinstance(raw_tags, str):
+        try:
+            raw_tags = json.loads(raw_tags)
+        except json.JSONDecodeError:
+            raw_tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
+    flattened["tags"] = [str(t) for t in raw_tags] if isinstance(raw_tags, list) else []
+    flattened["notes"] = str(profile.get("notes") if profile.get("notes") is not None else config.get("notes") or "")
     return flattened
 
 
@@ -135,6 +145,8 @@ def upload_target_from_browser_profile(profile: dict[str, object]) -> dict[str, 
         "tiktok_mode": str(flattened.get("tiktok_mode") or ""),
         "facebook_mode": str(flattened.get("facebook_mode") or "placeholder"),
         "language": str(flattened.get("language") or "vi"),
+        "tags": flattened.get("tags") if isinstance(flattened.get("tags"), list) else [],
+        "notes": str(flattened.get("notes") or ""),
     }
     voice_id = flattened.get("voice_id")
     if voice_id:

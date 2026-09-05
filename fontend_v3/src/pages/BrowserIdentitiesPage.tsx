@@ -23,6 +23,23 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
   const [message, setMessage] = useState<string | null>(null);
   const [languages, setLanguages] = useState<Record<string, string>>({});
   const [voices, setVoices] = useState<{ voice_id: string; name: string; provider?: string }[]>([]);
+  const [customTagInput, setCustomTagInput] = useState('');
+
+  const PRESET_TAGS = [
+    'Hoạt hình 2D/3D',
+    'Người đóng',
+    'Tranh cát / Đất sét',
+    'Truyện tranh động',
+    'Tu tiên',
+    'Hài hước / Parody',
+    'Drama / Tổng tài',
+    'Sinh tồn',
+    'Giám bảo',
+    'Y đạo',
+    'Khoa học / Tri thức',
+    'Shorts (<3p)',
+    'Phim dài (>15p)',
+  ];
 
   const loadProfiles = async () => {
     setLoading(true); setError(null);
@@ -68,6 +85,8 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
           remove_sub: editingProfile.remove_sub !== undefined ? Boolean(editingProfile.remove_sub) : true,
           remove_watermark: editingProfile.remove_watermark !== undefined ? Boolean(editingProfile.remove_watermark) : true,
           flip: editingProfile.flip !== undefined ? Boolean(editingProfile.flip) : false,
+          tags: editingProfile.tags || [],
+          notes: editingProfile.notes || '',
         }),
       });
       setMessage('Saved successfully.');
@@ -232,6 +251,103 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
               </label>
             </div>
           </div>
+
+          {/* Tags / Categories section */}
+          <div className="space-y-2 rounded-xl border border-border bg-surface-muted/30 p-4">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-content">
+                Thể loại / Nhãn kênh (Tags)
+              </label>
+              <span className="text-xs text-content-subtle">
+                {(editingProfile.tags || []).length} nhãn đã chọn
+              </span>
+            </div>
+
+            {/* Quick preset chips */}
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {PRESET_TAGS.map((tag) => {
+                const isSelected = (editingProfile.tags || []).includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => {
+                      const current = editingProfile.tags || [];
+                      const next = isSelected
+                        ? current.filter((t) => t !== tag)
+                        : [...current, tag];
+                      update({ tags: next });
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+                        : 'bg-surface border border-border text-content-muted hover:border-primary/50 hover:text-content'
+                    }`}
+                  >
+                    {isSelected ? '✓ ' : '+ '}
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Selected tags badges & custom input */}
+            <div className="pt-2">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface p-2">
+                {(editingProfile.tags || []).map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 rounded-md bg-primary/10 border border-primary/20 px-2 py-0.5 text-xs font-medium text-primary"
+                  >
+                    #{tag}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        update({
+                          tags: (editingProfile.tags || []).filter((t) => t !== tag),
+                        });
+                      }}
+                      className="ml-0.5 hover:text-primary/70 font-bold"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <input
+                  type="text"
+                  value={customTagInput}
+                  onChange={(e) => setCustomTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      const val = customTagInput.trim().replace(/^#/, '');
+                      if (val && !(editingProfile.tags || []).includes(val)) {
+                        update({ tags: [...(editingProfile.tags || []), val] });
+                      }
+                      setCustomTagInput('');
+                    }
+                  }}
+                  placeholder="Gõ thêm tag khác và nhấn Enter..."
+                  className="min-w-[180px] flex-1 bg-transparent px-1 py-0.5 text-xs text-content placeholder:text-content-subtle focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Notes section */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-content">
+              Ghi chú riêng cho kênh (Notes)
+            </label>
+            <textarea
+              rows={3}
+              value={editingProfile.notes || ''}
+              onChange={(e) => update({ notes: e.target.value })}
+              placeholder="Ghi chú thêm: mục đích kênh, lưu ý upload, tài khoản liên quan..."
+              className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+            />
+          </div>
+
           <div className="flex flex-wrap gap-4 text-xs text-content-muted">
             <span>Type: {editingProfile.type || '-'}</span>
             {editingProfile.last_used && <span>Last used: {toVietnamTime(editingProfile.last_used)}</span>}

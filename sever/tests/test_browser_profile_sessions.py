@@ -200,3 +200,36 @@ def test_has_session_auto_restores_from_backup_when_active_db_missing_session(tm
     conn.close()
     assert row is not None
 
+
+def test_flatten_browser_profile_tags_and_notes():
+    from sever.api.services.profiles import flatten_browser_profile, upload_target_from_browser_profile
+
+    profile = {
+        "id": "test-prof",
+        "name": "Test Profile",
+        "platform": "youtube",
+        "config": {
+            "tags": ["Hoạt hình", "Tu tiên"],
+            "notes": "Kênh chính phát triển mảng 3D",
+        },
+    }
+    flattened = flatten_browser_profile(profile)
+    assert flattened["tags"] == ["Hoạt hình", "Tu tiên"]
+    assert flattened["notes"] == "Kênh chính phát triển mảng 3D"
+
+    target = upload_target_from_browser_profile(profile)
+    assert target["tags"] == ["Hoạt hình", "Tu tiên"]
+    assert target["notes"] == "Kênh chính phát triển mảng 3D"
+
+    # Test stringified JSON tags
+    profile_json_tags = {
+        "id": "test-prof-2",
+        "config": {
+            "tags": '["Hài hước", "Shorts"]',
+        },
+    }
+    flat2 = flatten_browser_profile(profile_json_tags)
+    assert flat2["tags"] == ["Hài hước", "Shorts"]
+    assert flat2["notes"] == ""
+
+

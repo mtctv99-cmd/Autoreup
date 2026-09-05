@@ -28,6 +28,8 @@ DEFAULT_TTS_VOICES = (
     # Local Piper voice (fast CPU inference). voice_id carries the piper: prefix
     # so PiperEngine can strip it to resolve models/{name}/{name}.onnx.
     ("piper:ngoc_huyen", "Ngọc Huyền (Piper Local)", "vi-VN", "female", "piper"),
+    # ponytail: legacy alias without prefix for jobs created before piper: prefix standardization
+    ("ngoc_huyen", "Ngọc Huyền (Piper Alias)", "vi-VN", "female", "piper"),
 )
 
 _INIT_SQL = """

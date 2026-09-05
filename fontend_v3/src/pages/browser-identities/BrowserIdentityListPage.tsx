@@ -33,6 +33,7 @@ import ConfirmDialog from "../../components/ConfirmDialog";
 function BrowserIdentityListPage() {
   const navigate = useNavigate();
   const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
+  const [selectedPlatform, setSelectedPlatform] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -44,6 +45,8 @@ function BrowserIdentityListPage() {
   const [addLanguage, setAddLanguage] = useState("");
   const [addVoiceId, setAddVoiceId] = useState("");
   const [addType, setAddType] = useState<BrowserProfileType>("upload");
+  const [addTags, setAddTags] = useState("");
+  const [addNotes, setAddNotes] = useState("");
   const [voices, setVoices] = useState<VoiceItem[]>([]);
   const [addLoading, setAddLoading] = useState(false);
 
@@ -78,17 +81,25 @@ function BrowserIdentityListPage() {
     setAddLoading(true);
     setError(null);
     try {
+      const parsedTags = addTags
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
       await createBrowserProfile({
         name: addName.trim(),
         platform: addPlatform || undefined,
         type: addType,
         language: addLanguage || undefined,
         voice_id: addVoiceId || undefined,
+        tags: parsedTags.length > 0 ? parsedTags : undefined,
+        notes: addNotes.trim() || undefined,
       });
       setAddName("");
       setAddPlatform("");
       setAddLanguage("");
       setAddVoiceId("");
+      setAddTags("");
+      setAddNotes("");
       setAddType("upload");
       setShowAdd(false);
       setMessage("Profile created");
@@ -98,7 +109,7 @@ function BrowserIdentityListPage() {
     } finally {
       setAddLoading(false);
     }
-  }, [addName, addPlatform, addType, fetchProfiles]);
+  }, [addName, addPlatform, addType, addLanguage, addVoiceId, addTags, addNotes, fetchProfiles]);
 
   /* ── Delete ── */
   const handleDelete = useCallback(async () => {
@@ -272,18 +283,35 @@ function BrowserIdentityListPage() {
       {/* Stats & Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium shadow-sm">
+          <button
+            type="button"
+            onClick={() => setSelectedPlatform(null)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-xs transition-all cursor-pointer ${
+              selectedPlatform === null
+                ? "border-primary bg-primary/10 text-primary font-bold ring-2 ring-primary/20"
+                : "border-border bg-surface text-content hover:bg-surface-muted"
+            }`}
+          >
             Total: {profiles.length}
-          </span>
-          {Object.entries(platformCounts).map(([platform, count]) => (
-            <span
-              key={platform}
-              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium shadow-sm"
-            >
-              <PlatformIcon platform={platform} size="sm" />
-              {count}
-            </span>
-          ))}
+          </button>
+          {Object.entries(platformCounts).map(([platform, count]) => {
+            const isSelected = selectedPlatform === platform;
+            return (
+              <button
+                type="button"
+                key={platform}
+                onClick={() => setSelectedPlatform(isSelected ? null : platform)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-xs transition-all cursor-pointer ${
+                  isSelected
+                    ? "border-primary bg-primary/10 text-primary font-bold ring-2 ring-primary/20"
+                    : "border-border bg-surface text-content hover:bg-surface-muted"
+                }`}
+              >
+                <PlatformIcon platform={platform} size="sm" />
+                {count}
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-2">
@@ -388,6 +416,30 @@ function BrowserIdentityListPage() {
                 <option value="system">System</option>
               </select>
             </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+                Tags (phân cách bởi dấu phẩy)
+              </label>
+              <input
+                type="text"
+                value={addTags}
+                onChange={(e) => setAddTags(e.target.value)}
+                placeholder="Hoạt hình, Tu tiên, Shorts..."
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+                Notes (Ghi chú)
+              </label>
+              <input
+                type="text"
+                value={addNotes}
+                onChange={(e) => setAddNotes(e.target.value)}
+                placeholder="Ghi chú mục đích kênh, lưu ý..."
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
           </div>
           <div className="flex justify-end">
             <Button
@@ -422,7 +474,12 @@ function BrowserIdentityListPage() {
         />
       ) : (
         <div className="space-y-6">
-          {['tiktok', 'facebook', 'youtube', 'other'].map((platformKey) => {
+          {['tiktok', 'facebook', 'youtube', 'other']
+            .filter((platformKey) => {
+              if (!selectedPlatform) return true;
+              return platformKey === selectedPlatform.toLowerCase();
+            })
+            .map((platformKey) => {
             const groupProfiles = profiles.filter((p) => {
               const plat = (p.platform || '').toLowerCase();
               if (platformKey === 'other') return !['tiktok', 'facebook', 'youtube'].includes(plat);
@@ -465,6 +522,27 @@ function BrowserIdentityListPage() {
                         </div>
                         <Badge status={profile.type ?? "upload"} />
                       </div>
+
+                      {/* Tags */}
+                      {profile.tags && profile.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {profile.tags.map((t, idx) => (
+                            <span
+                              key={idx}
+                              className="rounded-md bg-primary/10 border border-primary/20 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                            >
+                              #{t}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Notes */}
+                      {profile.notes && (
+                        <div className="rounded-lg bg-surface-muted/60 border border-border/50 px-2 py-1 text-[11px] text-content-muted italic line-clamp-2">
+                          {profile.notes}
+                        </div>
+                      )}
 
                       {/* Details */}
                       <div className="grid grid-cols-2 gap-1.5 text-[11px]">

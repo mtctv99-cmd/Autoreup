@@ -204,6 +204,8 @@ async def _promote_from_dependency(
             "waiting_for_job_id",
             "waiting_for_episode",
             "waiting_since",
+            "series_stall_detected",
+            "series_blocking_downstream",
         ),
     )
     current_state = await blackboard.get_stage_state(
@@ -495,6 +497,16 @@ def decide_recovery_action(candidate: RecoveryCandidate) -> RecoveryAction:
             action_type="retry_same_stage",
             target_stage="publish",
             reason="publish waiting for earlier series episode before upload queue",
+        )
+
+    if candidate.error_code == "SeriesStallError":
+        # When an earlier series episode stalled across an upload schedule window,
+        # forcefully requeue or rollback the stalled stage to unblock downstream uploads.
+        return RecoveryAction(
+            candidate=candidate,
+            action_type="retry_same_stage" if stage in ("publish", "download", "final_concat") else "rollback",
+            target_stage=stage if stage in ("publish", "download", "final_concat") else ("audio_chunk" if stage == "stt" else "translate"),
+            reason="earlier series episode stalled across upload schedule window — breaking stall for downstream upload",
         )
 
     if (

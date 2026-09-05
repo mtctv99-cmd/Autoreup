@@ -249,7 +249,7 @@ class CandidateBuilder:
                         "final_concat",
                         f"final_concat_state=done but final_video_path has no video stream: {final_path}",
                     )
-            if fields.get("download_state") == StageState.DONE.value:
+            if fields.get("download_state") == StageState.DONE.value and fields.get("final_concat_state") != StageState.DONE.value:
                 source_path = self._first_existing_path(
                     fields, ("video_path", "vocals_path")
                 )
@@ -762,6 +762,8 @@ class CandidateBuilder:
             inferred_runtime_state = RuntimeState.FAILED.value
         elif stage == artifact_stage:
             inferred_runtime_state = RuntimeState.FAILED.value
+        elif fields.get("series_stall_detected"):
+            inferred_runtime_state = RuntimeState.FAILED.value
 
         queue_state_raw = fields.get("queue_state", QueueState.NONE.value)
         runtime_state_raw = fields.get(
@@ -859,13 +861,13 @@ class CandidateBuilder:
             or (
                 "QueueGap"
                 if stage == queue_gap_stage
-                else fields.get("error_code")
+                else ("SeriesStallError" if fields.get("series_stall_detected") else fields.get("error_code"))
             ),
             error_message=artifact_error_message
             or (
                 "pending ready item missing from queue"
                 if stage == queue_gap_stage
-                else error_message
+                else ("earlier series episode stalled across upload window" if fields.get("series_stall_detected") else error_message)
             ),
             language=stage.split(":", 1)[1] if ":" in stage else "vi",
         )

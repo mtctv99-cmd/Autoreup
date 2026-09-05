@@ -653,6 +653,31 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         # If the job is active in pipeline (pending/running), do NOT prune it.
                         # It is still processing upstream stages and will produce a manifest later.
                         if status in ("pending", "running", JobStatus.PENDING.value, JobStatus.RUNNING.value):
+                            # Check if the downstream episode has missed its schedule window due to this job
+                            now_utc = datetime.now(tz=timezone.utc)
+                            scheduled_time_str = manifest.get("scheduled_time")
+                            is_stalled = False
+                            if scheduled_time_str:
+                                try:
+                                    sched_dt = datetime.fromisoformat(str(scheduled_time_str).replace("Z", "+00:00"))
+                                    if sched_dt.tzinfo is None:
+                                        sched_dt = sched_dt.replace(tzinfo=timezone.utc)
+                                    # If current time is past scheduled time + 2 hours (or missed window)
+                                    if now_utc - sched_dt > timedelta(hours=2):
+                                        is_stalled = True
+                                except Exception:
+                                    pass
+
+                            if is_stalled:
+                                logger.warning(
+                                    "upload_queue: earlier episode stalled across schedule window — chan=%s series=%s ep=%s job=%s status=%s. Flagging for recovery.",
+                                    channel_id, series_key, job_data.get("episode_number", "?"), job_id, status
+                                )
+                                await self._blackboard.set_job_fields(job_id, {
+                                    "series_stall_detected": now_utc.isoformat(),
+                                    "series_blocking_downstream": str(manifest.get("job_id") or ""),
+                                })
+
                             logger.warning(
                                 "upload_queue: earlier episode active in pipeline — chan=%s series=%s ep=%s job=%s status=%s. BLOCKING.",
                                 channel_id, series_key, job_data.get("episode_number", "?"), job_id, status
