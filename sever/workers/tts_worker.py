@@ -16,7 +16,7 @@ from typing import Any
 
 from sever.adapters_tts import TTSAdapter
 from sever.config.runtime_settings import get_engine_for_voice, get_runtime_settings
-from sever.config.static import resolve_ffprobe_path
+from sever.config.static import resolve_ffmpeg_path, resolve_ffprobe_path
 from sever.core.audio_native import write_silent_mp3
 from sever.core.enums import StageState
 from sever.core.stage_readiness import check_stage_readiness
@@ -97,6 +97,34 @@ class TTSWorker(StageWorkerBase):
                 logger.info("tts_worker: estimated duration %.0f ms from %d chars", estimated, len(text.strip()))
                 return estimated
             return 500.0
+
+    async def _apply_audio_speed(self, audio_path: str, speed: float = 1.05) -> None:
+        if abs(speed - 1.0) < 0.001 or not Path(audio_path).exists():
+            return
+        ffmpeg_bin = resolve_ffmpeg_path()
+        tmp_path = audio_path + f".speed{speed}.mp3"
+        cmd = [
+            ffmpeg_bin, "-y", "-v", "error",
+            "-i", audio_path,
+            "-filter:a", f"atempo={speed}",
+            "-codec:a", "libmp3lame", "-qscale:a", "4",
+            tmp_path,
+        ]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+            if proc.returncode == 0 and Path(tmp_path).exists():
+                shutil.move(tmp_path, audio_path)
+            else:
+                logger.warning("tts_worker: atempo speed adjustment failed: %s", stderr.decode(errors="replace"))
+        except Exception as exc:
+            logger.warning("tts_worker: failed to apply audio speed %s: %s", speed, exc)
+        finally:
+            Path(tmp_path).unlink(missing_ok=True)
 
     async def _resolve_tts_config(self, job_data: dict[str, Any]) -> dict[str, str]:
         # Job creators write render_profile_id; profile_id is a legacy field that
@@ -343,6 +371,9 @@ class TTSWorker(StageWorkerBase):
                     raise RuntimeError(f"TTS audio validation failed after trim: {reason}")
                 audio_check_mode = "trim_silence"
                 trimmed = True
+
+        # ponytail: speed up TTS audio to 1.05x by default to match video pacing; add speed config if dynamic
+        await self._apply_audio_speed(stage_input.output_path, speed=1.05)
 
         return TTSOutput(
             job_id=stage_input.job_id,
