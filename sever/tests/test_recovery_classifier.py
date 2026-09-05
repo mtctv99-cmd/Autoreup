@@ -761,7 +761,7 @@ def test_dependency_target_running_skips() -> None:
     assert d.decision_type == ClassifierDecisionType.SKIP
 
 def test_dependency_target_failed_cascades_terminal() -> None:
-    """If the dependency permanently failed, the candidate is also terminal."""
+    """If the dependency failed, the candidate stays in SKIP waiting for target recovery."""
     d = classify(_input(
         stage="publish",
         scope="job",
@@ -771,7 +771,7 @@ def test_dependency_target_failed_cascades_terminal() -> None:
         waiting_for_job_id="episode-1",
         dependency_target_status="failed",
     ))
-    assert d.decision_type == ClassifierDecisionType.TERMINAL_FAILURE
+    assert d.decision_type == ClassifierDecisionType.SKIP
 
 def test_dependency_target_unknown_status_keeps_waiting() -> None:
     """An unknown target status falls back to a quiet skip — never a false promote."""

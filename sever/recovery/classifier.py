@@ -233,12 +233,15 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
                 ),
             )
         if target_status in {"failed", "cancelled", "upload_failed"}:
+            # Do not cascade-kill downstream episodes immediately.
+            # Keep downstream in retry_scheduled / waiting so recovery or user retry
+            # of the target can unblock the series, preventing mass cascading failure.
             return ClassifierDecision(
-                ClassifierDecisionType.TERMINAL_FAILURE,
+                ClassifierDecisionType.SKIP,
                 input.stage,
                 (
-                    f"dependency target {target_id} reached terminal-failure "
-                    f"({target_status}) — cascading terminal dependency"
+                    f"dependency target {target_id} is in {target_status} "
+                    f"— waiting for target recovery before proceeding"
                 ),
             )
         # Target still running / pending / unknown — keep waiting silently.

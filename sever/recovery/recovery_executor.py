@@ -510,6 +510,18 @@ def decide_recovery_action(candidate: RecoveryCandidate) -> RecoveryAction:
         )
 
     if (
+        stage == "publish"
+        and candidate.error_message
+        and "Final video file not found" in candidate.error_message
+    ):
+        return RecoveryAction(
+            candidate=candidate,
+            action_type="rollback",
+            target_stage="final_concat",
+            reason="publish missing final video file — rolling back to final_concat",
+        )
+
+    if (
         stage == "final_concat"
         and candidate.error_message
         and "Final video already exists" in candidate.error_message
