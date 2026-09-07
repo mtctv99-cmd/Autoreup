@@ -98,7 +98,7 @@ class TTSWorker(StageWorkerBase):
                 return estimated
             return 500.0
 
-    async def _apply_audio_speed(self, audio_path: str, speed: float = 1.1) -> None:
+    async def _apply_audio_speed(self, audio_path: str, speed: float = 1.05) -> None:
         if abs(speed - 1.0) < 0.001 or not Path(audio_path).exists():
             return
         ffmpeg_bin = resolve_ffmpeg_path()
@@ -372,8 +372,8 @@ class TTSWorker(StageWorkerBase):
                 audio_check_mode = "trim_silence"
                 trimmed = True
 
-        # ponytail: speed up TTS audio to 1.1x by default to match video pacing; add speed config if dynamic
-        await self._apply_audio_speed(stage_input.output_path, speed=1.1)
+        # ponytail: speed up TTS audio to 1.05x by default to match video pacing; add speed config if dynamic
+        await self._apply_audio_speed(stage_input.output_path, speed=1.05)
 
         return TTSOutput(
             job_id=stage_input.job_id,
