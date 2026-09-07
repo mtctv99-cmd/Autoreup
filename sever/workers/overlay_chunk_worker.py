@@ -245,7 +245,7 @@ class OverlayChunkWorker(StageWorkerBase):
         active_detected = []
         for r in detected_regions:
             label = str(r.get("label", "")).lower()
-            is_logo = label == "logo"
+            is_logo = label in ("logo", "ad_text", "watermark_logo")
             is_sub = label == "subtitle" or not label
             if is_sub and not remove_sub:
                 continue
@@ -254,7 +254,7 @@ class OverlayChunkWorker(StageWorkerBase):
             active_detected.append(r)
 
         config["blur_regions"] = [*profile_regions, *active_detected]
-        sub_regions = [r for r in active_detected if str(r.get("label", "")).lower() != "logo"]
+        sub_regions = [r for r in active_detected if str(r.get("label", "")).lower() not in ("logo", "ad_text", "watermark_logo")]
         if sub_regions:
             bottom = max(sub_regions, key=lambda r: int(r.get("y", 0)) + int(r.get("h", 0)))
             config["_subtitle_auto_box"] = {

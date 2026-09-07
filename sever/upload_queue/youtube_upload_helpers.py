@@ -239,6 +239,48 @@ class YouTubeUploadHelpers:
         )
         return True
 
+    def _dismiss_welcome_popup(self) -> bool:
+        """Dismiss the 'Welcome to YouTube Studio' / 'Chào mừng bạn đến với YouTube Studio' modal."""
+        if self.page is None:
+            return False
+        try:
+            body = self.page.ele("tag:body", timeout=0.2)
+            text = (body.text or "") if body else ""
+        except Exception:
+            text = ""
+        markers = ("Chào mừng bạn đến với YouTube Studio", "Welcome to YouTube Studio")
+        if not any(m in text for m in markers):
+            return False
+        self.logger.info("YouTube welcome popup detected — dismissing")
+        dismiss_selectors = (
+            "xpath://tp-yt-paper-dialog//ytcp-button[contains(., 'Tiếp tục') or contains(., 'Continue')]",
+            "xpath://tp-yt-paper-dialog//button[contains(., 'Tiếp tục') or contains(., 'Continue')]",
+            "xpath://tp-yt-paper-dialog//ytcp-button[contains(., 'Đóng') or contains(., 'Close')]",
+            "xpath://tp-yt-paper-dialog//button[contains(., 'Đóng') or contains(., 'Close')]",
+            "xpath://tp-yt-paper-dialog//*[@aria-label='Close' or @aria-label='Đóng']",
+        )
+        if self._click_first(dismiss_selectors, "dismiss welcome popup"):
+            time.sleep(1)
+        try:
+            self.page.run_js(
+                """
+                (() => {
+                    const markers = ['Chào mừng bạn đến với YouTube Studio', 'Welcome to YouTube Studio'];
+                    document.querySelectorAll('tp-yt-paper-dialog, ytcp-dialog').forEach((node) => {
+                        const t = (node.innerText || node.textContent || '');
+                        if (markers.some((m) => t.includes(m))) {
+                            node.remove();
+                        }
+                    });
+                    document.querySelectorAll('tp-yt-iron-overlay-backdrop').forEach((n) => n.remove());
+                })();
+                """
+            )
+        except Exception:
+            pass
+        time.sleep(0.5)
+        return True
+
     def _dump_dom_for_debug(self, label: str) -> None:
         """Persist current page HTML for offline inspection."""
         if self.page is None:

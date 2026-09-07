@@ -98,6 +98,22 @@ class FFmpegRunner:
             if token in ("-hwaccel", "-filter_hw_device", "-gpu", "-init_hw_device"):
                 skip_next = True
                 continue
+            if token in ("-rc:v", "-spatial-aq", "-temporal-aq"):
+                skip_next = True
+                continue
+            if token == "-cq":
+                # Convert NVENC -cq to libx264 -crf
+                if i + 1 < len(cmd):
+                    new_cmd.extend(["-crf", cmd[i + 1]])
+                    skip_next = True
+                    continue
+            if token == "-preset":
+                if i + 1 < len(cmd):
+                    val = cmd[i + 1]
+                    norm_preset = normalize_preset("libx264", val)
+                    new_cmd.extend([token, norm_preset])
+                    skip_next = True
+                    continue
             if token in ("h264_nvenc", "h264_vaapi", "h264_qsv"):
                 new_cmd.append("libx264")
                 continue

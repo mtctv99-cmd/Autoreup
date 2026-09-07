@@ -40,7 +40,7 @@ class WatermarkVisionService:
         *,
         ffmpeg: FFmpegRunner | None = None,
         ocr: Callable[[str], Any] | None = None,
-        sample_count: int = 10,
+        sample_count: int = 16,
         min_vote_ratio: float = 0.3,
         min_score: float = 0.6,
         min_width_ratio: float = 0.02,
@@ -262,8 +262,8 @@ class WatermarkVisionService:
             for path in frame_paths:
                 path.unlink(missing_ok=True)
 
-    def _sample_timestamps(self, duration: float) -> list[float]:
-        n = self._sample_count
+    def _sample_timestamps(self, duration: float, count: int | None = None) -> list[float]:
+        n = count or self._sample_count
         return [round(duration * (i + 1) / (n + 1), 2) for i in range(n)]
 
     async def _extract_frames(self, video_path: str, timestamps: list[float]) -> list[Path]:
@@ -393,54 +393,93 @@ class WatermarkVisionService:
         frame_count = len(per_frame)
         if frame_count == 0:
             return []
-        tolerance = max(8, int(height * 0.04))
         min_width = max(2, int(width * self._min_width_ratio))
 
-        bands: list[dict[str, Any]] = []
+        clusters: list[dict[str, Any]] = []
         for frame_index, detections in enumerate(per_frame):
             for box in detections:
                 if box["score"] < self._min_score or box["w"] < min_width:
                     continue
+                # Spatial Guard: Ignore standalone small boxes placed directly in the middle of frame
+                # unless they are wide subtitles near bottom (y_center >= 0.55) or logos at edges (y_center <= 0.22 or >= 0.80)
                 y_center = box["y"] + box["h"] / 2.0
-                band = self._find_band(bands, y_center, tolerance)
-                if band is None:
-                    band = {"y_center": y_center, "frames": set(), "boxes": []}
-                    bands.append(band)
-                band["boxes"].append(box)
-                band["frames"].add(frame_index)
-                band["y_center"] = sum(
-                    b["y"] + b["h"] / 2.0 for b in band["boxes"]
-                ) / len(band["boxes"])
+                if 0.22 * height < y_center < 0.55 * height and box["w"] < width * 0.70:
+                    continue
+
+                matched_cluster = None
+                for cluster in clusters:
+                    if self._boxes_match(cluster["bbox"], box, width, height):
+                        matched_cluster = cluster
+                        break
+
+                if matched_cluster is None:
+                    matched_cluster = {
+                        "bbox": dict(box),
+                        "frames": set(),
+                        "boxes": [],
+                    }
+                    clusters.append(matched_cluster)
+
+                matched_cluster["boxes"].append(box)
+                matched_cluster["frames"].add(frame_index)
+                # Update rolling bounding box (union)
+                b = matched_cluster["bbox"]
+                x0 = min(b["x"], box["x"])
+                y0 = min(b["y"], box["y"])
+                x1 = max(b["x"] + b["w"], box["x"] + box["w"])
+                y1 = max(b["y"] + b["h"], box["y"] + box["h"])
+                matched_cluster["bbox"] = {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0}
 
         min_votes = max(2, math.ceil(frame_count * self._min_vote_ratio))
         regions: list[dict[str, Any]] = []
-        for band in bands:
-            votes = len(band["frames"])
+        for cluster in clusters:
+            votes = len(cluster["frames"])
             if votes < min_votes:
                 continue
-            region = self._band_to_region(band, votes, width, height)
+            region = self._cluster_to_region(cluster, votes, width, height)
             if region is not None:
                 regions.append(region)
 
         return self._filter_target_regions(regions, width, height)[: self._max_regions]
 
     @staticmethod
-    def _find_band(
-        bands: list[dict[str, Any]], y_center: float, tolerance: int
-    ) -> dict[str, Any] | None:
-        best: dict[str, Any] | None = None
-        best_delta = float("inf")
-        for band in bands:
-            delta = abs(band["y_center"] - y_center)
-            if delta <= tolerance and delta < best_delta:
-                best = band
-                best_delta = delta
-        return best
+    def _boxes_match(b1: dict[str, Any], b2: dict[str, Any], width: int, height: int) -> bool:
+        """2D matching between two boxes using IoU and spatial proximity."""
+        x1_0, y1_0, w1, h1 = b1["x"], b1["y"], b1["w"], b1["h"]
+        x2_0, y2_0, w2, h2 = b2["x"], b2["y"], b2["w"], b2["h"]
+        x1_1, y1_1 = x1_0 + w1, y1_0 + h1
+        x2_1, y2_1 = x2_0 + w2, y2_0 + h2
 
-    def _band_to_region(
-        self, band: dict[str, Any], votes: int, width: int, height: int
+        # Intersection
+        inter_x0 = max(x1_0, x2_0)
+        inter_y0 = max(y1_0, y2_0)
+        inter_x1 = min(x1_1, x2_1)
+        inter_y1 = min(y1_1, y2_1)
+
+        inter_w = max(0, inter_x1 - inter_x0)
+        inter_h = max(0, inter_y1 - inter_y0)
+        inter_area = inter_w * inter_h
+
+        if inter_area > 0:
+            union_area = (w1 * h1) + (w2 * h2) - inter_area
+            iou = inter_area / max(1.0, union_area)
+            if iou >= 0.25:
+                return True
+
+        # Check proximity if boxes are in the same vertical and horizontal band
+        tol_y = max(8, int(height * 0.04))
+        tol_x = max(10, int(width * 0.05))
+        y_center1 = y1_0 + h1 / 2.0
+        y_center2 = y2_0 + h2 / 2.0
+        x_center1 = x1_0 + w1 / 2.0
+        x_center2 = x2_0 + w2 / 2.0
+
+        return abs(y_center1 - y_center2) <= tol_y and abs(x_center1 - x_center2) <= tol_x
+
+    def _cluster_to_region(
+        self, cluster: dict[str, Any], votes: int, width: int, height: int
     ) -> dict[str, Any] | None:
-        boxes = band["boxes"]
+        boxes = cluster["boxes"]
         x0 = min(b["x"] for b in boxes)
         x1 = max(b["x"] + b["w"] for b in boxes)
         y0 = min(b["y"] for b in boxes)
@@ -471,11 +510,6 @@ class WatermarkVisionService:
             and w > h
         )
         if is_subtitle:
-            # Subtitles keep their detected height/vertical position but the
-            # horizontal extent is normalised: a single sampled frame rarely
-            # shows the longest line, so we widen to a fixed share of the frame
-            # and centre it. This covers shorter lines on other frames without
-            # leaking blur into the side margins.
             target_w = min(width, max(w, int(width * self._subtitle_width_ratio)))
             x0 = int(round((width - target_w) / 2.0))
             x0 = max(0, min(x0, width - target_w))
@@ -517,6 +551,12 @@ class WatermarkVisionService:
             if label == "subtitle":
                 if y_center >= height * self._subtitle_min_y_ratio and w >= width * self._subtitle_min_width_ratio:
                     subtitles.append(region)
+                continue
+
+            # Spatial Guard for logo/watermark:
+            # Watermarks must be placed near border (top <= 25% or bottom >= 80%),
+            # or be ad_text. Middle regions (0.25 < y_center < 0.80) are dropped.
+            if not (y_center <= height * 0.25 or y_center >= height * 0.80):
                 continue
 
             # Giữ lại các vùng logo / watermark / text cố định có kích thước phù hợp
@@ -615,17 +655,18 @@ class WatermarkVisionService:
         prompt = (
             f"Dưới đây là danh sách các vùng văn bản xuất hiện cố định trong video (kích thước {width}x{height}):\n"
             f"{json.dumps(candidates, ensure_ascii=False, indent=2)}\n\n"
-            "Hãy phân loại từng vùng (theo id) thành 1 trong 3 loại:\n"
-            "- \"subtitle\": Phụ đề lời thoại hoặc thuyết minh phim.\n"
-            "- \"watermark_logo\": Logo đài/kênh, watermark, tài khoản mạng xã hội (@..., TikTok ID, Tên kênh...), text quảng cáo thừa cần xoá.\n"
+            "Hãy phân loại từng vùng (theo id) thành 1 trong 4 loại:\n"
+            "- \"subtitle\": Phụ đề lời thoại hoặc thuyết minh phim ở nửa dưới màn hình.\n"
+            "- \"watermark_logo\": Logo đài/kênh, watermark, tài khoản mạng xã hội (@..., TikTok ID, Tên kênh...).\n"
+            "- \"ad_text\": Chữ quảng cáo, text mời gọi, Zalo, Telegram, chữ giới thiệu thừa đè lên video cần xoá bỏ.\n"
             "- \"scene_text\": Chữ tự nhiên trong bối cảnh phim (biển hiệu, chữ trên áo nhân vật, sách báo) KHÔNG ĐƯỢC XOÁ.\n\n"
             "Trả về DUY NHẤT một JSON array dạng:\n"
-            "[{\"id\": 0, \"category\": \"subtitle\" | \"watermark_logo\" | \"scene_text\"}]\n"
+            "[{\"id\": 0, \"category\": \"subtitle\" | \"watermark_logo\" | \"ad_text\" | \"scene_text\"}]\n"
             "Chỉ trả về JSON thuần túy, không có markdown fences hay giải thích."
         )
 
         classification_map: dict[int, str] = {}
-        for tier in valid_tiers[:2]:
+        for tier in valid_tiers[:3]:
             try:
                 base_url = str(tier.get("base_url") or tier.get("baseUrl")).rstrip("/")
                 if not base_url.endswith("/chat/completions"):
@@ -685,7 +726,7 @@ class WatermarkVisionService:
                 target_w = min(width, max(r["w"], int(width * self._subtitle_width_ratio)))
                 r["x"] = max(0, min(int(round((width - target_w) / 2.0)), width - target_w))
                 r["w"] = target_w
-            elif cat == "watermark_logo":
+            elif cat in ("watermark_logo", "ad_text"):
                 r["label"] = "logo"
             refined.append(r)
 

@@ -118,7 +118,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             return False
         try:
             target_path.parent.mkdir(parents=True, exist_ok=True)
-            self.page.get_screenshot(save_path=str(target_path))
+            self.page.get_screenshot(path=str(target_path.parent), name=target_path.name)
             return True
         except Exception:
             return False
@@ -168,6 +168,9 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         options.set_argument("--no-sandbox")
         options.set_argument("--disable-dev-shm-usage")
         options.set_argument("--password-store=basic")
+        # YouTube Studio rejects "HeadlessChrome" user-agent with an "Unsupported Browser" blocking page.
+        # Mask UA to regular Linux Chrome so YouTube Studio renders normally in headless mode.
+        options.set_user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36")
         # Chrome ≥150 + DrissionPage 4.x: use set_local_port for CDP discovery.
         # NOT options.auto_port() — that would override set_user_data_path with a temp dir.
         options.set_local_port(_find_free_port())
@@ -189,11 +192,17 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
     def _open_studio(self) -> bool:
         assert self.page is not None
         self.page.get(self.studio_url, timeout=30)
+        time.sleep(2)
         deadline = time.time() + 30
         while time.time() < deadline:
             current_url = str(getattr(self.page, "url", "") or "").lower()
             if "accounts.google.com" in current_url or "signin" in current_url:
-                return False
+                time.sleep(1.5)
+                current_url = str(getattr(self.page, "url", "") or "").lower()
+                if "accounts.google.com" in current_url or "signin" in current_url:
+                    return False
+            # Dismiss onboarding / welcome modal ("Chào mừng bạn đến với YouTube Studio") if present
+            self._dismiss_welcome_popup()
             if self._find(("ytcp-button#create-icon", "#create-icon", "@aria-label=Create", "@aria-label=Tạo", "@aria-label=Tải lên"), timeout=1):
                 return True
             time.sleep(1)

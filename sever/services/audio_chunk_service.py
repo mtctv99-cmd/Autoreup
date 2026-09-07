@@ -176,6 +176,7 @@ class AudioChunkService:
             for path in directory.iterdir()
             if path.is_file()
             and path.name != "audio_original.wav"
+            and not path.name.startswith("audio_chunk_")
             and path.suffix.lower() in {".wav", ".m4a", ".aac", ".mp3"}
         ]
         if not candidates:

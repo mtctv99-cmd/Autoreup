@@ -205,6 +205,7 @@ async def test_refine_regions_with_ai(monkeypatch: pytest.MonkeyPatch) -> None:
         {"x": 10, "y": 10, "w": 100, "h": 30, "text": "@channel_logo", "label": "logo"},
         {"x": 100, "y": 900, "w": 300, "h": 40, "text": "nhân vật nói chuyện", "label": "subtitle"},
         {"x": 50, "y": 300, "w": 80, "h": 20, "text": "Quán Cơm", "label": "logo"},
+        {"x": 20, "y": 120, "w": 150, "h": 35, "text": "Zalo 0988xxx tuyển sinh", "label": "logo"},
     ]
 
     async def fake_get_shared_tier_configs():
@@ -220,6 +221,7 @@ async def test_refine_regions_with_ai(monkeypatch: pytest.MonkeyPatch) -> None:
         {"id": 0, "category": "watermark_logo"},
         {"id": 1, "category": "subtitle"},
         {"id": 2, "category": "scene_text"},  # Must be dropped!
+        {"id": 3, "category": "ad_text"},  # Must be kept as logo/watermark!
     ])
 
     class _MockResponse:
@@ -246,10 +248,12 @@ async def test_refine_regions_with_ai(monkeypatch: pytest.MonkeyPatch) -> None:
     refined = await service._refine_regions_with_ai(regions, width=1080, height=1000)
 
     # Region 2 (Quán Cơm - scene_text) must be dropped
-    assert len(refined) == 2
+    assert len(refined) == 3
     assert refined[0]["label"] == "logo"
     assert refined[0]["text"] == "@channel_logo"
     assert refined[1]["label"] == "subtitle"
     assert refined[1]["text"] == "nhân vật nói chuyện"
+    assert refined[2]["label"] == "logo"
+    assert refined[2]["text"] == "Zalo 0988xxx tuyển sinh"
 
 

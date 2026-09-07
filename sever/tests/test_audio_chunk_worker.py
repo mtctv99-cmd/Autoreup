@@ -97,6 +97,41 @@ async def test_resolve_audio_source_prefers_downloaded_audio_artifact(monkeypatc
 
 
 @pytest.mark.asyncio
+async def test_resolve_audio_source_ignores_existing_audio_chunks(monkeypatch, tmp_path: Path) -> None:
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    video_path = output_dir / "full_video.mp4"
+    video_path.write_bytes(b"full-video")
+    # Simulate leftovers from a failed previous audio_chunk run
+    stale_chunk = output_dir / "audio_chunk_0.wav"
+    stale_chunk.write_bytes(b"partial-audio")
+    commands: list[list[str]] = []
+
+    class FakeProcess:
+        returncode = 0
+
+        async def communicate(self):
+            return b"", b""
+
+    async def fake_create_subprocess_exec(*cmd, **kwargs):
+        commands.append([str(part) for part in cmd])
+        return FakeProcess()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+    monkeypatch.setattr(AudioChunkService, "_ffmpeg_command", lambda self: "ffmpeg")
+
+    audio_path = await AudioChunkService()._resolve_audio_source(
+        str(video_path),
+        None,
+        str(output_dir),
+    )
+
+    assert audio_path == str(output_dir / "audio_original.wav")
+    # Must extract from full_video.mp4, NOT stale audio_chunk_0.wav
+    assert commands[0][2] == str(video_path)
+
+
+@pytest.mark.asyncio
 async def test_persist_chunks_leaves_audio_chunk_lifecycle_to_stage_worker_base() -> None:
     redis = _FakeRedis()
     await redis.hset(job_key("job-1"), mapping={"audio_chunk_state": StageState.RUNNING.value})

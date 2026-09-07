@@ -106,7 +106,7 @@ class WatermarkWorker(StageWorkerBase):
         filtered: list[dict[str, Any]] = []
         for r in normalized:
             label = str(r.get("label", "")).lower()
-            is_logo = label == "logo"
+            is_logo = label in ("logo", "ad_text", "watermark_logo")
             is_sub = label == "subtitle" or not label
             if is_sub and not remove_sub:
                 continue
