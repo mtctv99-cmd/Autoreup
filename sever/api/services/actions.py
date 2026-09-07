@@ -233,13 +233,19 @@ async def reconcile_system_action(
     action: str,
     runtime_manager: WorkerRuntimeManager,
 ) -> None:
-    desired_scale = 1 if action in {"start", "restart"} else 0
-    desired_state = desired_state_for_scale(desired_scale)
+    reconciler = WorkerControlReconciler(redis, runtime_manager)
     for worker_name in WORKER_TYPE_NAMES:
+        if action in {"start", "restart"}:
+            current = await reconciler.read_control_state(worker_name)
+            scale = current.desired_scale if current is not None and current.desired_scale > 0 else 1
+            state = "running"
+        else:
+            scale = 0
+            state = "stopped"
         await reconcile_worker_action(
             redis,
             worker_name=worker_name,
-            desired_state=desired_state,
-            desired_scale=desired_scale,
+            desired_state=state,
+            desired_scale=scale,
             runtime_manager=runtime_manager,
         )
