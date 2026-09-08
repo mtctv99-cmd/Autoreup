@@ -199,7 +199,21 @@ class PublishWorker(StageWorkerBase):
             for channel_id, target in tiktok_targets:
                 published_dirs.append(await self._write_manifest_for_target(stage_input, channel_id, target))
             if full_series_targets:
-                published_dirs.extend(await self._write_full_series_manifests(stage_input, full_series_targets))
+                # k dc thiếu tập: full_series chỉ publish khi đủ tập.
+                # Đợi final_concat tạo file series trước — defer thay vì
+                # ghi 0 manifests và đánh DONE giả (gây deadlock series).
+                full_dirs = await self._write_full_series_manifests(stage_input, full_series_targets)
+                if not full_dirs:
+                    # Tiktok part (nếu có) đã ghi, nhưng full_series chưa sẵn:
+                    # để publish retry sau khi final_concat xong, không DONE rỗng.
+                    if published_dirs:
+                        return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs, language=stage_input.language)
+                    blocker = PublishOrderBlocked(
+                        f"full_series not ready for series {stage_input.series_key} lang={stage_input.language}"
+                    )
+                    blocker.target = (stage_input.series_key, stage_input.episode_number)  # type: ignore[attr-defined]
+                    raise blocker
+                published_dirs.extend(full_dirs)
             return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs, language=stage_input.language)
 
         for channel_id, target in targets:
@@ -313,17 +327,25 @@ class PublishWorker(StageWorkerBase):
         stage_input: PublishInput,
         targets: list[tuple[str, dict[str, Any]]],
     ) -> list[str]:
+        from sever.config.static import get_series_dir
+
         series_job_id = f"{stage_input.series_key}_full_series"
         lang = stage_input.language
         lang_suffix = f"_{lang}" if lang != "vi" else ""
-        full_series_path = str(
-            Path(stage_input.video_path).with_name(f"{stage_input.series_key}_full_series{lang_suffix}.mp4")
-        )
+        # Series-level stable path — not per-episode output_dir
+        series_dir = get_series_dir() / stage_input.series_key
+        full_series_path = str(series_dir / f"{stage_input.series_key}_full_series{lang_suffix}.mp4")
         if not Path(full_series_path).exists():
             job_data = await self._blackboard.get_job_fields(stage_input.job_id)
             full_series_field = f"full_series_video_path:{lang}" if lang != "vi" else "full_series_video_path"
-            full_series_path = job_data.get(full_series_field, "")
-            if not full_series_path or not Path(full_series_path).exists():
+            candidate = job_data.get(full_series_field, "")
+            if candidate and Path(candidate).exists():
+                full_series_path = candidate
+            # Fallback legacy per-episode path for already-concated series
+            legacy = str(Path(stage_input.video_path).with_name(f"{stage_input.series_key}_full_series{lang_suffix}.mp4"))
+            if not Path(full_series_path).exists() and Path(legacy).exists():
+                full_series_path = legacy
+            if not Path(full_series_path).exists():
                 logger.info("publish_worker: full series video not ready for %s — skipping", stage_input.job_id)
                 return []
         published_dirs = [

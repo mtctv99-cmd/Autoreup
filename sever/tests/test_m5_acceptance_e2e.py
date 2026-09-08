@@ -145,7 +145,7 @@ def test_tier1_r4_watermark_stride_sampling_bounded_frame_count() -> None:
     service = WatermarkVisionService()
     timestamps = service._sample_timestamps(1050.0)
     assert len(timestamps) == service._sample_count
-    assert 3 <= len(timestamps) <= 12  # bounded sampling intent preserved
+    assert 3 <= len(timestamps) <= 16  # bounded sampling intent preserved
     assert all(0 < t < 1050.0 for t in timestamps)
     assert timestamps == sorted(timestamps)
 

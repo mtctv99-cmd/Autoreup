@@ -187,6 +187,21 @@ def get_output_dir() -> Path:
     return get_project_root() / "output"
 
 
+def get_series_dir() -> Path:
+    """Return the series output dir for full_series concat artifacts.
+
+    Short-film full_series video is a series-level artifact (one per
+    series+language), not per-episode. Keeping it under a stable
+    series dir prevents the old bug where each episode's final_concat
+    wrote ``{episode_output_dir}/{series}_full_series.mp4`` on different
+    paths and never converged.
+    """
+    override = os.getenv("SEVER_SERIES_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return get_output_dir() / "_series"
+
+
 def get_models_dir() -> Path:
     return get_data_dir() / "models"
 

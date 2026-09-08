@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from sever.config.static import get_scratch_dir
+from sever.config.static import get_scratch_dir, get_series_dir
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import playlist_source_queue_key
 from sever.data.db import get_db
@@ -183,27 +183,39 @@ class FinalConcatWorker(StageWorkerBase):
         if not await self._short_film_series_ready(stage_input.series_key, episodes, stage_input.language):
             return ""
 
-        output_dir = Path(stage_input.output_path).parent
         lang_suffix = f"_{stage_input.language}" if stage_input.language != "vi" else ""
-        output_path = str(output_dir / f"{stage_input.series_key}_full_series{lang_suffix}.mp4")
+        series_dir = get_series_dir() / stage_input.series_key
+        series_dir.mkdir(parents=True, exist_ok=True)
+        output_path = str(series_dir / f"{stage_input.series_key}_full_series{lang_suffix}.mp4")
         if Path(output_path).exists():
             logger.info("final_concat: short film series already concated at %s", output_path)
             return output_path
 
-        lang = stage_input.language
-        episode_paths = [
-            ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", "")
-            for ep in episodes
-            if ep.get("status") not in ("failed", "cancelled")
-            and (ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", ""))
-        ]
-        output_dir.mkdir(parents=True, exist_ok=True)
-        success = await self._ffmpeg.concat_videos(episode_paths, output_path, reencode=False)
-        if not success:
-            logger.error("final_concat: short film series concat failed for %s", stage_input.series_key)
+        # Per-series lock so N episodes' final_concat racing the same series
+        # converge to one concat instead of N parallel ffmpeg jobs.
+        lock_id = f"{stage_input.series_key}:{stage_input.language}"
+        acquired = await self._blackboard.acquire_lock("full_series", lock_id, self.worker_id, ttl=600)
+        if not acquired:
+            logger.info("final_concat: series %s full_series concat already in progress by another worker", stage_input.series_key)
             return ""
-
-        return output_path
+        try:
+            if Path(output_path).exists():
+                return output_path
+            lang = stage_input.language
+            episode_paths = [
+                ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", "")
+                for ep in episodes
+                if ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", "")
+            ]
+            success = await self._ffmpeg.concat_videos(episode_paths, output_path, reencode=False)
+            if not success:
+                raise RuntimeError(f"short film series concat failed for {stage_input.series_key} lang={stage_input.language}")
+            return output_path
+        finally:
+            try:
+                await self._blackboard.release_lock("full_series", lock_id, self.worker_id)
+            except Exception:
+                pass
 
     async def _short_film_episode_jobs(self, series_key: str) -> list[dict[str, str]]:
         if not series_key:
@@ -229,12 +241,23 @@ class FinalConcatWorker(StageWorkerBase):
         # otherwise concat a partial series before episodes N+1..M exist.
         if await self._short_film_pending_queue_count(series_key) > 0:
             return False
+        # Strict: k dc thiếu tập nào — failed/cancelled means missing tập,
+        # must wait for recovery to requeue that episode instead of ghép thiếu.
         field = f"final_video_path:{language}" if language != "vi" else "final_video_path"
-        return all(
-            (episode.get(field) and Path(episode[field]).exists())
-            or (episode.get("status") in ("failed", "cancelled"))
-            for episode in episodes
-        )
+        for episode in episodes:
+            if episode.get("status") in ("failed", "cancelled"):
+                return False
+            if not episode.get(field) or not Path(episode[field]).exists():
+                return False
+        # Contiguous 1..N check — watcher could have discovered N episodes but
+        # only M < N jobs created; episodes list has gap → not ready.
+        try:
+            nums = sorted(int(ep["_episode_number"]) for ep in episodes)
+            if nums != list(range(1, max(nums) + 1)):
+                return False
+        except Exception:
+            return False
+        return True
 
     async def _short_film_pending_queue_count(self, series_key: str) -> int:
         raw_items = await self._blackboard.redis_client.lrange(self._series_queue_key(series_key, content_type="short_film"), 0, -1)

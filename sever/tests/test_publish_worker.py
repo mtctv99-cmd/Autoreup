@@ -469,7 +469,10 @@ async def test_short_film_non_tiktok_skips_when_no_full_series_video(monkeypatch
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "short-1", "item_id": "short-1"})
 
-    await worker.execute_stage(stage_input)
+    # k dc thiếu tập: short_film non-tiktok must wait for full_series concat,
+    # not silently skip with 0 manifests (deadlock old behavior)
+    with pytest.raises(PublishOrderBlocked, match="full_series not ready"):
+        await worker.execute_stage(stage_input)
 
     assert worker._service.calls == []
     assert worker._ffmpeg.calls == []

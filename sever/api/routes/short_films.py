@@ -27,6 +27,7 @@ class ShortFilmCreateRequest(BaseModel):
     profile_id: Optional[str] = None
     voice_id: Optional[str] = None
     target_channels: List[str] = Field(default_factory=list)
+    excluded_episodes: List[int] = Field(default_factory=list, description="Danh sách số tập muốn bỏ (ví dụ [4] để bỏ Tập 4 quảng cáo)")
 
 
 async def create_short_film_source(
@@ -36,6 +37,7 @@ async def create_short_film_source(
     name: str | None = None,
     voice_id: str | None = None,
     target_channels: list[str] | None = None,
+    excluded_episodes: list[int] | None = None,
 ) -> dict[str, Any]:
     source_id = f"sf-{uuid4().hex[:12]}"
     now = datetime.now(timezone.utc).isoformat()
@@ -46,14 +48,15 @@ async def create_short_film_source(
         with get_db() as conn:
             conn.execute(
                 """INSERT INTO short_film_sources
-                   (id, url, name, voice_id, target_channels, status, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (id, url, name, voice_id, target_channels, excluded_episodes, status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     source_id,
                     str(url),
                     source_name,
                     voice_id,
                     json.dumps(target_channels or []),
+                    json.dumps(excluded_episodes or []),
                     "pending",
                     now,
                     now,
@@ -80,6 +83,7 @@ async def create_short_film(
         name=request.name,
         voice_id=request.voice_id,
         target_channels=request.target_channels,
+        excluded_episodes=request.excluded_episodes,
     ))
 
 @router.get("/short-films")
@@ -127,6 +131,54 @@ async def delete_short_film(
             conn.commit()
     await asyncio.to_thread(_delete)
     return ok({"id": source_id, "deleted": True})
+
+
+@router.delete("/short-films/{source_id}/queue/{episode}")
+async def delete_short_film_episode(
+    source_id: str = Path(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128),
+    episode: int = Path(ge=1, le=1000),
+    redis: aioredis.Redis = Depends(_get_redis),
+) -> ApiResponse[Dict[str, Any]]:
+    """Xóa 1 tập lẻ trong queue (ví dụ bỏ Tập 4 quảng cáo) trước khi drip."""
+    from sever.workers.watcher_worker import decode_watcher_video_item, encode_watcher_video_item
+    queue_key = f"source:shortfilm:{source_id}:queue"
+    seen_key = f"source:shortfilm:{source_id}:seen"
+    raw_items = await redis.lrange(queue_key, 0, -1)
+    kept: list[str] = []
+    removed = 0
+    for raw in raw_items:
+        item = decode_watcher_video_item(raw)
+        ep = int(item.get("episode") or 0)
+        if ep == episode:
+            removed += 1
+            # also remove from seen to allow re-scan if needed
+            ident = str(item.get("identity") or item.get("bvid") or "")
+            if ident:
+                await redis.srem(seen_key, ident)
+            continue
+        kept.append(raw.decode() if isinstance(raw, bytes) else str(raw))
+    if removed == 0:
+        return ok({"id": source_id, "episode": episode, "removed": 0, "message": "Episode not found in queue"})
+    from sever.core.watcher_state import WatcherStateClient
+    wsc = WatcherStateClient(redis)
+    await wsc.rewrite_queue(queue_key, kept)
+    # Persist excluded_episodes to DB for future scans
+    def _update_excluded():
+        with get_db() as conn:
+            row = conn.execute("SELECT excluded_episodes FROM short_film_sources WHERE id=?", (source_id,)).fetchone()
+            excluded = []
+            if row and row["excluded_episodes"]:
+                try:
+                    excluded = json.loads(row["excluded_episodes"])
+                except Exception:
+                    excluded = []
+            if episode not in excluded:
+                excluded.append(episode)
+                conn.execute("UPDATE short_film_sources SET excluded_episodes=?, updated_at=? WHERE id=?",
+                             (json.dumps(sorted(excluded)), datetime.now(timezone.utc).isoformat(), source_id))
+                conn.commit()
+    await asyncio.to_thread(_update_excluded)
+    return ok({"id": source_id, "episode": episode, "removed": removed})
 
 
 async def _short_film_jobs(redis: aioredis.Redis, source_id: str) -> list[dict[str, Any]]:

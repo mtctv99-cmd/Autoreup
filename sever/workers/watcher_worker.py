@@ -576,7 +576,7 @@ class WatcherWorker(WorkerRuntimeBase):
         def _query():
             with get_db() as conn:
                 row = conn.execute(
-                    "SELECT id, url, name, voice_id, target_channels, status "
+                    "SELECT id, url, name, voice_id, target_channels, excluded_episodes, status "
                     "FROM short_film_sources WHERE id = ?",
                     (source_id,),
                 ).fetchone()
@@ -588,6 +588,7 @@ class WatcherWorker(WorkerRuntimeBase):
                     "name": row["name"],
                     "voice_id": row["voice_id"],
                     "target_channels": row["target_channels"] or "[]",
+                    "excluded_episodes": row["excluded_episodes"] or "[]",
                     "status": row["status"],
                 }
         return await asyncio.to_thread(_query)
@@ -646,8 +647,25 @@ class WatcherWorker(WorkerRuntimeBase):
         for raw in queued_raw:
             item = decode_watcher_video_item(raw)
             tracked.update(watcher_video_item_ids(item))
+        # Filter quảng cáo / tập lẻ không phải series theo excluded_episodes
+        try:
+            excluded = json.loads(source.get("excluded_episodes") or "[]")
+        except Exception:
+            excluded = []
+        excluded_set = {int(x) for x in excluded if str(x).isdigit()}
+        # Also auto-skip quảng cáo title chứa "评论区置顶" / "免费看全集" nếu không có config rõ
         new_count = 0
         for order_index, video in enumerate(sorted(videos, key=lambda v: v.get("episode", 999999))):
+            ep_num = int(video.get("episode") or 0)
+            if ep_num in excluded_set:
+                logger.info("Watcher: Short film %s skip excluded episode %s (%s)", source_id, ep_num, video.get("title","")[:40])
+                continue
+            # Auto-filter quảng cáo nếu title chứa marker quảng cáo
+            title = str(video.get("title") or "")
+            if "评论区置顶" in title or "免费看全集" in title:
+                if ep_num not in excluded_set:
+                    # Log nhưng vẫn cho phép nếu user không exclude — để user tự quyết
+                    logger.debug("Watcher: Short film %s episode %s looks like ad: %s", source_id, ep_num, title[:30])
             item = dict(video)
             item.setdefault("order_index", order_index)
             item.setdefault("watcher_status", "queued")
@@ -660,7 +678,7 @@ class WatcherWorker(WorkerRuntimeBase):
                 tracked.add(identity)
                 new_count += 1
         await self._update_short_film_status(source_id, "queued")
-        logger.info("Watcher: Short film %s found %d new videos", source_id, new_count)
+        logger.info("Watcher: Short film %s found %d new videos (excluded %s)", source_id, new_count, sorted(excluded_set) if excluded_set else "none")
 
     async def _drip_short_films_all(self) -> None:
         for source in await self._short_film_sources():

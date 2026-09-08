@@ -89,6 +89,8 @@ async def test_publish_bridge_resolves_upload_target_from_browser_upload_profile
         "facebook_mode": "placeholder",
         "browser_profile_id": "tiktok-main",
         "language": "vi",
+        "notes": "",
+        "tags": [],
     }
 
 

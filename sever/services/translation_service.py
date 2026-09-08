@@ -396,14 +396,14 @@ class TranslationService:
         source_language: str = "zh",
         target_language: str = "vi",
     ) -> Optional[List[TranslatedSegment]]:
-        url = tier.get("base_url") or tier.get("baseUrl")
+        url = tier.get("base_url") or tier.get("baseUrl") or "http://localhost:8081/v1"
         api_key = tier.get("api_key") or tier.get("apiKey") or "sk-empty"
         tier_name = tier.get("tier_key") or tier.get("provider_name") or tier.get("provider") or f"tier_{tier.get('model')}"
         if not tier_name or tier_name == "unknown":
             tier_name = f"tier_{tier.get('model', 'default')}"
 
         if not url:
-            return None
+            url = "http://localhost:8081/v1"
 
         # Append chat completions path if base_url doesn't include it
         base = url.rstrip('/')

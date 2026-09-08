@@ -200,10 +200,16 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                 time.sleep(1.5)
                 current_url = str(getattr(self.page, "url", "") or "").lower()
                 if "accounts.google.com" in current_url or "signin" in current_url:
+                    self.logger.error("YouTube profile session expired or redirected to sign-in: %s", current_url)
                     return False
+            signin_btn = self._find(("xpath://a[contains(@href, 'accounts.google.com') and (contains(., 'Đăng nhập') or contains(., 'Sign in'))]",), timeout=0.5)
+            if signin_btn and getattr(getattr(signin_btn, "states", None), "is_displayed", False):
+                self.logger.error("YouTube Studio shows sign-in button — profile session is logged out")
+                return False
             # Dismiss onboarding / welcome modal ("Chào mừng bạn đến với YouTube Studio") if present
             self._dismiss_welcome_popup()
-            if self._find(("ytcp-button#create-icon", "#create-icon", "@aria-label=Create", "@aria-label=Tạo", "@aria-label=Tải lên"), timeout=1):
+            create_btn = self._find(("ytcp-button#create-icon", "#create-icon", "@aria-label=Create", "@aria-label=Tạo", "@aria-label=Tải lên"), timeout=1)
+            if create_btn and getattr(getattr(create_btn, "states", None), "is_displayed", True):
                 return True
             time.sleep(1)
         return False
@@ -374,7 +380,8 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         )
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if self._find(editor_selectors, timeout=1):
+            ele = self._find(editor_selectors, timeout=1)
+            if ele and getattr(getattr(ele, "states", None), "is_displayed", True):
                 return True
             if self._already_granted_wizard_present():
                 return False
