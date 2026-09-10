@@ -121,7 +121,7 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
     },
     "lip_sync": {"enabled": False},
     "workflow": {"mode": "tts_dubbed"},
-    "final_speed": 1.0,
+    "final_speed": 1.05,
     "render_engine": "legacy_concat",
     "overlay": {
         "max_atempo": 1.15,

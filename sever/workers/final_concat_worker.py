@@ -150,7 +150,7 @@ class FinalConcatWorker(StageWorkerBase):
     async def _resolve_final_speed(self, job_id: str) -> float:
         """Lấy final_speed từ cấu hình channel đích hoặc fallback render profile."""
         if not job_id:
-            return 1.0
+            return 1.05
         try:
             job_data = await self._blackboard.get_job_fields(job_id)
             raw_targets = job_data.get("target_channels", "")
@@ -173,7 +173,7 @@ class FinalConcatWorker(StageWorkerBase):
                 return float(profile["final_speed"])
         except Exception as e:
             logger.error("final_concat: failed to resolve final_speed for job %s: %s", job_id, e)
-        return 1.0
+        return 1.05
 
     async def _concat_short_film_series(self, stage_input: FinalConcatInput) -> str:
         episodes = await self._short_film_episode_jobs(stage_input.series_key)

@@ -73,6 +73,14 @@ from sever.api.services.system import (
 from sever.adapters import get_shared_translate_tiers
 
 from sever.core.enums import JobStatus, StageState
+import sever.data.db as _db_module
+
+
+@pytest.fixture(autouse=True)
+def _isolate_sqlite_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    test_db = tmp_path / "test_sever.db"
+    monkeypatch.setattr(_db_module, "_DB_PATH", test_db)
+    monkeypatch.setattr(_db_module, "_db_initialized", False)
 
 
 def test_artifact_path_rejects_sibling_prefix_traversal(tmp_path: Path) -> None:
@@ -507,7 +515,7 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
         "mode": "weekly",
         "times": ["10:00", "18:00"],
         "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-        "max_per_day": 2,
+        "max_per_day": 1,
         "timezone": "Asia/Ho_Chi_Minh",
     }
     assert listed_yt_default["upload_window"] == listed_yt_default["schedule"]

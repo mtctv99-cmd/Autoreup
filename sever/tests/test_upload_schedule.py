@@ -6,14 +6,14 @@ from sever.services.upload_schedule import (
 )
 
 
-def test_default_upload_schedule_uses_two_daily_slots_and_timezone() -> None:
+def test_default_upload_schedule_uses_daily_slots_and_timezone() -> None:
     schedule = default_upload_schedule()
 
     assert schedule == {
         "mode": "weekly",
         "times": ["10:00", "18:00"],
         "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-        "max_per_day": 2,
+        "max_per_day": 1,
         "timezone": "Asia/Ho_Chi_Minh",
     }
 

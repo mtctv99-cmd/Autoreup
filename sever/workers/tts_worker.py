@@ -126,33 +126,42 @@ class TTSWorker(StageWorkerBase):
         finally:
             Path(tmp_path).unlink(missing_ok=True)
 
-    async def _resolve_tts_config(self, job_data: dict[str, Any]) -> dict[str, str]:
+    async def _resolve_tts_config(self, job_data: dict[str, Any], language: str = "vi") -> dict[str, str]:
         # Job creators write render_profile_id; profile_id is a legacy field that
         # older jobs stored. Reading only "profile_id" made every job fall through
         # to the default voice — the channel's render profile was never consulted.
         profile_id = job_data.get("render_profile_id") or job_data.get("profile_id") or "0"
         tts_cfg = await self._adapter._get_profile_tts_config(profile_id)
-        job_voice_id = (job_data.get("voice_id") or "").strip()
-        if job_voice_id and job_voice_id != "auto":
-            engine = await get_engine_for_voice(job_voice_id)
-            if engine is None:
-                logger.error("Voice %s not registered in tts_voices DB — cannot determine engine", job_voice_id)
-                raise ValueError(
-                    f"Voice {job_voice_id} not registered in tts_voices DB — "
-                    "cannot determine engine. Must be resolved before creating job."
-                )
-            return {**tts_cfg, "voice_id": job_voice_id, "engine": engine}
 
-        # Per-channel voice: channels (browser_profiles) are the source of truth
-        # for voice. When the creator didn't set voice_id, adopt the first target
-        # channel's voice so per-channel config drives TTS instead of the global default.
-        channel_voice = await self._first_target_channel_voice(job_data)
+        # 1. Per-channel voice matching this language:
+        channel_voice = await self._target_channel_voice_for_language(job_data, language)
         if channel_voice:
             engine = await get_engine_for_voice(channel_voice)
             if engine is not None:
                 return {**tts_cfg, "voice_id": channel_voice, "engine": engine}
 
-        # Check settings defaults before falling back to hardcoded BV074_streaming.
+        # 2. Job-level voice override (only if voice supports requested language)
+        job_voice_id = (job_data.get("voice_id") or "").strip()
+        if job_voice_id and job_voice_id != "auto":
+            voice_lang = await self._get_voice_language(job_voice_id)
+            if not voice_lang or voice_lang.startswith(language.lower()) or voice_lang == "multi" or (language == "vi" and voice_lang.startswith("vi")):
+                engine = await get_engine_for_voice(job_voice_id)
+                if engine is None:
+                    logger.error("Voice %s not registered in tts_voices DB — cannot determine engine", job_voice_id)
+                    raise ValueError(
+                        f"Voice {job_voice_id} not registered in tts_voices DB — "
+                        "cannot determine engine. Must be resolved before creating job."
+                    )
+                return {**tts_cfg, "voice_id": job_voice_id, "engine": engine}
+
+        # 3. Remote voice matching language (for non-vi)
+        if language != "vi":
+            remote_voice = await self._find_remote_tts_voice(language)
+            if remote_voice:
+                return {**tts_cfg, "voice_id": remote_voice["voice_id"], "engine": "remote_tts"}
+            return {**tts_cfg, "voice_id": "", "engine": ""}
+
+        # 4. Settings defaults for vi before falling back to hardcoded default
         settings = await get_runtime_settings()
         defaults = settings.get("defaults") if isinstance(settings.get("defaults"), dict) else {}
         default_voice_id = (defaults.get("voice_id") or "").strip()
@@ -162,7 +171,21 @@ class TTSWorker(StageWorkerBase):
 
         return tts_cfg
 
-    async def _first_target_channel_voice(self, job_data: dict[str, Any]) -> str:
+    async def _get_voice_language(self, voice_id: str) -> str:
+        if not voice_id:
+            return ""
+        if voice_id.startswith("piper:"):
+            return "vi"
+        try:
+            all_voices = await asyncio.to_thread(TTSVoicesDB.list)
+            for v in all_voices:
+                if v.get("voice_id") == voice_id:
+                    return (v.get("language") or "").lower()
+        except Exception:
+            pass
+        return ""
+
+    async def _target_channel_voice_for_language(self, job_data: dict[str, Any], language: str) -> str:
         raw_targets = job_data.get("target_channels", "")
         if not raw_targets:
             return ""
@@ -173,12 +196,19 @@ class TTSWorker(StageWorkerBase):
             from sever.workers.publish_bridge import get_upload_target
             for cid in targets:
                 target = await get_upload_target(cid)
-                voice_id = (target.get("voice_id") or "").strip() if target else ""
-                if voice_id and voice_id != "auto":
-                    return voice_id
+                if not target:
+                    continue
+                tgt_lang = (target.get("language") or "").strip().lower()
+                if tgt_lang == language.lower() or (language == "vi" and tgt_lang in ("", "vi", "vi-vn")):
+                    voice_id = (target.get("voice_id") or "").strip()
+                    if voice_id and voice_id != "auto":
+                        return voice_id
         except Exception:
             return ""
         return ""
+
+    async def _first_target_channel_voice(self, job_data: dict[str, Any]) -> str:
+        return await self._target_channel_voice_for_language(job_data, "vi")
 
     async def _find_remote_tts_voice(self, language: str) -> dict | None:
         # Remote voices are stored with provider "remote:{id}", not "remote_tts"
@@ -217,27 +247,14 @@ class TTSWorker(StageWorkerBase):
 
         job_data = await self._blackboard.get_job_fields(job_id)
 
-        # Non-Vietnamese → thẳng remote TTS
-        if language != "vi":
-            remote_voice = await self._find_remote_tts_voice(language)
-            if remote_voice:
-                tts_cfg = {
-                    "voice_id": remote_voice["voice_id"],
-                    "engine": "remote_tts",
-                }
-                logger.info(
-                    "tts_worker: using remote_tts voice=%s for lang=%s",
-                    remote_voice["voice_id"], language,
-                )
-            else:
-                text = ""
-                tts_cfg = {"voice_id": "", "engine": ""}
-                logger.info(
-                    "tts_worker: silent fallback for lang=%s (no remote_tts voice)",
-                    language,
-                )
-        else:
-            tts_cfg = await self._resolve_tts_config(job_data)
+        # Multi-language voice resolution: per-channel voice matching language takes precedence
+        tts_cfg = await self._resolve_tts_config(job_data, language=language)
+        if not tts_cfg.get("voice_id") and language != "vi":
+            text = ""
+            logger.info(
+                "tts_worker: silent fallback for lang=%s (no voice)",
+                language,
+            )
 
         output_dir = job_data.get("output_dir", "")
         if not output_dir:

@@ -9,7 +9,7 @@ DEFAULT_UPLOAD_SCHEDULE: dict[str, Any] = {
     "mode": "weekly",
     "times": ["10:00", "18:00"],
     "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-    "max_per_day": 2,
+    "max_per_day": 1,
     "timezone": "Asia/Ho_Chi_Minh",
 }
 
