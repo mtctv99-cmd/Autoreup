@@ -119,9 +119,15 @@ class RecoverySnapshot:
 class RecoverySnapshotBuilder:
     """Build read-only recovery snapshots from Redis-backed runtime state."""
 
-    def __init__(self, redis: aioredis.Redis, blackboard: BlackboardClient) -> None:
+    def __init__(
+        self,
+        redis: aioredis.Redis,
+        blackboard: BlackboardClient,
+        queue_cache: dict[str, set[str]] | None = None,
+    ) -> None:
         self._redis = redis
         self._blackboard = blackboard
+        self._queue_cache = queue_cache
 
     async def build_for_candidate(self, candidate: RecoveryCandidate) -> RecoverySnapshot:
         """Build a normalized snapshot for a recovery candidate."""
@@ -228,10 +234,15 @@ class RecoverySnapshotBuilder:
     async def queue_contains_item(self, stage: str, item_id: str) -> bool:
         """Return whether ``queue:<stage>`` contains the exact queue item."""
         base_stage = stage.split(":", 1)[0] if ":" in stage else stage
-        raw_items = await self._redis.lrange(queue_key(base_stage), 0, -1)
         item_ids = {item_id}
         if item_id.startswith("job:"):
             item_ids.add(item_id.removeprefix("job:"))
+        else:
+            item_ids.add("job:" + item_id)
+        if self._queue_cache is not None and base_stage in self._queue_cache:
+            return bool(item_ids & self._queue_cache[base_stage])
+
+        raw_items = await self._redis.lrange(queue_key(base_stage), 0, -1)
         for raw_item in raw_items:
             item = raw_item.decode() if isinstance(raw_item, bytes) else str(raw_item)
             try:

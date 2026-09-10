@@ -877,7 +877,8 @@ async def delete_provider(provider_id: int) -> dict:
 
 
 def _admin_config_service() -> AdminConfigService:
-    return AdminConfigService()
+    from sever.api.app import _redis_client
+    return AdminConfigService(redis=_redis_client)
 
 
 # ---------------------------------------------------------------------------

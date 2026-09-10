@@ -67,9 +67,6 @@ async def _run_startup_steps(
         logger.info("sever startup sanitize complete: %s", sanitize_result)
 
     if startup_resume_enabled:
-        # For testing or fast startup, run_startup_steps awaits if it is not inside uvicorn lifespan.
-        # But wait, in production stack, resume is run in background to not block FastAPI startup.
-        # Let's await it directly in initialize_runtime because it is cleaner and avoids race conditions in tests.
         await startup_resume(redis, event_emitter=None)
         logger.info("sever startup resume complete")
 

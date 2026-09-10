@@ -87,6 +87,7 @@ async def _build_startup_classifier_input(
     fields: dict[str, str],
     chunk_index: int | None = None,
     segment_index: int | None = None,
+    queue_cache: dict[str, set[str]] | None = None,
 ) -> ClassifierInput:
     blackboard = BlackboardClient(redis)
     candidate = RecoveryCandidate(
@@ -103,8 +104,38 @@ async def _build_startup_classifier_input(
         error_code=fields.get("error_code"),
         error_message=fields.get("error_message"),
     )
-    snapshot = await RecoverySnapshotBuilder(redis, blackboard).build_for_candidate(candidate)
+    snapshot = await RecoverySnapshotBuilder(redis, blackboard, queue_cache=queue_cache).build_for_candidate(candidate)
     return snapshot.to_classifier_input()
+
+
+async def _build_queue_cache(redis: aioredis.Redis) -> dict[str, set[str]]:
+    cache: dict[str, set[str]] = {}
+    for stage in (
+        "tts", "stt", "translate", "overlay_chunk", "final_concat",
+        "download", "watermark", "publish", "metadata", "job_init",
+    ):
+        raw_items = await redis.lrange(queue_key(stage), 0, -1)
+        ids: set[str] = set()
+        for raw in raw_items:
+            item = raw.decode() if isinstance(raw, bytes) else str(raw)
+            try:
+                payload = json.loads(item)
+            except json.JSONDecodeError:
+                ids.add(item)
+                continue
+            p_item_id = payload.get("item_id")
+            if p_item_id:
+                s_id = str(p_item_id)
+                ids.add(s_id)
+                if s_id.startswith("job:"):
+                    ids.add(s_id[len("job:"):])
+                else:
+                    ids.add("job:" + s_id)
+            p_job_id = payload.get("job_id")
+            if p_job_id:
+                ids.add(str(p_job_id))
+        cache[stage] = ids
+    return cache
 
 
 async def _mark_job_interrupted(redis: aioredis.Redis, job_id: str) -> None:
@@ -300,6 +331,7 @@ async def _resume_job(
     event_emitter: Optional[EventEmitter],
     *,
     fields: dict[str, str] | None = None,
+    queue_cache: dict[str, set[str]] | None = None,
 ) -> bool:
     blackboard = BlackboardClient(redis)
 
@@ -311,6 +343,7 @@ async def _resume_job(
             item_id=item_id,
             stage=stage,
             fields=fields,
+            queue_cache=queue_cache,
         )
         decision = classify(clf_input)
 
@@ -403,6 +436,7 @@ async def _resume_chunk(
     event_emitter: Optional[EventEmitter],
     *,
     fields: dict[str, str] | None = None,
+    queue_cache: dict[str, set[str]] | None = None,
 ) -> bool:
     blackboard = BlackboardClient(redis)
 
@@ -414,6 +448,7 @@ async def _resume_chunk(
             stage=stage,
             fields=fields,
             chunk_index=chunk_index,
+            queue_cache=queue_cache,
         )
         decision = classify(clf_input)
 
@@ -509,6 +544,7 @@ async def _resume_segment(
     event_emitter: Optional[EventEmitter],
     *,
     fields: dict[str, str] | None = None,
+    queue_cache: dict[str, set[str]] | None = None,
 ) -> bool:
     blackboard = BlackboardClient(redis)
 
@@ -521,6 +557,7 @@ async def _resume_segment(
             fields=fields,
             chunk_index=chunk_index,
             segment_index=segment_index,
+            queue_cache=queue_cache,
         )
         decision = classify(clf_input)
 
@@ -778,13 +815,17 @@ async def _handle_job(
     stage: str,
     fields: dict[str, str],
     event_emitter: Optional[EventEmitter],
+    queue_cache: dict[str, set[str]] | None = None,
 ) -> bool:
     match = _JOB_KEY_RE.match(key)
     if match is None:
         return False
     job_id = match.group("job_id")
     item_id = fields.get("item_id", job_id)
-    return await _resume_job(redis, key, stage, job_id, item_id, event_emitter, fields=fields)
+    return await _resume_job(
+        redis, key, stage, job_id, item_id, event_emitter,
+        fields=fields, queue_cache=queue_cache,
+    )
 
 
 async def _handle_chunk(
@@ -793,6 +834,7 @@ async def _handle_chunk(
     stage: str,
     fields: dict[str, str],
     event_emitter: Optional[EventEmitter],
+    queue_cache: dict[str, set[str]] | None = None,
 ) -> bool:
     match = _CHUNK_KEY_RE.match(key)
     if match is None:
@@ -809,6 +851,7 @@ async def _handle_chunk(
         item_id,
         event_emitter,
         fields=fields,
+        queue_cache=queue_cache,
     )
 
 
@@ -818,6 +861,7 @@ async def _handle_segment(
     stage: str,
     fields: dict[str, str],
     event_emitter: Optional[EventEmitter],
+    queue_cache: dict[str, set[str]] | None = None,
 ) -> bool:
     match = _SEGMENT_KEY_RE.match(key)
     if match is None:
@@ -836,6 +880,7 @@ async def _handle_segment(
         item_id,
         event_emitter,
         fields=fields,
+        queue_cache=queue_cache,
     )
 
 
@@ -876,6 +921,8 @@ async def _startup_resume_locked(
     resumed_items = 0
     failed_items = 0
     skipped_orphan_items = 0
+
+    queue_cache = await _build_queue_cache(redis)
 
     raw_active = await redis.smembers("jobs:active")
     raw_all = await redis.smembers("jobs:all")
@@ -939,7 +986,7 @@ async def _startup_resume_locked(
                 }:
                     continue
                 try:
-                    did_resume = await _handle_job(redis, key, stage, fields, event_emitter)
+                    did_resume = await _handle_job(redis, key, stage, fields, event_emitter, queue_cache=queue_cache)
                     if did_resume:
                         resumed_items += 1
                 except Exception as exc:
@@ -947,11 +994,17 @@ async def _startup_resume_locked(
                     failed_items += 1
 
         # 2. Pipeline-accelerated target scan only for active/resumable jobs (chunk & segment stages)
-        for jid in resumable_job_ids:
+        resumable_job_set = set(resumable_job_ids)
+        if resumable_job_set:
             cur = 0
             while True:
-                cur, keys = await redis.scan(cursor=cur, match=f"job:{jid}:*", count=5000)
-                sub_keys = [k.decode() if isinstance(k, bytes) else k for k in keys if b":chunk:" in k]
+                cur, keys = await redis.scan(cursor=cur, match="job:*:chunk:*", count=5000)
+                sub_keys = []
+                for k in keys:
+                    sk = k.decode() if isinstance(k, bytes) else k
+                    parts = sk.split(":")
+                    if len(parts) >= 2 and parts[1] in resumable_job_set:
+                        sub_keys.append(sk)
                 if sub_keys:
                     spipe = redis.pipeline()
                     for sk in sub_keys:
@@ -977,7 +1030,7 @@ async def _startup_resume_locked(
                                     StageState.FAILED.value,
                                 }:
                                     try:
-                                        did_resume = await _handle_segment(redis, sk, stage, sf, event_emitter)
+                                        did_resume = await _handle_segment(redis, sk, stage, sf, event_emitter, queue_cache=queue_cache)
                                         if did_resume:
                                             resumed_items += 1
                                     except Exception as exc:
@@ -992,7 +1045,7 @@ async def _startup_resume_locked(
                                     StageState.FAILED.value,
                                 }:
                                     try:
-                                        did_resume = await _handle_chunk(redis, sk, stage, sf, event_emitter)
+                                        did_resume = await _handle_chunk(redis, sk, stage, sf, event_emitter, queue_cache=queue_cache)
                                         if did_resume:
                                             resumed_items += 1
                                     except Exception as exc:

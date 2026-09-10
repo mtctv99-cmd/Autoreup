@@ -245,7 +245,7 @@ trap cleanup EXIT INT TERM
 _wait_for_backend() {
   local url="http://127.0.0.1:$BACKEND_PORT/api/v2/playlists"
   local i
-  for i in {1..240}; do
+  for i in {1..600}; do
     if ! kill -0 "$backend_pid" 2>/dev/null; then
       echo "Backend exited before becoming ready." >&2
       exit 1
