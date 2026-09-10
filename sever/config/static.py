@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 _TRUE_ENV_VALUES = {"true", "1", "yes", "on"}
 _FALSE_ENV_VALUES = {"false", "0", "no", "off"}
 
-_DEFAULT_REDIS_HOST = "localhost"
+_DEFAULT_REDIS_HOST = "127.0.0.1"
 _DEFAULT_REDIS_PORT = 6379
 _DEFAULT_REDIS_DB = 0
 _DEFAULT_RENDER_TIMEOUT = 600

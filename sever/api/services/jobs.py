@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Callable
@@ -448,6 +449,20 @@ async def create_job_payload(
         render_profile_id = await _resolve_render_config_for_channels(redis, target_channels)
 
     blackboard = BlackboardClient(redis)
+
+    url_clean = (source_url or "").strip()
+    active_url_key = ""
+    if url_clean:
+        url_hash = hashlib.sha256(url_clean.encode("utf-8")).hexdigest()[:16]
+        active_url_key = f"job:active_source:{url_hash}"
+        existing_job_id = await redis.get(active_url_key)
+        if existing_job_id:
+            existing_id_str = existing_job_id.decode() if isinstance(existing_job_id, bytes) else str(existing_job_id)
+            if await blackboard.job_is_active(existing_id_str):
+                existing_job = await blackboard.get_job_fields(existing_id_str)
+                existing_status = existing_job.get("status") or JobStatus.PENDING.value
+                return build_job_summary_payload(existing_id_str, existing_status, now, title)
+
     await blackboard.create_job_record(
         job_id,
         build_create_job_fields(
@@ -465,6 +480,8 @@ async def create_job_payload(
     )
     try:
         await blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
+        if active_url_key:
+            await redis.set(active_url_key, job_id, ex=86400)
     except Exception:
         await blackboard.delete_job_cascade(job_id)
         raise

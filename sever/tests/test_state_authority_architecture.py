@@ -94,6 +94,7 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (REPO_ROOT / "workers" / "watcher_worker.py", "_scan_source", "WatcherWorker", "exists"),
     (REPO_ROOT / "workers" / "watcher_worker.py", "_tracked_source_identities", "WatcherWorker", "set"),
     (REPO_ROOT / "workers" / "watcher_worker.py", "_tracked_source_identities", "WatcherWorker", "exists"),
+    (REPO_ROOT / "api" / "services" / "jobs.py", "create_job_payload", None, "set"),
     (REPO_ROOT / "api" / "services" / "jobs.py", "prune_orphan_job_payload", None, "delete"),
     (REPO_ROOT / "services" / "translation_service.py", "_start_tier_cooldown", "TranslationService", "set"),
     (RECOVERY_EXECUTOR_PATH, "_execute_recovery", None, "set"),

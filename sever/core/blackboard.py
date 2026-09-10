@@ -805,11 +805,11 @@ class BlackboardClient:
         # emits "job:{job}:chunk:{c}:segment:{s}" (+prefix, -lang). Without this
         # the two callers enqueue two copies of one segment and the queue inflates
         # (LUA only removes byte-identical JSON).
-        if stage == "tts":
+        if base_stage == "tts":
             variant = self._tts_item_variant(payload)
             if variant is not None:
                 args.append(json.dumps(variant, sort_keys=True))
-        key = queue_key(stage)
+        key = queue_key(base_stage)
         queue_length = await self._enqueue_dedup(keys=[key], args=args)
         logger.debug(
             "queue enqueued: stage=%s item_id=%s",

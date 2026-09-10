@@ -39,13 +39,15 @@ BACKEND_DEPENDENCIES=(
   piper-tts
 )
 
+ulimit -n 65535 2>/dev/null || true
+
 if [[ -f "$ENV_FILE" ]]; then
   set -a
   source "$ENV_FILE"
   set +a
 fi
 
-REDIS_HOST="${REDIS_HOST:-localhost}"
+REDIS_HOST="${REDIS_HOST:-127.0.0.1}"
 REDIS_PORT="${REDIS_PORT:-6379}"
 REDIS_DB="${REDIS_DB:-0}"
 if [[ -z "${REDIS_URL:-}" && -n "${REDIS_PASSWORD:-}" ]]; then

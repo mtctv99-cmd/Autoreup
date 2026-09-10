@@ -75,7 +75,7 @@ def test_get_redis_url_normalizes_blank_host_to_default(monkeypatch: pytest.Monk
     monkeypatch.setenv("REDIS_PORT", "6381")
     monkeypatch.delenv("REDIS_PASSWORD", raising=False)
 
-    assert get_redis_url() == "redis://localhost:6381/0"
+    assert get_redis_url() == "redis://127.0.0.1:6381/0"
 
 def test_get_redis_url_normalizes_blank_password_to_no_auth(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("REDIS_URL", raising=False)

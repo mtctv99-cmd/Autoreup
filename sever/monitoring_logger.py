@@ -12,7 +12,7 @@ LOG_FILE = "/media/reup/Data_sv4/SVRV/sever_v2/logs/monitoring/server_daily_stat
 async def collect_snapshot():
     now_iso = datetime.now(timezone.utc).isoformat()
     try:
-        r = aioredis.Redis(host='localhost', port=6379, decode_responses=True)
+        r = aioredis.Redis(host='127.0.0.1', port=6379, decode_responses=True)
 
         # 1. Workers
         workers = await r.keys('worker:*')

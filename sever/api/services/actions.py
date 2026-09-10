@@ -103,14 +103,23 @@ async def enqueue_manual_retry(
         segment_index=target_segment_index,
     )
     if current_state is not None and current_state != StageState.RETRY_SCHEDULED:
-        await blackboard.set_stage_state(
-            job_id,
-            target.stage,
-            current_state,
-            StageState.RETRY_SCHEDULED,
-            chunk_index=target_chunk_index,
-            segment_index=target_segment_index,
-        )
+        if current_state == StageState.DONE:
+            target_field = target.stage + "_state"
+            if target_chunk_index is not None:
+                await blackboard.set_chunk_fields(job_id, target_chunk_index, {target_field: StageState.RETRY_SCHEDULED.value})
+            elif target_segment_index is not None:
+                await blackboard.set_segment_fields(job_id, target_chunk_index or 0, target_segment_index, {target_field: StageState.RETRY_SCHEDULED.value})
+            else:
+                await blackboard.set_job_fields(job_id, {target_field: StageState.RETRY_SCHEDULED.value})
+        else:
+            await blackboard.set_stage_state(
+                job_id,
+                target.stage,
+                current_state,
+                StageState.RETRY_SCHEDULED,
+                chunk_index=target_chunk_index,
+                segment_index=target_segment_index,
+            )
 
     # Reactivate failed job so stage workers do not drop it as terminal
     current_job_status = await blackboard.get_job_status(job_id)

@@ -58,3 +58,16 @@ async def test_create_job_payload_preserves_pipeline_config_fields() -> None:
     assert json.loads(job[b"target_channels"].decode()) == ["yt-main", "tt-main"]
     assert job[b"upload_immediately"] == b"true"
     assert job[b"series_title_reuse"] == b"true"
+
+
+@pytest.mark.asyncio
+async def test_create_job_payload_deduplicates_concurrent_active_source_url() -> None:
+    redis = _FakeRedis()
+
+    first = await create_job_payload(redis, source_url="https://example.com/unique_v1", title="First")
+    second = await create_job_payload(redis, source_url="https://example.com/unique_v1", title="Second")
+
+    assert first["job_id"] == second["job_id"]
+    # Verify only one job was created and enqueued
+    queued = await redis.lrange("queue:job_init", 0, -1)
+    assert len(queued) == 1
