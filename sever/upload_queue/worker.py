@@ -23,6 +23,7 @@ from sever.core.keys import browser_controller_commands_key, browser_profile_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.services.browser_profile_sessions import browser_profile_devtools_port, tiktok_browser_profile_has_session
 from sever.services.upload_schedule import (
+    PLATFORM_MAX_DAILY_QUOTA,
     _allowed_weekdays,
     _schedule_timezone,
     _slot_times,
@@ -152,7 +153,8 @@ def _manifest_metadata(manifest: dict[str, Any]) -> dict[str, Any]:
         "title": manifest.get("title", ""),
         "description": manifest.get("description", ""),
         "tags": manifest.get("tags") or [],
-        "privacy": manifest.get("privacy", "public"),
+        "privacy": "schedule" if (manifest.get("scheduled_time") and not manifest.get("upload_immediately")) else manifest.get("privacy", "public"),
+        "scheduled_time": manifest.get("scheduled_time"),
         "thumbnail_path": manifest.get("thumbnail_path"),
         "caption": manifest.get("caption") or manifest.get("title", ""),
         "hashtags": manifest.get("hashtags") or [],
@@ -454,7 +456,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return True
         if due_at.tzinfo is None:
             due_at = due_at.replace(tzinfo=timezone.utc)
-        if due_at > now:
+
+        platform = str(manifest.get("platform") or "").lower()
+        use_cloud_schedule = manifest.get("cloud_schedule", True) if platform == "youtube" else bool(manifest.get("cloud_schedule", False))
+
+        if not use_cloud_schedule and due_at > now:
             return False
 
         upload_window = manifest.get("upload_window") or manifest.get("schedule")
@@ -467,11 +473,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
         if not slot_times:
             return True
 
-        platform = str(manifest.get("platform") or "").lower()
         max_per_day = calculate_daily_quota(upload_window, platform=platform)
         allowed = _allowed_weekdays(upload_window)
 
-        if local_now.date().weekday() not in allowed:
+        if not use_cloud_schedule and local_now.date().weekday() not in allowed:
             return False
 
         channel_id = str(manifest.get("channel_id") or "")
@@ -479,6 +484,13 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return True
 
         uploads_today = self._count_channel_uploads_today(channel_id, tz, local_now.date())
+
+        if use_cloud_schedule:
+            platform_ceiling = PLATFORM_MAX_DAILY_QUOTA.get(platform, 10)
+            if uploads_today >= platform_ceiling:
+                return False
+            return True
+
         if uploads_today >= max_per_day:
             return False
 

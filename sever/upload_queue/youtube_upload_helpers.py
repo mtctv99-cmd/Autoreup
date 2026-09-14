@@ -139,9 +139,13 @@ class YouTubeUploadHelpers:
 
     # ── privacy normalisation ───────────────────────────────────────────────
 
-    def _normalize_privacy(self, value: Any) -> str:
-        """Normalise a privacy value to 'private', 'unlisted', or 'public'."""
+    def _normalize_privacy(self, value: Any, scheduled_time: Any = None) -> str:
+        """Normalise a privacy value to 'private', 'unlisted', 'public', or 'schedule'."""
+        if scheduled_time:
+            return "schedule"
         privacy = str(value or "public").strip().lower()
+        if privacy in {"schedule", "scheduled", "lên lịch", "len_lich"}:
+            return "schedule"
         return privacy if privacy in {"private", "unlisted", "public"} else "public"
 
     # ── metadata-editor sub-methods extracted from _fill_details ─────────────

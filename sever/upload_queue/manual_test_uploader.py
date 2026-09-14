@@ -37,7 +37,9 @@ def main() -> int:
     parser.add_argument("--title", default="Test Video Title", help="Video title")
     parser.add_argument("--caption", default="", help="Video caption/description")
     parser.add_argument("--page-target", default="", help="Facebook Page target (Facebook only)")
+    parser.add_argument("--channel-name", default="", help="Expected channel name (YouTube/TikTok)")
     parser.add_argument("--privacy", default="public", help="Visibility/Privacy")
+    parser.add_argument("--scheduled-time", default="", help="Scheduled ISO timestamp (e.g. 2026-09-15T10:00:00+07:00)")
 
     args = parser.parse_args()
 
@@ -48,8 +50,10 @@ def main() -> int:
         "title": args.title,
         "caption": args.caption or args.title,
         "description": args.caption or args.title,
+        "channel_name": args.channel_name,
         "page_target": args.page_target,
         "privacy": args.privacy,
+        "scheduled_time": args.scheduled_time or None,
     }
 
     logger.info("Starting manual test upload for %s using profile %s...", args.platform, args.profile)

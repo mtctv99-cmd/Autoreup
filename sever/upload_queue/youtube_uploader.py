@@ -57,7 +57,8 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
 
         try:
             path = Path(video_path)
-            privacy = self._normalize_privacy(metadata.get("privacy"))
+            scheduled_time = metadata.get("scheduled_time")
+            privacy = self._normalize_privacy(metadata.get("privacy"), scheduled_time)
             title = str(metadata.get("title") or "").strip()
 
             # Step 1: Open Studio & Verify Auth
@@ -124,11 +125,11 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                 heal_callback=self._dismiss_popup_by_text,
             )
 
-            # Step 5: Visibility & Publish
+            # Step 5: Visibility & Publish / Schedule
             video_url = self.execute_step(
                 5,
                 "publish_confirm",
-                action=lambda: self._step_publish_confirm(privacy),
+                action=lambda: self._step_publish_confirm(privacy, scheduled_time),
                 take_screenshot=self._take_screenshot,
                 expected_goal="Set visibility, submit publish/schedule, and retrieve video link",
                 page_text_provider=self._page_body_text,
@@ -149,9 +150,10 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             return {
                 "ok": True,
                 "platform": "youtube",
-                "status": "published",
+                "status": "scheduled" if privacy == "schedule" else "published",
                 "url": video_url,
                 "privacy": privacy,
+                "scheduled_time": scheduled_time if privacy == "schedule" else None,
                 "timestamp": datetime.now().isoformat(),
             }
         except Exception as exc:
@@ -199,7 +201,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             self._dump_dom_for_debug("visibility_timeout")
             raise RuntimeError("YouTube upload did not reach visibility step")
 
-    def _step_publish_confirm(self, privacy: str) -> str:
+    def _step_publish_confirm(self, privacy: str, scheduled_time: str | None = None) -> str:
         if getattr(self, '_upload_completed_during_advance', False):
             self.logger.info("YouTube upload: upload completed during advance — skipping visibility and publish")
             video_url = self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
@@ -207,8 +209,13 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                 raise RuntimeError("YouTube upload completed but video URL could not be confirmed")
             return video_url
 
-        if not self._set_visibility(privacy):
-            raise RuntimeError("YouTube visibility could not be selected")
+        if privacy == "schedule":
+            if not self._set_schedule(scheduled_time):
+                raise RuntimeError("YouTube schedule could not be selected or configured")
+        else:
+            if not self._set_visibility(privacy):
+                raise RuntimeError("YouTube visibility could not be selected")
+
         video_url = self._publish_and_confirm() or self._wait_videos_page_url(timeout=YOUTUBE_CONFIRM_TIMEOUT_SECONDS)
         if not video_url:
             raise RuntimeError("YouTube upload could not be confirmed")
@@ -632,6 +639,117 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             return True
         return self._click_visibility_by_js(privacy)
 
+    def _set_schedule(self, scheduled_time: str | None = None) -> bool:
+        assert self.page is not None
+
+        # 1. Click Schedule section / accordion
+        second_container = self._find((
+            "#second-container",
+            "xpath://div[@id='second-container']",
+            "xpath://*[contains(@id, 'second-container')]",
+            "xpath://tp-yt-paper-radio-button[@name='SCHEDULE']",
+            "text:Lên lịch",
+            "text:Schedule",
+        ), timeout=5)
+
+        clicked = False
+        if second_container:
+            clicked = self._click(second_container, "schedule accordion")
+
+        if not clicked:
+            script_click = """
+            return (() => {
+                const sc = document.querySelector('#second-container');
+                if (sc) { sc.click(); return true; }
+                const els = Array.from(document.querySelectorAll('tp-yt-paper-radio-button, div, p'));
+                const target = els.find(r => (r.innerText || '').trim().includes('Lên lịch') || (r.innerText || '').trim().includes('Schedule'));
+                if (target) { target.click(); return true; }
+                return false;
+            })()
+            """
+            try:
+                clicked = bool(self.page.run_js(script_click))
+            except Exception:
+                pass
+
+        if not clicked:
+            self.logger.warning("YouTube: could not click schedule accordion")
+            return False
+
+        time.sleep(1.5)
+
+        # 2. Configure date and time if scheduled_time is provided
+        if scheduled_time:
+            try:
+                dt = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
+                time_str = dt.strftime("%H:%M")
+                day = dt.day
+                month = dt.month
+                year = dt.year
+
+                # Set time input in #time-of-day-container
+                script_time = f"""
+                return (() => {{
+                    const dialog = document.querySelector('ytcp-uploads-dialog') || document.body;
+                    const container = dialog.querySelector('#time-of-day-container');
+                    const input = container ? container.querySelector('input') : null;
+                    if (!input) return false;
+                    input.focus();
+                    input.value = '{time_str}';
+                    input.dispatchEvent(new Event('input', {{ bubbles: true, composed: true }}));
+                    input.dispatchEvent(new Event('change', {{ bubbles: true, composed: true }}));
+                    input.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}}));
+                    return true;
+                }})()
+                """
+                try:
+                    res_time = self.page.run_js(script_time)
+                    self.logger.info("YouTube schedule: set time '%s' success=%s", time_str, res_time)
+                except Exception as exc:
+                    self.logger.warning("YouTube schedule: set time failed: %s", exc)
+
+                time.sleep(0.5)
+
+                # Set date in datepicker if target date differs from current default
+                date_str_vi = f"{day} thg {month}, {year}"
+                script_date = f"""
+                return (() => {{
+                    const dialog = document.querySelector('ytcp-uploads-dialog') || document.body;
+                    const trigger = dialog.querySelector('#datepicker-trigger');
+                    if (trigger) {{
+                        const cur = (trigger.innerText || '').trim();
+                        if (cur.includes('{day}') && cur.includes('{month}')) {{
+                            return 'already_set';
+                        }}
+                        trigger.click();
+                    }}
+                    const pickerInput = document.querySelector('ytcp-date-picker tp-yt-paper-input#textbox input')
+                                      || document.querySelector('ytcp-date-picker input');
+                    if (pickerInput) {{
+                        pickerInput.focus();
+                        pickerInput.value = '{date_str_vi}';
+                        pickerInput.dispatchEvent(new Event('input', {{ bubbles: true, composed: true }}));
+                        pickerInput.dispatchEvent(new Event('change', {{ bubbles: true, composed: true }}));
+                        pickerInput.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}}));
+                        return 'date_typed';
+                    }}
+                    return 'date_not_found';
+                }})()
+                """
+                try:
+                    res_date = self.page.run_js(script_date)
+                    self.logger.info("YouTube schedule: set date '%s' result=%s", date_str_vi, res_date)
+                    time.sleep(1)
+                    # Close datepicker popup if open
+                    self.page.run_js("document.querySelector('ytcp-date-picker #dialog')?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true}))")
+                except Exception as exc:
+                    self.logger.warning("YouTube schedule: set date failed: %s", exc)
+
+            except Exception as exc:
+                self.logger.warning("YouTube schedule: failed to parse scheduled_time '%s': %s", scheduled_time, exc)
+
+        return True
+
     def _click_visibility_by_elements(self, privacy: str) -> bool:
         assert self.page is not None
         expected = {
@@ -705,7 +823,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             return False
 
     def _publish_and_confirm(self, timeout: int = YOUTUBE_CONFIRM_TIMEOUT_SECONDS) -> str | None:
-        if not self._click_first(("#done-button", "text:Publish", "text:Xuất bản"), "publish"):
+        if not self._click_first(("#done-button", "text:Schedule", "text:Lên lịch", "text:Publish", "text:Xuất bản"), "publish/schedule"):
             raise RuntimeError("YouTube publish button could not be clicked")
         # YouTube may show a prechecks-warning-dialog after publish (copyright, suitability, etc.)
         if self._dismiss_prechecks_warning():
