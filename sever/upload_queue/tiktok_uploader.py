@@ -56,9 +56,21 @@ class TikTokManifestUploader(BaseAgentUploader):
                     "open_studio",
                     action=self._step_open_studio,
                     take_screenshot=self._take_screenshot,
+                    expected_goal="Open TikTok Studio upload page and verify session",
+                    page_text_provider=self._page_body_text,
+                    heal_callback=self._dismiss_popup_by_text,
                 )
             except Exception:
                 raise
+
+            # AI Gate 1: Check Channel / Account
+            expected_channel = str(metadata.get("channel_name") or metadata.get("channel_id") or "").strip()
+            if expected_channel and self.page:
+                page_text = self._page_body_text()
+                chan_check = self.ai_verify_channel(expected_channel, page_text=page_text)
+                if not chan_check.get("matched", True) and chan_check.get("confidence", 0) > 0.85:
+                    self.logger.warning("AI Sentinel TikTok channel mismatch: detected=%s, expected=%s",
+                                        chan_check.get("detected_channel"), expected_channel)
 
             # Check if post already uploaded
             if caption and self._post_already_uploaded(caption):
@@ -78,6 +90,9 @@ class TikTokManifestUploader(BaseAgentUploader):
                 "upload_file",
                 action=lambda: self._step_upload_file(video_path),
                 take_screenshot=self._take_screenshot,
+                expected_goal="Select video file and begin upload",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
             )
 
             # Step 3: Wait Processing
@@ -86,6 +101,9 @@ class TikTokManifestUploader(BaseAgentUploader):
                 "wait_processing",
                 action=self._step_wait_processing,
                 take_screenshot=self._take_screenshot,
+                expected_goal="Wait for video processing and copyright check to complete",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
             )
 
             # Step 4: Fill Caption
@@ -94,6 +112,9 @@ class TikTokManifestUploader(BaseAgentUploader):
                 "fill_caption",
                 action=lambda: self._step_fill_caption(caption),
                 take_screenshot=self._take_screenshot,
+                expected_goal="Fill video caption and hashtags",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
             )
 
             # Step 5: Click Post & Confirm
@@ -102,7 +123,19 @@ class TikTokManifestUploader(BaseAgentUploader):
                 "click_post",
                 action=self._step_click_post,
                 take_screenshot=self._take_screenshot,
+                expected_goal="Click Post button and verify submission confirmation",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
             )
+
+            # AI Gate 3: Final confirmation
+            if self.page:
+                page_text = self._page_body_text()
+                current_url = getattr(self.page, "url", "")
+                done_check = self.ai_verify_upload_done(page_text=page_text, current_url=current_url)
+                self.logger.info("AI Sentinel TikTok final verification: is_done=%s, status=%s",
+                                 done_check.get("is_done"), done_check.get("status"))
+
 
             return {
                 "ok": True,
@@ -142,6 +175,34 @@ class TikTokManifestUploader(BaseAgentUploader):
             return True
         except Exception:
             return False
+
+    def _page_body_text(self) -> str:
+        """Extract body text for AI inspection and diagnostics."""
+        if not self.page:
+            return ""
+        try:
+            body = self.page.ele("tag:body", timeout=0.5)
+            return body.text if body else ""
+        except Exception:
+            return ""
+
+    def _dismiss_popup_by_text(self, button_text: str) -> bool:
+        """Find and click a button matching text to dismiss an obstacle."""
+        if not self.page or not button_text:
+            return False
+        try:
+            btn = self.page.ele(f"text:{button_text}", timeout=1.0)
+            if btn:
+                btn.click()
+                return True
+            btn = self.page.ele(f"xpath://button[contains(., '{button_text}')]", timeout=1.0)
+            if btn:
+                btn.click()
+                return True
+        except Exception:
+            pass
+        return False
+
 
     def _scrape_ui_error_text(self) -> str | None:
         if self.page is None:

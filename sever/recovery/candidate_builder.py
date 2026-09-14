@@ -157,6 +157,7 @@ class CandidateBuilder:
         # RecoveryWorker). When absent, fall back to the O(N) live check —
         # used by tests and direct builder usage.
         self.queue_lookup = None
+        self._terminal_cache: dict[str, bool] = {}
 
     async def _queue_contains(self, stage: str, item_id: str) -> bool:
         """Queue membership through the per-cycle snapshot when installed."""
@@ -185,18 +186,26 @@ class CandidateBuilder:
     # ------------------------------------------------------------------
 
     async def _job_is_terminal(self, job_id: str) -> bool:
+        cache = getattr(self, "_terminal_cache", None)
+        if cache is not None and job_id in cache:
+            return cache[job_id]
         fields = await self._blackboard.get_job_fields(job_id)
         raw_status = fields.get("status")
         if raw_status is None or raw_status == "":
-            return False
-        try:
-            status = JobStatus(raw_status)
-        except ValueError:
-            healed = await self._blackboard.heal_corrupt_job_status(
-                job_id, fields
-            )
-            return healed in TERMINAL_JOB_STATUSES
-        return status in TERMINAL_JOB_STATUSES
+            is_term = False
+        else:
+            try:
+                status = JobStatus(raw_status)
+            except ValueError:
+                healed = await self._blackboard.heal_corrupt_job_status(
+                    job_id, fields
+                )
+                is_term = healed in TERMINAL_JOB_STATUSES
+            else:
+                is_term = status in TERMINAL_JOB_STATUSES
+        if cache is not None:
+            cache[job_id] = is_term
+        return is_term
 
     # ------------------------------------------------------------------
     # Artifact helpers

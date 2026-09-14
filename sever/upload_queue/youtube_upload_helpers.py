@@ -298,6 +298,34 @@ class YouTubeUploadHelpers:
         except Exception:
             pass
 
+    def _page_body_text(self) -> str:
+        """Extract body text for AI inspection and diagnostics."""
+        if not self.page:
+            return ""
+        try:
+            body = self.page.ele("tag:body", timeout=0.5)
+            return body.text if body else ""
+        except Exception:
+            return ""
+
+    def _dismiss_popup_by_text(self, button_text: str) -> bool:
+        """Find and click a button matching text to dismiss an obstacle."""
+        if not self.page or not button_text:
+            return False
+        try:
+            btn = self.page.ele(f"text:{button_text}", timeout=1.0)
+            if btn:
+                btn.click()
+                return True
+            btn = self.page.ele(f"xpath://button[contains(., '{button_text}')] | //ytcp-button[contains(., '{button_text}')]", timeout=1.0)
+            if btn:
+                btn.click()
+                return True
+        except Exception:
+            pass
+        return False
+
+
     def _set_not_for_kids(self) -> bool:
         """Select 'Not made for kids' radio."""
         if self._click_first(

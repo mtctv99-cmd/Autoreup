@@ -52,6 +52,7 @@ def build_create_job_fields(
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
     target_languages: list[str] | None = None,
+    intro_trim_seconds: float | None = None,
 ) -> dict[str, str]:
     fields: dict[str, str] = {
         "status": JobStatus.PENDING.value,
@@ -75,6 +76,8 @@ def build_create_job_fields(
         fields["upload_immediately"] = str(upload_immediately).lower()
     if series_title_reuse is not None:
         fields["series_title_reuse"] = str(series_title_reuse).lower()
+    if intro_trim_seconds is not None and float(intro_trim_seconds) > 0:
+        fields["intro_trim_seconds"] = str(float(intro_trim_seconds))
     for stage in STAGES:
         fields[f"{stage}_state"] = StageState.PENDING.value
     # Every stage the worker CAS-drives with a language-suffixed item
@@ -436,6 +439,7 @@ async def create_job_payload(
     target_channels: list[str] | None = None,
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
+    intro_trim_seconds: float | None = None,
 ) -> dict[str, object]:
     """Create a new job record on the Blackboard."""
     job_id = str(uuid4())
@@ -476,6 +480,7 @@ async def create_job_payload(
             upload_immediately=upload_immediately,
             series_title_reuse=series_title_reuse,
             target_languages=target_languages,
+            intro_trim_seconds=intro_trim_seconds,
         ),
     )
     try:

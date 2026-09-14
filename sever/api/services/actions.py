@@ -54,6 +54,8 @@ async def enqueue_manual_retry(
         requested_payload["chunk_index"] = chunk_index
     if segment_index is not None:
         requested_payload["segment_index"] = segment_index
+    if "language" in QUEUE_ITEM_SCHEMAS[stage].required_fields:
+        requested_payload["language"] = "vi"
     validate_queue_item(stage, requested_payload)
 
     target = await choose_artifact_resume_target(

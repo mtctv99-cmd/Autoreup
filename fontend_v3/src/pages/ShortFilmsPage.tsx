@@ -61,6 +61,7 @@ export function ShortFilmsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [urlInput, setUrlInput] = useState('');
+  const [introTrimInput, setIntroTrimInput] = useState('0');
   const [creating, setCreating] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -78,8 +79,10 @@ export function ShortFilmsPage() {
     if (!urlInput.trim()) return;
     setCreating(true);
     try {
-      await createShortFilm(urlInput.trim());
+      const trim = parseFloat(introTrimInput) || 0;
+      await createShortFilm({ url: urlInput.trim(), intro_trim_seconds: trim });
       setUrlInput('');
+      setIntroTrimInput('0');
       await fetchFilms();
     } catch (err: any) {
       setError(err.message);
@@ -134,15 +137,26 @@ export function ShortFilmsPage() {
         <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-rose-600 bg-rose-50 dark:text-rose-400 dark:bg-rose-950/40">Failed: {stats.failed}</span>
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex gap-2 items-center">
         <input
           type="text"
           placeholder="Enter video URL..."
           value={urlInput}
           onChange={e => setUrlInput(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && handleAdd()}
-          className="flex-1 px-3 py-2 border rounded-md"
+          className="flex-1 px-3 py-2 border rounded-md text-sm"
         />
+        <div className="flex items-center gap-1.5 shrink-0 bg-muted/30 px-3 py-1.5 border rounded-md">
+          <span className="text-xs text-muted-foreground whitespace-nowrap">Trim intro (s):</span>
+          <input
+            type="number"
+            min="0"
+            step="0.5"
+            value={introTrimInput}
+            onChange={e => setIntroTrimInput(e.target.value)}
+            className="w-16 px-2 py-1 border rounded text-xs bg-background text-foreground"
+          />
+        </div>
         <Button onClick={handleAdd} disabled={creating || !urlInput.trim()}>
           <Plus className="h-4 w-4 mr-1" /> Add
         </Button>

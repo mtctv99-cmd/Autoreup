@@ -202,6 +202,14 @@ class TTSWorker(StageWorkerBase):
                 if tgt_lang == language.lower() or (language == "vi" and tgt_lang in ("", "vi", "vi-vn")):
                     voice_id = (target.get("voice_id") or "").strip()
                     if voice_id and voice_id != "auto":
+                        # Validate voice language matches requested language to prevent cross-language corruption
+                        voice_lang = await self._get_voice_language(voice_id)
+                        if voice_lang and not voice_lang.startswith(language.lower()) and voice_lang != "multi" and not (language == "vi" and voice_lang.startswith("vi")):
+                            logger.error(
+                                "tts_worker: channel %s configured for lang=%s but voice %s is lang=%s — rejecting mismatched voice!",
+                                cid, language, voice_id, voice_lang,
+                            )
+                            continue
                         return voice_id
         except Exception:
             return ""
@@ -221,7 +229,8 @@ class TTSWorker(StageWorkerBase):
             vl = (v.get("language") or "").lower()
             if vl.startswith(lang_lower) or vl == "multi":
                 return v
-        return voices[0]
+        logger.warning("tts_worker: no remote voice matches requested lang=%s — triggering silent fallback", language)
+        return None
 
     async def load_input(self, item: dict) -> TTSInput:
         job_id = item["job_id"]
@@ -242,8 +251,21 @@ class TTSWorker(StageWorkerBase):
 
         if translated_field in segment_data:
             text = segment_data[translated_field] or ""
-        else:
+        elif language == "zh":
             text = segment_data.get("text", "")
+        else:
+            logger.warning(
+                "tts_worker: missing translated field %s for job %s chunk %d seg %d — falling back to silent audio",
+                translated_field, job_id, chunk_index, segment_index
+            )
+            text = ""
+
+        if language != "zh" and text and re.search(r"[\u4e00-\u9fff]", text):
+            logger.warning(
+                "tts_worker: segment %d:%d has Chinese characters in lang=%s (%r) — falling back to silent audio to prevent TTS failure",
+                chunk_index, segment_index, language, text
+            )
+            text = ""
 
         job_data = await self._blackboard.get_job_fields(job_id)
 

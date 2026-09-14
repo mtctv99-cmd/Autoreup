@@ -456,3 +456,53 @@ def test_is_effect_text(text: str, expected: bool) -> None:
     from sever.workers.tts_worker import TTSWorker
 
     assert TTSWorker._is_effect_text(text) is expected
+
+
+@pytest.mark.asyncio
+async def test_target_channel_voice_rejects_language_mismatch() -> None:
+    from unittest.mock import AsyncMock, patch
+    from sever.workers.tts_worker import TTSWorker
+
+    worker = TTSWorker.__new__(TTSWorker)
+    worker._get_voice_language = AsyncMock(return_value="th")
+
+    with patch("sever.workers.publish_bridge.get_upload_target", new=AsyncMock(return_value={
+        "language": "km",
+        "voice_id": "remote:160115:th_voice",
+    })):
+        res = await worker._target_channel_voice_for_language({"target_channels": '["c1"]'}, "km")
+        assert res == ""
+
+
+@pytest.mark.asyncio
+async def test_tts_worker_load_input_drops_chinese_for_non_zh_languages() -> None:
+    from unittest.mock import AsyncMock
+    from sever.workers.tts_worker import TTSWorker
+
+    worker = TTSWorker.__new__(TTSWorker)
+    worker._blackboard = AsyncMock()
+    # Segment has Chinese in translated_th
+    worker._blackboard.get_segment_fields = AsyncMock(return_value={
+        "text": "这是治疗需要",
+        "translated_th": "这是治疗需要，可不是我占你便宜哦。",
+    })
+    worker._blackboard.get_job_fields = AsyncMock(return_value={
+        "output_dir": "/tmp/test",
+        "target_channels": "[]",
+    })
+    worker._resolve_tts_config = AsyncMock(return_value={
+        "voice_id": "remote:160115:th_voice",
+        "engine": "remote_tts",
+    })
+
+    inp = await worker.load_input({
+        "job_id": "j1",
+        "chunk_index": 0,
+        "segment_index": 0,
+        "language": "th",
+    })
+
+    # Chinese text must be replaced with empty string (triggers silent fallback)
+    assert inp.text == ""
+
+

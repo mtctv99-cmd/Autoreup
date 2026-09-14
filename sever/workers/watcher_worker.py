@@ -383,6 +383,14 @@ class WatcherWorker(WorkerRuntimeBase):
             config["voice_id"] = str(voice_id)
         if target_channels:
             config["target_channels"] = json.dumps(target_channels) if isinstance(target_channels, list) else str(target_channels)
+        intro_trim = job_data.get("intro_trim_seconds") or video.get("intro_trim_seconds") or source_data.get("intro_trim_seconds")
+        if intro_trim:
+            try:
+                val = float(intro_trim)
+                if val > 0:
+                    config["intro_trim_seconds"] = str(val)
+            except (ValueError, TypeError):
+                pass
         if self._is_short_film_source(source_data):
             config["content_type"] = "short_film"
             config["source_type"] = "short_film"
@@ -576,7 +584,7 @@ class WatcherWorker(WorkerRuntimeBase):
         def _query():
             with get_db() as conn:
                 row = conn.execute(
-                    "SELECT id, url, name, voice_id, target_channels, excluded_episodes, status "
+                    "SELECT id, url, name, voice_id, target_channels, excluded_episodes, intro_trim_seconds, status "
                     "FROM short_film_sources WHERE id = ?",
                     (source_id,),
                 ).fetchone()
@@ -589,6 +597,7 @@ class WatcherWorker(WorkerRuntimeBase):
                     "voice_id": row["voice_id"],
                     "target_channels": row["target_channels"] or "[]",
                     "excluded_episodes": row["excluded_episodes"] or "[]",
+                    "intro_trim_seconds": float(row["intro_trim_seconds"] or 0.0) if "intro_trim_seconds" in row.keys() else 0.0,
                     "status": row["status"],
                 }
         return await asyncio.to_thread(_query)
@@ -597,7 +606,7 @@ class WatcherWorker(WorkerRuntimeBase):
         def _query():
             with get_db() as conn:
                 rows = conn.execute(
-                    "SELECT id, url, name, voice_id, target_channels, status "
+                    "SELECT id, url, name, voice_id, target_channels, intro_trim_seconds, status "
                     "FROM short_film_sources ORDER BY created_at"
                 ).fetchall()
                 return [
@@ -607,6 +616,7 @@ class WatcherWorker(WorkerRuntimeBase):
                         "name": row["name"],
                         "voice_id": row["voice_id"],
                         "target_channels": row["target_channels"] or "[]",
+                        "intro_trim_seconds": float(row["intro_trim_seconds"] or 0.0) if "intro_trim_seconds" in row.keys() else 0.0,
                         "status": row["status"],
                     }
                     for row in rows
@@ -757,6 +767,9 @@ class WatcherWorker(WorkerRuntimeBase):
                 fields["render_config"] = json.dumps(profile_config)
             if voice_id:
                 fields["voice_id"] = voice_id
+            intro_trim_seconds = float(source.get("intro_trim_seconds") or 0.0)
+            if intro_trim_seconds > 0:
+                fields["intro_trim_seconds"] = str(intro_trim_seconds)
             seed_language_stage_states(fields, target_langs)
             await self._blackboard.create_job_record(job_id, fields)
             await self._blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})

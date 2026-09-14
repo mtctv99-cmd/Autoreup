@@ -265,6 +265,65 @@ def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPat
     ]
 
 
+def test_facebook_page_names_match() -> None:
+    from sever.upload_queue.facebook_uploader import _fb_page_names_match
+    assert _fb_page_names_match("MTC", "MTC") is True
+    assert _fb_page_names_match("MTC Thuyết Minh.", "MTC Thuyết Minh") is True
+    assert _fb_page_names_match("Thuyết Minh Free", "thuyết minh free") is True
+    assert _fb_page_names_match("MTC", "MTC Thuyết Minh.") is False
+    assert _fb_page_names_match("Thuyết Minh Free", "MTC") is False
+    assert _fb_page_names_match("", "MTC") is False
+
+
+def test_manifest_metadata_includes_page_name() -> None:
+    from sever.upload_queue.worker import _manifest_metadata
+    manifest = {
+        "title": "My video",
+        "channel_id": "61593672740040",
+        "channel_name": "Thuyết Minh Free",
+        "page_target": "61593672740040",
+        "page_name": "Thuyết Minh Free",
+    }
+    meta = _manifest_metadata(manifest)
+    assert meta["page_name"] == "Thuyết Minh Free"
+    assert meta["channel_name"] == "Thuyết Minh Free"
+    assert meta["page_target"] == "61593672740040"
+
+
+def test_facebook_uploader_aborts_on_page_mismatch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+    uploader = FacebookManifestUploader(str(tmp_path / "profile"))
+
+    monkeypatch.setattr(uploader, "_ensure_page", lambda: None)
+    monkeypatch.setattr(uploader, "_switch_fb_profile_if_needed", lambda name: True)
+    # Simulate composer returning active page "MTC Thuyết Minh." instead of target "Thuyết Minh Free"
+    monkeypatch.setattr(uploader, "_get_active_composer_page", lambda: {"scope_name": "MTC Thuyết Minh.", "scope_id": "275924572262968"})
+    monkeypatch.setattr(uploader, "_upload_url", lambda target: "https://business.facebook.com/latest/reels_composer/")
+    
+    # Fake page mock for _navigate_composer
+    class _FakePage:
+        url = "https://business.facebook.com/latest/reels_composer/"
+        def goto(self, *a, **kw): pass
+        def inner_text(self, *a, **kw): return ""
+    uploader._page = _FakePage()
+    monkeypatch.setattr(uploader, "_wait_page_load", lambda: None)
+    monkeypatch.setattr(uploader, "_dismiss_all_popups", lambda: None)
+    monkeypatch.setattr(uploader, "_dismiss_create_popup_if_present", lambda: None)
+    monkeypatch.setattr(uploader, "_find_button", lambda *a, **kw: object())
+    monkeypatch.setattr(uploader, "_screenshot", lambda *a, **kw: None)
+    monkeypatch.setattr(uploader, "_disconnect", lambda: None)
+
+    result = uploader.upload(str(video_path), {
+        "page_target": "61593672740040",
+        "page_name": "Thuyết Minh Free",
+        "caption": "Test video",
+    })
+
+    assert result["ok"] is False
+    assert "Facebook composer not available or page mismatch detected" in result["error"]
+
+
 class _FakeFacebookButton:
     def __init__(self) -> None:
         self.clicked = False
@@ -557,6 +616,48 @@ def test_facebook_upload_url_uses_business_suite_asset_id() -> None:
         "https://business.facebook.com/latest/reels_composer/"
         "?ref=biz_web_home_create_reel&asset_id=428356633693202&context_ref=HOME"
     )
+
+
+@pytest.mark.asyncio
+async def test_upload_queue_worker_limits_concurrency(tmp_path: Path) -> None:
+    from unittest.mock import AsyncMock
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    worker = UploadQueueWorker.__new__(UploadQueueWorker)
+    worker._max_concurrent_uploads = 1
+    worker._upload_semaphore = None
+    concurrent_count = 0
+    max_observed = 0
+
+    async def fake_process(p: Path) -> bool:
+        nonlocal concurrent_count, max_observed
+        concurrent_count += 1
+        max_observed = max(max_observed, concurrent_count)
+        await asyncio.sleep(0.01)
+        concurrent_count -= 1
+        return True
+
+    worker._process_entry = fake_process
+    worker._recover_stale_uploading_entry = lambda *a: False
+    worker._recover_failed_entry = lambda *a: False
+    worker._is_due = lambda *a: True
+    worker._has_unready_earlier_manifest = AsyncMock(return_value=False)
+    worker._check_disk_space = lambda: True
+    worker._cleanup_old_entries = lambda: None
+
+    m1 = tmp_path / "c1" / "pending" / "e1"
+    m2 = tmp_path / "c2" / "pending" / "e2"
+    m3 = tmp_path / "c3" / "pending" / "e3"
+    for d in [m1, m2, m3]:
+        d.mkdir(parents=True)
+
+    worker._active_entry_dirs = lambda: [m1, m2, m3]
+    worker._read_manifest = lambda d: {"channel_id": d.parent.parent.name, "status": "pending"}
+
+    processed = await worker.process_once()
+    assert processed == 3
+    assert max_observed == 1
+
 
 
 def test_facebook_wait_publish_success_clicks_done_on_processing_dialog() -> None:

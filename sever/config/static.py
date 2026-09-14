@@ -183,8 +183,105 @@ def get_cookies_dir() -> Path:
     return get_data_dir() / "cookies"
 
 
+_DEFAULT_OUTPUT_DIR = "/media/reup/output1"
+_DEFAULT_SPILLOVER_DIR = "/media/reup/output2"
+_DEFAULT_DISK_SPILLOVER_THRESHOLD = 0.75
+
+
 def get_output_dir() -> Path:
+    override = os.getenv("SEVER_OUTPUT_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    candidate = Path(_DEFAULT_OUTPUT_DIR)
+    if candidate.exists() and candidate.is_dir():
+        return candidate
     return get_project_root() / "output"
+
+
+def get_spillover_dir() -> Path:
+    override = os.getenv("SEVER_SPILLOVER_DIR", _DEFAULT_SPILLOVER_DIR).strip()
+    return Path(override).expanduser()
+
+
+def get_disk_spillover_threshold() -> float:
+    raw = os.getenv("SEVER_DISK_SPILLOVER_THRESHOLD")
+    if raw is None:
+        return _DEFAULT_DISK_SPILLOVER_THRESHOLD
+    try:
+        val = float(raw)
+        if 0.0 < val <= 1.0:
+            return val
+    except ValueError:
+        pass
+    return _DEFAULT_DISK_SPILLOVER_THRESHOLD
+
+
+def is_disk_full(path: Path | None = None, threshold: float | None = None) -> bool:
+    target = path or get_output_dir()
+    limit = threshold if threshold is not None else get_disk_spillover_threshold()
+    try:
+        usage = shutil.disk_usage(target)
+        if usage.total <= 0:
+            return False
+        used_ratio = (usage.total - usage.free) / usage.total
+        return used_ratio >= limit
+    except OSError:
+        return False
+
+
+def allocate_job_output_dir(folder_name: str) -> Path:
+    """Allocate an output directory for a job, spilling over to secondary disk if usage >= threshold.
+
+    If primary output disk usage >= threshold (default 95%), creates the physical
+    directory in spillover_dir and establishes a symlink under primary output_dir.
+    Returns the primary path (which transparently points to spillover), so all
+    downstream workers, Redis job hashes, and APIs work without modification.
+    """
+    # ponytail: spillover to output2 when output1 >= 75%; upgrade to multi-disk pool if output2 reaches 75%
+    primary_root = get_output_dir()
+    primary_target = primary_root / folder_name
+
+    if primary_target.is_symlink() or primary_target.exists():
+        return primary_target
+
+    if is_disk_full(primary_root):
+        spillover_root = get_spillover_dir()
+        try:
+            spillover_target = spillover_root / folder_name
+            spillover_target.mkdir(parents=True, exist_ok=True)
+            primary_root.mkdir(parents=True, exist_ok=True)
+            if not primary_target.is_symlink() and not primary_target.exists():
+                primary_target.symlink_to(spillover_target)
+                logger.warning(
+                    "allocate_job_output_dir: primary disk >= %.0f%%; spilled over %s -> %s",
+                    get_disk_spillover_threshold() * 100,
+                    primary_target,
+                    spillover_target,
+                )
+            return primary_target
+        except OSError as exc:
+            logger.warning(
+                "allocate_job_output_dir: spillover creation failed (%s); fallback to primary",
+                exc,
+            )
+
+    primary_target.mkdir(parents=True, exist_ok=True)
+    return primary_target
+
+
+def remove_job_output_dir(path: Path | str) -> None:
+    """Safely remove a job output directory, handling symlinks properly."""
+    p = Path(path)
+    try:
+        if p.is_symlink():
+            target = p.resolve()
+            p.unlink(missing_ok=True)
+            if target.exists() and target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+        elif p.exists() and p.is_dir():
+            shutil.rmtree(p, ignore_errors=True)
+    except OSError as exc:
+        logger.warning("remove_job_output_dir: error removing %s: %s", p, exc)
 
 
 def get_series_dir() -> Path:
@@ -200,6 +297,16 @@ def get_series_dir() -> Path:
     if override:
         return Path(override).expanduser()
     return get_output_dir() / "_series"
+
+
+def get_max_concurrent_uploads() -> int:
+    """Return max concurrent uploads allowed across all channels (default 1)."""
+    # ponytail: 1 browser at a time to prevent CPU/RAM starvation; upgrade to 2+ when separate worker nodes available
+    val = os.getenv("SEVER_MAX_CONCURRENT_UPLOADS", "1").strip()
+    try:
+        return max(1, int(val))
+    except (ValueError, TypeError):
+        return 1
 
 
 def get_models_dir() -> Path:

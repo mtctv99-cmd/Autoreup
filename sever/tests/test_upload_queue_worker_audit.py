@@ -637,8 +637,8 @@ async def test_ensure_browser_open_waits_up_to_30_seconds_when_port_never_opens(
 
     await worker._ensure_browser_open("fb-main", str(tmp_path / "fb-main"), 40435, "https://www.facebook.com", platform="facebook")
 
-    assert slept >= 29.5
-    assert slept <= 31
+    assert slept >= 44.5
+    assert slept <= 46
 
 
 @pytest.mark.asyncio

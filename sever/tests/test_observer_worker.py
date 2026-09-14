@@ -68,6 +68,20 @@ async def test_cleanup_failed_jobs_removes_old_output_dirs(tmp_path) -> None:
     old_time = (datetime.now(tz=timezone.utc) - timedelta(days=2)).isoformat()
     await redis.hset("job:job-old", mapping={"status": "failed", "updated_at": old_time, "output_dir": str(old_job_dir)})
 
+    # 1b. Job cancelled 2 hours ago (>1h threshold)
+    cancelled_job_dir = tmp_path / "old_cancelled_job"
+    cancelled_job_dir.mkdir()
+    (cancelled_job_dir / "temp.txt").write_text("trash")
+    two_hours_ago = (datetime.now(tz=timezone.utc) - timedelta(hours=2)).isoformat()
+    await redis.hset("job:job-cancelled", mapping={"status": "cancelled", "updated_at": two_hours_ago, "output_dir": str(cancelled_job_dir)})
+
+    # 1c. Job uploaded 3 hours ago (>2h threshold)
+    uploaded_job_dir = tmp_path / "old_uploaded_job"
+    uploaded_job_dir.mkdir()
+    (uploaded_job_dir / "temp.txt").write_text("trash")
+    three_hours_ago = (datetime.now(tz=timezone.utc) - timedelta(hours=3)).isoformat()
+    await redis.hset("job:job-uploaded", mapping={"status": "uploaded", "updated_at": three_hours_ago, "output_dir": str(uploaded_job_dir)})
+
     # 2. Job failed 1 hour ago (<24h)
     fresh_job_dir = tmp_path / "fresh_failed_job"
     fresh_job_dir.mkdir()
@@ -78,6 +92,8 @@ async def test_cleanup_failed_jobs_removes_old_output_dirs(tmp_path) -> None:
     await worker.cleanup_failed_jobs()
 
     assert not old_job_dir.exists()
+    assert not cancelled_job_dir.exists()
+    assert not uploaded_job_dir.exists()
     assert fresh_job_dir.exists()
 
 

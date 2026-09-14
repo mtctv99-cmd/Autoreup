@@ -66,8 +66,8 @@ class MetadataAdapter:
         )
         # Include job_id in output folder to prevent collisions
         output_folder = f"{stage_input.job_id}_{safe_title}"
-        output_dir = str(_PROJECT_ROOT / "output" / output_folder)
-        os.makedirs(output_dir, exist_ok=True)
+        from sever.config.static import allocate_job_output_dir
+        output_dir = str(allocate_job_output_dir(output_folder))
         thumbnail_path = await download_thumbnail(metadata.thumbnail, output_dir)
 
         source_language = self._detect_source_language(stage_input.video_url)

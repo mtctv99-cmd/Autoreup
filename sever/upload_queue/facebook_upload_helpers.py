@@ -398,3 +398,26 @@ class FacebookUploadHelpers:
         except Exception:
             pass
         return None
+
+    def _page_body_text(self) -> str:
+        """Extract visible text from page body for AI analysis."""
+        if not self._page:
+            return ""
+        try:
+            return self._page.inner_text("body", timeout=1000)
+        except Exception:
+            return ""
+
+    def _dismiss_popup_by_text(self, button_text: str) -> bool:
+        """Find and click a button matching text to dismiss an obstacle."""
+        if not self._page or not button_text:
+            return False
+        btn = self._find_button(button_text)
+        if btn:
+            try:
+                btn.click()
+                return True
+            except Exception:
+                pass
+        return False
+

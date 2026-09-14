@@ -218,6 +218,48 @@ def test_process_manager_reconcile_does_not_clamp_non_singleton() -> None:
     assert started == ["translate"] * 3
 
 
+def test_process_manager_reconcile_prefers_stopping_external_worker_first() -> None:
+    from sever.control.process_manager import ProcessWorkerManager
+
+    stopped_external: list[str] = []
+    stopped_managed: list[str] = []
+
+    pm = ProcessWorkerManager.__new__(ProcessWorkerManager)
+    pm._workers = {"publish": [object()]}  # 1 managed
+    pm._terminal_processes = []
+    pm._terminal_identifiers = set()
+    pm._reap_dead = lambda name: None
+    pm._kill_terminating = lambda name: None
+    pm._actual_worker_process_count = lambda name: 2  # 1 managed + 1 external = 2
+    pm._stop_external_worker = lambda name: bool(stopped_external.append(name) or True)
+    pm.stop_one = lambda name: bool(stopped_managed.append(name) or True)
+
+    pm.reconcile("publish", desired_scale=1)
+
+    assert stopped_external == ["publish"]
+    assert stopped_managed == []
+
+
+def test_process_manager_external_worker_processes_ignores_grep_and_bash(monkeypatch) -> None:
+    from unittest.mock import MagicMock
+    import psutil
+    from sever.control.process_manager import ProcessWorkerManager
+
+    fake_procs = [
+        MagicMock(pid=101, info={"cmdline": ["/bin/bash", "-c", "grep -rn worker recovery"], "status": psutil.STATUS_RUNNING}),
+        MagicMock(pid=102, info={"cmdline": ["grep", "-m", "sever.runtime", "worker", "recovery"], "status": psutil.STATUS_RUNNING}),
+        MagicMock(pid=103, info={"cmdline": ["/usr/bin/python3", "-m", "sever.runtime", "worker", "recovery"], "status": psutil.STATUS_RUNNING}),
+        MagicMock(pid=104, info={"cmdline": ["/usr/bin/python3", "-m", "sever.runtime", "worker", "tts"], "status": psutil.STATUS_RUNNING}),
+    ]
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs: fake_procs)
+
+    pm = ProcessWorkerManager.__new__(ProcessWorkerManager)
+    matches = pm._external_worker_processes("recovery")
+    pids = [m.pid for m in matches]
+
+    assert pids == [103]
+
+
 # ---------------------------------------------------------------------------
 # API service surface
 # ---------------------------------------------------------------------------

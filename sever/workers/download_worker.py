@@ -163,21 +163,36 @@ class DownloadWorker(StageWorkerBase):
         )
 
     async def _apply_default_speed(self, video_path: str, job_id: str = "") -> tuple[str, float]:
-        """Luôn giảm tốc video tải về xuống 0.9x làm baseline cho STT và TTS."""
+        """Luôn giảm tốc video tải về xuống 0.9x làm baseline cho STT và TTS, cắt intro nếu có cấu hình."""
         speed = 0.9
         source = Path(video_path)
-        # Ghi speed vào tên file để đảm bảo tính idempotent
+        intro_trim_seconds = 0.0
+        if job_id:
+            try:
+                job_data = await self._read_job_fields(job_id)
+                raw_trim = job_data.get("intro_trim_seconds")
+                if raw_trim:
+                    intro_trim_seconds = max(0.0, float(raw_trim))
+            except Exception:
+                intro_trim_seconds = 0.0
+
+        trim_suffix = f".trim{intro_trim_seconds:.1f}" if intro_trim_seconds > 0 else ""
         speed_suffix = f".speed{speed}"
-        output_path = source.with_name(f"{source.stem}{speed_suffix}{source.suffix}")
+        output_path = source.with_name(f"{source.stem}{trim_suffix}{speed_suffix}{source.suffix}")
         if output_path.exists():
             duration = await self._ffmpeg.get_duration(str(output_path))
             return str(output_path), duration
-        await self._ffmpeg.apply_speed(str(source), speed, str(output_path))
+        if intro_trim_seconds > 0:
+            await self._ffmpeg.apply_speed(str(source), speed, str(output_path), start_time=intro_trim_seconds)
+        else:
+            await self._ffmpeg.apply_speed(str(source), speed, str(output_path))
         duration = await self._ffmpeg.get_duration(str(output_path))
         if job_id:
             try:
-                # Ghi nhận download_speed để các stage sau nắm được baseline
-                await self._blackboard.set_job_fields(job_id, {"download_speed": str(speed)})
+                fields_to_set = {"download_speed": str(speed)}
+                if intro_trim_seconds > 0:
+                    fields_to_set["intro_trim_seconds"] = str(intro_trim_seconds)
+                await self._blackboard.set_job_fields(job_id, fields_to_set)
             except Exception:
                 pass
         return str(output_path), duration

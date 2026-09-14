@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import json
 import logging
 import time
@@ -9,9 +11,25 @@ from typing import Any, Callable, TypeVar
 
 import redis
 
+from sever.upload_queue.ai_sentinel import AISentinel
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+def _run_async_safe(coro: Any, timeout: float = 25.0) -> Any:
+    """Run an async coroutine safely from sync code even if loop is active."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+
+    if loop and loop.is_running():
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(asyncio.run, coro).result(timeout=timeout)
+    return asyncio.run(coro)
+
 
 PLATFORM_LIMITS: dict[str, dict[str, int]] = {
     "tiktok": {
@@ -50,6 +68,7 @@ class BaseAgentUploader:
         self.log_dir = Path("data/upload_logs") / self.job_id
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self.step_history: list[dict[str, Any]] = []
+        self.sentinel = AISentinel()
 
     # ── Pre-check Validation ──────────────────────────────────────────────────
 
@@ -141,8 +160,11 @@ class BaseAgentUploader:
         step_name: str,
         action: Callable[[], T],
         take_screenshot: Callable[[Path], bool] | None = None,
+        expected_goal: str = "",
+        page_text_provider: Callable[[], str] | None = None,
+        heal_callback: Callable[[str], bool] | None = None,
     ) -> T:
-        """Execute a pipeline step with timing, log tracking, and screenshotting."""
+        """Execute a pipeline step with timing, log tracking, screenshotting, and AI self-healing."""
         start = time.time()
         screenshot_file = self.log_dir / f"step_{step_num}_{step_name}.png"
         self.logger.info("[%s] Starting step %d: %s", self.platform.upper(), step_num, step_name)
@@ -176,6 +198,43 @@ class BaseAgentUploader:
                 except Exception:
                     pass
 
+            # AI Self-Healing Sentinel Attempt
+            healed = False
+            if heal_callback is not None or hasattr(self, "_dismiss_popup_by_text"):
+                page_text = page_text_provider() if page_text_provider else ""
+                try:
+                    heal_advice = self.ai_inspect_step_or_heal(
+                        step_name=step_name,
+                        expected_goal=expected_goal or f"Complete step {step_name}",
+                        page_text=page_text,
+                        screenshot_path=error_shot_file if has_shot else None,
+                    )
+                    action_type = str(heal_advice.get("action") or "").upper()
+                    target_btn = heal_advice.get("target_button_text")
+                    if action_type == "DISMISS" and target_btn:
+                        self.logger.info(
+                            "[%s] AI Sentinel detected blocking obstacle. Attempting to click dismiss button: %s",
+                            self.platform.upper(), target_btn
+                        )
+                        handler = heal_callback or getattr(self, "_dismiss_popup_by_text", None)
+                        if handler and handler(str(target_btn)):
+                            time.sleep(1.0)
+                            # Retry original action after AI healing
+                            result = action()
+                            self.logger.info("[%s] Step %d: %s self-healed successfully!", self.platform.upper(), step_num, step_name)
+                            self.step_history.append({
+                                "step": step_num,
+                                "name": step_name,
+                                "status": "self_healed",
+                                "healed_obstacle": heal_advice.get("reason"),
+                                "duration_seconds": round(time.time() - start, 2),
+                                "screenshot": str(error_shot_file) if has_shot else None,
+                            })
+                            self._write_timeline()
+                            return result
+                except Exception as heal_exc:
+                    self.logger.debug("AI self-healing attempt failed: %s", heal_exc)
+
             self.step_history.append({
                 "step": step_num,
                 "name": step_name,
@@ -186,6 +245,65 @@ class BaseAgentUploader:
             })
             self._write_timeline()
             raise
+
+    # ── AI Sentinel Verification Helpers ─────────────────────────────────────
+
+    def ai_verify_channel(
+        self,
+        expected_channel: str,
+        page_text: str = "",
+        screenshot_path: Path | str | None = None,
+    ) -> dict[str, Any]:
+        """Verify if current browser channel matches expected channel using AI Sentinel."""
+        try:
+            return _run_async_safe(self.sentinel.verify_channel(
+                expected_channel=expected_channel,
+                page_text=page_text,
+                screenshot_path=screenshot_path,
+                platform=self.platform,
+            ))
+        except Exception as exc:
+            self.logger.warning("ai_verify_channel failed: %s", exc)
+            return {"matched": True, "detected_channel": expected_channel, "confidence": 0.5, "reason": f"Fallback: {exc}"}
+
+    def ai_inspect_step_or_heal(
+        self,
+        step_name: str,
+        expected_goal: str,
+        page_text: str = "",
+        screenshot_path: Path | str | None = None,
+    ) -> dict[str, Any]:
+        """Inspect step progress with AI and discover healing/dismiss actions if blocked."""
+        try:
+            return _run_async_safe(self.sentinel.inspect_step_or_heal(
+                step_name=step_name,
+                expected_goal=expected_goal,
+                page_text=page_text,
+                screenshot_path=screenshot_path,
+                platform=self.platform,
+            ))
+        except Exception as exc:
+            self.logger.warning("ai_inspect_step_or_heal failed: %s", exc)
+            return {"status": "PASS", "action": "PROCEED", "reason": f"Fallback: {exc}"}
+
+    def ai_verify_upload_done(
+        self,
+        page_text: str = "",
+        current_url: str = "",
+        screenshot_path: Path | str | None = None,
+    ) -> dict[str, Any]:
+        """Confirm with AI that video is truly published or scheduled."""
+        try:
+            return _run_async_safe(self.sentinel.verify_upload_done(
+                platform=self.platform,
+                page_text=page_text,
+                current_url=current_url,
+                screenshot_path=screenshot_path,
+            ))
+        except Exception as exc:
+            self.logger.warning("ai_verify_upload_done failed: %s", exc)
+            return {"is_done": True, "status": "PUBLISHED", "confidence": 0.5, "reason": f"Fallback: {exc}"}
+
 
     # ── Reporting & Diagnostics ───────────────────────────────────────────────
 

@@ -245,6 +245,19 @@ class TranslationValidator:
     ]
     ARTIFACT_REGEX = [re.compile(p, re.IGNORECASE) for p in ARTIFACT_PATTERNS]
 
+    TARGET_LANG_PATTERNS: dict[str, re.Pattern] = {
+        "vi": re.compile(r'[a-zA-Z\u00C0-\u1EF9]'),
+        "en": re.compile(r'[a-zA-Z]'),
+        "th": re.compile(r'[\u0E00-\u0E7F]'),
+        "km": re.compile(r'[\u1780-\u17FF]'),
+        "lo": re.compile(r'[\u0E80-\u0EFF]'),
+        "id": re.compile(r'[a-zA-Z]'),
+        "ms": re.compile(r'[a-zA-Z]'),
+        "ja": re.compile(r'[\u3040-\u309F\u30A0-\u30FF]'),
+        "ko": re.compile(r'[\uAC00-\uD7AF\u1100-\u11FF]'),
+        "hi": re.compile(r'[\u0900-\u097F]'),
+    }
+
     def has_chinese(self, text: str) -> bool:
         return bool(self.CHINESE_PATTERN.search(text))
 
@@ -262,12 +275,24 @@ class TranslationValidator:
             fixed = re.sub(gp, '', fixed, flags=re.IGNORECASE | re.MULTILINE).strip()
         return fixed
 
-    def is_valid(self, original: str, translated: str) -> bool:
-        if not translated or not translated.strip(): return False
-        if self.has_chinese(translated): return False
-        if not re.search(r'[a-zA-Z0-9\u00C0-\u1EF9\u0E00-\u0E7F\u0E80-\u0EFF\u1780-\u17FF\u0900-\u097F\u3040-\u309F\uAC00-\uD7AF]', translated):
+    def is_valid(self, original: str, translated: str, target_language: str = "vi") -> bool:
+        if not translated or not translated.strip():
             return False
-        if len(original) > 10 and len(translated) < 2: return False
+        # Reject if target language is not Chinese and translated contains Chinese characters
+        if target_language != "zh" and self.has_chinese(translated):
+            return False
+        # Ratio check: translated shouldn't be suspiciously short compared to original
+        if len(original) > 10 and len(translated) < 2:
+            return False
+        # If original has words/letters, verify translated contains characters from target language script
+        pattern = self.TARGET_LANG_PATTERNS.get(target_language.lower())
+        if pattern:
+            if not pattern.search(translated):
+                if re.search(r'[\u4e00-\u9fff\w]', original):
+                    return False
+        else:
+            if not re.search(r'[a-zA-Z0-9\u00C0-\u1EF9\u0E00-\u0E7F\u0E80-\u0EFF\u1780-\u17FF\u0900-\u097F\u3040-\u309F\uAC00-\uD7AF]', translated):
+                return False
         return True
 
 # --- Service ------------------------------------------------------------------
@@ -396,14 +421,14 @@ class TranslationService:
         source_language: str = "zh",
         target_language: str = "vi",
     ) -> Optional[List[TranslatedSegment]]:
-        url = tier.get("base_url") or tier.get("baseUrl") or "http://localhost:8081/v1"
+        url = tier.get("base_url") or tier.get("baseUrl") or "http://localhost:20128/v1"
         api_key = tier.get("api_key") or tier.get("apiKey") or "sk-empty"
         tier_name = tier.get("tier_key") or tier.get("provider_name") or tier.get("provider") or f"tier_{tier.get('model')}"
         if not tier_name or tier_name == "unknown":
             tier_name = f"tier_{tier.get('model', 'default')}"
 
         if not url:
-            url = "http://localhost:8081/v1"
+            url = "http://localhost:20128/v1"
 
         # Append chat completions path if base_url doesn't include it
         base = url.rstrip('/')
@@ -468,12 +493,18 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
                         return None
                     content = await resp.text()
                     content = self._unpack_sse_response(content)
-                    return self._parse_tier_response(content, segments, tier_name)
+                    return self._parse_tier_response(content, segments, tier_name, target_language=target_language)
         except Exception as e:
             logger.warning("translation_service: tier [%s] request failed: %s", tier_name, e)
             return None
 
-    def _parse_tier_response(self, content: str, original: List[TranslationSegment], tier_name: str) -> Optional[List[TranslatedSegment]]:
+    def _parse_tier_response(
+        self,
+        content: str,
+        original: List[TranslationSegment],
+        tier_name: str,
+        target_language: str = "vi",
+    ) -> Optional[List[TranslatedSegment]]:
         try:
             json_text = self._extract_json_payload(content)
             data = json.loads(json_text)
@@ -495,6 +526,12 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
                 if orig.index not in item_map:
                     continue
                 trans = self.validator.clean_text(str(item_map[orig.index]))
+                if not self.validator.is_valid(orig.text, trans, target_language=target_language):
+                    logger.warning(
+                        "translation_service: tier [%s] rejected segment %d: contains Chinese or invalid script (%r -> %r, lang=%s)",
+                        tier_name, orig.index, orig.text, trans, target_language
+                    )
+                    continue
                 result.append(TranslatedSegment(
                     index=orig.index, text=orig.text, translated=trans,
                     start=orig.start, end=orig.end, tier_used=tier_name

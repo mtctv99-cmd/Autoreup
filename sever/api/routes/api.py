@@ -113,6 +113,7 @@ class CreateJobRequest(BaseModel):
     target_channels: Optional[List[str]] = None
     upload_immediately: Optional[bool] = None
     series_title_reuse: Optional[bool] = None
+    intro_trim_seconds: Optional[float] = None
 
 
 class JobSummary(BaseModel):
@@ -396,6 +397,7 @@ async def create_job(
         target_channels=body.target_channels,
         upload_immediately=body.upload_immediately,
         series_title_reuse=body.series_title_reuse,
+        intro_trim_seconds=body.intro_trim_seconds,
     )
     return ok(job_summary_response_from_payload(payload, JobSummary))
 

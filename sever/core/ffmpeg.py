@@ -346,8 +346,8 @@ class FFmpegRunner:
         await self._run_command(cmd)
         return True
 
-    async def apply_speed(self, input_path: str, speed: float, output_path: str) -> bool:
-        """Apply speed factor to both video and audio."""
+    async def apply_speed(self, input_path: str, speed: float, output_path: str, start_time: float = 0.0) -> bool:
+        """Apply speed factor to both video and audio, optionally seeking to start_time."""
         # Audio filter (handle nesting for speeds > 2.0 or < 0.5)
         # Standard atempo is [0.5, 2.0]
         a_filter = []
@@ -363,7 +363,10 @@ class FFmpegRunner:
         pre_flags, filter_v, encoder = self._hw_encode_options(
             f"setpts=(PTS-STARTPTS)*{1/speed}"
         )
-        cmd = [self.ffmpeg_path, "-y", *pre_flags, "-i", input_path]
+        cmd = [self.ffmpeg_path, "-y"]
+        if start_time > 0:
+            cmd.extend(["-ss", f"{start_time:.3f}"])
+        cmd.extend([*pre_flags, "-i", input_path])
         cmd.extend(["-filter:v", filter_v])
         cmd.extend(["-filter:a", ",".join(a_filter)])
         cmd.extend(["-c:v", encoder, "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", output_path])
@@ -371,9 +374,9 @@ class FFmpegRunner:
         await self._run_command(cmd)
         return True
 
-    async def apply_video_speed(self, input_path: str, output_path: str, speed: float) -> bool:
+    async def apply_video_speed(self, input_path: str, output_path: str, speed: float, start_time: float = 0.0) -> bool:
         """Apply speed factor to both video and audio (alias for apply_speed with different arg order)."""
-        return await self.apply_speed(input_path, speed, output_path)
+        return await self.apply_speed(input_path, speed, output_path, start_time=start_time)
 
     async def concat_videos(self, paths: List[str], output_path: str, reencode: bool = False) -> bool:
         if not paths:

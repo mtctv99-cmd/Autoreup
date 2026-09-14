@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sever.services.upload_schedule import _allowed_weekdays
+from sever.services.upload_schedule import _allowed_weekdays, calculate_daily_quota
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,7 @@ class PublishService:
                 now or datetime.now(tz=timezone.utc),
                 series_key=series_key,
                 episode_number=episode_number,
+                platform=platform,
             )
 
         target_name = f"{job_id}_{artifact_kind}" if artifact_kind else job_id
@@ -142,11 +143,12 @@ class PublishService:
         now: datetime,
         series_key: str = "",
         episode_number: int | None = None,
+        platform: str = "",
     ) -> str | None:
         slot_times = _slot_times(upload_window)
         if not slot_times:
             return None
-        max_per_day = int(upload_window.get("max_per_day") or len(slot_times))
+        max_per_day = calculate_daily_quota(upload_window, platform=platform)
         tz = _schedule_timezone(upload_window)
         local_now = now.astimezone(tz) if now.tzinfo else now.replace(tzinfo=timezone.utc).astimezone(tz)
 

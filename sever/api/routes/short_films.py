@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 import json
+import re
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
@@ -28,6 +29,7 @@ class ShortFilmCreateRequest(BaseModel):
     voice_id: Optional[str] = None
     target_channels: List[str] = Field(default_factory=list)
     excluded_episodes: List[int] = Field(default_factory=list, description="Danh sách số tập muốn bỏ (ví dụ [4] để bỏ Tập 4 quảng cáo)")
+    intro_trim_seconds: float = Field(default=0.0, description="Số giây đầu video cần cắt bỏ (ví dụ 35s để cắt intro)")
 
 
 async def create_short_film_source(
@@ -38,18 +40,20 @@ async def create_short_film_source(
     voice_id: str | None = None,
     target_channels: list[str] | None = None,
     excluded_episodes: list[int] | None = None,
+    intro_trim_seconds: float = 0.0,
 ) -> dict[str, Any]:
     source_id = f"sf-{uuid4().hex[:12]}"
     now = datetime.now(timezone.utc).isoformat()
-    source_name = name or f"Short Film {source_id}"
+    raw_name = re.sub(r"<[^>]+>", "", name).strip() if name else ""
+    source_name = raw_name or f"Short Film {source_id}"
 
     # Run blocking SQLite call in thread to avoid blocking the async event loop.
     def _insert() -> None:
         with get_db() as conn:
             conn.execute(
                 """INSERT INTO short_film_sources
-                   (id, url, name, voice_id, target_channels, excluded_episodes, status, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (id, url, name, voice_id, target_channels, excluded_episodes, intro_trim_seconds, status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     source_id,
                     str(url),
@@ -57,6 +61,7 @@ async def create_short_film_source(
                     voice_id,
                     json.dumps(target_channels or []),
                     json.dumps(excluded_episodes or []),
+                    float(intro_trim_seconds or 0.0),
                     "pending",
                     now,
                     now,
@@ -84,6 +89,7 @@ async def create_short_film(
         voice_id=request.voice_id,
         target_channels=request.target_channels,
         excluded_episodes=request.excluded_episodes,
+        intro_trim_seconds=request.intro_trim_seconds,
     ))
 
 @router.get("/short-films")
@@ -103,6 +109,7 @@ async def list_short_films(redis: aioredis.Redis = Depends(_get_redis)) -> ApiRe
             "name": row["name"],
             "voice_id": row["voice_id"],
             "target_channels": json.loads(row["target_channels"] or "[]"),
+            "intro_trim_seconds": float(row.get("intro_trim_seconds") or 0.0) if "intro_trim_seconds" in row.keys() else 0.0,
             "status": row["status"],
             "full_series_video_paths": json.loads(row["full_series_video_path"]) if row.get("full_series_video_path") and row["full_series_video_path"].startswith("{") else {"vi": row["full_series_video_path"]} if row.get("full_series_video_path") else {},
             "created_at": row["created_at"],

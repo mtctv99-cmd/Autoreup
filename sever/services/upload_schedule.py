@@ -16,6 +16,34 @@ DEFAULT_UPLOAD_SCHEDULE: dict[str, Any] = {
 _WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
+PLATFORM_MAX_DAILY_QUOTA: dict[str, int] = {
+    "tiktok": 5,
+    "youtube": 10,
+    "facebook": 10,
+}
+
+
+def calculate_daily_quota(schedule: dict[str, Any] | None, platform: str = "") -> int:
+    """Tự động tính toán số video tối đa 1 ngày dựa trên số slot giờ và trần bảo vệ nền tảng."""
+    if not isinstance(schedule, dict):
+        return 1
+    norm = normalize_upload_schedule(schedule)
+    slot_count = len(_slot_times(norm)) or 1
+    plat = platform.lower().strip()
+    platform_ceiling = PLATFORM_MAX_DAILY_QUOTA.get(plat, 10)
+
+    raw_max = schedule.get("max_per_day")
+    if raw_max in (None, "", "auto", 0) or str(raw_max).lower() == "auto":
+        return min(slot_count, platform_ceiling)
+    try:
+        val = int(raw_max)
+        if val <= 0:
+            return min(slot_count, platform_ceiling)
+        return min(val, platform_ceiling)
+    except (TypeError, ValueError):
+        return min(slot_count, platform_ceiling)
+
+
 def default_upload_schedule() -> dict[str, Any]:
     return deepcopy(DEFAULT_UPLOAD_SCHEDULE)
 
@@ -35,7 +63,7 @@ def normalize_upload_schedule(value: Any | None) -> dict[str, Any]:
         schedule["days"] = default["days"]
     if not schedule.get("timezone"):
         schedule["timezone"] = default["timezone"]
-    if "max_per_day" not in schedule:
+    if "max_per_day" not in schedule or schedule.get("max_per_day") in (None, "", "auto", 0) or str(schedule.get("max_per_day", "")).lower() == "auto":
         schedule["max_per_day"] = len(schedule.get("times", [])) or 1
     return schedule
 

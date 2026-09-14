@@ -120,6 +120,8 @@ CREATE TABLE IF NOT EXISTS short_film_sources (
     target_channels TEXT DEFAULT '[]',
     status TEXT DEFAULT 'pending',
     full_series_video_path TEXT,
+    excluded_episodes TEXT DEFAULT '[]',
+    intro_trim_seconds REAL DEFAULT 0.0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME
 );
@@ -144,6 +146,14 @@ def _init_db_schema() -> None:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA busy_timeout=5000")
             conn.executescript(_INIT_SQL)
+            try:
+                conn.execute("ALTER TABLE short_film_sources ADD COLUMN excluded_episodes TEXT DEFAULT '[]'")
+            except sqlite3.OperationalError:
+                pass
+            try:
+                conn.execute("ALTER TABLE short_film_sources ADD COLUMN intro_trim_seconds REAL DEFAULT 0.0")
+            except sqlite3.OperationalError:
+                pass
             _seed_default_tts_voices(conn)
             conn.commit()
             logger.info("SQLite database initialized at %s", _DB_PATH)

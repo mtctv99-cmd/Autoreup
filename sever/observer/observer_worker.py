@@ -52,6 +52,13 @@ _STUCK_JOB_TIMEOUT_SECONDS = 3600  # 1 hour
 _STUCK_ALERT_COOLDOWN_SECONDS = 300  # 5 min
 _DEFERRAL_KEY_PREFIX = "observer:deferral:"
 _FAILED_JOB_CLEANUP_AGE_SECONDS = 86400  # 24 hours (1 day)
+_STATUS_CLEANUP_AGE_SECONDS: dict[str, float] = {
+    "cancelled": 3600,       # 1 hour after cancel
+    "uploaded": 7200,        # 2 hours after upload
+    "completed": 7200,       # 2 hours after completion
+    "failed": 86400,         # 24 hours for inspection/triage
+    "upload_failed": 86400,  # 24 hours
+}
 
 # Consumer group / consumer name for the event stream.
 _CONSUMER_GROUP = "observer-group"
@@ -67,9 +74,14 @@ def _is_safe_job_output_dir(path: Path) -> bool:
             return False
         if resolved in {Path("/"), Path.home(), Path.cwd()}:
             return False
-        from sever.config.static import get_output_dir
-        allowed_root = Path(get_output_dir()).resolve()
-        return resolved.is_relative_to(allowed_root) or resolved.is_relative_to(Path("/tmp").resolve())
+        from sever.config.static import get_output_dir, get_spillover_dir
+        allowed_roots = [
+            Path(get_output_dir()).resolve(),
+            Path(get_spillover_dir()).resolve(),
+            Path("/media/reup/output1").resolve(),
+            Path("/media/reup/output2").resolve(),
+        ]
+        return any(resolved.is_relative_to(r) for r in allowed_roots) or resolved.is_relative_to(Path("/tmp").resolve())
     except Exception:
         return False
 
@@ -632,7 +644,7 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                 try:
                     job_fields = await self._blackboard.get_job_fields(job_id)
                     status_str = job_fields.get("status")
-                    if status_str != "failed":
+                    if status_str not in {"failed", "cancelled", "uploaded", "completed", "upload_failed"}:
                         continue
 
                     updated_str = job_fields.get("updated_at")
@@ -647,16 +659,18 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                     except (ValueError, TypeError):
                         continue
 
-                    if age > _FAILED_JOB_CLEANUP_AGE_SECONDS:
+                    max_age = _STATUS_CLEANUP_AGE_SECONDS.get(status_str, _FAILED_JOB_CLEANUP_AGE_SECONDS)
+                    if age > max_age:
                         output_dir = job_fields.get("output_dir")
                         if output_dir:
                             out_path = Path(output_dir)
-                            if out_path.exists() and out_path.is_dir() and _is_safe_job_output_dir(out_path):
+                            if (out_path.is_symlink() or out_path.exists()) and _is_safe_job_output_dir(out_path):
                                 try:
-                                    shutil.rmtree(out_path)
+                                    from sever.config.static import remove_job_output_dir
+                                    remove_job_output_dir(out_path)
                                     logger.info(
-                                        "cleanup_failed_jobs: pruned output directory for failed job %s (failed %.0fs ago): %s",
-                                        job_id, age, out_path,
+                                        "cleanup_failed_jobs: pruned output directory for %s job %s (age %.0fs): %s",
+                                        status_str, job_id, age, out_path,
                                     )
                                 except OSError as exc:
                                     logger.warning(

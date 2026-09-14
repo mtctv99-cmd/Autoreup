@@ -234,6 +234,17 @@ def activate_settings_payload(snapshot: dict[str, object], *, actor: str, reason
                 {"keep_job_output_artifacts": bool(original_delta.get("keep_job_output_artifacts"))},
             )
 
+        # Clear translation tier cooldowns in Redis so new/updated tiers apply immediately
+        try:
+            import redis
+            from sever.config.static import get_redis_url
+            sync_r = redis.Redis.from_url(get_redis_url())
+            for ck in sync_r.scan_iter("translation:tier:*:cooldown"):
+                sync_r.delete(ck)
+            sync_r.close()
+        except Exception:
+            pass
+
     except Exception:
         # SQLite write failed — restore the PREVIOUS config version so state
         # stays consistent. activate_config always appends a new history entry

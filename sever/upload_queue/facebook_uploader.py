@@ -21,6 +21,18 @@ CDP_SELENIUM_UPLOAD_THRESHOLD_BYTES = 50 * 1024 * 1024
 BUSINESS_REELS_COMPOSER_URL = "https://business.facebook.com/latest/reels_composer/"
 
 
+def _normalize_fb_name(name: str) -> str:
+    """Normalize Facebook page/profile name for exact comparison."""
+    return name.strip().rstrip(".").strip().lower()
+
+
+def _fb_page_names_match(expected: str, actual: str) -> bool:
+    """Check if expected page name matches actual page name, ignoring trailing punctuation/case."""
+    if not expected or not actual:
+        return False
+    return _normalize_fb_name(expected) == _normalize_fb_name(actual)
+
+
 def _caption_text(metadata: dict[str, Any]) -> str:
     caption = str(metadata.get("caption") or metadata.get("description") or metadata.get("title") or "").strip()
     hashtags = metadata.get("hashtags") or metadata.get("tags") or []
@@ -66,7 +78,24 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             caption = _caption_text(metadata)
 
             # Step 1: Connect & Navigate Composer
-            self.execute_step(1, "navigate_composer", action=lambda: self._step_navigate_composer(page_target, page_name), take_screenshot=self._take_screenshot)
+            self.execute_step(
+                1,
+                "navigate_composer",
+                action=lambda: self._step_navigate_composer(page_target, page_name),
+                take_screenshot=self._take_screenshot,
+                expected_goal=f"Open Facebook Reels Composer for {page_name or page_target}",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
+            )
+
+            # AI Gate 1: Check Page / Identity
+            target_identity = page_name or page_target
+            if target_identity and self._page:
+                page_text = self._page_body_text()
+                chan_check = self.ai_verify_channel(target_identity, page_text=page_text)
+                if not chan_check.get("matched", True) and chan_check.get("confidence", 0) > 0.85:
+                    self.logger.warning("AI Sentinel channel mismatch: detected=%s, expected=%s",
+                                        chan_check.get("detected_channel"), target_identity)
 
             # Best-effort dedup: check whether post/reel with this caption was already published
             existing = self._video_already_uploaded(page_target, caption)
@@ -75,16 +104,57 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 return existing
 
             # Step 2: Upload File
-            self.execute_step(2, "upload_file", action=lambda: self._step_upload_file(str(path.resolve())), take_screenshot=self._take_screenshot)
+            self.execute_step(
+                2,
+                "upload_file",
+                action=lambda: self._step_upload_file(str(path.resolve())),
+                take_screenshot=self._take_screenshot,
+                expected_goal="Select video file and begin upload",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
+            )
 
             # Step 3: Fill Caption & Thumbnail
-            self.execute_step(3, "fill_details", action=lambda: self._step_fill_details(metadata), take_screenshot=self._take_screenshot)
+            self.execute_step(
+                3,
+                "fill_details",
+                action=lambda: self._step_fill_details(metadata),
+                take_screenshot=self._take_screenshot,
+                expected_goal="Enter caption and hashtags into composer",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
+            )
 
             # Step 4: Click Share Tab
-            self.execute_step(4, "share_tab", action=self._step_share_tab, take_screenshot=self._take_screenshot)
+            self.execute_step(
+                4,
+                "share_tab",
+                action=self._step_share_tab,
+                take_screenshot=self._take_screenshot,
+                expected_goal="Switch to share tab and review reels settings",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
+            )
 
             # Step 5: Publish & Confirm
-            published_url = self.execute_step(5, "publish_confirm", action=lambda: self._step_publish_confirm(page_target, caption), take_screenshot=self._take_screenshot)
+            published_url = self.execute_step(
+                5,
+                "publish_confirm",
+                action=lambda: self._step_publish_confirm(page_target, caption),
+                take_screenshot=self._take_screenshot,
+                expected_goal="Click publish button and verify post confirmation",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
+            )
+
+            # AI Gate 3: Final confirmation
+            if self._page:
+                page_text = self._page_body_text()
+                current_url = getattr(self._page, "url", "")
+                done_check = self.ai_verify_upload_done(page_text=page_text, current_url=current_url)
+                self.logger.info("AI Sentinel Facebook final verification: is_done=%s, status=%s",
+                                 done_check.get("is_done"), done_check.get("status"))
+
 
             return {
                 "ok": True,
@@ -92,6 +162,8 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 "status": "published",
                 "url": published_url,
                 "page_target": page_target,
+                "page_name": page_name,
+                "asset_id": getattr(self, "_active_asset_id", None) or page_target,
                 "timestamp": datetime.now().isoformat(),
             }
         except Exception as exc:
@@ -130,7 +202,8 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         except TypeError:
             ok = self._navigate_composer(page_target)
         if not ok:
-            raise RuntimeError("Facebook fanpage upload page is not available or account is not logged in")
+            target_desc = f"'{page_name}' ({page_target})" if page_name else f"'{page_target}'"
+            raise RuntimeError(f"Facebook composer not available or page mismatch detected for {target_desc}")
 
     def _step_upload_file(self, resolved_video_path: str) -> None:
         if not self._current_video_matches(resolved_video_path):
@@ -256,13 +329,13 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
     # ── composer navigation ─────────────────────────────────────────────────
 
-    def _switch_fb_profile_if_needed(self, page_name: str) -> None:
+    def _switch_fb_profile_if_needed(self, page_name: str) -> bool:
         """Switch active Facebook profile on www.facebook.com to page_name if needed."""
         if self._page is None or not page_name:
-            return
+            return False
         target_name = page_name.strip()
         if not target_name:
-            return
+            return False
         page = self._page
         try:
             page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
@@ -274,31 +347,100 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             if not avatar.is_visible():
                 avatar = page.locator('div[role="banner"] div[role="button"]').last
 
-            if avatar.is_visible():
-                avatar.click()
+            if not avatar.is_visible():
+                self.logger.warning("facebook_uploader: avatar button not found on facebook.com")
+                return False
+
+            avatar.click()
+            time.sleep(1.5)
+
+            dialog_or_menu = page.locator('[role="dialog"], [role="navigation"]').first
+            menu_text = dialog_or_menu.inner_text() if dialog_or_menu.is_visible() else ""
+            first_line = menu_text.splitlines()[0] if menu_text else ""
+            if _fb_page_names_match(target_name, first_line):
+                self.logger.info("facebook_uploader: profile %s is already active", target_name)
+                try:
+                    page.keyboard.press("Escape")
+                except Exception:
+                    pass
+                return True
+
+            see_all = (
+                page.locator('[role="button"][aria-label="Xem tất cả trang cá nhân"]')
+                .or_(page.locator('[role="button"][aria-label="See all profiles"]'))
+                .or_(page.get_by_text("Xem tất cả trang cá nhân"))
+                .or_(page.get_by_text("See all profiles"))
+                .first
+            )
+            if see_all.is_visible():
+                see_all.click()
                 time.sleep(1.5)
 
-                dialog_or_menu = page.locator('[role="dialog"], [role="navigation"]').first
-                menu_text = dialog_or_menu.inner_text() if dialog_or_menu.is_visible() else ""
-                first_line = menu_text.splitlines()[0] if menu_text else ""
-                if target_name.lower() in first_line.lower():
-                    self.logger.info("facebook_uploader: profile %s is already active", target_name)
-                    return
+            dialog = page.locator('[role="dialog"]').first
+            matched_btn = None
+            for btn in dialog.locator('[role="button"]').all():
+                btn_text = btn.inner_text().strip()
+                first = btn_text.splitlines()[0].strip() if btn_text else ""
+                if _fb_page_names_match(target_name, first):
+                    matched_btn = btn
+                    break
 
-                see_all = page.locator('text=Xem tất cả trang cá nhân, text=See all profiles').first
-                if see_all.is_visible():
-                    see_all.click()
+            if not matched_btn:
+                more_pages = (
+                    dialog.get_by_text("Xem tất cả các Trang")
+                    .or_(dialog.get_by_text("See all Pages"))
+                    .first
+                )
+                if more_pages.is_visible():
+                    more_pages.click()
                     time.sleep(1.5)
+                    for btn in dialog.locator('[role="button"]').all():
+                        btn_text = btn.inner_text().strip()
+                        first = btn_text.splitlines()[0].strip() if btn_text else ""
+                        if _fb_page_names_match(target_name, first):
+                            matched_btn = btn
+                            break
 
-                btn = page.locator(f'[role="dialog"] >> text="{target_name}"').first
-                if btn.is_visible():
-                    self.logger.info("facebook_uploader: switching FB profile to %s...", target_name)
-                    btn.click()
-                    time.sleep(4)
-                else:
-                    self.logger.info("facebook_uploader: target profile %s not found in switcher dialog", target_name)
+            if matched_btn and matched_btn.is_visible():
+                self.logger.info("facebook_uploader: switching FB profile to %s...", target_name)
+                matched_btn.click()
+                time.sleep(5)
+                self._wait_page_load()
+                return True
+            else:
+                self.logger.warning("facebook_uploader: target profile %s not found in switcher dialog", target_name)
+                return False
         except Exception as exc:
-            self.logger.debug("facebook_uploader: profile switch error: %s", exc)
+            self.logger.warning("facebook_uploader: profile switch error: %s", exc)
+            return False
+
+    def _get_active_composer_page(self) -> dict[str, str | None]:
+        """Extract active scope_name and scope_id from Business Suite Reels Composer."""
+        if self._page is None:
+            return {"scope_name": None, "scope_id": None}
+        try:
+            return self._page.evaluate("""() => {
+                let scope_name = null;
+                let scope_id = null;
+                for (const s of document.querySelectorAll('script')) {
+                    const t = s.textContent;
+                    if (t && t.includes('current_scope')) {
+                        const m = t.match(/"current_scope":\\{[^}]*"scope_id":"(\\d+)","scope_name":"([^"]+)"/);
+                        if (m) {
+                            scope_id = m[1];
+                            try {
+                                scope_name = JSON.parse('"' + m[2] + '"');
+                            } catch {
+                                scope_name = m[2];
+                            }
+                            break;
+                        }
+                    }
+                }
+                return { scope_name, scope_id };
+            }""")
+        except Exception:
+            return {"scope_name": None, "scope_id": None}
 
     def _navigate_composer(self, page_target: str, page_name: str = "") -> bool:
         """Navigate to FB Reels composer. Returns True if composer is usable."""
@@ -348,23 +490,57 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         self._dismiss_create_popup_if_present()
 
         # Wait for either: "Thêm video" button (clean composer) OR video preview (draft with existing upload)
+        ready = False
         deadline = time.time() + 60
         while time.time() < deadline:
             if self._find_button("Thêm video", "Add video", "Upload video") is not None:
-                return True
+                ready = True
+                break
 
             if self._has_video_preview():
                 self.logger.info("facebook_uploader: draft page with existing video")
-                return True
+                ready = True
+                break
 
             if int(time.time()) % 5 == 0:
                 self._dismiss_all_popups()
                 self._dismiss_create_popup_if_present()
             time.sleep(1)
 
-        self._screenshot("upload_button_timeout")
-        self.logger.warning("facebook_uploader: timeout waiting for composer (60s)")
-        return False
+        if not ready:
+            self._screenshot("upload_button_timeout")
+            self.logger.warning("facebook_uploader: timeout waiting for composer (60s)")
+            return False
+
+        # Critical Guard: Verify composer active page matches target page_name
+        if page_name:
+            active_info = self._get_active_composer_page()
+            active_name = active_info.get("scope_name")
+            active_id = active_info.get("scope_id")
+            if active_name:
+                if not _fb_page_names_match(page_name, active_name):
+                    self.logger.error(
+                        "facebook_uploader: PAGE MISMATCH GUARD TRIGGERED! Target='%s' but composer is on '%s' (scope_id=%s). Aborting to prevent wrong page upload!",
+                        page_name, active_name, active_id
+                    )
+                    self._screenshot("page_mismatch_abort")
+                    return False
+                self.logger.info(
+                    "facebook_uploader: verified composer active page '%s' matches target '%s' (scope_id=%s)",
+                    active_name, page_name, active_id
+                )
+                self._active_asset_id = active_id
+            else:
+                try:
+                    body_text = page.inner_text("body")[:3000]
+                    if _normalize_fb_name(page_name) not in body_text.lower():
+                        self.logger.warning(
+                            "facebook_uploader: target '%s' not confirmed in composer text", page_name
+                        )
+                except Exception:
+                    pass
+
+        return True
 
     def _verify_fb_session(self) -> bool:
         assert self._page is not None

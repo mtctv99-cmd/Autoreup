@@ -135,3 +135,24 @@ def test_next_slot_after_returns_none_without_slot_times() -> None:
     # malformed returns None.
     assert next_slot_after({"mode": "daily", "times": ["bad", "??"]},
                            datetime(2026, 5, 31, tzinfo=timezone.utc)) is None
+
+
+def test_calculate_daily_quota_auto_and_platform_ceilings() -> None:
+    from sever.services.upload_schedule import calculate_daily_quota
+
+    # 1. Default / Auto when max_per_day is "auto" or 0 or None -> matches slot count
+    schedule = {"times": ["08:00", "12:00", "16:00", "20:00"]}
+    assert calculate_daily_quota(schedule) == 4
+    assert calculate_daily_quota({**schedule, "max_per_day": "auto"}) == 4
+    assert calculate_daily_quota({**schedule, "max_per_day": 0}) == 4
+
+    # 2. Platform safety ceilings (TikTok max 5/day, YouTube max 10/day)
+    large_schedule = {"times": [f"{h:02d}:00" for h in range(15)]}  # 15 slots
+    assert calculate_daily_quota(large_schedule, platform="tiktok") == 5
+    assert calculate_daily_quota(large_schedule, platform="youtube") == 10
+    assert calculate_daily_quota(large_schedule, platform="facebook") == 10
+
+    # 3. Explicit safe max_per_day preserved
+    explicit_schedule = {"times": ["10:00", "18:00"], "max_per_day": 1}
+    assert calculate_daily_quota(explicit_schedule) == 1
+

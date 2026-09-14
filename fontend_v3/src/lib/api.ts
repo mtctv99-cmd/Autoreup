@@ -472,10 +472,11 @@ function getShortFilms(): Promise<ShortFilmItem[]> {
   return apiRequest('/api/v2/short-films').then(r => unwrapArray(r, 'data') as ShortFilmItem[]);
 }
 
-function createShortFilm(url: string): Promise<unknown> {
+function createShortFilm(payload: string | { url: string; intro_trim_seconds?: number; [key: string]: any }): Promise<unknown> {
+  const body = typeof payload === 'string' ? { url: payload } : payload;
   return apiRequest('/api/v2/short-films', {
     method: 'POST',
-    body: JSON.stringify({ url }),
+    body: JSON.stringify(body),
   });
 }
 

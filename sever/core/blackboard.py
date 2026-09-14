@@ -997,12 +997,12 @@ class BlackboardClient:
 
         # Remove upload queue artifacts on disk
         if output_dir:
-            import shutil
             from pathlib import Path
+            from sever.config.static import remove_job_output_dir
             try:
                 out_path = Path(output_dir)
-                if out_path.exists() and out_path.is_dir():
-                    shutil.rmtree(out_path)
+                if out_path.is_symlink() or out_path.exists():
+                    remove_job_output_dir(out_path)
                     logger.info("delete_job_cascade: removed output dir %s for %s", out_path, job_id)
             except Exception:
                 logger.warning("delete_job_cascade: failed to remove output dir %s for %s", output_dir, job_id, exc_info=True)

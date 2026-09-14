@@ -320,6 +320,9 @@ class RecoveryWorker(WorkerRuntimeBase):
             self._builder.job_is_active = None
             self._builder.job_is_authoritative = None
 
+        if hasattr(self._builder, "_terminal_cache"):
+            self._builder._terminal_cache.clear()
+
         for pattern, stages, matcher in (
             ("job:*", JOB_STAGES, _JOB_KEY_RE),
             ("job:*:chunk:*", CHUNK_STAGES, _CHUNK_KEY_RE),

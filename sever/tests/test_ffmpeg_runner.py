@@ -213,3 +213,23 @@ async def test_convert_to_cfr_uses_vaapi_flags(monkeypatch: pytest.MonkeyPatch) 
     assert cmd[cmd.index("-c:v") + 1] == "h264_vaapi"
     assert cmd.index("-init_hw_device") < cmd.index("-i")
     assert cmd[cmd.index("-vf") + 1] == "format=nv12,hwupload"
+
+
+@pytest.mark.asyncio
+async def test_apply_speed_includes_start_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _runner_with(HWAccelConfig.cpu())
+    calls: list[list[str]] = []
+
+    async def fake_run_command(cmd, timeout=None):
+        calls.append(cmd)
+        return b"", b""
+
+    monkeypatch.setattr(runner, "_run_command", fake_run_command)
+
+    await runner.apply_speed("in.mp4", 0.9, "out.mp4", start_time=35.5)
+    cmd = calls[0]
+    assert "-ss" in cmd
+    ss_idx = cmd.index("-ss")
+    assert cmd[ss_idx + 1] == "35.500"
+    assert ss_idx < cmd.index("-i")
+

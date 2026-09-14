@@ -642,6 +642,47 @@ def test_translation_service_rejects_truncated_single_translation_recovery() -> 
     assert result is None
 
 
+def test_translation_validator_rejects_chinese_and_enforces_script() -> None:
+    from sever.services.translation_service import TranslationValidator
+
+    val = TranslationValidator()
+
+    # Reject Chinese in Vietnamese, Thai, Khmer
+    assert val.is_valid("你好", "这是治疗需要", target_language="vi") is False
+    assert val.is_valid("你好", "这是治疗需要", target_language="th") is False
+    assert val.is_valid("你好", "这是治疗需要", target_language="km") is False
+    assert val.is_valid("你好", "Chào bạn 不虚传", target_language="vi") is False
+    assert val.is_valid("你好", "สวัสดีครับ 恩公", target_language="th") is False
+
+    # Valid translations
+    assert val.is_valid("你好", "Xin chào bạn", target_language="vi") is True
+    assert val.is_valid("你好", "สวัสดีครับ", target_language="th") is True
+    assert val.is_valid("你好", "ជំរាបសួរ", target_language="km") is True
+
+    # Script mismatch: Thai text passed as Khmer, or English passed as Thai
+    assert val.is_valid("你好", "Hello world", target_language="th") is False
+    assert val.is_valid("你好", "สวัสดีครับ", target_language="km") is False
+    assert val.is_valid("你好", "ជំរាបសួរ", target_language="th") is False
+
+
+def test_translation_service_parse_rejects_chinese_leaks() -> None:
+    from sever.services.translation_service import TranslationSegment, TranslationService
+
+    service = TranslationService(tier_configs=[])
+    original = [
+        TranslationSegment(index=0, text="这是治疗需要"),
+        TranslationSegment(index=1, text="你好"),
+    ]
+    # Tier returns segment 0 in Chinese, segment 1 in Thai
+    content = '[{"index":0,"translated":"这是治疗需要"},{"index":1,"translated":"สวัสดีครับ"}]'
+    parsed = service._parse_tier_response(content, original, "test", target_language="th")
+    assert parsed is not None
+    assert len(parsed) == 1
+    assert parsed[0].index == 1
+    assert parsed[0].translated == "สวัสดีครับ"
+
+
+
 def test_translation_service_recovers_fully_quoted_single_translation_value() -> None:
     service = TranslationService(tier_configs=[])
     from sever.services.translation_service import TranslationSegment

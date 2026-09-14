@@ -16,6 +16,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 
+from sever.config.static import get_max_concurrent_uploads
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus
 from sever.core.keys import browser_controller_commands_key, browser_profile_key
@@ -25,6 +26,7 @@ from sever.services.upload_schedule import (
     _allowed_weekdays,
     _schedule_timezone,
     _slot_times,
+    calculate_daily_quota,
     next_slot_after,
 )
 from sever.telemetry.client import track
@@ -38,7 +40,8 @@ STALE_UPLOADING_TIMEOUT_SECONDS = 2 * 60 * 60
 _MAX_UPLOAD_RETRY_COUNT = 5
 _DONE_ENTRY_MAX_AGE_SECONDS = 7 * 86400    # 7 days
 _FAILED_ENTRY_MAX_AGE_SECONDS = 3 * 86400   # 3 days
-_MIN_FREE_DISK_PERCENT = 10
+_MIN_FREE_DISK_PERCENT = 2
+_MIN_FREE_DISK_GB = 5.0
 # Base TTL for the SETNX browser-profile reservation. Uploads can take
 # 10-30 min (FB waits 10 min, YT 30 min, TikTok 20 min), so 5 min is not
 # enough: the key could expire mid-upload and a second worker would grab
@@ -134,6 +137,17 @@ async def default_upload_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
 
 
 def _manifest_metadata(manifest: dict[str, Any]) -> dict[str, Any]:
+    page_name = str(manifest.get("page_name") or manifest.get("channel_name") or "").strip()
+    if not page_name:
+        channel_id = str(manifest.get("channel_id") or manifest.get("browser_profile_id") or "").strip()
+        if channel_id:
+            try:
+                from sever.data.db import BrowserProfilesDB
+                prof = BrowserProfilesDB.get(channel_id)
+                if prof:
+                    page_name = str(prof.get("name") or (prof.get("config") or {}).get("page_name") or "").strip()
+            except Exception:
+                pass
     return {
         "title": manifest.get("title", ""),
         "description": manifest.get("description", ""),
@@ -145,6 +159,10 @@ def _manifest_metadata(manifest: dict[str, Any]) -> dict[str, Any]:
         "facebook_mode": manifest.get("facebook_mode"),
         "page_target": manifest.get("page_target"),
         "page_url": manifest.get("page_url"),
+        "page_name": page_name,
+        "channel_name": manifest.get("channel_name", "") or page_name,
+        "channel_id": manifest.get("channel_id", ""),
+        "page_id": manifest.get("page_id", ""),
         "tiktok_mode": manifest.get("tiktok_mode"),
     }
 
@@ -157,12 +175,12 @@ def _facebook_keep_alive_ping_sync(devtools_port: int) -> None:
     import urllib.request
     import websocket
     ws_url = f"http://127.0.0.1:{devtools_port}/json"
-    with urllib.request.urlopen(ws_url, timeout=5) as resp:
+    with urllib.request.urlopen(ws_url, timeout=15) as resp:
         pages = json.loads(resp.read().decode("utf-8"))
     fb_page = next((p for p in pages if "facebook.com" in p.get("url", "")), None)
     if not fb_page:
         return
-    ws = websocket.create_connection(fb_page["webSocketDebuggerUrl"], timeout=5)
+    ws = websocket.create_connection(fb_page["webSocketDebuggerUrl"], timeout=15)
     try:
         ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": "https://www.facebook.com"}}))
         ws.recv()
@@ -179,8 +197,16 @@ def _verify_facebook_login_sync(profile_id: str, devtools_port: int) -> bool:
     import websocket as _ws
     try:
         ws_url = f"http://127.0.0.1:{devtools_port}/json"
-        with urllib.request.urlopen(ws_url, timeout=5) as resp:
-            pages = json.loads(resp.read().decode("utf-8"))
+        pages: list[dict[str, Any]] = []
+        for _ in range(3):
+            try:
+                with urllib.request.urlopen(ws_url, timeout=15) as resp:
+                    pages = json.loads(resp.read().decode("utf-8"))
+                if any("facebook.com" in p.get("url", "") for p in pages):
+                    break
+            except Exception:
+                pass
+            time.sleep(1.0)
         # Find a facebook page tab and verify c_user cookie exists
         for p in pages:
             url = p.get("url", "")
@@ -189,7 +215,7 @@ def _verify_facebook_login_sync(profile_id: str, devtools_port: int) -> bool:
             # Verify c_user cookie via CDP Network.getCookies
             ws_debug_url = p.get("webSocketDebuggerUrl")
             if ws_debug_url:
-                ws = _ws.create_connection(ws_debug_url, timeout=5)
+                ws = _ws.create_connection(ws_debug_url, timeout=15)
                 ws.send(json.dumps({"id": 1, "method": "Network.getCookies", "params": {}}))
                 resp_raw = ws.recv()
                 ws.close()
@@ -220,6 +246,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._uploader = uploader
         self._scan_interval_seconds = scan_interval_seconds
         self._active_reservation_tokens: dict[str, str] = {}
+        self._max_concurrent_uploads = get_max_concurrent_uploads()
+        self._upload_semaphore: asyncio.Semaphore | None = None
 
     async def run(self) -> None:
         self._running = True
@@ -307,7 +335,15 @@ class UploadQueueWorker(WorkerRuntimeBase):
             pending_dirs.append(entry_dir)
             busy_channels.add(channel_id)
 
-        results = await asyncio.gather(*(self._process_entry(d) for d in pending_dirs))
+        if self._upload_semaphore is None:
+            self._upload_semaphore = asyncio.Semaphore(self._max_concurrent_uploads)
+
+        async def _run_guarded(d: Path) -> bool:
+            assert self._upload_semaphore is not None
+            async with self._upload_semaphore:
+                return await self._process_entry(d)
+
+        results = await asyncio.gather(*(_run_guarded(d) for d in pending_dirs))
         processed += sum(1 for r in results if r)
 
         # Cleanup old upload logs (>7 days)
@@ -363,9 +399,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
         try:
             usage = shutil.disk_usage(self._base)
             free_pct = usage.free / usage.total * 100
-            if free_pct < _MIN_FREE_DISK_PERCENT:
+            free_gb = usage.free / (1024 ** 3)
+            if free_gb < _MIN_FREE_DISK_GB or free_pct < _MIN_FREE_DISK_PERCENT:
                 logger.warning("upload_queue: LOW DISK SPACE %.1f%% free (%.1f GB)",
-                               free_pct, usage.free / (1024 ** 3))
+                               free_pct, free_gb)
                 return False
         except OSError:
             pass
@@ -430,7 +467,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
         if not slot_times:
             return True
 
-        max_per_day = int(upload_window.get("max_per_day") or len(slot_times) or 1)
+        platform = str(manifest.get("platform") or "").lower()
+        max_per_day = calculate_daily_quota(upload_window, platform=platform)
         allowed = _allowed_weekdays(upload_window)
 
         if local_now.date().weekday() not in allowed:
@@ -1043,15 +1081,15 @@ class UploadQueueWorker(WorkerRuntimeBase):
             }, ensure_ascii=False),
         )
 
-        # Wait up to 30s for browser to start
-        deadline = time.time() + 30
+        # Wait up to 45s for browser to start
+        deadline = time.time() + 45
         while time.time() < deadline:
             if await asyncio.to_thread(_check_port, devtools_port):
                 logger.info("upload_queue: browser %s started on port %d", profile_id, devtools_port)
                 break
             await asyncio.sleep(0.5)
         else:
-            logger.warning("upload_queue: browser %s did not start on port %d within 30s", profile_id, devtools_port)
+            logger.warning("upload_queue: browser %s did not start on port %d within 45s", profile_id, devtools_port)
             return
 
         # Verify Facebook login session is valid for FB platforms

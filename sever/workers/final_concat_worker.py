@@ -52,7 +52,7 @@ def cleanup_job_artifacts(job_output_dir: str) -> None:
                 path.unlink()
             except OSError:
                 pass
-    for subdir in ("tts", "stt", "audio_chunks"):
+    for subdir in ("tts", "stt", "audio_chunks", "overlay_chunks", "video_chunks"):
         sub = output_dir / subdir
         if sub.exists():
             try:

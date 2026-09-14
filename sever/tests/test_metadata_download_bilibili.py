@@ -65,7 +65,7 @@ class _FFmpeg:
     def __init__(self) -> None:
         self.speed_calls: list[tuple[str, float, str]] = []
 
-    async def apply_speed(self, input_path: str, speed: float, output_path: str) -> bool:
+    async def apply_speed(self, input_path: str, speed: float, output_path: str, start_time: float = 0.0) -> bool:
         self.speed_calls.append((input_path, speed, output_path))
         Path(output_path).write_bytes(b"sped")
         return True

@@ -60,6 +60,7 @@ function AddJobPage() {
   const [targetChannels, setTargetChannels] = useState<string[]>([]);
   const [uploadImmediately, setUploadImmediately] = useState(false);
   const [seriesTitleReuse, setSeriesTitleReuse] = useState(false);
+  const [introTrimSeconds, setIntroTrimSeconds] = useState<number>(0);
 
   const fetchData = useCallback(async () => {
     try {
@@ -81,7 +82,8 @@ function AddJobPage() {
 
   const resetForm = useCallback(() => {
     setUrl(""); setDownloadType("video");
-    setTargetChannels([]); setUploadImmediately(false); setSeriesTitleReuse(false); setSuccess(null); setError(null);
+    setTargetChannels([]); setUploadImmediately(false); setSeriesTitleReuse(false);
+    setIntroTrimSeconds(0); setSuccess(null); setError(null);
   }, []);
 
   const handleSubmit = useCallback(async (e?: React.FormEvent) => {
@@ -97,12 +99,13 @@ function AddJobPage() {
         source_url: url.trim(), download_type: downloadType,
         target_channels: targetChannels.length > 0 ? targetChannels : undefined,
         upload_immediately: uploadImmediately, series_title_reuse: seriesTitleReuse,
+        intro_trim_seconds: introTrimSeconds > 0 ? introTrimSeconds : undefined,
       });
       setSuccess(`Job created: ${(result as any)?.job_id ?? "OK"}`);
       resetForm();
     } catch (e) { setError(e instanceof Error ? e.message : "Failed to create job"); }
     finally { setSubmitting(false); }
-  }, [url, downloadType, targetChannels, uploadImmediately, seriesTitleReuse, resetForm]);
+  }, [url, downloadType, targetChannels, uploadImmediately, seriesTitleReuse, introTrimSeconds, resetForm]);
 
   if (loading) return (
     <div className="space-y-4">
@@ -149,14 +152,28 @@ function AddJobPage() {
               className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none" />
           </div>
 
-          <div className="w-48 pt-1">
-            <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Type</label>
-            <select value={downloadType} onChange={(e) => setDownloadType(e.target.value as any)}
-              className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none">
-              <option value="video">Video</option>
-              <option value="playlist">Playlist</option>
-              <option value="short_film">Short Film</option>
-            </select>
+          <div className="flex gap-4 pt-1">
+            <div className="w-48">
+              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Type</label>
+              <select value={downloadType} onChange={(e) => setDownloadType(e.target.value as any)}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none">
+                <option value="video">Video</option>
+                <option value="playlist">Playlist</option>
+                <option value="short_film">Short Film</option>
+              </select>
+            </div>
+            <div className="w-48">
+              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Trim intro (seconds)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                value={introTrimSeconds || ""}
+                onChange={(e) => setIntroTrimSeconds(Math.max(0, parseFloat(e.target.value) || 0))}
+                placeholder="0"
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none"
+              />
+            </div>
           </div>
         </Card>
 

@@ -191,7 +191,7 @@ class ProcessWorkerManager:
         if _is_terminal_mode():
             terminal = self._detect_terminal_emulator()
             if terminal is not None:
-                self._open_terminal_viewer(terminal, worker_name, log_path, env)
+                self._open_terminal_viewer(terminal, worker_name, log_path, env, worker_pid=worker_process.pid)
 
         logger.info(
             "Started worker process %s (instance=%s, pid=%d, log=%s)",
@@ -199,15 +199,20 @@ class ProcessWorkerManager:
         )
         return managed
 
-    def _open_terminal_viewer(self, terminal: str, worker_name: str, log_path: str, env: dict[str, str]) -> None:
+    def _open_terminal_viewer(
+        self,
+        terminal: str,
+        worker_name: str,
+        log_path: str,
+        env: dict[str, str],
+        worker_pid: int | None = None,
+    ) -> None:
         title = f"sever:{worker_name}"
-        # Set terminal title via OSC escape so xdotool/wmctrl can find the window on shutdown
-        # In Python, \\033 = literal \033, which bash -c passes through single quotes to echo -ne
+        pid_flag = f"--pid={worker_pid} " if worker_pid else ""
         bash_code = (
             f"echo -ne '\\033]0;{title}\\007'; "
             f"echo '=== {worker_name} worker ==='; "
-            f"tail -f -n 20 {log_path}; "
-            f"exec bash"
+            f"tail {pid_flag}-f -n 20 {log_path}"
         )
 
         if terminal == "gnome-terminal":
@@ -263,9 +268,9 @@ class ProcessWorkerManager:
             self.start_worker(worker_name)
             current += 1
         while current > desired_scale:
-            stopped = self.stop_one(worker_name)
+            stopped = self._stop_external_worker(worker_name)
             if not stopped:
-                stopped = self._stop_external_worker(worker_name)
+                stopped = self.stop_one(worker_name)
             if not stopped:
                 break
             current -= 1
@@ -377,16 +382,22 @@ class ProcessWorkerManager:
 
     def _external_worker_processes(self, worker_name: str) -> list[psutil.Process]:
         matches: list[psutil.Process] = []
-        needle = ["-m", "sever.runtime", "worker", worker_name]
+        target = ["-m", "sever.runtime", "worker", worker_name]
+        target_len = len(target)
         for proc in psutil.process_iter(["pid", "cmdline", "status"]):
             try:
                 cmdline = proc.info.get("cmdline") or []
-                if not cmdline:
+                if not cmdline or proc.pid == os.getpid():
                     continue
-                text = " ".join(cmdline)
-                if all(part in text for part in needle) and proc.pid != os.getpid():
-                    if proc.status() != psutil.STATUS_ZOMBIE:
+                if proc.status() == psutil.STATUS_ZOMBIE:
+                    continue
+                exe = os.path.basename(cmdline[0]).lower()
+                if "python" not in exe:
+                    continue
+                for i in range(len(cmdline) - target_len + 1):
+                    if cmdline[i : i + target_len] == target:
                         matches.append(proc)
+                        break
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
         return matches
@@ -468,6 +479,14 @@ class ProcessWorkerManager:
             managed_list.remove(managed)
 
     def _reap_dead(self, worker_name: str) -> None:
+        try:
+            while True:
+                reaped_pid, _ = os.waitpid(-1, os.WNOHANG)
+                if reaped_pid == 0:
+                    break
+        except (ChildProcessError, OSError):
+            pass
+
         managed_list = self._workers.get(worker_name, [])
         still_alive = []
         for managed in managed_list:

@@ -61,7 +61,24 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             title = str(metadata.get("title") or "").strip()
 
             # Step 1: Open Studio & Verify Auth
-            self.execute_step(1, "open_studio", action=self._step_open_studio, take_screenshot=self._take_screenshot)
+            self.execute_step(
+                1,
+                "open_studio",
+                action=self._step_open_studio,
+                take_screenshot=self._take_screenshot,
+                expected_goal="Open YouTube Studio upload portal and verify auth",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
+            )
+
+            # AI Gate 1: Check Channel
+            expected_channel = str(metadata.get("channel_name") or "").strip()
+            if expected_channel and self.page:
+                page_text = self._page_body_text()
+                chan_check = self.ai_verify_channel(expected_channel, page_text=page_text)
+                if not chan_check.get("matched", True) and chan_check.get("confidence", 0) > 0.85:
+                    self.logger.warning("AI Sentinel YouTube channel mismatch: detected=%s, expected=%s",
+                                        chan_check.get("detected_channel"), expected_channel)
 
             if title:
                 existing = self._video_already_uploaded(str(path.resolve()), title)
@@ -75,16 +92,59 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                     }
 
             # Step 2: Open Dialog & Upload File
-            self.execute_step(2, "upload_file", action=lambda: self._step_upload_file(str(path.resolve())), take_screenshot=self._take_screenshot)
+            self.execute_step(
+                2,
+                "upload_file",
+                action=lambda: self._step_upload_file(str(path.resolve())),
+                take_screenshot=self._take_screenshot,
+                expected_goal="Select video file and initiate upload dialog",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
+            )
 
             # Step 3: Fill Details
-            self.execute_step(3, "fill_details", action=lambda: self._fill_details(metadata), take_screenshot=self._take_screenshot)
+            self.execute_step(
+                3,
+                "fill_details",
+                action=lambda: self._fill_details(metadata),
+                take_screenshot=self._take_screenshot,
+                expected_goal="Fill title, description, and thumbnail",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
+            )
 
             # Step 4: Advance Visibility
-            self.execute_step(4, "advance_visibility", action=self._step_advance_visibility, take_screenshot=self._take_screenshot)
+            self.execute_step(
+                4,
+                "advance_visibility",
+                action=self._step_advance_visibility,
+                take_screenshot=self._take_screenshot,
+                expected_goal="Click through video elements and checks to reach visibility step",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
+            )
 
             # Step 5: Visibility & Publish
-            video_url = self.execute_step(5, "publish_confirm", action=lambda: self._step_publish_confirm(privacy), take_screenshot=self._take_screenshot)
+            video_url = self.execute_step(
+                5,
+                "publish_confirm",
+                action=lambda: self._step_publish_confirm(privacy),
+                take_screenshot=self._take_screenshot,
+                expected_goal="Set visibility, submit publish/schedule, and retrieve video link",
+                page_text_provider=self._page_body_text,
+                heal_callback=self._dismiss_popup_by_text,
+            )
+
+            # AI Gate 3: Final confirmation
+            if self.page:
+                page_text = self._page_body_text()
+                current_url = getattr(self.page, "url", "")
+                done_check = self.ai_verify_upload_done(page_text=page_text, current_url=current_url)
+                if done_check.get("published_url") and not video_url:
+                    video_url = done_check["published_url"]
+                self.logger.info("AI Sentinel YouTube final confirmation: is_done=%s, status=%s",
+                                 done_check.get("is_done"), done_check.get("status"))
+
 
             return {
                 "ok": True,

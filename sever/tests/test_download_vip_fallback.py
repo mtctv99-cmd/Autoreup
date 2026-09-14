@@ -80,3 +80,24 @@ async def test_download_worker_permanent_error_marks_failed():
             "error_message": str(error),
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_download_worker_apply_default_speed_passes_intro_trim(tmp_path):
+    worker = DownloadWorker.__new__(DownloadWorker)
+    worker._read_job_fields = AsyncMock(return_value={"intro_trim_seconds": "33.5"})
+    worker._ffmpeg = AsyncMock()
+    worker._ffmpeg.get_duration = AsyncMock(return_value=100.0)
+    worker._ffmpeg.apply_speed = AsyncMock()
+    worker._blackboard = AsyncMock()
+
+    in_file = tmp_path / "raw_video.mp4"
+    in_file.write_bytes(b"data")
+
+    out_path, dur = await worker._apply_default_speed(str(in_file), job_id="test-trim-job")
+    assert dur == 100.0
+    assert "trim33.5" in out_path
+    worker._ffmpeg.apply_speed.assert_called_once_with(
+        str(in_file), 0.9, out_path, start_time=33.5
+    )
+

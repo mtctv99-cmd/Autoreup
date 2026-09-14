@@ -225,9 +225,9 @@ class MetadataWorker(StageWorkerBase):
         target = source.with_name(f"{job_id}_{safe_title}")
         if source == target:
             return str(source)
-        if not source.exists():
+        if not (source.exists() or source.is_symlink()):
             return str(target)
-        if target.exists():
+        if target.exists() or target.is_symlink():
             return str(target)
         source.rename(target)
         return str(target)

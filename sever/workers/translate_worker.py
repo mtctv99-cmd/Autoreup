@@ -17,6 +17,7 @@ from sever.config.runtime_settings import get_render_config
 from sever.core.enums import StageState
 from sever.core.keys import job_key, queue_key
 from sever.core.stage_worker_base import StageWorkerBase
+from sever.services.translation_service import TranslationValidator
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,14 @@ class TranslateWorker(StageWorkerBase):
         tts_state_field = f"tts_state:{language}" if language != "vi" else "tts_state"
 
         for segment in segments:
+            trans_str = str(segment.translated or "")
+            if language != "zh" and TranslationValidator.CHINESE_PATTERN.search(trans_str):
+                logger.error(
+                    "translate_worker: refusing to persist Chinese text to lang=%s for seg %d:%d (%r)",
+                    language, chunk_index, segment.index, trans_str,
+                )
+                continue
+
             existing = await self._blackboard.get_segment_fields(
                 job_id, chunk_index, segment.index,
             )

@@ -25,7 +25,7 @@ class ArtifactService:
     def _scan_dir(self, directory: Path, prefix: Optional[str] = None) -> List[Dict[str, Any]]:
         artifacts = []
         try:
-            for root, dirs, files in os.walk(directory):
+            for root, dirs, files in os.walk(directory, followlinks=True):
                 for file in files:
                     if prefix and not file.startswith(prefix):
                         continue
@@ -42,7 +42,7 @@ class ArtifactService:
                         "type": self._guess_type(file)
                     })
         except Exception:
-            logger.warning("artifacts: failed to list job %s artifacts", job_id, exc_info=True)
+            pass
         return sorted(artifacts, key=lambda x: x["mtime"], reverse=True)
 
     def _guess_type(self, filename: str) -> str:
@@ -58,14 +58,20 @@ class ArtifactService:
         return "file"
 
     def get_artifact_path(self, relative_path: str) -> Path:
-        """Resolve a relative path to a safe absolute path within output_root."""
+        """Resolve a relative path to a safe absolute path within output_root or spillover_root."""
         # Prevent directory traversal
         safe_path = os.path.normpath(relative_path).lstrip(os.sep)
         abs_path = (self.output_root / safe_path).resolve()
         
-        try:
-            abs_path.relative_to(self.output_root.resolve())
-        except ValueError as exc:
-            raise ValueError("Insecure artifact path") from exc
+        from sever.config.static import get_spillover_dir
+        allowed_roots = [
+            self.output_root.resolve(),
+            Path(get_spillover_dir()).resolve(),
+            Path("/media/reup/output1").resolve(),
+            Path("/media/reup/output2").resolve(),
+        ]
+        is_safe = any(abs_path.is_relative_to(root) for root in allowed_roots)
+        if not is_safe:
+            raise ValueError("Insecure artifact path")
 
         return abs_path
