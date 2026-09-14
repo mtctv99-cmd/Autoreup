@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock
@@ -182,6 +183,39 @@ def test_stt_adapter_uses_model_ids_when_local_models_are_missing(monkeypatch, t
     assert captured["model"] == "iic/speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch"
     assert captured["vad_model"] == "iic/speech_fsmn_vad_zh-cn-16k-common-pytorch"
     assert captured["punc_model"] == "iic/punc_ct-transformer_cn-en-common-vocab471067-large"
+
+
+def test_stt_adapter_idle_eviction_and_reload(monkeypatch, tmp_path: Path) -> None:
+    init_count = 0
+
+    class FakeAutoModel:
+        def __init__(self, **kwargs) -> None:
+            nonlocal init_count
+            init_count += 1
+
+        def generate(self, **kwargs) -> list[dict[str, Any]]:
+            return [{"text": "hello", "start": 0.0, "end": 1.0}]
+
+    fake_funasr = ModuleType("funasr")
+    fake_funasr.AutoModel = FakeAutoModel
+    monkeypatch.setitem(sys.modules, "funasr", fake_funasr)
+    monkeypatch.setenv("STT_MODEL_IDLE_TIMEOUT", "0.05")  # 50ms for test
+
+    transcriber = STTTranscriber(model_root=str(tmp_path), device="cpu")
+    assert init_count == 1
+    assert transcriber._model is not None
+
+    # Wait for idle timeout cleanup thread
+    time.sleep(0.15)
+    assert transcriber._model is None
+
+    # Calling generate re-loads the model
+    dummy_wav = tmp_path / "dummy.wav"
+    dummy_wav.write_bytes(b"RIFFdummyWAVE")
+    res = transcriber.transcribe_chunk(str(dummy_wav))
+    assert init_count == 2
+    assert len(res) == 1
+    transcriber.close()
 
 
 def test_stt_adapter_drops_low_energy_filler_false_positive(tmp_path: Path) -> None:

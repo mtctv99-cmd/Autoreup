@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -44,6 +45,47 @@ def _ensure_media_tool_path() -> None:
         os.environ["PATH"] = os.pathsep.join([*additions, *current_parts])
 
 
+def _read_env_stt_device() -> str | None:
+    for candidate in (
+        Path("/media/reup/Data_sv4/SVRV/sever_v2/.env"),
+        Path(__file__).resolve().parent.parent / ".env",
+    ):
+        if candidate.exists():
+            try:
+                for line in candidate.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if line.startswith("STT_DEVICE="):
+                        val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                        if val:
+                            return val
+            except Exception:
+                pass
+    return None
+
+
+def _read_env_idle_timeout() -> float:
+    if "STT_MODEL_IDLE_TIMEOUT" in os.environ:
+        try:
+            return float(os.environ["STT_MODEL_IDLE_TIMEOUT"])
+        except ValueError:
+            pass
+    for candidate in (
+        Path("/media/reup/Data_sv4/SVRV/sever_v2/.env"),
+        Path(__file__).resolve().parent.parent / ".env",
+    ):
+        if candidate.exists():
+            try:
+                for line in candidate.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if line.startswith("STT_MODEL_IDLE_TIMEOUT="):
+                        val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                        if val:
+                            return float(val)
+            except Exception:
+                pass
+    return 45.0
+
+
 class STTTranscriber:
     _MAX_SEGMENT_CHARS = 42
     _TARGET_SEGMENT_SECONDS = 6.0
@@ -51,34 +93,111 @@ class STTTranscriber:
     def __init__(self, model_root: str | None = None, device: str | None = None) -> None:
         _ensure_funasr_import_path()
         _ensure_media_tool_path()
-        from funasr import AutoModel  # type: ignore
 
         model_root_path = Path(model_root) if model_root else get_models_dir() / "modelscope/hub/models/iic"
-        model = self._model_path_or_id(
+        self._model_path = self._model_path_or_id(
             model_root_path,
             "speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
             _MODEL_IDS["model"],
         )
-        vad_model = self._model_path_or_id(
+        self._vad_model_path = self._model_path_or_id(
             model_root_path,
             "speech_fsmn_vad_zh-cn-16k-common-pytorch",
             _MODEL_IDS["vad_model"],
         )
-        punc_model = self._model_path_or_id(
+        self._punc_model_path = self._model_path_or_id(
             model_root_path,
             "punc_ct-transformer_cn-en-common-vocab471067-large",
             _MODEL_IDS["punc_model"],
         )
+        if device:
+            self._device = device
+        else:
+            env_dev = _read_env_stt_device()
+            self._device = env_dev if env_dev else get_stt_device()
         self._infer_lock = threading.Lock()
         self._torch = self._import_torch()
-        self.model = AutoModel(
-            model=str(model),
-            vad_model=str(vad_model),
-            punc_model=str(punc_model),
-            device=device or get_stt_device(),
+        self._model: Any = None
+        self._last_used_at: float = 0.0
+        self._stopped: bool = False
+        self._idle_timeout: float = _read_env_idle_timeout()
+
+        # Pre-load model on init so worker is immediately ready
+        self._load_model()
+
+        if self._idle_timeout > 0:
+            self._cleaner_thread = threading.Thread(
+                target=self._idle_cleanup_loop, daemon=True, name="stt_model_idle_cleaner"
+            )
+            self._cleaner_thread.start()
+
+    def _load_model(self) -> None:
+        from funasr import AutoModel  # type: ignore
+
+        self._model = AutoModel(
+            model=str(self._model_path),
+            vad_model=str(self._vad_model_path),
+            punc_model=str(self._punc_model_path),
+            device=self._device,
             trust_remote_code=True,
             disable_update=True,
         )
+        self._last_used_at = time.time()
+
+    def _unload_model(self) -> None:
+        if self._model is not None:
+            logger.info(
+                "stt_adapter: model idle for >=%.1fs — unloading from %s to free memory",
+                self._idle_timeout,
+                self._device,
+            )
+            del self._model
+            self._model = None
+            import gc
+
+            gc.collect()
+            if self._torch is not None and getattr(self._torch, "cuda", None) is not None:
+                if self._torch.cuda.is_available():
+                    self._torch.cuda.empty_cache()
+
+    def _idle_cleanup_loop(self) -> None:
+        check_interval = max(0.02, min(2.0, self._idle_timeout / 2.0)) if self._idle_timeout > 0 else 2.0
+        while not self._stopped:
+            time.sleep(check_interval)
+            if self._stopped:
+                break
+            with self._infer_lock:
+                if self._model is not None and self._idle_timeout > 0:
+                    if time.time() - self._last_used_at >= self._idle_timeout:
+                        self._unload_model()
+
+    def _get_model(self) -> Any:
+        if getattr(self, "_model", None) is None:
+            logger.info("stt_adapter: reloading STT model on %s...", getattr(self, "_device", "cpu"))
+            self._load_model()
+        self._last_used_at = time.time()
+        return self._model
+
+    @property
+    def model(self) -> Any:
+        return self._get_model()
+
+    @model.setter
+    def model(self, value: Any) -> None:
+        self._model = value
+        self._last_used_at = time.time()
+
+    def unload_now(self) -> None:
+        """Explicitly unload the model immediately to release VRAM/RAM."""
+        with self._infer_lock:
+            self._unload_model()
+
+    def close(self) -> None:
+        self._stopped = True
+        self.unload_now()
+
+    def __del__(self) -> None:
+        self._stopped = True
 
     def transcribe_chunk(self, audio_path: str) -> List[Dict[str, Any]]:
         result = self._generate(Path(audio_path))
@@ -86,27 +205,31 @@ class STTTranscriber:
 
     def _generate(self, audio_path: Path) -> Any:
         with self._infer_lock:
-            if self._torch is not None:
-                try:
-                    with self._torch.inference_mode():
-                        return self.model.generate(
-                            input=str(audio_path),
-                            batch_size=1,
-                            sentence_timestamp=True,
-                            return_raw_text=True,
-                            max_single_segment_time=15000,
-                            vad_tail_silence=250,
-                        )
-                except Exception:
-                    logger.debug("stt_adapter: torch inference context failed", exc_info=True)
-            return self.model.generate(
-                input=str(audio_path),
-                batch_size=1,
-                sentence_timestamp=True,
-                return_raw_text=True,
-                max_single_segment_time=15000,
-                vad_tail_silence=250,
-            )
+            active_model = self._get_model()
+            try:
+                if self._torch is not None:
+                    try:
+                        with self._torch.inference_mode():
+                            return active_model.generate(
+                                input=str(audio_path),
+                                batch_size=1,
+                                sentence_timestamp=True,
+                                return_raw_text=True,
+                                max_single_segment_time=15000,
+                                vad_tail_silence=250,
+                            )
+                    except Exception:
+                        logger.debug("stt_adapter: torch inference context failed", exc_info=True)
+                return active_model.generate(
+                    input=str(audio_path),
+                    batch_size=1,
+                    sentence_timestamp=True,
+                    return_raw_text=True,
+                    max_single_segment_time=15000,
+                    vad_tail_silence=250,
+                )
+            finally:
+                self._last_used_at = time.time()
 
     def _parse_result(self, result: Any) -> List[Dict[str, Any]]:
         if result is None:
