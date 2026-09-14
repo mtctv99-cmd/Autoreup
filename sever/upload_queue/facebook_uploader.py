@@ -311,9 +311,17 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
                 # 3. Set hour & minute via keyboard
                 try:
-                    hour_loc = page.locator('input[aria-label="giờ"], input[aria-label="hour"], input[aria-label*="giờ"]').first
-                    if hour_loc.is_visible(timeout=1000):
-                        hour_loc.click()
+                    focused_hour = page.evaluate("""() => {
+                        const el = document.querySelector('input[aria-label="giờ"], input[aria-label="hour"], input[aria-label*="giờ"]');
+                        if (el) { el.focus(); return true; }
+                        return false;
+                    }""")
+                    if not focused_hour:
+                        hour_loc = page.locator('input[aria-label="giờ"], input[aria-label="hour"], input[aria-label*="giờ"]').first
+                        if hour_loc.is_visible(timeout=1000):
+                            hour_loc.focus()
+                            focused_hour = True
+                    if focused_hour:
                         page.keyboard.press("Control+A")
                         page.keyboard.press("Backspace")
                         page.keyboard.type(str(int(time_hour)))
@@ -322,9 +330,17 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     self.logger.warning("facebook_uploader: failed to type hour: %s", exc)
 
                 try:
-                    min_loc = page.locator('input[aria-label="phút"], input[aria-label="minute"], input[aria-label*="phút"]').first
-                    if min_loc.is_visible(timeout=1000):
-                        min_loc.click()
+                    focused_min = page.evaluate("""() => {
+                        const el = document.querySelector('input[aria-label="phút"], input[aria-label="minute"], input[aria-label*="phút"]');
+                        if (el) { el.focus(); return true; }
+                        return false;
+                    }""")
+                    if not focused_min:
+                        min_loc = page.locator('input[aria-label="phút"], input[aria-label="minute"], input[aria-label*="phút"]').first
+                        if min_loc.is_visible(timeout=1000):
+                            min_loc.focus()
+                            focused_min = True
+                    if focused_min:
                         page.keyboard.press("Control+A")
                         page.keyboard.press("Backspace")
                         page.keyboard.type(str(int(time_min)))
@@ -516,59 +532,72 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     pass
                 return True
 
-            see_all = None
+            matched_btn = None
             if menu:
-                for sel in [
-                    'div[role="button"]:has-text("Xem tất cả trang cá nhân")',
-                    'div[role="button"]:has-text("See all profiles")',
-                    'span:has-text("Xem tất cả trang cá nhân")',
-                    'span:has-text("See all profiles")',
-                    ':has-text("Xem tất cả trang cá nhân")',
-                    ':has-text("See all profiles")',
-                ]:
+                try:
+                    for btn in menu.locator('[role="button"], [role="listitem"], div[tabindex]').all():
+                        btn_text = btn.inner_text().strip()
+                        lines = [l.strip() for l in btn_text.splitlines() if l.strip()]
+                        if lines and _fb_page_names_match(target_name, lines[0]):
+                            matched_btn = btn
+                            self.logger.info("facebook_uploader: found target profile %s directly in profile menu", target_name)
+                            break
+                except Exception:
+                    pass
+
+            if not matched_btn:
+                see_all = None
+                if menu:
+                    for sel in [
+                        'div[role="button"]:has-text("Xem tất cả trang cá nhân")',
+                        'div[role="button"]:has-text("See all profiles")',
+                        'span:has-text("Xem tất cả trang cá nhân")',
+                        'span:has-text("See all profiles")',
+                        ':has-text("Xem tất cả trang cá nhân")',
+                        ':has-text("See all profiles")',
+                    ]:
+                        try:
+                            loc = menu.locator(sel).first
+                            if loc.is_visible(timeout=1000):
+                                see_all = loc
+                                break
+                        except Exception:
+                            continue
+
+                if see_all is not None:
+                    see_all.click()
+                    time.sleep(2)
+
+                # Find the "Chọn trang cá nhân" dialog
+                dialog = None
+                for d in page.locator('div[role="dialog"]').all():
                     try:
-                        loc = menu.locator(sel).first
-                        if loc.is_visible(timeout=1000):
-                            see_all = loc
+                        txt = d.inner_text()
+                        if "Chọn trang cá nhân" in txt or "Select profile" in txt or target_name.lower() in txt.lower():
+                            dialog = d
                             break
                     except Exception:
                         continue
+                if not dialog:
+                    dialog = page.locator('div[role="dialog"]').last
 
-            if see_all is not None:
-                see_all.click()
-                time.sleep(2)
-
-            # Find the "Chọn trang cá nhân" dialog
-            dialog = None
-            for d in page.locator('div[role="dialog"]').all():
                 try:
-                    txt = d.inner_text()
-                    if "Chọn trang cá nhân" in txt or "Select profile" in txt or target_name.lower() in txt.lower():
-                        dialog = d
-                        break
+                    candidates = dialog.locator('[role="button"], div[role="listitem"]').all()
                 except Exception:
-                    continue
-            if not dialog:
-                dialog = page.locator('div[role="dialog"]').last
+                    candidates = []
 
-            matched_btn = None
-            try:
-                candidates = dialog.locator('[role="button"], div[role="listitem"]').all()
-            except Exception:
-                candidates = []
-
-            for btn in candidates:
-                try:
-                    btn_text = btn.inner_text().strip()
-                    lines = [l.strip() for l in btn_text.splitlines() if l.strip()]
-                    if lines and _fb_page_names_match(target_name, lines[0]):
-                        matched_btn = btn
-                        break
-                    if any(_fb_page_names_match(target_name, line) for line in lines):
-                        matched_btn = btn
-                        break
-                except Exception:
-                    continue
+                for btn in candidates:
+                    try:
+                        btn_text = btn.inner_text().strip()
+                        lines = [l.strip() for l in btn_text.splitlines() if l.strip()]
+                        if lines and _fb_page_names_match(target_name, lines[0]):
+                            matched_btn = btn
+                            break
+                        if any(_fb_page_names_match(target_name, line) for line in lines):
+                            matched_btn = btn
+                            break
+                    except Exception:
+                        continue
 
             if not matched_btn:
                 more_pages = None
