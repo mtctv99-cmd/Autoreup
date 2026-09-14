@@ -232,93 +232,107 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         assert self._page is not None
         page = self._page
         try:
-            # 1. Click Schedule radio button
-            clicked = False
-            for sel in [
-                'div[role="radio"]:has-text("Lên lịch")',
-                'div[role="radio"]:has-text("Schedule")',
-                'input[type="radio"][value*="schedule" i]',
-                'label:has-text("Lên lịch")',
-                'label:has-text("Schedule")',
-            ]:
-                try:
-                    loc = page.locator(sel).first
-                    if loc.is_visible(timeout=800):
-                        loc.click()
-                        clicked = True
-                        break
-                except Exception:
-                    continue
+            # 1. Click Schedule option button on Share tab
+            clicked = page.evaluate("""() => {
+                const btns = Array.from(document.querySelectorAll('div[role="button"], button, div[role="radio"], label'));
+                for (const b of btns) {
+                    const t = (b.innerText || '').trim();
+                    if ((t === 'Lên lịch' || t === 'Schedule') && b.getAttribute('aria-pressed') !== null) {
+                        b.click();
+                        return true;
+                    }
+                }
+                for (const b of btns) {
+                    const t = (b.innerText || '').trim();
+                    if ((t === 'Lên lịch' || t === 'Schedule') && b.children.length > 0) {
+                        b.click();
+                        return true;
+                    }
+                }
+                return false;
+            }""")
 
             if not clicked:
-                clicked = page.evaluate("""() => {
-                    const labels = Array.from(document.querySelectorAll('div[role="radio"], input[type="radio"], div[role="button"], label, span'));
-                    for (const el of labels) {
-                        const text = (el.innerText || el.textContent || '').trim().toLowerCase();
-                        if (text === 'lên lịch' || text === 'schedule' || text.startsWith('lên lịch')) {
-                            el.scrollIntoView({block: 'center', behavior: 'instant'});
-                            el.click();
-                            return true;
-                        }
-                    }
-                    return false;
-                }""")
+                for sel in [
+                    'div[role="button"]:has-text("Lên lịch")',
+                    'div[role="radio"]:has-text("Lên lịch")',
+                    'div[role="radio"]:has-text("Schedule")',
+                    'input[type="radio"][value*="schedule" i]',
+                    'label:has-text("Lên lịch")',
+                    'label:has-text("Schedule")',
+                ]:
+                    try:
+                        loc = page.locator(sel).first
+                        if loc.is_visible(timeout=800):
+                            loc.click()
+                            clicked = True
+                            break
+                    except Exception:
+                        continue
 
             if clicked:
                 self.logger.info("facebook_uploader: selected Schedule option on Share tab")
             else:
-                self.logger.warning("facebook_uploader: could not find Schedule radio button")
+                self.logger.warning("facebook_uploader: could not find Schedule option")
                 return False
 
-            time.sleep(1.5)
+            time.sleep(2)
 
             if scheduled_time:
                 dt = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
-                time_str = dt.strftime("%H:%M")
+                time_hour = f"{dt.hour:02d}"
+                time_min = f"{dt.minute:02d}"
                 day = f"{dt.day:02d}"
                 month = f"{dt.month:02d}"
                 year = str(dt.year)
                 date_str = f"{day}/{month}/{year}"
 
-                # React-friendly value setter
-                script_set = f"""() => {{
+                # 2. Set date input via React property descriptor setter
+                page.evaluate(f"""() => {{
                     const setValue = (inp, val) => {{
                         inp.focus();
                         const proto = window.HTMLInputElement.prototype;
                         const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-                        if (setter) {{
-                            setter.call(inp, val);
-                        }} else {{
-                            inp.value = val;
-                        }}
+                        if (setter) setter.call(inp, val); else inp.value = val;
                         inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
                         inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
                     }};
-
-                    const inputs = Array.from(document.querySelectorAll('input[type="text"], input:not([type])'));
-                    let timeSet = false;
-                    let dateSet = false;
-
+                    const inputs = Array.from(document.querySelectorAll('input'));
                     for (const inp of inputs) {{
-                        const val = inp.value || '';
-                        const placeholder = (inp.getAttribute('placeholder') || '').toLowerCase();
+                        const ph = (inp.getAttribute('placeholder') || '').toLowerCase();
                         const aria = (inp.getAttribute('aria-label') || '').toLowerCase();
-                        if (!timeSet && (val.includes(':') || placeholder.includes('hh:mm') || placeholder.includes('12:00') || aria.includes('giờ') || aria.includes('time'))) {{
-                            setValue(inp, '{time_str}');
-                            timeSet = true;
-                            continue;
-                        }}
-                        if (!dateSet && (val.includes('/') || placeholder.includes('dd/mm') || placeholder.includes('ngày') || aria.includes('ngày') || aria.includes('date'))) {{
+                        if (ph.includes('dd/mm') || ph.includes('ngày') || aria.includes('ngày') || aria.includes('date')) {{
                             setValue(inp, '{date_str}');
-                            dateSet = true;
-                            continue;
+                            return true;
                         }}
                     }}
-                    return {{ timeSet, dateSet }};
-                }}"""
-                res = page.evaluate(script_set)
-                self.logger.info("facebook_uploader: configured schedule for %s at %s (timeSet=%s, dateSet=%s)",
-                                 date_str, time_str, res.get("timeSet"), res.get("dateSet"))
+                    return false;
+                }}""")
+
+                # 3. Set hour & minute via keyboard
+                try:
+                    hour_loc = page.locator('input[aria-label="giờ"], input[aria-label="hour"], input[aria-label*="giờ"]').first
+                    if hour_loc.is_visible(timeout=1000):
+                        hour_loc.click()
+                        page.keyboard.press("Control+A")
+                        page.keyboard.press("Backspace")
+                        page.keyboard.type(str(int(time_hour)))
+                        time.sleep(0.3)
+                except Exception as exc:
+                    self.logger.warning("facebook_uploader: failed to type hour: %s", exc)
+
+                try:
+                    min_loc = page.locator('input[aria-label="phút"], input[aria-label="minute"], input[aria-label*="phút"]').first
+                    if min_loc.is_visible(timeout=1000):
+                        min_loc.click()
+                        page.keyboard.press("Control+A")
+                        page.keyboard.press("Backspace")
+                        page.keyboard.type(str(int(time_min)))
+                        time.sleep(0.3)
+                except Exception as exc:
+                    self.logger.warning("facebook_uploader: failed to type minute: %s", exc)
+
+                self.logger.info("facebook_uploader: configured schedule for %s at %s:%s", date_str, time_hour, time_min)
             return True
         except Exception as exc:
             self.logger.warning("facebook_uploader: _set_schedule error: %s", exc)
@@ -1199,14 +1213,28 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             clicked = self._click_share_step_indicator()
             if clicked:
                 self.logger.info("facebook_uploader: clicked Share step indicator, verifying...")
-                for _ in range(10):
+                for _ in range(5):
                     time.sleep(1)
                     if self._is_on_share_tab():
                         self.logger.info("facebook_uploader: confirmed on Share tab")
                         return True
                 self.logger.info("facebook_uploader: transition not confirmed, retrying")
 
-            time.sleep(3)
+            # Fallback: advance step via footer 'Tiếp' button
+            try:
+                tiep = page.locator('div[role="button"]:has-text("Tiếp"), button:has-text("Tiếp")').last
+                if tiep.is_visible(timeout=500):
+                    is_disabled = tiep.get_attribute("aria-disabled") == "true"
+                    if not is_disabled:
+                        self.logger.info("facebook_uploader: advancing step via 'Tiếp' button")
+                        tiep.click()
+                        time.sleep(2)
+                        if self._is_on_share_tab():
+                            return True
+            except Exception:
+                pass
+
+            time.sleep(2)
 
         self.logger.warning("facebook_uploader: Share tab not reachable after 180s")
         return False
@@ -1223,12 +1251,31 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         """Click the Share step indicator in the composer's step bar.
 
         Strategy order:
+        0. Direct button with exact text 'Chia sẻ' / 'Share' and no aria-label
         1. [aria-label] or [data-testid] with exact 'Chia sẻ'/'Share'
         2. Step-indicator container div (short text, no sidebar match)
         3. First 'Chia sẻ' div[tabindex] click + verify publish buttons appear
         """
         assert self._page is not None
         page = self._page
+
+        # Strategy 0: Direct button with exact text 'Chia sẻ' / 'Share' and no aria-label
+        try:
+            clicked = page.evaluate("""() => {
+                const btns = Array.from(document.querySelectorAll('div[role="button"], button'));
+                for (const b of btns) {
+                    if ((b.innerText || '').trim() === 'Chia sẻ' && !b.getAttribute('aria-label')) {
+                        b.click();
+                        return true;
+                    }
+                }
+                return false;
+            }""")
+            if clicked:
+                self.logger.info("facebook_uploader: clicked Share step indicator via button[role='button']")
+                return True
+        except Exception:
+            pass
 
         # Strategy 1: precise aria-label / data-testid on the step indicator
         for sel in [

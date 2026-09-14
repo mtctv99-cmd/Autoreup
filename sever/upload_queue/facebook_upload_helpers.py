@@ -309,30 +309,23 @@ class FacebookUploadHelpers:
     # ── page navigation / content helpers ────────────────────────────────────
 
     def _is_on_share_tab(self) -> bool:
-        """Check whether the composer is on the Share tab.
-
-        Requires a publish button to be visible — body-text-only checks
-        produce false positives from sidebar nav items (e.g. 'Chia sẻ lên tin'
-        contains 'chia sẻ ngay' as a substring).
-        """
+        """Check whether the composer is on the Share tab."""
         assert self._page is not None
         try:
             url = self._page.url.lower()
             if "reels_composer" not in url:
                 return False
-            has_publish = (
-                self._find_button(
-                    "Đăng lên", "Đăng", "Chia sẻ ngay", "Publish", "Share now"
-                )
-                is not None
-            )
-            if has_publish:
-                return True
-            # Exact match only — substring "chia sẻ ngay" matches sidebar's
-            # "Chia sẻ lên tin" which is NOT the Share tab content.
             body = self._body_text().lower()
-            if any(m in body for m in ("đăng lên", "chia sẻ ngay", "lên lịch", "lưu làm bản nháp")):
-                return True
+            # Share tab specifically contains section headers/options like
+            # 'lựa chọn lịch đăng', 'lên lịch', 'chia sẻ ngay', while step 1 only has 'tạo thước phim'.
+            has_share_indicators = (
+                "lựa chọn lịch đăng" in body
+                or "thêm vào danh sách phát" in body
+                or "chia sẻ lên nhóm" in body
+                or "thêm cuộc thăm dò ý kiến" in body
+                or ("chia sẻ ngay" in body and "lên lịch" in body and "lưu làm bản nháp" in body)
+            )
+            return bool(has_share_indicators)
         except Exception:
             pass
         return False
