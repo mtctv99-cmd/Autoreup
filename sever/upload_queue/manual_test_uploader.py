@@ -38,13 +38,18 @@ def main() -> int:
     parser.add_argument("--caption", default="", help="Video caption/description")
     parser.add_argument("--page-target", default="", help="Facebook Page target (Facebook only)")
     parser.add_argument("--channel-name", default="", help="Expected channel name (YouTube/TikTok)")
+    parser.add_argument("--page-name", default="", help="Facebook Page name")
+    parser.add_argument("--devtools-port", type=int, default=None, help="Chrome devtools port if browser running")
     parser.add_argument("--privacy", default="public", help="Visibility/Privacy")
     parser.add_argument("--scheduled-time", default="", help="Scheduled ISO timestamp (e.g. 2026-09-15T10:00:00+07:00)")
 
     args = parser.parse_args()
 
     uploader_cls = UPLOADERS[args.platform]
-    uploader = uploader_cls(profile_path=args.profile, log=logger, job_id=f"manual_{args.platform}_test")
+    kwargs = {}
+    if args.devtools_port:
+        kwargs["devtools_port"] = args.devtools_port
+    uploader = uploader_cls(profile_path=args.profile, log=logger, job_id=f"manual_{args.platform}_test", **kwargs)
 
     metadata = {
         "title": args.title,
@@ -52,6 +57,7 @@ def main() -> int:
         "description": args.caption or args.title,
         "channel_name": args.channel_name,
         "page_target": args.page_target,
+        "page_name": args.page_name or args.channel_name,
         "privacy": args.privacy,
         "scheduled_time": args.scheduled_time or None,
     }
