@@ -76,6 +76,10 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             page_target = str(metadata.get("page_target") or "").strip()
             page_name = str(metadata.get("page_name") or metadata.get("channel_name") or "").strip()
             caption = _caption_text(metadata)
+            scheduled_time = metadata.get("scheduled_time")
+            privacy = str(metadata.get("privacy") or "public").strip().lower()
+            if scheduled_time:
+                privacy = "schedule"
 
             # Step 1: Connect & Navigate Composer
             self.execute_step(
@@ -125,11 +129,11 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 heal_callback=self._dismiss_popup_by_text,
             )
 
-            # Step 4: Click Share Tab
+            # Step 4: Click Share Tab & Set Schedule
             self.execute_step(
                 4,
                 "share_tab",
-                action=self._step_share_tab,
+                action=lambda: self._step_share_tab(privacy, scheduled_time),
                 take_screenshot=self._take_screenshot,
                 expected_goal="Switch to share tab and review reels settings",
                 page_text_provider=self._page_body_text,
@@ -159,11 +163,12 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             return {
                 "ok": True,
                 "platform": "facebook",
-                "status": "published",
+                "status": "scheduled" if privacy == "schedule" else "published",
                 "url": published_url,
                 "page_target": page_target,
                 "page_name": page_name,
                 "asset_id": getattr(self, "_active_asset_id", None) or page_target,
+                "scheduled_time": scheduled_time if privacy == "schedule" else None,
                 "timestamp": datetime.now().isoformat(),
             }
         except Exception as exc:
@@ -214,10 +219,75 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
     def _step_fill_details(self, metadata: dict[str, Any]) -> None:
         self._fill_caption(_caption_text(metadata))
 
-    def _step_share_tab(self) -> None:
+    def _step_share_tab(self, privacy: str = "public", scheduled_time: str | None = None) -> None:
         if not self._click_share_tab():
             raise RuntimeError("Facebook Share tab not reachable")
         self._ensure_share_to_feed_enabled()
+        if privacy == "schedule" or scheduled_time:
+            self._set_schedule(scheduled_time)
+
+    def _set_schedule(self, scheduled_time: str | None = None) -> bool:
+        assert self._page is not None
+        page = self._page
+        try:
+            clicked = page.evaluate("""() => {
+                const labels = Array.from(document.querySelectorAll('div[role="radio"], input[type="radio"], div[role="button"], label, span'));
+                for (const el of labels) {
+                    const text = (el.innerText || el.textContent || '').trim().toLowerCase();
+                    if (text === 'lên lịch' || text === 'schedule' || text.startsWith('lên lịch')) {
+                        el.scrollIntoView({block: 'center', behavior: 'instant'});
+                        el.click();
+                        return true;
+                    }
+                }
+                return false;
+            }""")
+            if clicked:
+                self.logger.info("facebook_uploader: selected Schedule option on Share tab")
+            else:
+                self.logger.warning("facebook_uploader: could not find Schedule radio button")
+                return False
+
+            time.sleep(1.5)
+
+            if scheduled_time:
+                dt = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
+                time_str = dt.strftime("%H:%M")
+                day = f"{dt.day:02d}"
+                month = f"{dt.month:02d}"
+                year = str(dt.year)
+                date_str = f"{day}/{month}/{year}"
+
+                page.evaluate(f"""() => {{
+                    const inputs = Array.from(document.querySelectorAll('input[type="text"], input:not([type])'));
+                    for (const inp of inputs) {{
+                        const val = inp.value || '';
+                        const placeholder = (inp.getAttribute('placeholder') || '').toLowerCase();
+                        if (val.includes(':') || placeholder.includes('hh:mm') || placeholder.includes('12:00')) {{
+                            inp.focus();
+                            inp.value = '{time_str}';
+                            inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                            inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                            break;
+                        }}
+                    }}
+                    for (const inp of inputs) {{
+                        const val = inp.value || '';
+                        const placeholder = (inp.getAttribute('placeholder') || '').toLowerCase();
+                        if (val.includes('/') || placeholder.includes('dd/mm') || placeholder.includes('ngày')) {{
+                            inp.focus();
+                            inp.value = '{date_str}';
+                            inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                            inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                            break;
+                        }}
+                    }}
+                }}""")
+                self.logger.info("facebook_uploader: configured schedule for %s at %s", date_str, time_str)
+            return True
+        except Exception as exc:
+            self.logger.warning("facebook_uploader: _set_schedule error: %s", exc)
+            return False
 
     def _step_publish_confirm(self, page_target: str, caption: str = "") -> str:
         if not self._click_blue_publish_button():
@@ -365,41 +435,76 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     pass
                 return True
 
-            see_all = (
-                page.locator('[role="button"][aria-label="Xem tất cả trang cá nhân"]')
-                .or_(page.locator('[role="button"][aria-label="See all profiles"]'))
-                .or_(page.get_by_text("Xem tất cả trang cá nhân"))
-                .or_(page.get_by_text("See all profiles"))
-                .first
-            )
-            if see_all.is_visible():
+            see_all = None
+            for sel in [
+                '[role="button"][aria-label*="Xem tất cả"]',
+                '[role="button"][aria-label*="See all"]',
+                'div[role="button"]:has-text("Xem tất cả trang cá nhân")',
+                'div[role="button"]:has-text("See all profiles")',
+                'span:has-text("Xem tất cả trang cá nhân")',
+                'span:has-text("See all profiles")',
+            ]:
+                try:
+                    loc = page.locator(sel).first
+                    if loc.is_visible(timeout=1000):
+                        see_all = loc
+                        break
+                except Exception:
+                    continue
+
+            if see_all is not None:
                 see_all.click()
                 time.sleep(1.5)
 
             dialog = page.locator('[role="dialog"]').first
             matched_btn = None
-            for btn in dialog.locator('[role="button"]').all():
-                btn_text = btn.inner_text().strip()
-                first = btn_text.splitlines()[0].strip() if btn_text else ""
-                if _fb_page_names_match(target_name, first):
-                    matched_btn = btn
-                    break
+            try:
+                candidates = dialog.locator('[role="button"], div[role="listitem"]').all()
+            except Exception:
+                candidates = []
+
+            for btn in candidates:
+                try:
+                    btn_text = btn.inner_text().strip()
+                    lines = [l.strip() for l in btn_text.splitlines() if l.strip()]
+                    if any(_fb_page_names_match(target_name, line) for line in lines):
+                        matched_btn = btn
+                        break
+                except Exception:
+                    continue
 
             if not matched_btn:
-                more_pages = (
-                    dialog.get_by_text("Xem tất cả các Trang")
-                    .or_(dialog.get_by_text("See all Pages"))
-                    .first
-                )
-                if more_pages.is_visible():
+                more_pages = None
+                for sel in [
+                    'span:has-text("Xem tất cả các Trang")',
+                    'span:has-text("See all Pages")',
+                    'div[role="button"]:has-text("Xem tất cả các Trang")',
+                    'div[role="button"]:has-text("See all Pages")',
+                ]:
+                    try:
+                        loc = dialog.locator(sel).first
+                        if loc.is_visible(timeout=1000):
+                            more_pages = loc
+                            break
+                    except Exception:
+                        continue
+
+                if more_pages is not None:
                     more_pages.click()
                     time.sleep(1.5)
-                    for btn in dialog.locator('[role="button"]').all():
-                        btn_text = btn.inner_text().strip()
-                        first = btn_text.splitlines()[0].strip() if btn_text else ""
-                        if _fb_page_names_match(target_name, first):
-                            matched_btn = btn
-                            break
+                    try:
+                        candidates = dialog.locator('[role="button"], div[role="listitem"]').all()
+                    except Exception:
+                        candidates = []
+                    for btn in candidates:
+                        try:
+                            btn_text = btn.inner_text().strip()
+                            lines = [l.strip() for l in btn_text.splitlines() if l.strip()]
+                            if any(_fb_page_names_match(target_name, line) for line in lines):
+                                matched_btn = btn
+                                break
+                        except Exception:
+                            continue
 
             if matched_btn and matched_btn.is_visible():
                 self.logger.info("facebook_uploader: switching FB profile to %s...", target_name)
@@ -478,9 +583,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
         # If direct asset_id URL gives 'content not available', fallback to clean composer
         try:
-            body_text = page.inner_text("body")
-            if "không khả dụng" in body_text or "not available" in body_text.lower():
-                self.logger.info("facebook_uploader: asset_id composer unavailable, falling back to clean %s", BUSINESS_REELS_COMPOSER_URL)
+            error_dialog = page.locator('div[role="dialog"]:has-text("không khả dụng"), div[role="alert"]:has-text("không khả dụng")').first
+            if error_dialog.is_visible(timeout=1000) and self._find_button("Thêm video", "Add video", "Upload video") is None:
+                self.logger.info("facebook_uploader: asset_id composer shows error dialog, falling back to clean %s", BUSINESS_REELS_COMPOSER_URL)
                 page.goto(BUSINESS_REELS_COMPOSER_URL, timeout=30000, wait_until="domcontentloaded")
                 self._wait_page_load()
         except Exception:
@@ -517,17 +622,19 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             active_info = self._get_active_composer_page()
             active_name = active_info.get("scope_name")
             active_id = active_info.get("scope_id")
-            if active_name:
-                if not _fb_page_names_match(page_name, active_name):
+            if active_name or active_id:
+                id_matches = bool(active_id and page_target and str(active_id).strip() == str(page_target).strip())
+                name_matches = bool(active_name and _fb_page_names_match(page_name, active_name))
+                if not (id_matches or name_matches):
                     self.logger.error(
-                        "facebook_uploader: PAGE MISMATCH GUARD TRIGGERED! Target='%s' but composer is on '%s' (scope_id=%s). Aborting to prevent wrong page upload!",
-                        page_name, active_name, active_id
+                        "facebook_uploader: PAGE MISMATCH GUARD TRIGGERED! Target='%s' (id=%s) but composer is on '%s' (scope_id=%s). Aborting to prevent wrong page upload!",
+                        page_name, page_target, active_name, active_id
                     )
                     self._screenshot("page_mismatch_abort")
                     return False
                 self.logger.info(
                     "facebook_uploader: verified composer active page '%s' matches target '%s' (scope_id=%s)",
-                    active_name, page_name, active_id
+                    active_name or active_id, page_name, active_id
                 )
                 self._active_asset_id = active_id
             else:
@@ -1124,7 +1231,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             # so we never click the top step-bar indicator 'Chia sẻ'.
             try:
                 found = page.evaluate("""() => {
-                  const labelSet = new Set(['chia sẻ','đăng','share','publish','đăng lên','chia sẻ ngay','share now']);
+                  const labelSet = new Set(['chia sẻ','đăng','share','publish','đăng lên','chia sẻ ngay','share now','lên lịch','schedule']);
                   const candidates = document.querySelectorAll(
                     'div[role="button"], div[tabindex], button, [role="button"]'
                   );
@@ -1209,7 +1316,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                   const candidates = document.querySelectorAll(
                     'div[role="button"], div[tabindex], button, [role="button"], [role="menuitem"], span'
                   );
-                  const labelSet = new Set(['chia sẻ','đăng','share','publish','đăng lên','chia sẻ ngay','share now']);
+                  const labelSet = new Set(['chia sẻ','đăng','share','publish','đăng lên','chia sẻ ngay','share now','lên lịch','schedule']);
                   const matched = [];
                   for (const el of candidates) {
                     const text = (el.innerText || '').trim().toLowerCase();
@@ -1307,7 +1414,8 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 found = page.evaluate("""() => {
                   const labelSet = new Set([
                     'đăng', 'share', 'đăng lên', 'chia sẻ ngay', 'share now', 'post', 'đăng bài', 'chia sẻ',
-                    'xong', 'done', 'ok', 'quản lý bài viết', 'xem bài viết', 'view reels', 'view posts'
+                    'xong', 'done', 'ok', 'quản lý bài viết', 'xem bài viết', 'view reels', 'view posts',
+                    'lên lịch', 'schedule'
                   ]);
                   // Look inside modal / dialog containers first
                   const dialogs = document.querySelectorAll('[role="dialog"], [role="presentation"], [aria-modal="true"], .layerContainer');

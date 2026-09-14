@@ -458,7 +458,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             due_at = due_at.replace(tzinfo=timezone.utc)
 
         platform = str(manifest.get("platform") or "").lower()
-        use_cloud_schedule = manifest.get("cloud_schedule", True) if platform == "youtube" else bool(manifest.get("cloud_schedule", False))
+        use_cloud_schedule = manifest.get("cloud_schedule", True) if platform in ("youtube", "facebook") else bool(manifest.get("cloud_schedule", False))
 
         if not use_cloud_schedule and due_at > now:
             return False
