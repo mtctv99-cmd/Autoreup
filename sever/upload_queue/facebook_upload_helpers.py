@@ -170,19 +170,25 @@ class FacebookUploadHelpers:
                   return body.includes('đang xử lý thước phim')
                     || body.includes('sẽ đăng thước phim')
                     || body.includes('reel is being processed')
-                    || body.includes('will post your reel');
+                    || body.includes('will post your reel')
+                    || body.includes('đã được lên lịch')
+                    || body.includes('đã lên lịch')
+                    || body.includes('has been scheduled')
+                    || body.includes('scheduled')
+                    || body.includes('thước phim đã được lên lịch')
+                    || body.includes('bài viết đã được lên lịch');
                 }""")
                 if reel_accepted:
                     self.logger.info(
-                        "facebook_uploader: reel accepted for async publish — treating as published"
+                        "facebook_uploader: reel accepted for async publish or scheduled — treating as published"
                     )
-                    for label in ("Xong", "Done", "OK"):
+                    for label in ("Xong", "Done", "OK", "Quản lý bài viết", "Xem bài viết"):
                         try:
                             btn = self._find_button(label)
                             if btn and btn.is_visible():
                                 btn.click()
                                 self.logger.info(
-                                    "facebook_uploader: clicked '%s' button on reel-processing dialog", label
+                                    "facebook_uploader: clicked '%s' button on reel-processing/schedule dialog", label
                                 )
                                 break
                         except Exception:
@@ -200,7 +206,9 @@ class FacebookUploadHelpers:
                     || body.includes('đang được xử lý') || body.includes('đang xử lý')
                     || body.includes('is being processed') || body.includes('is processing')
                     || body.includes('sẽ gửi thông báo') || body.includes('will notify you')
-                    || body.includes('sẵn sàng để xem') || body.includes('ready to view');
+                    || body.includes('sẵn sàng để xem') || body.includes('ready to view')
+                    || body.includes('đã được lên lịch') || body.includes('đã lên lịch')
+                    || body.includes('has been scheduled') || body.includes('scheduled');
                 }""")
                 if success:
                     self.logger.info("facebook_uploader: success/processing dialog detected")

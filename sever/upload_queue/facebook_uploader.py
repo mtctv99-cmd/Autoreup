@@ -102,10 +102,12 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                                         chan_check.get("detected_channel"), target_identity)
 
             # Best-effort dedup: check whether post/reel with this caption was already published
-            existing = self._video_already_uploaded(page_target, caption)
-            if existing is not None:
-                self.logger.info("facebook_uploader: video already uploaded — skipping duplicate upload")
-                return existing
+            # Note: For scheduled reels, post is not on wall yet, so skip wall scrape
+            if not scheduled_time and privacy != "schedule":
+                existing = self._video_already_uploaded(page_target, caption)
+                if existing is not None:
+                    self.logger.info("facebook_uploader: video already uploaded — skipping duplicate upload")
+                    return existing
 
             # Step 2: Upload File
             self.execute_step(
@@ -230,18 +232,38 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         assert self._page is not None
         page = self._page
         try:
-            clicked = page.evaluate("""() => {
-                const labels = Array.from(document.querySelectorAll('div[role="radio"], input[type="radio"], div[role="button"], label, span'));
-                for (const el of labels) {
-                    const text = (el.innerText || el.textContent || '').trim().toLowerCase();
-                    if (text === 'lên lịch' || text === 'schedule' || text.startsWith('lên lịch')) {
-                        el.scrollIntoView({block: 'center', behavior: 'instant'});
-                        el.click();
-                        return true;
+            # 1. Click Schedule radio button
+            clicked = False
+            for sel in [
+                'div[role="radio"]:has-text("Lên lịch")',
+                'div[role="radio"]:has-text("Schedule")',
+                'input[type="radio"][value*="schedule" i]',
+                'label:has-text("Lên lịch")',
+                'label:has-text("Schedule")',
+            ]:
+                try:
+                    loc = page.locator(sel).first
+                    if loc.is_visible(timeout=800):
+                        loc.click()
+                        clicked = True
+                        break
+                except Exception:
+                    continue
+
+            if not clicked:
+                clicked = page.evaluate("""() => {
+                    const labels = Array.from(document.querySelectorAll('div[role="radio"], input[type="radio"], div[role="button"], label, span'));
+                    for (const el of labels) {
+                        const text = (el.innerText || el.textContent || '').trim().toLowerCase();
+                        if (text === 'lên lịch' || text === 'schedule' || text.startsWith('lên lịch')) {
+                            el.scrollIntoView({block: 'center', behavior: 'instant'});
+                            el.click();
+                            return true;
+                        }
                     }
-                }
-                return false;
-            }""")
+                    return false;
+                }""")
+
             if clicked:
                 self.logger.info("facebook_uploader: selected Schedule option on Share tab")
             else:
@@ -258,32 +280,45 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 year = str(dt.year)
                 date_str = f"{day}/{month}/{year}"
 
-                page.evaluate(f"""() => {{
+                # React-friendly value setter
+                script_set = f"""() => {{
+                    const setValue = (inp, val) => {{
+                        inp.focus();
+                        const proto = window.HTMLInputElement.prototype;
+                        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+                        if (setter) {{
+                            setter.call(inp, val);
+                        }} else {{
+                            inp.value = val;
+                        }}
+                        inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                        inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                    }};
+
                     const inputs = Array.from(document.querySelectorAll('input[type="text"], input:not([type])'));
+                    let timeSet = false;
+                    let dateSet = false;
+
                     for (const inp of inputs) {{
                         const val = inp.value || '';
                         const placeholder = (inp.getAttribute('placeholder') || '').toLowerCase();
-                        if (val.includes(':') || placeholder.includes('hh:mm') || placeholder.includes('12:00')) {{
-                            inp.focus();
-                            inp.value = '{time_str}';
-                            inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                            inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                            break;
+                        const aria = (inp.getAttribute('aria-label') || '').toLowerCase();
+                        if (!timeSet && (val.includes(':') || placeholder.includes('hh:mm') || placeholder.includes('12:00') || aria.includes('giờ') || aria.includes('time'))) {{
+                            setValue(inp, '{time_str}');
+                            timeSet = true;
+                            continue;
+                        }}
+                        if (!dateSet && (val.includes('/') || placeholder.includes('dd/mm') || placeholder.includes('ngày') || aria.includes('ngày') || aria.includes('date'))) {{
+                            setValue(inp, '{date_str}');
+                            dateSet = true;
+                            continue;
                         }}
                     }}
-                    for (const inp of inputs) {{
-                        const val = inp.value || '';
-                        const placeholder = (inp.getAttribute('placeholder') || '').toLowerCase();
-                        if (val.includes('/') || placeholder.includes('dd/mm') || placeholder.includes('ngày')) {{
-                            inp.focus();
-                            inp.value = '{date_str}';
-                            inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                            inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                            break;
-                        }}
-                    }}
-                }}""")
-                self.logger.info("facebook_uploader: configured schedule for %s at %s", date_str, time_str)
+                    return {{ timeSet, dateSet }};
+                }}"""
+                res = page.evaluate(script_set)
+                self.logger.info("facebook_uploader: configured schedule for %s at %s (timeSet=%s, dateSet=%s)",
+                                 date_str, time_str, res.get("timeSet"), res.get("dateSet"))
             return True
         except Exception as exc:
             self.logger.warning("facebook_uploader: _set_schedule error: %s", exc)
@@ -300,6 +335,23 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self.logger.info("facebook_uploader: no post URL yet, waiting 15s for late url render...")
             time.sleep(15)
             published_url = self._extract_post_url(page_target)
+        if not published_url and self._page is not None:
+            try:
+                cur_url = self._page.url.lower()
+                if "reels_composer" not in cur_url and "business.facebook.com" in cur_url:
+                    self.logger.info("facebook_uploader: left composer after publish/schedule (url=%s)", cur_url)
+                    return self._page.url
+                is_scheduled_accepted = self._page.evaluate("""() => {
+                    const body = (document.body.innerText || '').toLowerCase();
+                    return body.includes('đã được lên lịch') || body.includes('đã lên lịch')
+                        || body.includes('has been scheduled') || body.includes('scheduled')
+                        || body.includes('đang xử lý') || body.includes('is processing');
+                }""")
+                if is_scheduled_accepted:
+                    self.logger.info("facebook_uploader: schedule confirmation detected in composer")
+                    return self._page.url
+            except Exception:
+                pass
         if not published_url:
             # If URL not extracted, re-verify by scraping the page wall.
             # If wall confirms the video is already posted, treat as success.
@@ -1296,7 +1348,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
             # Strategy 2: Playwright locator on [role="button"] divs with has_text
             try:
-                for label in ("Chia sẻ", "Đăng lên", "Chia sẻ ngay", "Share now",
+                for label in ("Lên lịch", "Schedule", "Chia sẻ", "Đăng lên", "Chia sẻ ngay", "Share now",
                               "Đăng", "Share", "Publish"):
                     locs = page.locator(f'[role="button"]:has-text("{label}")').all()
                     for loc in reversed(locs):
@@ -1376,7 +1428,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         self.logger.info("facebook_uploader: looking for publish confirmation popup (url=%s)", page.url[:120])
         deadline = time.time() + 25
         while time.time() < deadline:
-            # Check for success / processing dialog first — "Bài viết của bạn đã được chia sẻ", "Video của bạn đang được xử lý"
+            # Check for success / processing dialog first — "Bài viết của bạn đã được chia sẻ", "Video của bạn đang được xử lý", "đã được lên lịch"
             try:
                 success_text = page.evaluate("""() => {
                   const body = document.body.innerText || '';
@@ -1384,7 +1436,10 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     || body.includes('đã đăng') || body.includes('has been posted')
                     || body.includes('đang được xử lý') || body.includes('đang xử lý')
                     || body.includes('is being processed') || body.includes('is processing')
-                    || body.includes('sẽ gửi thông báo') || body.includes('will notify you');
+                    || body.includes('sẽ gửi thông báo') || body.includes('will notify you')
+                    || body.includes('đã được lên lịch') || body.includes('đã lên lịch')
+                    || body.includes('has been scheduled') || body.includes('scheduled')
+                    || body.includes('thước phim đã được lên lịch') || body.includes('bài viết đã được lên lịch');
                 }""")
                 if success_text:
                     self.logger.info("facebook_uploader: publish success/processing dialog detected — clicking dismiss button")
