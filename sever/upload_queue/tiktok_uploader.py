@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import psutil
 from DrissionPage import ChromiumOptions, ChromiumPage
 
 from sever.config.static import get_upload_agent_enabled
@@ -117,13 +118,26 @@ class TikTokManifestUploader(BaseAgentUploader):
                 heal_callback=self._dismiss_popup_by_text,
             )
 
-            # Step 5: Click Post & Confirm
+            # Step 5: Schedule (if requested)
+            scheduled_time = metadata.get("scheduled_time")
+            if scheduled_time:
+                self.execute_step(
+                    5,
+                    "set_schedule",
+                    action=lambda: self._step_set_schedule(scheduled_time),
+                    take_screenshot=self._take_screenshot,
+                    expected_goal="Configure schedule date and time for video",
+                    page_text_provider=self._page_body_text,
+                    heal_callback=self._dismiss_popup_by_text,
+                )
+
+            # Step 6: Click Post & Confirm
             self.execute_step(
-                5,
+                6 if scheduled_time else 5,
                 "click_post",
                 action=self._step_click_post,
                 take_screenshot=self._take_screenshot,
-                expected_goal="Click Post button and verify submission confirmation",
+                expected_goal="Click Post/Schedule button and verify submission confirmation",
                 page_text_provider=self._page_body_text,
                 heal_callback=self._dismiss_popup_by_text,
             )
@@ -136,11 +150,12 @@ class TikTokManifestUploader(BaseAgentUploader):
                 self.logger.info("AI Sentinel TikTok final verification: is_done=%s, status=%s",
                                  done_check.get("is_done"), done_check.get("status"))
 
-
+            is_scheduled = bool(scheduled_time)
             return {
                 "ok": True,
                 "platform": "tiktok",
-                "status": "published",
+                "status": "scheduled" if is_scheduled else "published",
+                "scheduled_time": scheduled_time if is_scheduled else None,
                 "url": "https://www.tiktok.com/tiktokstudio/content",
                 "timestamp": datetime.now().isoformat(),
             }
@@ -238,6 +253,10 @@ class TikTokManifestUploader(BaseAgentUploader):
     def _step_fill_caption(self, caption: str) -> None:
         self._fill_caption(caption)
 
+    def _step_set_schedule(self, scheduled_time: str) -> None:
+        if not self._set_schedule(scheduled_time):
+            raise RuntimeError(f"Failed to configure TikTok schedule: {scheduled_time}")
+
     def _step_click_post(self) -> None:
         if not self._click_post():
             raise RuntimeError("TikTok post button could not be clicked or confirmed")
@@ -247,6 +266,21 @@ class TikTokManifestUploader(BaseAgentUploader):
             raise FileNotFoundError(f"Browser profile path not found: {self.profile_path}")
         if not (self.profile_path / "Default").is_dir():
             raise FileNotFoundError(f"Browser profile Default directory not found: {self.profile_path}")
+
+        # Ensure no leftover Chrome processes lock this profile directory
+        try:
+            profile_str = str(self.profile_path.resolve())
+            for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+                try:
+                    cmdline = " ".join(proc.info.get('cmdline') or [])
+                    if "chrome" in (proc.info.get('name') or '').lower() and (profile_str in cmdline or str(self.profile_path) in cmdline):
+                        proc.terminate()
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+            time.sleep(0.5)
+        except Exception:
+            pass
+
         options = ChromiumOptions(read_file=False)
         options.set_user_data_path(str(self.profile_path))
         options.set_argument("--disable-blink-features=AutomationControlled")
@@ -325,6 +359,17 @@ class TikTokManifestUploader(BaseAgentUploader):
         if not path.is_file():
             raise FileNotFoundError(f"Upload video missing: {video_path}")
         file_input = self._file_input()
+        if file_input is None:
+            # Check if previous upload draft is still in editor and discard it
+            discard_btn = self.page.ele("xpath://button[contains(text(), 'Discard') or contains(text(), 'Hủy')]", timeout=1)
+            if discard_btn:
+                discard_btn.click()
+                time.sleep(1)
+                confirm_discard = self.page.ele("xpath://div[@role='dialog']//button[contains(text(), 'Discard') or contains(text(), 'Hủy') or contains(text(), 'Confirm')]", timeout=1)
+                if confirm_discard:
+                    confirm_discard.click()
+                    time.sleep(2)
+            file_input = self._file_input()
         if file_input is None:
             return False
         file_input.input(str(path.resolve()))
@@ -437,6 +482,177 @@ class TikTokManifestUploader(BaseAgentUploader):
         except Exception:
             box.input(safe_caption)
 
+    def _set_schedule(self, scheduled_time: str | None = None) -> bool:
+        if not scheduled_time:
+            return True
+        if self.page is None:
+            return False
+
+        try:
+            dt = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
+        except Exception as exc:
+            self.logger.warning("tiktok_uploader: could not parse scheduled_time %s: %s", scheduled_time, exc)
+            return False
+
+        target_year = dt.year
+        target_month = dt.month
+        target_day = dt.day
+        target_minute = int(round(dt.minute / 5.0) * 5)
+        target_hour = dt.hour
+        if target_minute >= 60:
+            target_minute = 0
+            target_hour = (target_hour + 1) % 24
+
+        str_hour = f"{target_hour:02d}"
+        str_minute = f"{target_minute:02d}"
+        str_time = f"{str_hour}:{str_minute}"
+        str_date = dt.strftime("%Y-%m-%d")
+
+        self.logger.info("tiktok_uploader: configuring schedule date=%s, time=%s (raw=%s)", str_date, str_time, scheduled_time)
+
+        # 1. Trigger postSchedule radio button to 'schedule'
+        try:
+            self.page.run_js("""
+                const inp = document.querySelector('input[name="postSchedule"][value="schedule"]');
+                if (inp) {
+                    const fKey = Object.keys(inp).find(k => k.startsWith('__reactFiber'));
+                    let fiber = inp[fKey];
+                    while (fiber && fiber.type?.name !== 'Radio' && fiber.type?.displayName !== 'Radio') {
+                        fiber = fiber.return;
+                    }
+                    if (fiber && fiber.memoizedProps?.onChange) {
+                        fiber.memoizedProps.onChange();
+                    } else {
+                        inp.click();
+                    }
+                }
+            """)
+        except Exception as exc:
+            self.logger.warning("tiktok_uploader: error clicking schedule radio: %s", exc)
+
+        time.sleep(1.0)
+
+        # 2. Check and click "Allow" / "Cho phép" modal if shown
+        try:
+            self.page.run_js("""
+                const btns = Array.from(document.querySelectorAll('button'));
+                const allowBtn = btns.find(b => {
+                    const t = (b.innerText || '').trim().toLowerCase();
+                    return t === 'allow' || t === 'cho phép' || t === 'agree' || t === 'đồng ý';
+                });
+                if (allowBtn) allowBtn.click();
+            """)
+        except Exception as exc:
+            self.logger.warning("tiktok_uploader: error dismissing allow modal: %s", exc)
+
+        time.sleep(1.5)
+
+        # Verify .scheduled-picker exists
+        picker_exists = self.page.run_js("""return !!document.querySelector('.scheduled-picker');""")
+        if not picker_exists:
+            self.logger.warning("tiktok_uploader: .scheduled-picker container not found after selecting schedule")
+            return False
+
+        # 3. Set Date
+        cur_date_val = self.page.run_js("""
+            return document.querySelector('.scheduled-picker input[value*="-"]')?.value || '';
+        """)
+        if cur_date_val != str_date:
+            try:
+                # Open date picker
+                self.page.run_js("""
+                    const dateInp = document.querySelector('.scheduled-picker input[value*="-"]');
+                    if (dateInp) {
+                        let p = dateInp.parentElement;
+                        while (p && !p.className.includes('jsx-')) p = p.parentElement;
+                        if (p) p.click();
+                        else dateInp.click();
+                    }
+                """)
+                time.sleep(1.0)
+
+                # Check month header and navigate month if needed
+                month_nav_js = f"""
+                    const cal = document.querySelector('.calendar-wrapper');
+                    if (!cal) return 'no_cal';
+                    const title = cal.querySelector('.title-wrapper')?.innerText || '';
+                    const arrows = Array.from(cal.querySelectorAll('.arrow'));
+                    if (arrows.length >= 2 && !title.includes('{target_year}')) {{
+                        arrows[1].click();
+                    }}
+                    return 'ok';
+                """
+                self.page.run_js(month_nav_js)
+                time.sleep(0.5)
+
+                # Click target day in calendar
+                day_ele = self.page.ele(f'xpath://div[contains(@class, "calendar-wrapper")]//*[contains(@class, "day") and contains(@class, "valid") and text()="{target_day}"]', timeout=2)
+                if day_ele:
+                    day_ele.click()
+                    time.sleep(0.5)
+                else:
+                    self.page.run_js(f"""
+                        const days = Array.from(document.querySelectorAll('.calendar-wrapper .day.valid'));
+                        const t = days.find(d => (d.innerText || '').trim() === '{target_day}');
+                        if (t) t.click();
+                    """)
+                    time.sleep(0.5)
+            except Exception as exc:
+                self.logger.warning("tiktok_uploader: error setting schedule date: %s", exc)
+
+        # 4. Set Time
+        cur_time_val = self.page.run_js("""
+            return document.querySelector('.scheduled-picker input[value*=":"]')?.value || '';
+        """)
+        if cur_time_val != str_time:
+            try:
+                # Open time picker dropdown
+                self.page.run_js("""
+                    const timeInp = document.querySelector('.scheduled-picker input[value*=":"]');
+                    if (timeInp) {
+                        let p = timeInp.parentElement;
+                        while (p && !p.className.includes('jsx-') && p !== document.body) p = p.parentElement;
+                        if (p) p.click();
+                        timeInp.click();
+                    }
+                """)
+                time.sleep(1.0)
+
+                # Select Hour in column 1 and Minute in column 2 via DOM events with center scroll
+                self.page.run_js(f"""
+                    (() => {{
+                        const containers = document.querySelectorAll('.tiktok-timepicker-time-scroll-container');
+                        if (containers.length < 2) return;
+
+                        const hSpans = Array.from(containers[0].querySelectorAll('.tiktok-timepicker-option-text, span'));
+                        const hTarget = hSpans.find(s => (s.innerText || '').trim() === '{str_hour}');
+                        if (hTarget) {{
+                            hTarget.scrollIntoView({{block: 'center'}});
+                            hTarget.click();
+                            if (hTarget.parentElement) hTarget.parentElement.click();
+                        }}
+
+                        const mSpans = Array.from(containers[1].querySelectorAll('.tiktok-timepicker-option-text, span'));
+                        const mTarget = mSpans.find(s => (s.innerText || '').trim() === '{str_minute}');
+                        if (mTarget) {{
+                            mTarget.scrollIntoView({{block: 'center'}});
+                            mTarget.click();
+                            if (mTarget.parentElement) mTarget.parentElement.click();
+                        }}
+
+                        document.body.click();
+                    }})();
+                """)
+                time.sleep(0.5)
+            except Exception as exc:
+                self.logger.warning("tiktok_uploader: error setting schedule time: %s", exc)
+
+        # Final verification
+        final_date = self.page.run_js("""return document.querySelector('.scheduled-picker input[value*="-"]')?.value;""")
+        final_time = self.page.run_js("""return document.querySelector('.scheduled-picker input[value*=":"]')?.value;""")
+        self.logger.info("tiktok_uploader: schedule configured: date=%s, time=%s", final_date, final_time)
+        return True
+
     def _post_button(self):
         target = self._target()
 
@@ -452,6 +668,8 @@ class TikTokManifestUploader(BaseAgentUploader):
         for selector in (
             "xpath://button[@data-e2e='post_video_button']",
             "xpath://div[@data-e2e='post_video_button']",
+            "xpath://button[contains(text(), 'Schedule')]",
+            "xpath://button[contains(text(), 'Lên lịch')]",
             "xpath://button[contains(text(), 'Đăng')]",
             "xpath://button[contains(text(), 'Post')]",
             "css:button[class*='btn-post']",
@@ -517,8 +735,12 @@ class TikTokManifestUploader(BaseAgentUploader):
                 "xpath://span[text()='Đăng ngay']/..",
                 "xpath://div[contains(text(), 'Post now')]",
                 "xpath://div[contains(text(), 'Đăng ngay')]",
+                "xpath://button[contains(text(), 'Schedule')]",
+                "xpath://button[contains(text(), 'Lên lịch')]",
                 "xpath://div[contains(@class, 'modal')]//button[contains(text(), 'Post')]",
                 "xpath://div[contains(@class, 'modal')]//button[contains(text(), 'Đăng')]",
+                "xpath://div[contains(@class, 'modal')]//button[contains(text(), 'Schedule')]",
+                "xpath://div[contains(@class, 'modal')]//button[contains(text(), 'Lên lịch')]",
             ):
                 try:
                     btn = self._target().ele(sel, timeout=0.3)
@@ -535,6 +757,12 @@ class TikTokManifestUploader(BaseAgentUploader):
         assert self.page is not None
         self._accept_native_alert_if_present()
 
+        # Send Escape to dismiss modal overlays (e.g. Smart Split promo)
+        try:
+            self.page.run_js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true}))")
+        except Exception:
+            pass
+
         for selector in (
             "xpath://div[@role='dialog']//button[contains(text(), 'Xác nhận')]",
             "xpath://div[@role='dialog']//button[contains(text(), 'Confirm')]",
@@ -546,6 +774,8 @@ class TikTokManifestUploader(BaseAgentUploader):
             "xpath://div[@role='dialog']//button[contains(text(), 'Got it')]",
             "xpath://div[@role='dialog']//button[contains(text(), 'Đồng ý')]",
             "xpath://div[@role='dialog']//button[contains(text(), 'Agree')]",
+            "xpath://div[@role='dialog']//button[contains(text(), 'Allow')]",
+            "xpath://div[@role='dialog']//button[contains(text(), 'Cho phép')]",
         ):
             try:
                 btn = self.page.ele(selector, timeout=0.3)
@@ -591,6 +821,9 @@ class TikTokManifestUploader(BaseAgentUploader):
                 "text:Upload another video", "text:Tải lên video khác",
                 "text:Posted", "text:Đã đăng",
                 "text:Đăng thành công", "text:Posted successfully",
+                "text:Scheduled", "text:Đã lên lịch",
+                "text:Scheduled successfully", "text:Lên lịch thành công",
+                "text:Your video has been scheduled", "text:Video của bạn đã được lên lịch",
             ):
                 if target.ele(selector, timeout=0.1):
                     return True

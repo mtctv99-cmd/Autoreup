@@ -458,7 +458,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             due_at = due_at.replace(tzinfo=timezone.utc)
 
         platform = str(manifest.get("platform") or "").lower()
-        use_cloud_schedule = manifest.get("cloud_schedule", True) if platform in ("youtube", "facebook") else bool(manifest.get("cloud_schedule", False))
+        use_cloud_schedule = manifest.get("cloud_schedule", True) if platform in ("youtube", "facebook", "tiktok") else bool(manifest.get("cloud_schedule", False))
 
         if not use_cloud_schedule and due_at > now:
             return False
@@ -1447,4 +1447,4 @@ def _result_is_success(result: dict[str, Any]) -> bool:
     if result.get("ok") is True:
         return True
     status = str(result.get("status") or "").lower()
-    return status in {"success", "uploaded", "published", "done"}
+    return status in {"success", "uploaded", "published", "done", "scheduled"}
