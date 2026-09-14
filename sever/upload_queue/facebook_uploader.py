@@ -474,10 +474,25 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 return False
 
             avatar.click()
-            time.sleep(1.5)
+            time.sleep(2)
 
-            dialog_or_menu = page.locator('[role="dialog"], [role="navigation"]').first
-            menu_text = dialog_or_menu.inner_text() if dialog_or_menu.is_visible() else ""
+            # Locate the exact profile menu popup dialog
+            menu = None
+            for d in page.locator('div[role="dialog"]').all():
+                try:
+                    txt = d.inner_text()
+                    if "Cài đặt và quyền riêng tư" in txt or "Xem tất cả trang cá nhân" in txt or "Settings & privacy" in txt or "See all profiles" in txt:
+                        menu = d
+                        break
+                except Exception:
+                    continue
+
+            if not menu:
+                d = page.locator('[role="dialog"], [role="navigation"]').first
+                if d.is_visible():
+                    menu = d
+
+            menu_text = menu.inner_text() if (menu and menu.is_visible()) else ""
             first_line = menu_text.splitlines()[0] if menu_text else ""
             if _fb_page_names_match(target_name, first_line):
                 self.logger.info("facebook_uploader: profile %s is already active", target_name)
@@ -488,27 +503,40 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 return True
 
             see_all = None
-            for sel in [
-                '[role="button"][aria-label*="Xem tất cả"]',
-                '[role="button"][aria-label*="See all"]',
-                'div[role="button"]:has-text("Xem tất cả trang cá nhân")',
-                'div[role="button"]:has-text("See all profiles")',
-                'span:has-text("Xem tất cả trang cá nhân")',
-                'span:has-text("See all profiles")',
-            ]:
-                try:
-                    loc = page.locator(sel).first
-                    if loc.is_visible(timeout=1000):
-                        see_all = loc
-                        break
-                except Exception:
-                    continue
+            if menu:
+                for sel in [
+                    'div[role="button"]:has-text("Xem tất cả trang cá nhân")',
+                    'div[role="button"]:has-text("See all profiles")',
+                    'span:has-text("Xem tất cả trang cá nhân")',
+                    'span:has-text("See all profiles")',
+                    ':has-text("Xem tất cả trang cá nhân")',
+                    ':has-text("See all profiles")',
+                ]:
+                    try:
+                        loc = menu.locator(sel).first
+                        if loc.is_visible(timeout=1000):
+                            see_all = loc
+                            break
+                    except Exception:
+                        continue
 
             if see_all is not None:
                 see_all.click()
-                time.sleep(1.5)
+                time.sleep(2)
 
-            dialog = page.locator('[role="dialog"]').first
+            # Find the "Chọn trang cá nhân" dialog
+            dialog = None
+            for d in page.locator('div[role="dialog"]').all():
+                try:
+                    txt = d.inner_text()
+                    if "Chọn trang cá nhân" in txt or "Select profile" in txt or target_name.lower() in txt.lower():
+                        dialog = d
+                        break
+                except Exception:
+                    continue
+            if not dialog:
+                dialog = page.locator('div[role="dialog"]').last
+
             matched_btn = None
             try:
                 candidates = dialog.locator('[role="button"], div[role="listitem"]').all()
@@ -519,6 +547,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 try:
                     btn_text = btn.inner_text().strip()
                     lines = [l.strip() for l in btn_text.splitlines() if l.strip()]
+                    if lines and _fb_page_names_match(target_name, lines[0]):
+                        matched_btn = btn
+                        break
                     if any(_fb_page_names_match(target_name, line) for line in lines):
                         matched_btn = btn
                         break
@@ -528,10 +559,12 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             if not matched_btn:
                 more_pages = None
                 for sel in [
-                    'span:has-text("Xem tất cả các Trang")',
-                    'span:has-text("See all Pages")',
                     'div[role="button"]:has-text("Xem tất cả các Trang")',
                     'div[role="button"]:has-text("See all Pages")',
+                    'span:has-text("Xem tất cả các Trang")',
+                    'span:has-text("See all Pages")',
+                    ':has-text("Xem tất cả các Trang")',
+                    ':has-text("See all Pages")',
                 ]:
                     try:
                         loc = dialog.locator(sel).first
@@ -543,7 +576,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
                 if more_pages is not None:
                     more_pages.click()
-                    time.sleep(1.5)
+                    time.sleep(2)
                     try:
                         candidates = dialog.locator('[role="button"], div[role="listitem"]').all()
                     except Exception:
@@ -552,6 +585,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                         try:
                             btn_text = btn.inner_text().strip()
                             lines = [l.strip() for l in btn_text.splitlines() if l.strip()]
+                            if lines and _fb_page_names_match(target_name, lines[0]):
+                                matched_btn = btn
+                                break
                             if any(_fb_page_names_match(target_name, line) for line in lines):
                                 matched_btn = btn
                                 break
@@ -635,9 +671,13 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
         # If direct asset_id URL gives 'content not available', fallback to clean composer
         try:
+            body_text = page.evaluate("() => (document.body.innerText || '').toLowerCase()")
+            is_unavailable = any(err in body_text for err in [
+                "không khả dụng", "not available", "nội dung này hiện không khả dụng", "trang này hiện không khả dụng"
+            ])
             error_dialog = page.locator('div[role="dialog"]:has-text("không khả dụng"), div[role="alert"]:has-text("không khả dụng")').first
-            if error_dialog.is_visible(timeout=1000) and self._find_button("Thêm video", "Add video", "Upload video") is None:
-                self.logger.info("facebook_uploader: asset_id composer shows error dialog, falling back to clean %s", BUSINESS_REELS_COMPOSER_URL)
+            if (is_unavailable or error_dialog.is_visible(timeout=500)) and self._find_button("Thêm video", "Add video", "Upload video") is None:
+                self.logger.info("facebook_uploader: asset_id composer shows 'không khả dụng', falling back to clean %s", BUSINESS_REELS_COMPOSER_URL)
                 page.goto(BUSINESS_REELS_COMPOSER_URL, timeout=30000, wait_until="domcontentloaded")
                 self._wait_page_load()
         except Exception:
@@ -674,10 +714,18 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             active_info = self._get_active_composer_page()
             active_name = active_info.get("scope_name")
             active_id = active_info.get("scope_id")
+            body_text = ""
+            try:
+                body_text = page.inner_text("body")[:3000]
+            except Exception:
+                pass
+
+            id_matches = bool(active_id and page_target and str(active_id).strip() == str(page_target).strip())
+            name_matches = bool(active_name and _fb_page_names_match(page_name, active_name))
+            body_matches = bool(_normalize_fb_name(page_name) in body_text.lower())
+
             if active_name or active_id:
-                id_matches = bool(active_id and page_target and str(active_id).strip() == str(page_target).strip())
-                name_matches = bool(active_name and _fb_page_names_match(page_name, active_name))
-                if not (id_matches or name_matches):
+                if not (id_matches or name_matches or body_matches):
                     self.logger.error(
                         "facebook_uploader: PAGE MISMATCH GUARD TRIGGERED! Target='%s' (id=%s) but composer is on '%s' (scope_id=%s). Aborting to prevent wrong page upload!",
                         page_name, page_target, active_name, active_id
@@ -690,14 +738,10 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 )
                 self._active_asset_id = active_id
             else:
-                try:
-                    body_text = page.inner_text("body")[:3000]
-                    if _normalize_fb_name(page_name) not in body_text.lower():
-                        self.logger.warning(
-                            "facebook_uploader: target '%s' not confirmed in composer text", page_name
-                        )
-                except Exception:
-                    pass
+                if not body_matches:
+                    self.logger.warning(
+                        "facebook_uploader: target '%s' not confirmed in composer text", page_name
+                    )
 
         return True
 
