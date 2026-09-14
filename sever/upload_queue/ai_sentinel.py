@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -82,7 +83,7 @@ class AISentinel:
         if self._custom_tiers is not None:
             return self._custom_tiers
         tiers = await get_shared_tier_configs()
-        # Ensure default Qwen and AGY entries exist in priority order
+
         default_tiers = [
             {
                 "model": "Qwen2.5-7B-Instruct-Q4_K_M",
@@ -105,6 +106,17 @@ class AISentinel:
         for dt in default_tiers:
             if dt["model"] not in tier_models:
                 combined.append(dt)
+
+        # Always prioritize user-specified Colab URL at Tier 1 if configured
+        colab_url = (os.getenv("QWEN_COLAB_URL") or os.getenv("AI_SENTINEL_COLAB_URL") or "").strip()
+        if colab_url:
+            colab_tier = {
+                "model": os.getenv("QWEN_COLAB_MODEL", "Qwen2.5-7B-Instruct"),
+                "base_url": colab_url.rstrip("/"),
+                "supports_vision": False,
+            }
+            combined.insert(0, colab_tier)
+
         return combined
 
     async def _call_model(
@@ -148,7 +160,7 @@ class AISentinel:
                 "model": model,
                 "messages": messages,
                 "temperature": 0.1,
-                "max_tokens": 512,
+                "max_tokens": 1024,
             }
 
             try:
@@ -200,7 +212,7 @@ Return ONLY a JSON object:
 }}
 
 Page text excerpt:
-{page_text[:1500]}
+{page_text[:12000]}
 """
         res = await self._call_model(prompt, screenshot_path)
         if res and isinstance(res.get("matched"), bool):
@@ -237,31 +249,108 @@ Examine the screenshot and page text:
 1. Did the goal succeed, or is an obstacle (popup, survey, cookie modal, policy warning, draft dialog) blocking?
 2. If blocked, identify the exact action to clear the obstacle:
    - "DISMISS" (click close/got it/skip/tiếp tục/bỏ qua/hủy)
+   - "KEYPRESS" (press Escape or Enter to close popup)
+   - "QUOTA_EXCEEDED" (daily upload limit reached, account must pause until tomorrow)
    - "WAIT" (upload or processing bar is still actively moving)
-   - "ERROR" (fatal account suspension, copyright block, quota limit)
+   - "ERROR" (fatal account suspension, copyright block)
    - "PROCEED" (screen is clean, proceed with original action)
 
 Return ONLY a JSON object:
 {{
   "status": "PASS" | "BLOCKED" | "PROCESSING" | "FATAL",
-  "action": "PROCEED" | "DISMISS" | "WAIT" | "ERROR",
+  "action": "PROCEED" | "DISMISS" | "KEYPRESS" | "QUOTA_EXCEEDED" | "WAIT" | "ERROR",
   "target_button_text": "text on button to click if BLOCKED, else null",
+  "key_to_press": "Escape" | null,
+  "is_quota_exhausted": true | false,
   "reason": "short explanation"
 }}
 
 Page text excerpt:
-{page_text[:1500]}
+{page_text[:12000]}
 """
         res = await self._call_model(prompt, screenshot_path, force_vision=bool(screenshot_path))
         if res and "status" in res and "action" in res:
+            low = page_text.lower()
+            if any(q in low for q in ("upload limit reached", "giới hạn số video tải lên", "tải lên quá số lượng cho phép")):
+                res["is_quota_exhausted"] = True
+                if res.get("action") not in ("QUOTA_EXCEEDED", "ERROR"):
+                    res["action"] = "QUOTA_EXCEEDED"
             return res
 
         # Deterministic fallback
+        low = page_text.lower()
+        if any(q in low for q in ("upload limit reached", "giới hạn số video tải lên", "tải lên quá số lượng cho phép")):
+            return {
+                "status": "FATAL",
+                "action": "QUOTA_EXCEEDED",
+                "target_button_text": None,
+                "key_to_press": None,
+                "is_quota_exhausted": True,
+                "reason": "Deterministic match: Daily upload quota exceeded",
+            }
         return {
             "status": "PASS",
             "action": "PROCEED",
             "target_button_text": None,
+            "key_to_press": None,
+            "is_quota_exhausted": False,
             "reason": "Deterministic pass-through fallback",
+        }
+
+    # ── Gate 2.5: Copyright & Policy Warning Diagnosis ────────────────────────
+
+    async def diagnose_copyright_or_policy(
+        self,
+        platform: str,
+        page_text: str = "",
+        screenshot_path: Path | str | None = None,
+    ) -> dict[str, Any]:
+        """Diagnose copyright / policy warnings during upload to avoid fatal account strikes."""
+        prompt = f"""You are a content policy & copyright compliance inspector for video uploads.
+Platform: {platform}
+
+Analyze the upload status, checks section, or policy warnings from page text and screenshot:
+1. Is there any copyright claim, strike, or community guidelines block?
+2. Determine severity:
+   - "SAFE": No copyright or policy issues found.
+   - "CLAIM_ALLOWED": Content ID claim present, but video is allowed to be scheduled/published (e.g. ad revenue to claimant, no strike).
+   - "STRIKE_OR_BLOCK": Video is blocked worldwide/locally, or account faces a copyright/community strike.
+3. Recommend action:
+   - "PROCEED": Safe to continue scheduling.
+   - "ABORT_RETRY": Fatal block; cancel upload and notify user to avoid penalty.
+
+Return ONLY a JSON object:
+{{
+  "severity": "SAFE" | "CLAIM_ALLOWED" | "STRIKE_OR_BLOCK",
+  "should_abort": true | false,
+  "issue_details": "short description of copyright / policy issue, or empty if safe",
+  "confidence": 0.0 to 1.0,
+  "reason": "short explanation"
+}}
+
+Page text excerpt:
+{page_text[:12000]}
+"""
+        res = await self._call_model(prompt, screenshot_path, force_vision=bool(screenshot_path))
+        if res and "severity" in res and "should_abort" in res:
+            return res
+
+        # Deterministic fallback
+        low = page_text.lower()
+        if any(w in low for w in ("bị chặn", "blocked", "vi phạm bản quyền", "copyright strike")):
+            return {
+                "severity": "STRIKE_OR_BLOCK",
+                "should_abort": True,
+                "issue_details": "Blocked by copyright or policy rules",
+                "confidence": 0.85,
+                "reason": "Deterministic keyword match for blocked/strike",
+            }
+        return {
+            "severity": "SAFE",
+            "should_abort": False,
+            "issue_details": "",
+            "confidence": 0.9,
+            "reason": "Deterministic fallback: no block indicators found",
         }
 
     # ── Gate 3: Final Publish / Schedule Confirmation ────────────────────────
@@ -294,10 +383,15 @@ Return ONLY a JSON object:
 }}
 
 Page text excerpt:
-{page_text[:1500]}
+{page_text[:12000]}
 """
         res = await self._call_model(prompt, screenshot_path, force_vision=bool(screenshot_path))
         if res and isinstance(res.get("is_done"), bool):
+            pub_url = res.get("published_url")
+            if isinstance(pub_url, str) and pub_url:
+                match = re.search(r"https?://[^\s\)\]\"'>]+", pub_url)
+                if match:
+                    res["published_url"] = match.group(0)
             return res
 
         # Deterministic regex fallback

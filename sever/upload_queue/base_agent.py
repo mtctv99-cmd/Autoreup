@@ -235,6 +235,14 @@ class BaseAgentUploader:
                 except Exception as heal_exc:
                     self.logger.debug("AI self-healing attempt failed: %s", heal_exc)
 
+            if page_text_provider:
+                try:
+                    dom_dump_content = page_text_provider()
+                    if dom_dump_content:
+                        (self.log_dir / "dom_dump.txt").write_text(dom_dump_content, encoding="utf-8")
+                except Exception:
+                    pass
+
             self.step_history.append({
                 "step": step_num,
                 "name": step_name,
@@ -315,6 +323,7 @@ class BaseAgentUploader:
         suggested_fix: str | None = None,
     ) -> Path:
         """Generate structured failure_report.json for offline debugging."""
+        dom_dump_path = self.log_dir / "dom_dump.txt"
         report = {
             "job_id": self.job_id,
             "platform": self.platform,
@@ -322,6 +331,8 @@ class BaseAgentUploader:
             "error_code": error_code,
             "ui_error_text": ui_error_text or "No specific UI alert text detected",
             "suggested_fix": suggested_fix or "Check screenshots and selector cache",
+            "has_dom_dump": dom_dump_path.is_file(),
+            "dom_dump_file": str(dom_dump_path) if dom_dump_path.is_file() else None,
             "timestamp": datetime.now().isoformat(),
             "timeline": self.step_history,
         }

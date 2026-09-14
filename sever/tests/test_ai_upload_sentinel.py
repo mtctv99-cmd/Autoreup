@@ -190,3 +190,61 @@ def test_youtube_uploader_ai_gates_integration(monkeypatch: pytest.MonkeyPatch, 
     assert result["url"] == "https://youtu.be/vid_123"
     assert "verify_channel" in ai_calls
     assert "verify_done" in ai_calls
+
+
+@pytest.mark.asyncio
+async def test_ai_sentinel_colab_tier_injection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test Colab endpoint is injected as priority Tier 1."""
+    monkeypatch.setenv("QWEN_COLAB_URL", "https://colab-tunnel-abc.ngrok-free.app/v1")
+    sentinel = AISentinel()
+    tiers = await sentinel._get_tiers()
+
+    assert len(tiers) >= 1
+    assert tiers[0]["base_url"] == "https://colab-tunnel-abc.ngrok-free.app/v1"
+    assert tiers[0]["model"] == "Qwen2.5-7B-Instruct"
+
+
+@pytest.mark.asyncio
+async def test_ai_sentinel_quota_exceeded_detection() -> None:
+    """Test Gate 2 detects platform daily upload limit."""
+    sentinel = AISentinel()
+    quota_text = "Tải lên không thành công: Bạn đã đạt giới hạn số video tải lên hàng ngày. Vui lòng thử lại sau 24 giờ."
+
+    advice = await sentinel.inspect_step_or_heal(
+        step_name="upload_dialog",
+        expected_goal="Tải video lên",
+        page_text=quota_text,
+        platform="youtube",
+    )
+    assert advice["status"] in ("FATAL", "BLOCKED")
+    assert advice["action"] in ("QUOTA_EXCEEDED", "ERROR")
+    assert advice.get("is_quota_exhausted") is True
+
+
+@pytest.mark.asyncio
+async def test_ai_sentinel_copyright_diagnosis_safe() -> None:
+    """Test Gate 2.5: Safe check with no copyright issues."""
+    sentinel = AISentinel()
+    clean_text = "Checks complete. No issues found. Copyright: No issues detected."
+
+    res = await sentinel.diagnose_copyright_or_policy(
+        platform="youtube",
+        page_text=clean_text,
+    )
+    assert res["severity"] == "SAFE"
+    assert res["should_abort"] is False
+
+
+@pytest.mark.asyncio
+async def test_ai_sentinel_copyright_diagnosis_blocked() -> None:
+    """Test Gate 2.5: Blocked video due to copyright strike."""
+    sentinel = AISentinel()
+    blocked_text = "Cảnh báo bản quyền: Video của bạn đã bị chặn trên toàn cầu do vi phạm bản quyền âm nhạc."
+
+    res = await sentinel.diagnose_copyright_or_policy(
+        platform="youtube",
+        page_text=blocked_text,
+    )
+    assert res["severity"] == "STRIKE_OR_BLOCK"
+    assert res["should_abort"] is True
+

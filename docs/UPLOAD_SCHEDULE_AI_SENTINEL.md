@@ -144,3 +144,68 @@ python -m sever.upload_queue.manual_test_uploader \
   --privacy unlisted
 ```
 *(Video test nên đặt ở chế độ `unlisted` hoặc `private` để kiểm tra toàn bộ luồng mà không phát tán công khai).*
+
+---
+
+## VI. NÂNG CẤP SENTINEL ĐỘC QUYỀN VỚI TỰ DO TOKEN (UNLIMITED TOKEN ARSENAL)
+
+Nhờ sử dụng mô hình **Qwen2.5-7B-Instruct** tự host trên Google Colab kết hợp model dự phòng (AGY / Gemini Vision), hệ thống gỡ bỏ hoàn toàn rào cản chi phí token và được nâng cấp 5 năng lực phòng thủ cấp cao:
+
+```
+                  ┌────────────────────────────────────────┐
+                  │ BẢO VỆ TOÀN DIỆN & TỰ CHỮA LÀNH (AI)   │
+                  └──────────────────┬─────────────────────┘
+                                     │
+       ┌─────────────────────────────┼─────────────────────────────┐
+       ▼                             ▼                             ▼
+[1. FULL DOM CONTEXT]     [2. CỔNG 2.5: CONTENT ID]     [3. HỘP ĐEN SỰ CỐ (BLACKBOX)]
+- Nạp 12,000 ký tự DOM    - Quét Checks YouTube/FB      - Tự chụp ảnh lỗi PNG
+- Quét sạch mọi popup     - Phân loại Claim vs Strike   - Dump toàn bộ DOM HTML/Text
+- Không lo rớt nút bấm    - Hủy an toàn nếu bị cấm      - failure_report.json chi tiết
+       │                             │                             │
+       └─────────────────────────────┼─────────────────────────────┘
+                                     │
+                     ┌───────────────┴───────────────┐
+                     ▼                               ▼
+          [4. DỜI LỊCH THÔNG MINH]        [5. DỰ PHÒNG CHUYỂN MẠCH NÓNG]
+          - Nhận diện Quota Exceeded      - Ưu tiên QWEN_COLAB_URL
+          - Tự dời sang 10:00 ngày mai    - Colab ngắt tự chuyển Gemini/AGY
+          - Không bao giờ fail oan job    - Không gián đoạn tiến trình upload
+```
+
+### 1. Mở rộng trần Context DOM (Từ 1,500 lên 12,000 ký tự)
+- **Trước:** Cắt ngắn ở 1,500 ký tự khiến AI chỉ đọc được phần đầu trang web, dễ bỏ sót các modal lồng nhau, bảng thông báo lỗi ở chân trang hoặc thẻ chọn lịch phát hành.
+- **Sau nâng cấp:** Nạp tối đa **12,000 ký tự** DOM / Accessibility Tree sạch kèm trần sinh **1024 tokens**. Qwen2.5-7B đọc trọn vẹn toàn bộ giao diện phức tạp của YouTube Studio / Meta Creator Studio mà không bị "mù" thông tin.
+
+### 2. Cổng 2.5: Giám sát Bản quyền & Content ID (`diagnose_copyright_or_policy`)
+- **Nguy cơ:** Video sau khi tải lên bước vào khâu xử lý "Checks" (Kiểm tra bản quyền tự động). Nếu video dính bản quyền cấm lưu hành mà hệ thống vẫn bấm "Lên lịch", kênh có nguy cơ dính Copyright Strike.
+- **Cơ chế phân loại của Sentinel:**
+  - `SAFE`: Kiểm tra hoàn tất, 0 vi phạm $\rightarrow$ Tiếp tục lên lịch.
+  - `CLAIM_ALLOWED`: Video có xác nhận quyền sở hữu qua Content ID (chia sẻ doanh thu), không ảnh hưởng đến trạng thái kênh $\rightarrow$ Cho phép lên lịch bình thường.
+  - `STRIKE_OR_BLOCK`: Video bị chặn trên toàn cầu hoặc phát hiện cảnh báo vi phạm tiêu chuẩn cộng đồng $\rightarrow$ Sentinel kích hoạt lệnh hủy upload khẩn cấp (`ABORT_RETRY`), cảnh báo operator để thay nhạc/chỉnh sửa nội dung mà không gây tổn hại kênh.
+
+### 3. Hộp đen Sự cố (Blackbox Failure Artifacts) — Debug & Retry tức thì
+Khi bất kỳ bước upload nào gặp sự cố sau khi đã thử tự chữa lành thất bại, `BaseAgentUploader` tự động đóng gói toàn bộ hiện trường vào thư mục `data/upload_logs/<job_id>/`:
+1. **Ảnh chụp hiện trường chính xác:** `step_{step_num}_{step_name}_ERROR.png` lưu lại khung hình ngay lúc xảy ra lỗi.
+2. **Bản sao DOM toàn diện:** `dom_dump.txt` chứa toàn bộ văn bản và cấu trúc nút bấm trên màn hình tại thời điểm kẹt.
+3. **Báo cáo chẩn đoán cấu trúc:** `failure_report.json` ghi lại:
+   - Tên bước bị lỗi (`failed_step`)
+   - Mã định danh lỗi (`error_code`, ví dụ: `BUTTON_NOT_CLICKABLE`, `CHANNEL_MISMATCH`, `QUOTA_EXCEEDED`)
+   - Chẩn đoán của AI về lý do bị kẹt (`ai_diagnosis`)
+   - Hướng dẫn khắc phục gợi ý (`suggested_fix`)
+   - Toàn bộ dòng thời gian các bước đã qua (`timeline`)
+4. **Cơ chế Retry tức thì:** Dữ liệu video gốc và manifest vẫn được giữ nguyên vẹn 100% trên server (chưa bị xóa). Operator chỉ cần xem ảnh/log và ấn 1 nút **Retry** trên Web UI là worker tự khởi động lại phiên browser mới mà không cần render lại video từ đầu.
+
+### 4. Tự động Dời lịch khi Chạm trần Hạn ngạch (Quota Auto-Rescheduling)
+- Khi kênh mới hoặc tài khoản bị giới hạn tải lên (ví dụ: YouTube báo *"Daily upload limit reached"*):
+- Thay vì để worker báo lỗi đỏ (`FAILED`) và tốn số lần retry vô ích, Sentinel nhận diện cờ `action: "QUOTA_EXCEEDED"`.
+- Hệ thống tự động đẩy lịch hẹn của video này sang khung giờ vàng kế tiếp (ví dụ: `10:00` sáng hôm sau), đưa job về trạng thái chờ hợp lệ.
+
+### 5. Cấu hình Colab linh hoạt (`QWEN_COLAB_URL`) & Chuyển mạch nóng (Hot-Failover)
+- Khai báo link Colab trong file `.env`:
+  ```bash
+  QWEN_COLAB_URL=https://your-ngrok-or-tunnel-url.ngrok-free.app/v1
+  QWEN_COLAB_MODEL=Qwen2.5-7B-Instruct
+  ```
+- Sentinel ưu tiên gọi model Colab số 1. Nếu Colab bị hết hạn phiên hoặc mất kết nối, hệ thống tự động trượt xuống Tier 2 (AGY Vision) và Tier 3 (Gemini 3.8 Flash), đảm bảo tiến trình upload không bao giờ bị đình trệ.
+
