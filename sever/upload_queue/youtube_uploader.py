@@ -58,7 +58,10 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         try:
             path = Path(video_path)
             scheduled_time = metadata.get("scheduled_time")
-            privacy = self._normalize_privacy(metadata.get("privacy"), scheduled_time)
+            if scheduled_time:
+                privacy = "schedule"
+            else:
+                privacy = self._normalize_privacy(metadata.get("privacy"))
             title = str(metadata.get("title") or "").strip()
 
             # Step 1: Open Studio & Verify Auth
@@ -823,7 +826,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             return False
 
     def _publish_and_confirm(self, timeout: int = YOUTUBE_CONFIRM_TIMEOUT_SECONDS) -> str | None:
-        if not self._click_first(("#done-button", "text:Schedule", "text:Lên lịch", "text:Publish", "text:Xuất bản"), "publish/schedule"):
+        if not self._click_first(("#done-button", "text:Schedule", "text:Lên lịch", "text:Publish", "text:Xuất bản"), "publish"):
             raise RuntimeError("YouTube publish button could not be clicked")
         # YouTube may show a prechecks-warning-dialog after publish (copyright, suitability, etc.)
         if self._dismiss_prechecks_warning():
