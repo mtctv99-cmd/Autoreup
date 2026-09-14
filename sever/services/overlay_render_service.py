@@ -1249,41 +1249,55 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 cap.release()
                 return False
 
-            # Pre-compute masks for each region
-            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
-            region_masks: list[tuple[float | None, float | None, np.ndarray]] = []
+            # Separate static regions (watermarks/logos) and dynamic subtitle regions
+            static_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+            glyph_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+
+            static_region_masks: list[tuple[float | None, float | None, np.ndarray]] = []
+            dynamic_subtitle_regions: list[dict[str, Any]] = []
 
             for reg in regions:
                 start_s = float(reg["start_s"]) if reg.get("start_s") is not None else None
                 end_s = float(reg["end_s"]) if reg.get("end_s") is not None else None
                 label = str(reg.get("label") or "").lower()
 
-                mask = np.zeros((height, width), dtype=np.uint8)
-                polys = reg.get("polygons")
-                if polys and isinstance(polys, list):
-                    for poly in polys:
-                        try:
-                            pts = np.array(poly, dtype=np.int32)
-                            cv2.fillPoly(mask, [pts], 255)
-                        except Exception:
-                            continue
-                    mask = cv2.dilate(mask, kernel, iterations=1)
-                else:
-                    # Fallback to bounding box with padding for small logos/watermarks.
-                    # Guard: never inpaint large rectangular subtitle bars across the entire video,
-                    # which smudges and ruins video frames.
-                    rx = int(reg.get("x", 0))
-                    ry = int(reg.get("y", 0))
-                    rw = int(reg.get("w", 0))
-                    rh = int(reg.get("h", 0))
+                rx = max(0, int(reg.get("x", 0)))
+                ry = max(0, int(reg.get("y", 0)))
+                rw = min(width - rx, int(reg.get("w", 0)))
+                rh = min(height - ry, int(reg.get("h", 0)))
 
-                    if rw > 0 and rh > 0:
+                if rw <= 0 or rh <= 0:
+                    continue
+
+                # Subtitle regions use dynamic per-frame text glyph masking
+                is_subtitle = label in ("subtitle", "sub") or rw >= width * 0.25
+                if is_subtitle:
+                    dynamic_subtitle_regions.append({
+                        "start_s": start_s,
+                        "end_s": end_s,
+                        "x": rx,
+                        "y": ry,
+                        "w": rw,
+                        "h": rh,
+                    })
+                else:
+                    mask = np.zeros((height, width), dtype=np.uint8)
+                    polys = reg.get("polygons")
+                    if polys and isinstance(polys, list):
+                        for poly in polys:
+                            try:
+                                pts = np.array(poly, dtype=np.int32)
+                                cv2.fillPoly(mask, [pts], 255)
+                            except Exception:
+                                continue
+                        mask = cv2.dilate(mask, static_kernel, iterations=1)
+                    else:
                         cv2.rectangle(mask, (rx, ry), (rx + rw, ry + rh), 255, -1)
 
-                if np.count_nonzero(mask) > 0:
-                    region_masks.append((start_s, end_s, mask))
+                    if np.count_nonzero(mask) > 0:
+                        static_region_masks.append((start_s, end_s, mask))
 
-            if not region_masks:
+            if not static_region_masks and not dynamic_subtitle_regions:
                 cap.release()
                 return False
 
@@ -1308,13 +1322,46 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
                     t_current = frame_idx / fps
                     active_masks = []
-                    for s_time, e_time, m in region_masks:
+
+                    # 1. Active static masks
+                    for s_time, e_time, m in static_region_masks:
                         if (s_time is None or t_current >= s_time) and (e_time is None or t_current <= e_time):
                             active_masks.append(m)
 
+                    # 2. Active dynamic subtitle regions (per-frame glyph extraction)
+                    dynamic_mask = None
+                    for sub in dynamic_subtitle_regions:
+                        s_time = sub["start_s"]
+                        e_time = sub["end_s"]
+                        if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
+                            continue
+
+                        sx, sy, sw, sh = sub["x"], sub["y"], sub["w"], sub["h"]
+                        roi = frame[sy:sy+sh, sx:sx+sw]
+                        if roi.size == 0:
+                            continue
+
+                        gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+                        # Threshold at 195 + dilate 9x9 to fully swallow text core and dark drop shadow/stroke
+                        _, bin_roi = cv2.threshold(gray_roi, 195, 255, cv2.THRESH_BINARY)
+                        dilated_roi = cv2.dilate(bin_roi, glyph_kernel, iterations=1)
+
+                        nonzero = np.count_nonzero(dilated_roi)
+                        roi_area = sw * sh
+                        # Density gate: skip empty frames (no text) but allow heavy subtitles (up to 85% of ROI)
+                        if 0.001 * roi_area <= nonzero <= 0.85 * roi_area:
+                            if dynamic_mask is None:
+                                dynamic_mask = np.zeros((height, width), dtype=np.uint8)
+                            dynamic_mask[sy:sy+sh, sx:sx+sw] = np.bitwise_or(
+                                dynamic_mask[sy:sy+sh, sx:sx+sw], dilated_roi
+                            )
+
+                    if dynamic_mask is not None and np.count_nonzero(dynamic_mask) > 0:
+                        active_masks.append(dynamic_mask)
+
                     if active_masks:
                         combined = active_masks[0] if len(active_masks) == 1 else np.bitwise_or.reduce(active_masks)
-                        inpainted_frame = cv2.inpaint(frame, combined, 3, cv2.INPAINT_TELEA)
+                        inpainted_frame = cv2.inpaint(frame, combined, 4, cv2.INPAINT_TELEA)
                         writer.write(inpainted_frame)
                     else:
                         writer.write(frame)

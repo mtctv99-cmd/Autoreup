@@ -85,3 +85,58 @@ async def test_overlay_render_inpaint_video_with_telea(tmp_path: Path):
     assert success is True
     assert Path(out_path).exists()
     assert Path(out_path).stat().st_size > 0
+
+
+@pytest.mark.asyncio
+async def test_overlay_render_text_glyph_masking_leaves_clean_frames_untouched(tmp_path: Path):
+    video_path = str(tmp_path / "test_glyph_src.mp4")
+    out_path = str(tmp_path / "test_glyph_out.mp4")
+
+    w, h, fps = 320, 240, 24
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    writer = cv2.VideoWriter(video_path, fourcc, fps, (w, h))
+
+    # Frame 0: has text
+    f0 = np.full((h, w, 3), 100, dtype=np.uint8)
+    cv2.putText(f0, "CHINESE SUB", (50, 195), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+    writer.write(f0)
+
+    # Frame 1: completely clean (no text)
+    f1 = np.full((h, w, 3), 100, dtype=np.uint8)
+    writer.write(f1)
+    writer.release()
+
+    regions = [
+        {
+            "x": 40,
+            "y": 170,
+            "w": 220,
+            "h": 40,
+            "start_s": 0.0,
+            "end_s": 1.0,
+            "label": "subtitle",
+            "inpaint_type": "telea",
+        }
+    ]
+
+    service = OverlayRenderService()
+    success = await service._inpaint_video_with_telea(
+        source_video=video_path,
+        regions=regions,
+        output_path=out_path,
+    )
+
+    assert success is True
+    assert Path(out_path).exists()
+
+    # Read output and check that frame 1 was untouched
+    cap = cv2.VideoCapture(out_path)
+    ret0, read_f0 = cap.read()
+    ret1, read_f1 = cap.read()
+    cap.release()
+
+    assert ret0 and ret1
+    # Frame 1 had no text, so the subtitle ROI must be identical to un-inpainted background
+    roi_f1 = read_f1[170:210, 40:260]
+    non_roi_f1 = read_f1[10:50, 40:260]
+    assert np.max(np.abs(roi_f1.astype(int) - non_roi_f1.astype(int))) == 0
