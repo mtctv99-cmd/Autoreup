@@ -134,23 +134,39 @@ class OverlayChunkWorker(StageWorkerBase):
                 targets = json.loads(raw_targets) if isinstance(raw_targets, str) else raw_targets
                 if isinstance(targets, list):
                     from sever.workers.publish_bridge import get_upload_target
+                    target_objs = []
                     for cid in targets:
                         target = await get_upload_target(cid)
                         if target:
-                            render_config = dict(render_config)
-                            target_zoom = target.get("zoom")
-                            render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
-                            if target.get("remove_sub") is not None:
-                                render_config["remove_sub"] = bool(target["remove_sub"])
-                                if not target["remove_sub"]:
-                                    subtitle_dict = dict(render_config.get("subtitle", {})) if isinstance(render_config.get("subtitle"), dict) else {}
-                                    subtitle_dict["enabled"] = False
-                                    render_config["subtitle"] = subtitle_dict
-                            if target.get("remove_watermark") is not None:
-                                render_config["remove_watermark"] = bool(target["remove_watermark"])
-                            if target.get("flip") is not None:
-                                render_config["flip"] = bool(target["flip"])
-                            break
+                            target_objs.append(target)
+                    if target_objs:
+                        render_config = dict(render_config)
+                        first_target = target_objs[0]
+                        target_zoom = first_target.get("zoom")
+                        render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
+                        if first_target.get("remove_sub") is not None:
+                            render_config["remove_sub"] = bool(first_target["remove_sub"])
+                            if not first_target["remove_sub"]:
+                                subtitle_dict = dict(render_config.get("subtitle", {})) if isinstance(render_config.get("subtitle"), dict) else {}
+                                subtitle_dict["enabled"] = False
+                                render_config["subtitle"] = subtitle_dict
+                        if first_target.get("remove_watermark") is not None:
+                            render_config["remove_watermark"] = bool(first_target["remove_watermark"])
+                        if first_target.get("flip") is not None:
+                            render_config["flip"] = bool(first_target["flip"])
+
+                        # Audio policy per platform:
+                        # YouTube -> mute original completely (volume=0)
+                        # TikTok & Facebook -> original background audio at -20dB
+                        lang_targets = [t for t in target_objs if str(t.get("language") or "vi").lower() == language.lower()]
+                        if not lang_targets:
+                            lang_targets = target_objs
+                        platforms = {str(t.get("platform") or "").lower() for t in lang_targets}
+
+                        if platforms == {"youtube"}:
+                            render_config["background_audio"] = {"enabled": False, "volume": "0"}
+                        elif "facebook" in platforms or "tiktok" in platforms:
+                            render_config["background_audio"] = {"enabled": True, "volume": "-20dB"}
             except Exception:
                 pass
 

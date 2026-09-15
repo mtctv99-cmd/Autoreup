@@ -1042,11 +1042,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
             escaped_ass = escaped_ass.replace("'", "\\'")
 
-            audio_part = (
-                f"[0:a]{mute_filter}[muted_orig];"
-                f"[1:a]anull[tts];"
-                f"[muted_orig][tts]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.98:attack=5:release=50[audio_out]"
-            )
+            has_clean_tts_track = False
+            if mute_filter == "volume=0" or not bg_enabled:
+                audio_part = "[1:a]anull[audio_out]"
+            else:
+                audio_part = (
+                    f"[0:a]{mute_filter}[muted_orig];"
+                    f"[1:a]anull[tts];"
+                    f"[muted_orig][tts]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.98:attack=5:release=50[audio_out];"
+                    f"[1:a]anull[tts_clean]"
+                )
+                has_clean_tts_track = True
 
             if logo_source:
                 video_parts = vis_parts + [logo_source, logo_overlay]
@@ -1090,6 +1096,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 "-filter_complex", filter_complex,
                 "-map", "[video_out]",
                 "-map", "[audio_out]",
+            ]
+            if has_clean_tts_track:
+                cmd.extend(["-map", "[tts_clean]"])
+            cmd.extend([
                 "-c:v", hw.encoder,
                 *build_encode_flags(hw.encoder, preset, crf, gpu_index=gpu_idx),
                 "-c:a", "aac",
@@ -1097,7 +1107,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 "-ar", "44100",
                 "-ac", "2",
                 "-r", str(fps),
-            ]
+            ])
             if not hw.filter_suffix:
                 cmd.append("-pix_fmt")
                 cmd.append("yuv420p")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import subprocess
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
@@ -11,6 +12,52 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sever.services.upload_schedule import _allowed_weekdays, calculate_daily_quota
 
 logger = logging.getLogger(__name__)
+
+
+def _count_audio_streams(video_path: Path | str) -> int:
+    try:
+        cmd = [
+            "ffprobe", "-v", "error",
+            "-select_streams", "a",
+            "-show_entries", "stream=index",
+            "-of", "csv=p=0",
+            str(video_path),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        lines = [line.strip() for line in res.stdout.strip().splitlines() if line.strip()]
+        return len(lines)
+    except Exception:
+        return 1
+
+
+def _copy_or_remux_video_for_platform(src: Path | str, dst: Path | str, platform: str) -> None:
+    src_path = Path(src)
+    dst_path = Path(dst)
+    if not src_path.exists():
+        shutil.copy2(src_path, dst_path)
+        return
+    audio_count = _count_audio_streams(src_path)
+    if audio_count >= 2:
+        # Stream 0: Video
+        # Stream 1 (a:0): Mixed audio (-20dB original + TTS) -> TikTok, Facebook
+        # Stream 2 (a:1): Clean TTS (original muted 100%) -> YouTube
+        audio_idx = 1 if platform.lower() == "youtube" else 0
+        cmd = [
+            "ffmpeg", "-y",
+            "-i", str(src_path),
+            "-map", "0:v:0",
+            "-map", f"0:a:{audio_idx}",
+            "-c", "copy",
+            str(dst_path),
+        ]
+        try:
+            res = subprocess.run(cmd, capture_output=True, timeout=120)
+            if res.returncode == 0 and dst_path.exists() and dst_path.stat().st_size > 0:
+                return
+        except Exception:
+            pass
+    shutil.copy2(src_path, dst_path)
+
 
 class PublishService:
     """Service for publishing rendered videos to the drop folder system."""
@@ -80,7 +127,7 @@ class PublishService:
         try:
             video_ext = Path(video_path).suffix or ".mp4"
             dest_video_path = job_dir / f"video{video_ext}"
-            shutil.copy2(video_path, dest_video_path)
+            _copy_or_remux_video_for_platform(video_path, dest_video_path, platform=platform)
             manifest_thumbnail_path = thumbnail_path
             manifest_cleanup_paths = list(cleanup_paths or [])
             if thumbnail_path and Path(thumbnail_path).exists():

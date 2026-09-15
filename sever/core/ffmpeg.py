@@ -487,8 +487,8 @@ class FFmpegRunner:
         cmd = [
             self.ffmpeg_path, "-y", "-f", "concat", "-safe", "0",
             "-i", str(list_file),
-            "-c:v", "copy",
-            "-c:a", "copy",
+            "-map", "0",
+            "-c", "copy",
             output_path,
         ]
         await self._run_command(cmd)
