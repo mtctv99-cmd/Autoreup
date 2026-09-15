@@ -146,11 +146,21 @@ def test_calculate_daily_quota_auto_and_platform_ceilings() -> None:
     assert calculate_daily_quota({**schedule, "max_per_day": "auto"}) == 4
     assert calculate_daily_quota({**schedule, "max_per_day": 0}) == 4
 
-    # 2. Platform safety ceilings (TikTok max 5/day, YouTube max 10/day)
+    # 2. Platform safety ceilings with default 2 reserved slots (TikTok 5-2=3, YouTube/Facebook 10-2=8)
     large_schedule = {"times": [f"{h:02d}:00" for h in range(15)]}  # 15 slots
-    assert calculate_daily_quota(large_schedule, platform="tiktok") == 5
-    assert calculate_daily_quota(large_schedule, platform="youtube") == 10
-    assert calculate_daily_quota(large_schedule, platform="facebook") == 10
+    assert calculate_daily_quota(large_schedule, platform="tiktok") == 3
+    assert calculate_daily_quota(large_schedule, platform="youtube") == 8
+    assert calculate_daily_quota(large_schedule, platform="facebook") == 8
+
+    # When reserved_slots is explicitly 0, use full platform ceiling
+    zero_reserved = {**large_schedule, "reserved_slots": 0}
+    assert calculate_daily_quota(zero_reserved, platform="tiktok") == 5
+    assert calculate_daily_quota(zero_reserved, platform="youtube") == 10
+    assert calculate_daily_quota(zero_reserved, platform="facebook") == 10
+
+    # Custom reserved_slots (e.g. 1 reserved slot)
+    one_reserved = {**large_schedule, "reserved_slots": 1}
+    assert calculate_daily_quota(one_reserved, platform="facebook") == 9
 
     # 3. Explicit safe max_per_day preserved
     explicit_schedule = {"times": ["10:00", "18:00"], "max_per_day": 1}

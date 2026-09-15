@@ -23,6 +23,7 @@ from sever.core.keys import browser_controller_commands_key, browser_profile_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.services.browser_profile_sessions import browser_profile_devtools_port, tiktok_browser_profile_has_session
 from sever.services.upload_schedule import (
+    DEFAULT_RESERVED_DAILY_SLOTS,
     PLATFORM_MAX_DAILY_QUOTA,
     _allowed_weekdays,
     _schedule_timezone,
@@ -487,7 +488,16 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
         if use_cloud_schedule:
             platform_ceiling = PLATFORM_MAX_DAILY_QUOTA.get(platform, 10)
-            if uploads_today >= platform_ceiling:
+            reserved = DEFAULT_RESERVED_DAILY_SLOTS
+            if isinstance(upload_window, dict):
+                try:
+                    raw_res = upload_window.get("reserved_slots")
+                    if raw_res is not None:
+                        reserved = max(0, int(raw_res))
+                except (TypeError, ValueError):
+                    pass
+            effective_limit = max(1, platform_ceiling - reserved)
+            if uploads_today >= effective_limit:
                 return False
             return True
 

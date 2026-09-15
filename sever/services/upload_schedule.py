@@ -22,9 +22,11 @@ PLATFORM_MAX_DAILY_QUOTA: dict[str, int] = {
     "facebook": 10,
 }
 
+DEFAULT_RESERVED_DAILY_SLOTS = 2
+
 
 def calculate_daily_quota(schedule: dict[str, Any] | None, platform: str = "") -> int:
-    """Tự động tính toán số video tối đa 1 ngày dựa trên số slot giờ và trần bảo vệ nền tảng."""
+    """Tự động tính toán số video tối đa 1 ngày dựa trên số slot giờ và trần bảo vệ nền tảng (chừa slot dự phòng)."""
     if not isinstance(schedule, dict):
         return 1
     norm = normalize_upload_schedule(schedule)
@@ -32,16 +34,26 @@ def calculate_daily_quota(schedule: dict[str, Any] | None, platform: str = "") -
     plat = platform.lower().strip()
     platform_ceiling = PLATFORM_MAX_DAILY_QUOTA.get(plat, 10)
 
+    reserved = schedule.get("reserved_slots")
+    if reserved is None:
+        reserved = DEFAULT_RESERVED_DAILY_SLOTS if plat else 0
+    try:
+        reserved = max(0, int(reserved))
+    except (TypeError, ValueError):
+        reserved = DEFAULT_RESERVED_DAILY_SLOTS if plat else 0
+
+    effective_ceiling = max(1, platform_ceiling - reserved)
+
     raw_max = schedule.get("max_per_day")
     if raw_max in (None, "", "auto", 0) or str(raw_max).lower() == "auto":
-        return min(slot_count, platform_ceiling)
+        return min(slot_count, effective_ceiling)
     try:
         val = int(raw_max)
         if val <= 0:
-            return min(slot_count, platform_ceiling)
-        return min(val, platform_ceiling)
+            return min(slot_count, effective_ceiling)
+        return min(val, effective_ceiling)
     except (TypeError, ValueError):
-        return min(slot_count, platform_ceiling)
+        return min(slot_count, effective_ceiling)
 
 
 def default_upload_schedule() -> dict[str, Any]:

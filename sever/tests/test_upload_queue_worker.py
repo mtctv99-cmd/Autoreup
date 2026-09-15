@@ -1671,6 +1671,7 @@ async def test_upload_queue_worker_skips_manifest_scheduled_in_future(tmp_path: 
     manifest_path = entry_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["scheduled_time"] = (datetime.now(tz=timezone.utc) + timedelta(hours=1)).isoformat()
+    manifest["cloud_schedule"] = False
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     uploads: list[dict[str, object]] = []
 
@@ -1704,6 +1705,7 @@ async def test_upload_queue_worker_waits_for_earlier_series_manifest(tmp_path: P
     manifest["series_key"] = "series-1"
     manifest["episode_number"] = 1
     manifest["scheduled_time"] = (datetime.now(tz=timezone.utc) + timedelta(hours=1)).isoformat()
+    manifest["cloud_schedule"] = False
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     uploads: list[str] = []
 
@@ -1968,6 +1970,52 @@ def test_move_conflict_is_marked_once_and_skipped_thereafter(tmp_path: Path) -> 
         assert pending_dir.exists()
 
     asyncio.run(runner())
+
+
+def test_upload_queue_worker_cloud_schedule_respects_reserved_slots(tmp_path: Path) -> None:
+    from zoneinfo import ZoneInfo
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+
+    tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    now = datetime(2026, 9, 15, 12, 0, tzinfo=tz)
+
+    manifest = {
+        "job_id": "job-cloud",
+        "channel_id": "fb-channel-1",
+        "platform": "facebook",
+        "scheduled_time": "2026-09-20T10:00:00+07:00",
+        "cloud_schedule": True,
+        "upload_window": {
+            "mode": "weekly",
+            "times": ["10:00", "18:00"],
+            "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+            "timezone": "Asia/Ho_Chi_Minh",
+        },
+    }
+
+    # Simulate 8 uploads done today
+    worker._count_channel_uploads_today = lambda cid, t, d: 8
+    # Ceiling is 10, default reserved is 2 -> limit is 8 -> 8 >= 8 -> False
+    assert worker._is_due(manifest, now_utc=now.astimezone(timezone.utc)) is False
+
+    # Simulate 7 uploads done today -> 7 < 8 -> True
+    worker._count_channel_uploads_today = lambda cid, t, d: 7
+    assert worker._is_due(manifest, now_utc=now.astimezone(timezone.utc)) is True
+
+    # When upload_window configures reserved_slots: 0 -> limit is 10 -> 8 < 10 -> True
+    custom_manifest = {
+        **manifest,
+        "upload_window": {
+            **manifest["upload_window"],
+            "reserved_slots": 0,
+        },
+    }
+    worker._count_channel_uploads_today = lambda cid, t, d: 8
+    assert worker._is_due(custom_manifest, now_utc=now.astimezone(timezone.utc)) is True
 
 def test_recover_stale_uploading_handles_missing_started_at(tmp_path: Path) -> None:
     """Legacy uploading entries with no uploading_started_at must still age out.
