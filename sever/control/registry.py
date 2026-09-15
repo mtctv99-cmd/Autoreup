@@ -29,7 +29,7 @@ WORKER_TYPE_DEFINITIONS: tuple[WorkerTypeDefinition, ...] = (
     WorkerTypeDefinition("audio_chunk", "pipeline", default_scale=5),
     WorkerTypeDefinition("stt", "pipeline", default_scale=5),
     WorkerTypeDefinition("translate", "pipeline", default_scale=5),
-    WorkerTypeDefinition("tts", "pipeline", default_scale=5),
+    WorkerTypeDefinition("tts", "pipeline", default_scale=8),
     WorkerTypeDefinition("overlay_chunk", "pipeline", default_scale=get_overlay_chunk_workers()),
     WorkerTypeDefinition("final_concat", "pipeline", default_scale=5),
     WorkerTypeDefinition("publish", "pipeline", supports_scale=False, default_scale=1, singleton=True),
