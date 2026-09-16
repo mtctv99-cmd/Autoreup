@@ -11,8 +11,9 @@ from datetime import datetime
 from pathlib import Path
 
 from sever.config.static import get_scratch_dir, get_series_dir
+from sever.core.enums import StageState
 from sever.core.ffmpeg import FFmpegRunner
-from sever.core.keys import playlist_source_queue_key
+from sever.core.keys import pipeline_active_jobs_key, playlist_source_queue_key
 from sever.data.db import get_db
 from sever.core.stage_worker_base import StageWorkerBase
 
@@ -287,6 +288,25 @@ class FinalConcatWorker(StageWorkerBase):
             fields[full_series_field] = output.full_series_video_path
             await self._persist_short_film_full_series(output.job_id, output.full_series_video_path, lang)
         await self._blackboard.set_job_fields(output.job_id, fields)
+
+        # Check if all target languages of this job have completed final_concat
+        job_data = await self._blackboard.get_job_fields(output.job_id)
+        target_langs_raw = job_data.get("target_languages")
+        try:
+            target_langs = json.loads(target_langs_raw) if target_langs_raw else ["vi"]
+        except Exception:
+            target_langs = ["vi"]
+        all_fc_done = True
+        for l in target_langs:
+            if l == lang:
+                continue
+            field = f"final_concat_state:{l}" if l != "vi" else "final_concat_state"
+            if job_data.get(field) != StageState.DONE.value:
+                all_fc_done = False
+                break
+        if all_fc_done:
+            await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), output.job_id)
+            logger.info("final_concat: job %s finished pipeline rendering — released pipeline active slot", output.job_id)
 
     async def emit_next(self, output: FinalConcatOutput) -> None:
         await self._queue_consumer.enqueue(

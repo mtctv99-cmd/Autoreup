@@ -10,12 +10,16 @@ Logic kế thừa từ workers/job_prep/main.py:
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
 
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
+from sever.core.keys import pipeline_active_jobs_key
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.core.url_utils import SourceType
 from sever.services.bilibili_source_service import BilibiliSourceService
@@ -26,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 _LEGACY_BLOCKED_JOB_STATUSES = {"stopped", "error"}
 _SUPPORTED_DOWNLOAD_TYPES = frozenset({"", "video", "playlist", "short_film"})
+DEFAULT_MAX_ACTIVE_PIPELINE_JOBS: int = 3
 
 
 def _parse_job_status(raw_status: str) -> JobStatus | None:
@@ -67,6 +72,68 @@ class JobInitWorker(StageWorkerBase):
     @staticmethod
     def supported_download_types() -> frozenset[str]:
         return _SUPPORTED_DOWNLOAD_TYPES
+
+    async def _get_max_active_jobs(self) -> int:
+        try:
+            val = await self._blackboard.redis_client.get("sv2:pipeline:max_active_jobs")
+            if val:
+                return max(1, int(val.decode() if isinstance(val, bytes) else val))
+        except Exception:
+            pass
+        env_val = os.getenv("SEVER_MAX_ACTIVE_PIPELINE_JOBS")
+        if env_val:
+            try:
+                return max(1, int(env_val))
+            except ValueError:
+                pass
+        return DEFAULT_MAX_ACTIVE_PIPELINE_JOBS
+
+    async def _count_active_pipeline_jobs(self) -> int:
+        # ponytail: active job count uses Redis set with self-healing prune; upgrade to distributed semaphore if worker scales > 1
+        members = await self._blackboard.redis_client.smembers(pipeline_active_jobs_key())
+        if not members:
+            return 0
+        active_count = 0
+        for m in members:
+            jid = m.decode() if isinstance(m, bytes) else str(m)
+            job_fields = await self._blackboard.get_job_fields(jid)
+            if not job_fields:
+                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
+                continue
+            status = job_fields.get("status", "").strip().lower()
+            if status in ("completed", "failed", "stopped", "cancelled"):
+                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
+                continue
+            target_langs_raw = job_fields.get("target_languages")
+            try:
+                target_langs = json.loads(target_langs_raw) if target_langs_raw else ["vi"]
+            except Exception:
+                target_langs = ["vi"]
+            all_fc_done = True
+            for l in target_langs:
+                field = f"final_concat_state:{l}" if l != "vi" else "final_concat_state"
+                if job_fields.get(field) != StageState.DONE.value:
+                    all_fc_done = False
+                    break
+            if all_fc_done:
+                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
+                continue
+            active_count += 1
+        return active_count
+
+    async def _wait_and_claim_pipeline_slot(self, job_id: str) -> None:
+        max_active = await self._get_max_active_jobs()
+        while getattr(self, "_running", True):
+            active_count = await self._count_active_pipeline_jobs()
+            if active_count < max_active:
+                break
+            logger.info(
+                "job_init: pipeline at capacity (%d/%d active jobs). Job %s waiting for available slot...",
+                active_count, max_active, job_id,
+            )
+            await asyncio.sleep(2.0)
+        await self._blackboard.redis_client.sadd(pipeline_active_jobs_key(), job_id)
+        logger.info("job_init: job %s claimed pipeline slot (active count: %d/%d)", job_id, active_count + 1, max_active)
 
     async def _read_job_fields(self, job_id: str) -> dict[str, str]:
         """Load job fields qua BlackboardClient (tuân thủ State Authority)."""
@@ -133,7 +200,10 @@ class JobInitWorker(StageWorkerBase):
 
         # --- ROUTING ---
         if detected_type == SourceType.VIDEO:
-            # Luồng Video đơn: Đi thẳng sang metadata
+            # Luồng Video đơn: Kiểm tra và chờ slot trống trên pipeline (MAX_ACTIVE_JOBS = 3)
+            await self._wait_and_claim_pipeline_slot(job_id)
+
+            # Đi thẳng sang metadata
             # KHÔNG set job_init_state ở đây vì base class _mark_stage_running() đã xử lý
             current_status = _parse_job_status(stage_input.job_data.get("status", "")) or JobStatus.PENDING
             if current_status != JobStatus.RUNNING:

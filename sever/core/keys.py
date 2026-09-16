@@ -22,6 +22,11 @@ def active_jobs_key() -> str:
     return "jobs:active"
 
 
+def pipeline_active_jobs_key() -> str:
+    """Return the Redis key for the set of active rendering pipeline job IDs."""
+    return "pipeline:active_jobs"
+
+
 def job_key(job_id: str) -> str:
     """Return the Redis key for a job-level hash.
 

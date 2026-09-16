@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from unittest.mock import AsyncMock
 
@@ -7,7 +8,7 @@ import pytest
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus, StageState
-from sever.core.keys import job_key
+from sever.core.keys import job_key, pipeline_active_jobs_key
 from sever.core.url_utils import SourceType
 from sever.tests.test_blackboard import _FakeRedis
 from sever.workers.job_init_worker import JobInitInput, JobInitOutput, JobInitWorker
@@ -113,3 +114,152 @@ async def test_job_init_worker_video_without_bilibili_account_does_not_write_non
     queued_standard = await redis.lrange("queue:metadata", 0, -1)
     queued = queued_priority or queued_standard
     assert [json.loads(item.decode()) for item in queued] == [{"job_id": "job-1", "item_id": "job-1"}]
+
+
+# ---------------------------------------------------------------------------
+# Pipeline admission control tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_pipeline_slot_claimed_on_video_job(monkeypatch) -> None:
+    """Video job claims a slot in pipeline:active_jobs."""
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    await redis.hset(job_key("j1"), mapping={"status": JobStatus.PENDING.value})
+
+    class _Bili:
+        async def get_account_for_task(self, min_tier="guest"):
+            return None
+
+    monkeypatch.setattr("sever.workers.job_init_worker.BilibiliService", _Bili)
+
+    await worker.execute_stage(
+        JobInitInput(job_id="j1", job_data={"status": JobStatus.PENDING.value, "source_url": "https://yt.com/v1", "download_type": "video"})
+    )
+    members = await redis.smembers(pipeline_active_jobs_key())
+    assert b"j1" in members
+
+
+@pytest.mark.asyncio
+async def test_pipeline_blocks_at_capacity(monkeypatch) -> None:
+    """job_init waits when pipeline:active_jobs already has MAX slots filled."""
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    worker._running = True
+
+    # Fill 3 active jobs
+    for jid in ("a1", "a2", "a3"):
+        await redis.sadd(pipeline_active_jobs_key(), jid)
+        await redis.hset(job_key(jid), mapping={"status": "running"})
+
+    await redis.hset(job_key("j-wait"), mapping={"status": JobStatus.PENDING.value})
+
+    class _Bili:
+        async def get_account_for_task(self, min_tier="guest"):
+            return None
+
+    monkeypatch.setattr("sever.workers.job_init_worker.BilibiliService", _Bili)
+
+    # After 2 sleep iterations, mark a1 completed so slot opens
+    call_count = 0
+    _real_sleep = asyncio.sleep
+
+    async def _fake_sleep(secs):
+        nonlocal call_count
+        call_count += 1
+        if call_count >= 2:
+            await redis.hset(job_key("a1"), mapping={"status": "completed"})
+        await _real_sleep(0)
+
+    monkeypatch.setattr("sever.workers.job_init_worker.asyncio.sleep", _fake_sleep)
+
+    output = await worker.execute_stage(
+        JobInitInput(job_id="j-wait", job_data={"status": JobStatus.PENDING.value, "source_url": "https://yt.com/v2", "download_type": "video"})
+    )
+    assert output.job_id == "j-wait"
+    members = await redis.smembers(pipeline_active_jobs_key())
+    assert b"j-wait" in members
+    assert b"a1" not in members  # self-healing pruned completed job
+    assert call_count >= 2
+
+
+@pytest.mark.asyncio
+async def test_self_healing_prunes_terminal_jobs() -> None:
+    """_count_active_pipeline_jobs removes terminal and fully-done jobs."""
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+
+    # Terminal job
+    await redis.sadd(pipeline_active_jobs_key(), "dead")
+    await redis.hset(job_key("dead"), mapping={"status": "failed"})
+
+    # Orphan (no hash)
+    await redis.sadd(pipeline_active_jobs_key(), "ghost")
+
+    # All final_concat done
+    await redis.sadd(pipeline_active_jobs_key(), "done-fc")
+    await redis.hset(job_key("done-fc"), mapping={
+        "status": "running",
+        "target_languages": json.dumps(["vi"]),
+        "final_concat_state": StageState.DONE.value,
+    })
+
+    # Truly active
+    await redis.sadd(pipeline_active_jobs_key(), "alive")
+    await redis.hset(job_key("alive"), mapping={"status": "running"})
+
+    count = await worker._count_active_pipeline_jobs()
+    assert count == 1
+    members = await redis.smembers(pipeline_active_jobs_key())
+    assert members == {b"alive"}
+
+
+@pytest.mark.asyncio
+async def test_get_max_active_jobs_redis_override() -> None:
+    """Redis key sv2:pipeline:max_active_jobs overrides default."""
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    await redis.set("sv2:pipeline:max_active_jobs", "5")
+    assert await worker._get_max_active_jobs() == 5
+
+
+@pytest.mark.asyncio
+async def test_get_max_active_jobs_env_override(monkeypatch) -> None:
+    """Env var SEVER_MAX_ACTIVE_PIPELINE_JOBS used when no Redis key."""
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    monkeypatch.setenv("SEVER_MAX_ACTIVE_PIPELINE_JOBS", "7")
+    assert await worker._get_max_active_jobs() == 7
+
+
+@pytest.mark.asyncio
+async def test_get_max_active_jobs_default() -> None:
+    """Falls back to DEFAULT_MAX_ACTIVE_PIPELINE_JOBS = 3."""
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    assert await worker._get_max_active_jobs() == 3
+
+
+@pytest.mark.asyncio
+async def test_playlist_job_does_not_claim_pipeline_slot(monkeypatch) -> None:
+    """Playlist jobs skip pipeline admission — no slot claimed."""
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    await redis.hset(job_key("p1"), mapping={"job_init_state": StageState.RUNNING.value})
+
+    add_playlist = AsyncMock()
+
+    class _WS:
+        def __init__(self, redis):
+            pass
+        async def add_playlist(self, request):
+            await add_playlist(request)
+
+    monkeypatch.setattr("sever.services.watcher.WatcherService", _WS)
+
+    await worker.execute_stage(
+        JobInitInput(job_id="p1", job_data={"status": JobStatus.RUNNING.value, "source_url": "https://x.com/pl", "download_type": "playlist"})
+    )
+    members = await redis.smembers(pipeline_active_jobs_key())
+    assert b"p1" not in members

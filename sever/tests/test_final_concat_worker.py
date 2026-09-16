@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 
 from sever.core.blackboard import BlackboardClient
-from sever.core.keys import chunk_key, job_key
+from sever.core.enums import StageState
+from sever.core.keys import chunk_key, job_key, pipeline_active_jobs_key
 from sever.tests.test_blackboard import _FakeRedis
 from sever.workers.final_concat_worker import FinalConcatOutput, FinalConcatWorker
 
@@ -148,3 +150,61 @@ async def test_final_concat_skips_speed_when_one(tmp_path: Path, monkeypatch: py
     output = await worker.execute_stage(stage_input)
     assert output.final_video_path == str(out_video)
     assert len(speed_calls) == 0
+
+
+# ---------------------------------------------------------------------------
+# Pipeline slot release tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_persist_done_releases_pipeline_slot_when_all_langs_done() -> None:
+    """persist_done removes job from pipeline:active_jobs when all target languages finished."""
+    redis = _FakeRedis()
+    worker = _worker(redis)
+
+    # Job has 2 target languages; "th" already done, now "vi" finishing
+    await redis.sadd(pipeline_active_jobs_key(), "job-multi")
+    await redis.hset(job_key("job-multi"), mapping={
+        "target_languages": json.dumps(["vi", "th"]),
+        "final_concat_state:th": StageState.DONE.value,
+    })
+
+    await worker.persist_done(FinalConcatOutput("job-multi", "/tmp/final_vi.mp4", language="vi"))
+
+    members = await redis.smembers(pipeline_active_jobs_key())
+    assert b"job-multi" not in members
+
+
+@pytest.mark.asyncio
+async def test_persist_done_keeps_slot_when_other_lang_pending() -> None:
+    """persist_done keeps job in pipeline:active_jobs when another language hasn't finished."""
+    redis = _FakeRedis()
+    worker = _worker(redis)
+
+    await redis.sadd(pipeline_active_jobs_key(), "job-partial")
+    await redis.hset(job_key("job-partial"), mapping={
+        "target_languages": json.dumps(["vi", "th"]),
+        # th NOT done yet
+    })
+
+    await worker.persist_done(FinalConcatOutput("job-partial", "/tmp/final_vi.mp4", language="vi"))
+
+    members = await redis.smembers(pipeline_active_jobs_key())
+    assert b"job-partial" in members
+
+
+@pytest.mark.asyncio
+async def test_persist_done_releases_slot_single_lang() -> None:
+    """Single-language job releases slot immediately on persist_done."""
+    redis = _FakeRedis()
+    worker = _worker(redis)
+
+    await redis.sadd(pipeline_active_jobs_key(), "job-vi")
+    # No target_languages field → defaults to ["vi"]
+    await redis.hset(job_key("job-vi"), mapping={})
+
+    await worker.persist_done(FinalConcatOutput("job-vi", "/tmp/out.mp4", language="vi"))
+
+    members = await redis.smembers(pipeline_active_jobs_key())
+    assert b"job-vi" not in members

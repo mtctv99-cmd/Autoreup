@@ -35,7 +35,7 @@ from sever.core.contracts import (
 )
 from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord
-from sever.core.keys import active_jobs_key, all_jobs_key, audit_key, chunk_key, gap_key, inflight_key, job_key, no_transcript_key, queue_key, segment_key, series_episodes_key
+from sever.core.keys import active_jobs_key, all_jobs_key, audit_key, chunk_key, gap_key, inflight_key, job_key, no_transcript_key, pipeline_active_jobs_key, queue_key, segment_key, series_episodes_key
 from sever.core.lua_scripts import LUA_CAS_HASH_FIELD, LUA_CREATE_JOB, LUA_ENQUEUE_DEDUP
 from sever.core.transitions import validate_job_transition, validate_stage_transition
 
@@ -355,6 +355,7 @@ class BlackboardClient:
 
         if next_status in TERMINAL_JOB_STATUSES:
             await self._redis.srem(active_jobs_key(), job_id)
+            await self._redis.srem(pipeline_active_jobs_key(), job_id)
 
         logger.debug(
             "job %s status %s → %s", job_id, current.value, next_status.value
@@ -1258,6 +1259,7 @@ class BlackboardClient:
         )
         if applied and next_status in TERMINAL_JOB_STATUSES:
             await self._redis.srem(active_jobs_key(), job_id)
+            await self._redis.srem(pipeline_active_jobs_key(), job_id)
         return applied
 
     async def _cas_hash_field_value(
