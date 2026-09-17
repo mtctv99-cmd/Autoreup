@@ -1384,6 +1384,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 writer.release()
 
             # Remux to H264 via FFmpeg and copy original audio stream if present
+            encoder = self._ffmpeg.encoder if self._ffmpeg.use_gpu else "libx264"
+            if self._ffmpeg.use_gpu:
+                gpu_idx = self._ffmpeg.hwaccel.resolve_gpu_index()
+                enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=gpu_idx))
+            else:
+                enc_flags = ["-preset", "veryfast", "-crf", "18"]
+
             remux_cmd = [
                 self._ffmpeg.ffmpeg_path,
                 "-hide_banner",
@@ -1392,10 +1399,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 "-i", source_video,
                 "-map", "0:v",
                 "-map", "1:a?",
-                "-c:v", "libx264",
+                "-c:v", encoder,
+                *enc_flags,
                 "-c:a", "copy",
-                "-preset", "veryfast",
-                "-crf", "18",
                 "-pix_fmt", "yuv420p",
                 "-movflags", "+faststart",
                 output_path,

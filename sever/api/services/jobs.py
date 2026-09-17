@@ -527,39 +527,52 @@ async def build_job_list_payload(
     limit: int,
     offset: int,
 ) -> dict[str, object]:
-    # TODO: Replace full SCAN with secondary index (sorted set by created_at
-    # or job status sets) to avoid O(N) scan on every listing.  SCAN over
-    # job:* is unbounded — it touches every key even when only N matches are
-    # needed.  A secondary index would allow direct offset+limit retrieval.
-    keys_and_hashes: list[tuple[str, dict[str, str]]] = []
-    cursor = 0
-    # Hard cap: fetch at most 1000 raw rows to bound Redis round-trips.
-    # Sorting and pagination happen after filtering, so the cap applies to
-    # the unfiltered set.  This is a safety net — switch to an index for
-    # proper performance.
-    fetch_limit = max(limit + offset, 1000)
-    while True:
-        cursor, keys = await redis.scan(cursor=cursor, match="job:*", count=200)
-        for raw_key in keys:
-            if len(keys_and_hashes) >= fetch_limit:
-                break
-            key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
-            if not is_job_root_key(key):
-                continue
-            # Legacy/stray non-hash keys under job:* (e.g. old string state
-            # markers) would raise WRONGTYPE on hgetall and 500 the listing.
-            key_type = await redis.type(key)
-            key_type = key_type.decode() if isinstance(key_type, bytes) else key_type
-            if key_type != "hash":
-                continue
-            raw = await redis.hgetall(key)
-            if not raw:
-                continue
-            keys_and_hashes.append((key, decode_hash(raw)))
-        if cursor == 0 or len(keys_and_hashes) >= fetch_limit:
-            break
+    from sever.core.keys import active_jobs_key, all_jobs_key
 
-    items = list_job_summary_payloads(keys_and_hashes, build_status_filter(status or []))
+    # Select target key set based on status filter:
+    # If filtering strictly by active statuses, use jobs:active (fast path).
+    # Otherwise read from jobs:all.
+    status_filter_set = build_status_filter(status or [])
+    active_subset = {"pending", "running", "downloading", "processing"}
+    if status_filter_set and status_filter_set.issubset(active_subset):
+        raw_members = await redis.smembers(active_jobs_key())
+    else:
+        raw_members = await redis.smembers(all_jobs_key())
+
+    # Fallback to jobs:active if jobs:all is empty
+    if not raw_members:
+        raw_members = await redis.smembers(active_jobs_key())
+
+    # If both sets are empty (e.g. unit tests or legacy data), fallback to scan
+    if not raw_members:
+        job_ids = []
+        cursor = 0
+        while True:
+            cursor, keys = await redis.scan(cursor=cursor, match="job:*", count=200)
+            for raw_key in keys:
+                key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+                if is_job_root_key(key):
+                    job_ids.append(key.split(":", 1)[1])
+            if cursor == 0:
+                break
+    else:
+        job_ids = [m.decode() if isinstance(m, bytes) else str(m) for m in raw_members]
+
+    # Pipeline fetch all job root hashes in a single round-trip
+    if job_ids:
+        pipe = redis.pipeline()
+        for jid in job_ids:
+            pipe.hgetall(job_key(jid))
+        raw_hashes = await pipe.execute()
+        keys_and_hashes = [
+            (job_key(jid), decode_hash(raw))
+            for jid, raw in zip(job_ids, raw_hashes)
+            if raw
+        ]
+    else:
+        keys_and_hashes = []
+
+    items = list_job_summary_payloads(keys_and_hashes, status_filter_set)
     return paginate_job_summary_payloads(items, offset=offset, limit=limit)
 
 

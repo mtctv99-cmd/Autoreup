@@ -87,25 +87,39 @@ function MonitorPage() {
   }, []);
 
   useEffect(() => {
-    fetchData();
-    const interval = setInterval(() => {
-      getWorkers()
-        .then((w) => setWorkers(w as WorkerInfo[]))
-        .catch((e) => console.warn("Worker poll failed:", e));
-      getJobs({ page_size: 100 })
-        .then((j) => setAllJobs(j as Job[]))
-        .catch(() => {});
-      getQueueStats()
-        .then((qs) => setQueueStats((qs as QueueStats) ?? {}))
-        .catch(() => {});
-      getUploadQueue()
-        .then((q) => setQueueEntries((q as QueueEntry[]) ?? []))
-        .catch(() => {});
-      getHardwareMetrics()
-        .then((hw) => { if (hw) setHardware(hw as HardwareMetrics); })
-        .catch(() => {});
-    }, 4_000);
-    return () => clearInterval(interval);
+    let active = true;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const poll = async () => {
+      try {
+        const [w, qs, qEntries, hw] = await Promise.all([
+          getWorkers().catch((e) => { console.warn("Worker poll failed:", e); return null; }),
+          getQueueStats().catch(() => null),
+          getUploadQueue().catch(() => null),
+          getHardwareMetrics().catch(() => null),
+        ]);
+        if (!active) return;
+        if (w) setWorkers(w as WorkerInfo[]);
+        if (qs) setQueueStats((qs as QueueStats) ?? {});
+        if (qEntries) setQueueEntries((qEntries as QueueEntry[]) ?? []);
+        if (hw) setHardware(hw as HardwareMetrics);
+      } catch {
+        // ignore background poll errors
+      } finally {
+        if (active) {
+          timerId = setTimeout(poll, 8_000);
+        }
+      }
+    };
+
+    fetchData().then(() => {
+      if (active) timerId = setTimeout(poll, 8_000);
+    });
+
+    return () => {
+      active = false;
+      if (timerId) clearTimeout(timerId);
+    };
   }, [fetchData]);
 
   const totalJobsCount = allJobs.length;
