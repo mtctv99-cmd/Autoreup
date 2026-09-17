@@ -98,5 +98,6 @@ class AdminConfigService:
 def backfill_sqlite_from_active_settings(snapshot: dict[str, Any]) -> None:
     if "shared_tier_configs" in snapshot:
         tiers = snapshot.get("shared_tier_configs") or []
-        if tiers:
+        existing = SettingsDB.get("shared_tier_configs")
+        if not existing and tiers:
             SettingsDB.set("shared_tier_configs", tiers)

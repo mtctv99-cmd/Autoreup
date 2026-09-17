@@ -82,19 +82,15 @@ def _sqlite_settings_overlay() -> dict[str, object]:
 
 
 def _compose_settings_snapshot(base: dict[str, object]) -> dict[str, object]:
-    composed = dict(base)
     overlay = _sqlite_settings_overlay()
-    # Deep-merge workers sub-dict instead of shallow replace, so existing
-    # worker settings (BILIBILI_TIER_CONFIG, etc.) survive the overlay.
-    if isinstance(overlay.get("workers"), dict) and isinstance(composed.get("workers"), dict):
-        merged_workers = dict(composed["workers"])
-        merged_workers.update(overlay["workers"])
-        composed["workers"] = merged_workers
-    else:
-        composed.update(overlay)
-    # For non-worker top-level keys, shallow update is safe (overlay wins).
-    for k, v in overlay.items():
-        if k != "workers":
+    composed = dict(overlay)
+    # Incoming base settings override overlay
+    for k, v in base.items():
+        if k == "workers" and isinstance(v, dict) and isinstance(composed.get("workers"), dict):
+            merged_workers = dict(composed["workers"])
+            merged_workers.update(v)
+            composed["workers"] = merged_workers
+        else:
             composed[k] = v
     return composed
 
@@ -188,20 +184,7 @@ def activate_settings_payload(snapshot: dict[str, object], *, actor: str, reason
     else:
         snapshot = dict(snapshot)
 
-    # 2. Synchronize to Global Config Authority (Redis/File) first
-    hydrated_snapshot = _compose_settings_snapshot(snapshot)
-
-    record = activate_config(
-        ConfigClass.BUSINESS_PROFILE,
-        _redact_secrets(hydrated_snapshot),
-        source="api:settings",
-        actor=actor,
-        reason=reason,
-    )
-
-    # 3. Update SQLite for persistent relational data.
-    #    NOTE: SHARED_TIER_CONFIGS, METADATA_TIER_CONFIGS, TRANSLATE_TIER_CONFIGS
-    #    all read from the same source — they are identical keys returning same data.
+    # 1. Update SQLite for persistent relational data FIRST so overlay reads fresh state
     try:
         workers = original_delta.get("workers") if isinstance(original_delta.get("workers"), dict) else {}
         if "shared_tier_configs" in original_delta:
@@ -241,6 +224,21 @@ def activate_settings_payload(snapshot: dict[str, object], *, actor: str, reason
             sync_r = redis.Redis.from_url(get_redis_url())
             for ck in sync_r.scan_iter("translation:tier:*:cooldown"):
                 sync_r.delete(ck)
+        except Exception:
+            pass
+    except Exception as exc:
+        logger.error("failed to synchronize settings delta to sqlite: %s", exc)
+
+    # 2. Synchronize to Global Config Authority (Redis/File) with updated overlay
+    hydrated_snapshot = _compose_settings_snapshot(snapshot)
+
+    record = activate_config(
+        ConfigClass.BUSINESS_PROFILE,
+        _redact_secrets(hydrated_snapshot),
+        source="api:settings",
+        actor=actor,
+        reason=reason,
+    )
             sync_r.close()
         except Exception:
             pass

@@ -297,7 +297,7 @@ function SettingsPage() {
 
   const updateTierProvider = useCallback((index: number, providerId: string) => {
     const id = providerId ? Number(providerId) : undefined;
-    const provider = providers.find((p) => p.id === id);
+    const provider = providers.find((p) => String(p.id) === String(id));
     setTiers((prev) => {
       const next = [...prev];
       next[index] = {
@@ -374,12 +374,13 @@ function SettingsPage() {
       setTierDirty(false);
       tierDirtyRef.current = false;
       setSuccess("Tiers saved successfully");
+      await fetchData();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save tiers");
     } finally {
       setSaving(false);
     }
-  }, [tiers, settings]);
+  }, [tiers, settings, fetchData]);
 
   /* ── Stats ── */
   const runningCount = workers.filter((w) => w.status === "running").length;
@@ -644,7 +645,7 @@ function SettingsPage() {
               {/* Tier rows */}
               <div className="divide-y divide-border/60">
                 {tiers.map((tier, i) => {
-                  const selectedProvider = providers.find((p) => p.id === tier.provider_id);
+                  const selectedProvider = providers.find((p) => String(p.id) === String(tier.provider_id));
                   const models = selectedProvider?.cached_models || [];
                   const testState = tierTests[i];
                   return (
@@ -661,7 +662,7 @@ function SettingsPage() {
                         <div className="lg:col-span-3">
                           <span className="mb-1 block text-[10px] font-semibold text-content-subtle lg:hidden">Provider</span>
                           <select
-                            value={tier.provider_id ?? ""}
+                            value={tier.provider_id != null ? String(tier.provider_id) : ""}
                             onChange={(e) => updateTierProvider(i, e.target.value)}
                             className="h-8.5 w-full rounded-lg border border-border/80 bg-surface px-2.5 py-1 text-xs text-content focus:border-primary focus:outline-none"
                           >
