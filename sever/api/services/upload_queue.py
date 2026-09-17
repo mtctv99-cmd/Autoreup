@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-import fcntl
+import ctypes
+import errno
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -125,6 +127,24 @@ def find_upload_queue_entry(channel_id: str, job_id: str, base_dir: str | Path =
     return None
 
 
+def _rename_entry_no_replace(source: Path, target: Path) -> None:
+    """Atomically move a queue directory without replacing a concurrent entry."""
+    if sys.platform == "win32":
+        os.rename(source, target)  # Windows rename refuses an existing target.
+        return
+    if sys.platform != "linux":
+        raise OSError(errno.ENOTSUP, "Atomic no-replace queue moves require Linux or Windows")
+    renameat2 = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    if renameat2 is None:
+        raise OSError(errno.ENOTSUP, "renameat2 is required for safe queue moves")
+    renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    renameat2.restype = ctypes.c_int
+    # AT_FDCWD = -100; RENAME_NOREPLACE = 1. Fail closed on unsupported filesystems.
+    if renameat2(-100, os.fsencode(source), -100, os.fsencode(target), 1) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(target))
+
+
 def move_upload_queue_entry(channel_id: str, job_id: str, target_status: str, base_dir: str | Path = "data/upload_queue") -> dict[str, Any]:
     if target_status not in QUEUE_STATUSES:
         raise ValueError(f"Unknown upload queue status: {target_status}")
@@ -133,12 +153,12 @@ def move_upload_queue_entry(channel_id: str, job_id: str, target_status: str, ba
         raise FileNotFoundError(f"Upload queue entry not found: {channel_id}/{job_id}")
     if entry.get("queue_status") == "uploading":
         raise ValueError(f"Cannot move active entry currently uploading: {channel_id}/{job_id}")
+    if entry.get("queue_status") == target_status:
+        return entry
     source_dir = Path(str(entry["queue_dir"]))
     target_dir = Path(base_dir) / channel_id / target_status / source_dir.name
     target_dir.parent.mkdir(parents=True, exist_ok=True)
-    if target_dir.exists():
-        shutil.rmtree(target_dir)
-    shutil.move(str(source_dir), str(target_dir))
+    _rename_entry_no_replace(source_dir, target_dir)
     return {**entry, "queue_status": target_status, "queue_dir": str(target_dir)}
 
 

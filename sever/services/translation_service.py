@@ -297,7 +297,6 @@ class TranslationValidator:
 
 # --- Service ------------------------------------------------------------------
 
-RATE_LIMIT_STATUSES = frozenset({429, 402, 403})
 BACKOFF_BASE_SECONDS = 60
 GLOBAL_COOLDOWN_PREFIX = "translation:tier:{}:cooldown"
 
@@ -372,7 +371,12 @@ class TranslationService:
                         )
                         tier_successful = False
 
-            if not tier_successful:
+                # Stop sending sub-batches to a failed provider; the next tier
+                # receives only segments that have not already succeeded.
+                if not tier_successful:
+                    break
+
+            if not tier_successful and not await self._is_tier_cooling(tier_name):
                 await self._start_tier_cooldown(tier_name)
             
             pending = [s for s in batch.segments if s.index not in all_translated_map]
@@ -390,6 +394,7 @@ class TranslationService:
         return TranslationResult(
             segments=final_results,
             success=len(final_results) == len(batch.segments),
+            error=f"all translation tiers exhausted; {len(pending)} segments remaining" if pending else None,
             tier_used="multi"
         )
 
@@ -483,19 +488,22 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
                 timeout=aiohttp.ClientTimeout(total=tier_timeout)
             ) as session:
                 async with session.post(base, json=payload, headers=headers) as resp:
-                    if resp.status in RATE_LIMIT_STATUSES:
-                        await self._start_tier_cooldown(tier_name, duration=120)
-                        return None
                     if resp.status >= 400:
                         response_text = await resp.text()
-                        logger.warning("translation_service: tier [%s] error HTTP %d: %s", tier_name, resp.status, response_text[:200])
-                        await self._start_tier_cooldown(tier_name, duration=300 if resp.status in (401, 403) else 60)
+                        # Routers can wrap upstream quota errors in HTTP 503.
+                        quota = resp.status in (402, 429) or any(
+                            marker in response_text.lower()
+                            for marker in ("[429]", '"code":429', '"code": 429', "monthly usage limit", "resource_exhausted")
+                        )
+                        reason = "quota" if quota else "authentication" if resp.status in (401, 403) else "upstream"
+                        logger.warning("translation_service: tier [%s] error HTTP %d (%s)", tier_name, resp.status, reason)
+                        await self._start_tier_cooldown(tier_name, duration=120 if quota else 300 if resp.status in (401, 403) else 60)
                         return None
                     content = await resp.text()
                     content = self._unpack_sse_response(content)
                     return self._parse_tier_response(content, segments, tier_name, target_language=target_language)
         except Exception as e:
-            logger.warning("translation_service: tier [%s] request failed: %s", tier_name, e)
+            logger.warning("translation_service: tier [%s] request failed (%s)", tier_name, type(e).__name__)
             return None
 
     def _parse_tier_response(

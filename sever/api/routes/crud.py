@@ -1715,6 +1715,8 @@ async def retry_upload_queue(
 ) -> dict:
     try:
         entry = move_upload_queue_entry(channel, job, "pending")
+    except (FileExistsError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError:
         return _envelope(success=False, message="Upload queue entry not found")
     return _envelope(data=entry, message="Upload requeued")
@@ -1749,6 +1751,8 @@ async def upload_now_queue(
             os.close(fd)
 
         entry = move_upload_queue_entry(channel, job, "pending")
+    except (FileExistsError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError:
         return _envelope(success=False, message="Upload queue entry not found")
     return _envelope(data=entry, message="Upload scheduled for immediate processing")
@@ -1761,6 +1765,8 @@ async def cancel_upload_queue(
 ) -> dict:
     try:
         entry = move_upload_queue_entry(channel, job, "cancelled")
+    except (FileExistsError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError:
         return _envelope(success=False, message="Upload queue entry not found")
     return _envelope(data=entry, message="Upload cancelled")
@@ -1798,6 +1804,8 @@ async def requeue_upload_queue(request: dict) -> dict:
     for channel_id in channel_ids:
         try:
             moved.append(move_upload_queue_entry(str(channel_id), str(job_id), "pending"))
+        except (FileExistsError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except FileNotFoundError:
             continue
     return _envelope(data={"entries": moved}, message="Uploads requeued")

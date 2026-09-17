@@ -18,13 +18,14 @@ class TranslateAdapter:
     async def get_translator(self) -> TranslationService:
         """Build TranslationService using shared tier configs from Web UI."""
         from sever.adapters import get_shared_translate_tiers
+        from sever.config.dynamic import _get_dynamic_redis
 
         tier_configs = await get_shared_translate_tiers()
         if not tier_configs:
             logger.warning("translate_adapter: no shared translation tiers configured, using Google Translate fallback")
             tier_configs = [{"provider": "google", "name": "google-fallback", "batch_size": 50}]
 
-        return TranslationService(tier_configs=tier_configs)
+        return TranslationService(tier_configs=tier_configs, redis=_get_dynamic_redis())
 
     def to_translation_batch(
         self,
