@@ -929,7 +929,7 @@ async def test_translation_service_quota_sets_6h_cooldown(monkeypatch: pytest.Mo
 @pytest.mark.asyncio
 async def test_translation_service_redis_cooldown_clears_local_cache() -> None:
     """When Redis cooldown key is deleted or expires, _is_tier_cooling returns False."""
-    from sever.services.translation_service import TranslationService
+    from sever.services.translation_service import GLOBAL_COOLDOWN_PREFIX, TranslationService
 
     class FakeRedis:
         def __init__(self):
@@ -942,10 +942,10 @@ async def test_translation_service_redis_cooldown_clears_local_cache() -> None:
     fake_redis = FakeRedis()
     service = TranslationService(tier_configs=[], redis=fake_redis)
 
-    await service._start_tier_cooldown("tier-1", duration=21600)
+    await fake_redis.set(GLOBAL_COOLDOWN_PREFIX.format("tier-1"), "1", ex=21600)
     assert await service._is_tier_cooling("tier-1") is True
 
     # When Redis key expires / is cleared
-    fake_redis.store.pop("translation:tier:tier-1:cooldown", None)
+    fake_redis.store.pop(GLOBAL_COOLDOWN_PREFIX.format("tier-1"), None)
     assert await service._is_tier_cooling("tier-1") is False
 
