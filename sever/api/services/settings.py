@@ -239,28 +239,6 @@ def activate_settings_payload(snapshot: dict[str, object], *, actor: str, reason
         actor=actor,
         reason=reason,
     )
-            sync_r.close()
-        except Exception:
-            pass
-
-    except Exception:
-        # SQLite write failed — restore the PREVIOUS config version so state
-        # stays consistent. activate_config always appends a new history entry
-        # on top, so plain rollback_config(record.version_id) would re-activate
-        # this same broken snapshot; re-activating `previous` is the real undo.
-        try:
-            if previous is not None:
-                activate_config(
-                    ConfigClass.BUSINESS_PROFILE,
-                    previous,
-                    source="api:settings-rollback",
-                    actor=actor,
-                    reason=f"undo failed save {record.version_id}",
-                )
-            logger.exception("settings activation SQLite sync failed — restored previous config")
-        except Exception:
-            logger.exception("settings activation rollback also failed — manual repair required")
-        raise
 
     return settings_payload_from_snapshot(
         _compose_settings_snapshot(record.snapshot),
