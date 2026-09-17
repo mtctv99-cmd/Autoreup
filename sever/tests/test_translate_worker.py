@@ -870,3 +870,82 @@ async def test_translate_worker_marks_empty_chunk_translate_done() -> None:
 
     assert output.chunks == [{"chunk_index": 3, "segments": [], "language": "vi"}]
     assert ("job-1", 3, {"translate_state": StageState.DONE.value}) in set_calls
+
+
+@pytest.mark.asyncio
+async def test_translation_service_quota_sets_6h_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """When a tier hits quota limits, cooldown must be 6 hours (21600s)."""
+    from sever.services.translation_service import QUOTA_COOLDOWN_SECONDS, TranslationService, TranslationSegment
+
+    cooldown_calls: list[tuple[str, int]] = []
+
+    async def _capture_cooldown(self, tier_name: str, duration: int = 60):
+        cooldown_calls.append((tier_name, duration))
+
+    monkeypatch.setattr(
+        "sever.services.translation_service.TranslationService._start_tier_cooldown",
+        _capture_cooldown,
+    )
+
+    class Fake429Response:
+        status = 429
+        async def text(self):
+            return '{"error": {"message": "Rate limit exceeded", "code": 429}}'
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            pass
+
+    class FakeSession429:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            pass
+        def post(self, *args, **kwargs):
+            return Fake429Response()
+
+    monkeypatch.setattr("aiohttp.ClientSession", Mock(return_value=FakeSession429()))
+
+    service = TranslationService(
+        tier_configs=[{"provider": "gemini", "base_url": "http://localhost:20128/v1", "api_key": "sk-test", "model": "gemini-3.8-flash"}]
+    )
+
+    res = await service._call_tier(
+        service.tiers[0],
+        [TranslationSegment(index=0, text="你好", start=0.0, end=1.0)],
+        history=None,
+        context=None,
+        title_mode=False,
+    )
+
+    assert res is None
+    assert len(cooldown_calls) == 1
+    assert cooldown_calls[0][1] == QUOTA_COOLDOWN_SECONDS
+    assert cooldown_calls[0][1] == 21600
+
+
+@pytest.mark.asyncio
+async def test_translation_service_redis_cooldown_clears_local_cache() -> None:
+    """When Redis cooldown key is deleted or expires, _is_tier_cooling returns False."""
+    from sever.services.translation_service import TranslationService
+
+    class FakeRedis:
+        def __init__(self):
+            self.store = {}
+        async def get(self, key):
+            return self.store.get(key)
+        async def set(self, key, value, ex=None):
+            self.store[key] = value
+
+    fake_redis = FakeRedis()
+    service = TranslationService(tier_configs=[], redis=fake_redis)
+
+    await service._start_tier_cooldown("tier-1", duration=21600)
+    assert await service._is_tier_cooling("tier-1") is True
+
+    # When Redis key expires / is cleared
+    fake_redis.store.pop("translation:tier:tier-1:cooldown", None)
+    assert await service._is_tier_cooling("tier-1") is False
+

@@ -298,7 +298,27 @@ class TranslationValidator:
 # --- Service ------------------------------------------------------------------
 
 BACKOFF_BASE_SECONDS = 60
+QUOTA_COOLDOWN_SECONDS = 6 * 3600  # 6 hours cooldown when hitting API quota limits
+AUTH_COOLDOWN_SECONDS = 300        # 5 minutes cooldown for auth errors (401/403)
+UPSTREAM_COOLDOWN_SECONDS = 60     # 1 minute cooldown for transient errors
 GLOBAL_COOLDOWN_PREFIX = "translation:tier:{}:cooldown"
+QUOTA_MARKERS = (
+    "[429]",
+    '"code":429',
+    '"code": 429',
+    "monthly usage limit",
+    "resource_exhausted",
+    "insufficient_quota",
+    "quota_exceeded",
+    "rate_limit_exceeded",
+    "rate limit",
+    "out of quota",
+    "usage limit",
+    "too many requests",
+    "daily limit",
+    "monthly limit",
+    "exceeded your current quota",
+)
 
 
 class TranslationService:
@@ -399,16 +419,16 @@ class TranslationService:
         )
 
     async def _is_tier_cooling(self, tier_name: str) -> bool:
-        if time.time() < self._local_tier_cooldowns.get(tier_name, 0):
-            return True
         if self._redis:
             try:
                 cooldown = await self._redis.get(GLOBAL_COOLDOWN_PREFIX.format(tier_name))
-                if cooldown:
-                    return True
+                if not cooldown:
+                    self._local_tier_cooldowns.pop(tier_name, None)
+                    return False
+                return True
             except Exception as e:
                 logger.warning("translation_service: redis cooldown check failed: %s", e)
-        return False
+        return time.time() < self._local_tier_cooldowns.get(tier_name, 0)
 
     async def _start_tier_cooldown(self, tier_name: str, duration: int = BACKOFF_BASE_SECONDS):
         self._local_tier_cooldowns[tier_name] = time.time() + duration
@@ -417,7 +437,7 @@ class TranslationService:
                 await self._redis.set(GLOBAL_COOLDOWN_PREFIX.format(tier_name), "1", ex=duration)
             except Exception as e:
                 logger.warning("translation_service: redis set cooldown failed: %s", e)
-        logger.warning("translation_service: tier [%s] global cooldown for %ds", tier_name, duration)
+        logger.warning("translation_service: tier [%s] global cooldown for %ds (%.1fh)", tier_name, duration, duration / 3600)
 
     async def _call_tier(
         self, tier: Dict[str, Any], segments: List[TranslationSegment],
@@ -493,13 +513,52 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
                         # Routers can wrap upstream quota errors in HTTP 503.
                         quota = resp.status in (402, 429) or any(
                             marker in response_text.lower()
-                            for marker in ("[429]", '"code":429', '"code": 429', "monthly usage limit", "resource_exhausted")
+                            for marker in QUOTA_MARKERS
                         )
                         reason = "quota" if quota else "authentication" if resp.status in (401, 403) else "upstream"
-                        logger.warning("translation_service: tier [%s] error HTTP %d (%s)", tier_name, resp.status, reason)
-                        await self._start_tier_cooldown(tier_name, duration=120 if quota else 300 if resp.status in (401, 403) else 60)
+                        duration = (
+                            QUOTA_COOLDOWN_SECONDS
+                            if quota
+                            else AUTH_COOLDOWN_SECONDS
+                            if resp.status in (401, 403)
+                            else UPSTREAM_COOLDOWN_SECONDS
+                        )
+                        logger.warning(
+                            "translation_service: tier [%s] error HTTP %d (%s) -> cooldown %ds (%.1fh)",
+                            tier_name, resp.status, reason, duration, duration / 3600
+                        )
+                        await self._start_tier_cooldown(tier_name, duration=duration)
                         return None
                     content = await resp.text()
+                    # Check if response payload contains an upstream error disguised as 200 OK
+                    if any(marker in content.lower() for marker in ('"error":', "insufficient_quota", "quota_exceeded")):
+                        try:
+                            check_obj = json.loads(content)
+                            if isinstance(check_obj, dict) and "error" in check_obj:
+                                err_str = str(check_obj.get("error")).lower()
+                                quota = any(
+                                    m in err_str
+                                    for m in (
+                                        "429",
+                                        "quota",
+                                        "rate_limit",
+                                        "resource_exhausted",
+                                        "limit",
+                                        "credit",
+                                    )
+                                )
+                                duration = QUOTA_COOLDOWN_SECONDS if quota else BACKOFF_BASE_SECONDS
+                                logger.warning(
+                                    "translation_service: tier [%s] returned error in HTTP 200 payload (%s) -> cooldown %ds (%.1fh)",
+                                    tier_name,
+                                    "quota" if quota else "error",
+                                    duration,
+                                    duration / 3600,
+                                )
+                                await self._start_tier_cooldown(tier_name, duration=duration)
+                                return None
+                        except Exception:
+                            pass
                     content = self._unpack_sse_response(content)
                     return self._parse_tier_response(content, segments, tier_name, target_language=target_language)
         except Exception as e:
