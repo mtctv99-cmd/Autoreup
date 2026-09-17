@@ -48,18 +48,28 @@ def build_worker_runtime_payload(worker_key: str, data: dict[str, str]) -> dict[
 
 async def read_worker_runtime_payloads(redis: aioredis.Redis) -> list[dict[str, str | None]]:
     cursor = 0
-    payloads: list[dict[str, str | None]] = []
+    all_keys: list[str] = []
 
     while True:
         cursor, keys = await redis.scan(cursor, match="worker:*", count=100)
         for raw_key in keys:
-            worker_key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
-            raw = await redis.hgetall(worker_key)
-            payloads.append(build_worker_runtime_payload(worker_key, decode_hash(raw)))
+            all_keys.append(raw_key.decode() if isinstance(raw_key, bytes) else raw_key)
         if cursor == 0:
             break
 
-    return payloads
+    if not all_keys:
+        return []
+
+    pipe = redis.pipeline()
+    for key in all_keys:
+        pipe.hgetall(key)
+    raw_hashes = await pipe.execute()
+
+    return [
+        build_worker_runtime_payload(key, decode_hash(raw))
+        for key, raw in zip(all_keys, raw_hashes)
+        if raw
+    ]
 
 
 def legacy_worker_runtime_list_from_payloads(
@@ -80,35 +90,45 @@ async def collect_worker_runtime(redis: aioredis.Redis) -> dict[str, list[dict[s
 
 async def collect_worker_health(redis: aioredis.Redis) -> list[dict[str, object]]:
     cursor = 0
-    worker_health: list[dict[str, object]] = []
+    all_keys: list[str] = []
     now_ts = datetime.now(tz=timezone.utc)
     while True:
         cursor, keys = await redis.scan(cursor, match="worker:*", count=100)
         for raw_key in keys:
-            worker_key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
-            raw = await redis.hgetall(worker_key)
-            data = decode_hash(raw)
-            last_hb = data.get("last_heartbeat_at") or data.get("last_heartbeat")
-            age_seconds = None
-            healthy = False
-            if last_hb:
-                try:
-                    hb_dt = datetime.fromisoformat(last_hb)
-                    age_seconds = (now_ts - hb_dt).total_seconds()
-                    healthy = age_seconds < HEARTBEAT_STALE_SECONDS
-                except ValueError:
-                    healthy = False
-            worker_health.append(
-                {
-                    "worker_key": worker_key,
-                    "runtime_status": data.get("runtime_status", data.get("status", "unknown")),
-                    "last_heartbeat_at": last_hb,
-                    "heartbeat_age_seconds": age_seconds,
-                    "healthy": healthy,
-                }
-            )
+            all_keys.append(raw_key.decode() if isinstance(raw_key, bytes) else raw_key)
         if cursor == 0:
             break
+
+    if not all_keys:
+        return []
+
+    pipe = redis.pipeline()
+    for key in all_keys:
+        pipe.hgetall(key)
+    raw_hashes = await pipe.execute()
+
+    worker_health: list[dict[str, object]] = []
+    for worker_key, raw in zip(all_keys, raw_hashes):
+        data = decode_hash(raw)
+        last_hb = data.get("last_heartbeat_at") or data.get("last_heartbeat")
+        age_seconds = None
+        healthy = False
+        if last_hb:
+            try:
+                hb_dt = datetime.fromisoformat(last_hb)
+                age_seconds = (now_ts - hb_dt).total_seconds()
+                healthy = age_seconds < HEARTBEAT_STALE_SECONDS
+            except ValueError:
+                healthy = False
+        worker_health.append(
+            {
+                "worker_key": worker_key,
+                "runtime_status": data.get("runtime_status", data.get("status", "unknown")),
+                "last_heartbeat_at": last_hb,
+                "heartbeat_age_seconds": age_seconds,
+                "healthy": healthy,
+            }
+        )
     return worker_health
 
 
