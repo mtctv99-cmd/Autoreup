@@ -1363,6 +1363,50 @@ async def list_bilibili_accounts() -> dict:
     return _envelope(data=accounts)
 
 
+def _parse_bili_cookie_text(cookie_raw: str) -> dict[str, str]:
+    """Parse cookie string, JSON, or Netscape format into a dictionary."""
+    result: dict[str, str] = {}
+    if not cookie_raw or not isinstance(cookie_raw, str):
+        return result
+    text = cookie_raw.strip()
+    if text.startswith("{") or text.startswith("["):
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                return {str(k): str(v) for k, v in parsed.items()}
+            if isinstance(parsed, list):
+                for item in parsed:
+                    if isinstance(item, dict) and "name" in item and "value" in item:
+                        result[str(item["name"])] = str(item["value"])
+                return result
+        except Exception:
+            pass
+
+    # Netscape format lines (tab separated)
+    lines = text.splitlines()
+    if any("\t" in line and not line.startswith("#") for line in lines):
+        for line in lines:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) >= 7:
+                result[parts[5].strip()] = parts[6].strip()
+        if result:
+            return result
+
+    # Standard header format: key1=val1; key2=val2
+    for part in text.replace("\n", ";").split(";"):
+        part = part.strip()
+        if "=" in part:
+            k, v = part.split("=", 1)
+            k = k.strip()
+            v = v.strip()
+            if k:
+                result[k] = v
+    return result
+
+
 @router.get("/bilibili/status")
 async def bilibili_status() -> dict:
     """Check Bilibili login status with full profile details."""
@@ -1380,11 +1424,12 @@ async def bilibili_status() -> dict:
                 pass
 
         logged_in = acc.get("status") == "alive"
+        username = acc.get("name", "Default")
         profiles.append({
-            "profile_name": acc.get("name", "Default"),
+            "profile_name": username,
             "logged_in": logged_in,
             "is_valid": logged_in,
-            "username": acc.get("name", "Default"),
+            "username": username,
             "dedeuserid": str(data_dict.get("DedeUserID", "")),
             "has_sessdata": bool(data_dict.get("SESSDATA")),
             "has_bili_jct": bool(data_dict.get("bili_jct")),
@@ -1397,6 +1442,7 @@ async def bilibili_status() -> dict:
     return _envelope(
         data={
             "logged_in": is_any_logged_in,
+            "username": primary["username"] if primary else None,
             "account_name": primary["username"] if primary else None,
             "status": "alive" if is_any_logged_in else "expired",
             "profiles": profiles,
@@ -1405,12 +1451,16 @@ async def bilibili_status() -> dict:
 
 
 @router.post("/bilibili/qr-generate")
+@router.post("/bilibili/qrcode")
 async def bilibili_qr_generate() -> dict:
     """Generate Bilibili login QR code."""
     from sever.services.bilibili_service import BilibiliService
     service = BilibiliService()
     try:
         data = await service.generate_qr_code()
+        # Ensure qrcode_key and url format
+        if "qr_url" in data and "url" not in data:
+            data["url"] = data["qr_url"]
         return _envelope(data=data)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to generate Bilibili QR: {exc}")
@@ -1435,8 +1485,31 @@ async def bilibili_qr_poll(
         raise HTTPException(status_code=502, detail=f"Failed to poll Bilibili QR: {exc}")
 
 
+@router.post("/bilibili/poll")
+async def bilibili_poll_post(request: dict) -> dict:
+    """Poll Bilibili login QR code status via POST for frontend desktop app compatibility."""
+    key = request.get("qrcode_key") or request.get("qr_key")
+    if not key:
+        raise HTTPException(status_code=400, detail="Missing qrcode_key parameter")
+
+    from sever.services.bilibili_service import BilibiliService
+    service = BilibiliService()
+    try:
+        data = await service.poll_qr_code(key)
+        # Compatibility mapping for frontend app.js
+        st = data.get("status")
+        if st == 0 or data.get("logged_in"):
+            data["status"] = "scan_success"
+            data["code"] = 0
+        elif st == 86038:
+            data["status"] = "expired"
+        return _envelope(data=data)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to poll Bilibili QR: {exc}")
+
+
 @router.post("/bilibili/refresh")
-async def bilibili_refresh(request: dict) -> dict:
+async def bilibili_refresh(request: dict | None = None) -> dict:
     """Verify and refresh the Bilibili account session against the nav API."""
     from sever.services.bilibili_service import BilibiliService
     service = BilibiliService()
@@ -1445,9 +1518,10 @@ async def bilibili_refresh(request: dict) -> dict:
     if not accounts:
         raise HTTPException(status_code=404, detail="No Bilibili account configured")
 
-    account_id = request.get("account_id")
+    req = request or {}
+    account_id = req.get("account_id")
     if not account_id:
-        profile_name = request.get("profile_name")
+        profile_name = req.get("profile_name")
         if profile_name:
             for acc in accounts:
                 if acc.get("name") == profile_name:
@@ -1470,33 +1544,82 @@ async def bilibili_refresh(request: dict) -> dict:
             tier = "vip" if (vip_status == 1 or vip_type > 0) else "member"
             BilibiliAccountDB.update_data(int(account_id), acc["data"], tier=tier, name=f"Default ({user_info['uname']})")
     service._sync_default_cookie_files(int(account_id))
-    return _envelope(message="Session verified and active")
+    return _envelope(message="Session verified and active", data={"status": "ok", "account_id": account_id})
 
 
 @router.post("/bilibili/import-cookies")
+@router.post("/bilibili/cookie")
 async def bilibili_import_cookies(request: dict) -> dict:
-    """Import Bilibili cookies."""
+    """Import Bilibili cookies (supports cookie header string, JSON, dict, or direct keys)."""
     from sever.services.bilibili_service import BilibiliService
     service = BilibiliService()
 
     name = request.get("name") or request.get("profile_name", "Default Account")
-    # Support both {cookies: {...}} and direct {sessdata, bili_jct, dedeuserid}
-    cookies = request.get("cookies")
-    if not cookies or not isinstance(cookies, dict):
-        cookies = {}
-        for k in ["sessdata", "bili_jct", "dedeuserid", "SESSDATA", "bili_jct", "DedeUserID"]:
-            val = request.get(k)
-            if val:
-                canon = "SESSDATA" if k.lower() == "sessdata" else ("bili_jct" if k.lower() == "bili_jct" else "DedeUserID")
-                cookies[canon] = str(val).strip()
+    raw_cookie = request.get("cookie")
+    cookies_input = request.get("cookies")
 
-    if not cookies.get("SESSDATA"):
-        raise HTTPException(status_code=400, detail="Missing SESSDATA cookie")
+    parsed_cookies: dict[str, str] = {}
+    if isinstance(raw_cookie, str):
+        parsed_cookies.update(_parse_bili_cookie_text(raw_cookie))
+    elif isinstance(raw_cookie, dict):
+        parsed_cookies.update({str(k): str(v) for k, v in raw_cookie.items()})
+
+    if isinstance(cookies_input, dict):
+        parsed_cookies.update({str(k): str(v) for k, v in cookies_input.items()})
+    elif isinstance(cookies_input, str):
+        parsed_cookies.update(_parse_bili_cookie_text(cookies_input))
+
+    # Support direct keys (sessdata, bili_jct, dedeuserid...)
+    for k in ["sessdata", "bili_jct", "dedeuserid", "SESSDATA", "DedeUserID", "buvid3", "bili_ticket"]:
+        val = request.get(k)
+        if val:
+            canon = "SESSDATA" if k.lower() == "sessdata" else ("bili_jct" if k.lower() == "bili_jct" else ("DedeUserID" if k.lower() == "dedeuserid" else k))
+            parsed_cookies[canon] = str(val).strip()
+
+    # Normalize canonical keys
+    for k, v in list(parsed_cookies.items()):
+        kl = k.lower()
+        if kl == "sessdata":
+            parsed_cookies["SESSDATA"] = v
+        elif kl == "bili_jct":
+            parsed_cookies["bili_jct"] = v
+        elif kl == "dedeuserid":
+            parsed_cookies["DedeUserID"] = v
+
+    if not parsed_cookies.get("SESSDATA"):
+        raise HTTPException(status_code=400, detail="Missing SESSDATA cookie (vui lòng dán cookie có chứa SESSDATA=...)")
 
     tier = request.get("tier", "vip")
-    account_id = service.save_login_session(name=name, cookies=cookies, tier=tier, dedeuserid=cookies.get("DedeUserID"))
-    await service.verify_account(account_id)
-    return _envelope(message="Cookies imported successfully", data={"account_id": account_id})
+    account_id = service.save_login_session(
+        name=name,
+        cookies=parsed_cookies,
+        tier=tier,
+        dedeuserid=parsed_cookies.get("DedeUserID"),
+    )
+    is_valid = await service.verify_account(account_id)
+    return _envelope(
+        message="Cookies imported successfully",
+        data={"account_id": account_id, "is_valid": is_valid, "status": "ok"}
+    )
+
+
+@router.post("/bilibili/logout")
+async def bilibili_logout() -> dict:
+    """Log out Bilibili accounts and clear saved cookies."""
+    accounts = BilibiliAccountDB.list()
+    for acc in accounts:
+        BilibiliAccountDB.update_status(acc["id"], "expired")
+
+    from sever.services.bilibili_service import _PROJECT_ROOT
+    cookies_dir = _PROJECT_ROOT / "data" / "cookies"
+    for fname in ("cookies_bilibili_default.txt", "cookies_bilibili_default.json"):
+        fpath = cookies_dir / fname
+        if fpath.exists():
+            try:
+                fpath.unlink()
+            except Exception:
+                pass
+    return _envelope(message="Đã đăng xuất Bilibili", data={"status": "ok"})
 
 
 # ---------------------------------------------------------------------------

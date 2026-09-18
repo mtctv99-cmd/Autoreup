@@ -1,3 +1,4 @@
+import logging
 import asyncio
 import json
 import os
@@ -9,6 +10,8 @@ from typing import Dict, Optional
 
 from sever.workers.downloader.utils import calculate_tier_timeouts, find_video_file, monitor_process, sanitize_filename
 from sever.workers.downloader.strategies.base import BaseDownloadStrategy
+
+logger = logging.getLogger(__name__)
 
 
 def _normalize_bilibili_url(video_url: str) -> tuple[str, str | None]:
@@ -123,11 +126,12 @@ class BBDownStrategy(BaseDownloadStrategy):
 
         # Determine cookies path
         cookies_path = kwargs.get('cookie_path')
+        cookie_header = ""
         if cookies_path and os.path.exists(cookies_path):
             self.logger.info(f"  🍪 Using cookies: {os.path.basename(cookies_path)}")
+            cookie_header = _to_cookie_header(cookies_path)
         else:
-            self.logger.warning("  ⚠️ No valid cookie_path provided to BBDown strategy")
-            return None
+            self.logger.warning("  ⚠️ No valid cookie_path provided to BBDown strategy, attempting download without cookies")
 
         # Create temp dir for BBDown (avoid path issues)
         temp_dir = tempfile.mkdtemp(prefix="bbdown_")
@@ -139,25 +143,22 @@ class BBDownStrategy(BaseDownloadStrategy):
 
             cookie_file_name: str | None = None
 
-            # BBDown command
+            # BBDown command with explicit ffmpeg path for audio/video muxing
             cmd = [
                 self.bbdown_path,
                 video_url,
                 "--work-dir", temp_dir,
                 "--file-pattern", "video",
-                "--skip-ai"
+                "--skip-ai",
+                "--ffmpeg-path", "/usr/bin/ffmpeg"
             ]
             selected_page = _select_page_for_direct_video(video_url)
             if selected_page:
                 cmd.extend(["--select-page", selected_page])
 
             # Add cookies if exist — pass cookie header directly to -c
-            if os.path.exists(cookies_path):
-                cookie_header = _to_cookie_header(cookies_path)
-                if cookie_header:
-                    cmd.extend(['-c', cookie_header])
-                else:
-                    self.logger.warning("  ⚠️ Cookie file found but parsed empty, continue without cookie header")
+            if cookie_header:
+                cmd.extend(['-c', cookie_header])
 
             self.logger.info("  Executing BBDown...")
             env = dict(os.environ)

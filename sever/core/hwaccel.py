@@ -30,7 +30,7 @@ _NVENC_TO_SOFTWARE_PRESETS = {
 }
 
 # Hardware encoder probe order: NVENC takes precedence when available, followed by QSV and VAAPI.
-_ENCODER_ORDER = ("h264_nvenc", "h264_qsv", "h264_vaapi")
+_ENCODER_ORDER = ("h264_nvenc", "h264_vaapi", "h264_qsv")
 _VAAPI_DEVICE = "/dev/dri/renderD128"
 
 
@@ -73,11 +73,15 @@ def pick_best_nvenc_gpu(fallback: int = 0) -> int:
                         candidates.append((idx, mem_free, enc_util))
                     except ValueError:
                         continue
-            if candidates:
-                # Prioritize lowest encoder utilization; break ties with highest free VRAM
-                candidates.sort(key=lambda c: (c[2], -c[1]))
-                logger.debug("hwaccel: dynamic GPU pick candidates=%s -> selected=%d", candidates, candidates[0][0])
-                return candidates[0][0]
+            # Filter candidates: GPU 1 (RTX 3060 Ti) is strictly reserved for STT (FunASR)
+            render_candidates = [c for c in candidates if c[0] == 0]
+            if render_candidates:
+                render_candidates.sort(key=lambda c: (c[2], -c[1]))
+                logger.debug("hwaccel: dynamic GPU pick render_candidates=%s -> selected=%d", render_candidates, render_candidates[0][0])
+                return render_candidates[0][0]
+            elif candidates:
+                logger.debug("hwaccel: fallback to GPU 0 (RTX 3080) as GPU 1 is reserved for STT")
+                return 0
     except Exception as exc:
         logger.debug("hwaccel: dynamic GPU pick failed (%s); fallback to %d", exc, fallback)
     return fallback

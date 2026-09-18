@@ -163,12 +163,22 @@ class ProcessWorkerManager:
         # Enable NVENC hardware acceleration and dynamic GPU picking across both GPUs.
         # hwaccel.py dynamically queries the least loaded GPU (RTX 3080 / RTX 3060 Ti)
         # at render-time instead of rigid static round-robin pinning.
-        if worker_name in ("overlay_chunk", "final_concat", "watermark", "audio_chunk", "download"):
-            env.setdefault("SEVER_RENDER_GPU", "auto")
+        if worker_name == "overlay_chunk":
+            # Multi-GPU & iGPU hybrid rendering:
+            # Alternate overlay_chunk instances between NVIDIA RTX 3080 (GPU 0) and Intel QuickSync VAAPI (/dev/dri/renderD128)
+            if count % 2 == 1:
+                env["SEVER_HWACCEL"] = "vaapi"
+                env.pop("SEVER_RENDER_GPU", None)
+            else:
+                env["SEVER_HWACCEL"] = "nvenc"
+                env["SEVER_RENDER_GPU"] = "0"
+            env.setdefault("SEVER_FFMPEG_PATH", "/usr/bin/ffmpeg")
+        elif worker_name in ("final_concat", "watermark", "audio_chunk", "download"):
+            env["SEVER_RENDER_GPU"] = "0"
             env.setdefault("SEVER_HWACCEL", "nvenc")
             env.setdefault("SEVER_FFMPEG_PATH", "/usr/bin/ffmpeg")
         elif worker_name == "stt":
-            # Assign STT to GPU 1 (RTX 3060 Ti) by default or respect STT_DEVICE env
+            # Assign STT strictly to GPU 1 (RTX 3060 Ti)
             env["STT_DEVICE"] = os.getenv("STT_DEVICE", "cuda:1")
 
         python_bin = self._resolve_python()

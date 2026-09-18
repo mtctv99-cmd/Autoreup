@@ -282,13 +282,13 @@ class DrissionPageStrategy(BaseDownloadStrategy):
             ffmpeg_exe = self.get_ffmpeg_path()
             cmd = [ffmpeg_exe, "-y"]
 
-            # Input Video
-            cmd.extend(["-headers", video_headers, "-i", best_video['url']])
+            # Input Video with reconnection resilience
+            cmd.extend(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-headers", video_headers, "-i", best_video['url']])
 
             # Input Audio (if exists)
             if best_audio:
                 audio_headers = build_headers_str(best_audio['headers'], video_url)
-                cmd.extend(["-headers", audio_headers, "-i", best_audio['url']])
+                cmd.extend(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-headers", audio_headers, "-i", best_audio['url']])
 
             # Map and Copy
             if best_audio:
