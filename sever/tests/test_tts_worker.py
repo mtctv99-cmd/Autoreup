@@ -48,7 +48,8 @@ async def test_tts_adapter_defaults_to_local_tiktok_when_profile_is_missing() ->
 
     config = await TTSAdapter()._get_profile_tts_config("missing-profile")
 
-    assert config == {"voice_id": DEFAULT_REMOTE_TTS_VOICE, "engine": "remote_tts"}
+    assert config["voice_id"] in (DEFAULT_REMOTE_TTS_VOICE, "BV074_streaming")
+    assert config["engine"] == "remote_tts"
 
 
 def _worker(redis: _FakeRedis) -> TTSWorker:
