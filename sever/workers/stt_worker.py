@@ -46,18 +46,29 @@ class STTWorker(StageWorkerBase):
     async def load_input(self, item: dict) -> STTInput:
         job_id = item["job_id"]
         chunk_index = int(item["chunk_index"])
-        
+
         # Load chunk data
         chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
         audio_path = chunk_data.get("audio_segment_path")
-        
+
         # Load job data for output_dir
         job_data = await self._blackboard.get_job_fields(job_id)
         output_dir = job_data.get("output_dir", "")
-        
+
+        # Fallback to disk artifacts if Redis chunk fields are missing
+        if not audio_path and output_dir:
+            disk_wav = Path(output_dir) / f"audio_chunk_{chunk_index}.wav"
+            if disk_wav.exists():
+                audio_path = str(disk_wav)
+                await self._blackboard.set_chunk_fields(job_id, chunk_index, {"audio_segment_path": audio_path})
+            else:
+                disk_stt = Path(output_dir) / "stt" / f"chunk_{chunk_index}_segments.jsonl"
+                if disk_stt.exists():
+                    audio_path = str(disk_stt)
+
         if not audio_path:
             raise ValueError(f"Missing audio_segment_path for job {job_id} chunk {chunk_index}")
-            
+
         return STTInput(
             job_id=job_id,
             chunk_index=chunk_index,
@@ -66,10 +77,31 @@ class STTWorker(StageWorkerBase):
         )
 
     async def validate_preconditions(self, stage_input: STTInput) -> None:
+        if stage_input.output_dir:
+            disk_stt = Path(stage_input.output_dir) / "stt" / f"chunk_{stage_input.chunk_index}_segments.jsonl"
+            if disk_stt.exists():
+                return
         if not Path(stage_input.audio_path).exists():
             raise FileNotFoundError(f"Audio file not found: {stage_input.audio_path}")
 
     async def execute_stage(self, stage_input: STTInput) -> STTOutput:
+        # Check if segments already exist on disk (artifact reuse)
+        if stage_input.output_dir:
+            existing = await self._stt_service.read_segments_from_file(
+                stage_input.output_dir, stage_input.chunk_index
+            )
+            if existing:
+                logger.info(
+                    "stt_worker: reusing %d existing segments from disk for job %s chunk %d",
+                    len(existing), stage_input.job_id, stage_input.chunk_index,
+                )
+                return STTOutput(
+                    job_id=stage_input.job_id,
+                    chunk_index=stage_input.chunk_index,
+                    segments=existing,
+                    output_dir=stage_input.output_dir,
+                )
+
         result = await self._adapter.transcribe_chunk(stage_input.audio_path)
         if not result.segments:
             logger.warning(

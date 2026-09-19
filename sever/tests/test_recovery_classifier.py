@@ -824,3 +824,17 @@ def test_dependency_wait_does_not_fire_for_non_publish_stages() -> None:
     # Terminal job branch will fire because status=failed; the key invariant is
     # that we did NOT return PROMOTE_FROM_DEPENDENCY here.
     assert d.decision_type != ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY
+
+def test_dependency_target_cancelled_promotes() -> None:
+    """When the dependency target is cancelled, downstream candidate is promoted."""
+    d = classify(_input(
+        stage="publish",
+        scope="job",
+        job_status="completed",
+        stage_state="retry_scheduled",
+        waiting_for_dependency=True,
+        waiting_for_job_id="episode-1",
+        dependency_target_status="cancelled",
+    ))
+    assert d.decision_type == ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY
+    assert d.stage == "publish"

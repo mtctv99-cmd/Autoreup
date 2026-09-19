@@ -1,11 +1,14 @@
-"""JobInitWorker — khởi tạo job và đẩy vào queue:metadata.
+"""JobInitWorker — khởi tạo job và điều phối thông minh (Smart Routing).
 
-Logic kế thừa từ workers/job_prep/main.py:
+Logic:
 - Nhận job_id từ queue:job_init
 - Kiểm tra job tồn tại và không phải zombie
 - Validate download_type (chỉ chấp nhận "video" hoặc rỗng)
-- Set status = running
-- Push sang queue:metadata
+- Nếu final video đã xong (final_concat done & file tồn tại): giải phóng pipeline slot, push sang publish hoặc mark completed
+- Nếu cần render: claim pipeline slot (tối đa 5 jobs đồng thời)
+- Smart Routing tại emit_next: kiểm tra trạng thái thực tế và artifacts trên đĩa,
+  tự động chuyển trạng thái sang RETRY_SCHEDULED và đẩy vào đúng queue kế tiếp
+  (metadata, download, watermark, audio_chunk, stt, translate, overlay_chunk, final_concat, publish).
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
 
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
@@ -30,8 +34,7 @@ logger = logging.getLogger(__name__)
 
 _LEGACY_BLOCKED_JOB_STATUSES = {"stopped", "error"}
 _SUPPORTED_DOWNLOAD_TYPES = frozenset({"", "video", "playlist", "short_film"})
-DEFAULT_MAX_ACTIVE_PIPELINE_JOBS: int = 3
-
+DEFAULT_MAX_ACTIVE_PIPELINE_JOBS: int = 5
 
 def _parse_job_status(raw_status: str) -> JobStatus | None:
     normalized = raw_status.strip().lower()
@@ -42,32 +45,24 @@ def _parse_job_status(raw_status: str) -> JobStatus | None:
     except ValueError:
         return None
 
-
 def _is_blocked_job_status(raw_status: str) -> bool:
     parsed = _parse_job_status(raw_status)
     if parsed is not None:
         return parsed in TERMINAL_JOB_STATUSES
     return raw_status.strip().lower() in _LEGACY_BLOCKED_JOB_STATUSES
 
-
 @dataclass
 class JobInitInput:
     job_id: str
     job_data: dict[str, str]
-
 
 @dataclass
 class JobInitOutput:
     job_id: str
     source_type: SourceType = SourceType.VIDEO
 
-
 class JobInitWorker(StageWorkerBase):
-    """Worker khởi tạo job — stage đầu tiên trong pipeline.
-
-    Nhận job_id từ queue:job_init, validate, set status running,
-    rồi push sang queue:metadata.
-    """
+    """Worker khởi tạo job và điều phối pipeline thông minh."""
 
     @staticmethod
     def supported_download_types() -> frozenset[str]:
@@ -76,6 +71,12 @@ class JobInitWorker(StageWorkerBase):
     async def _get_max_active_jobs(self) -> int:
         try:
             val = await self._blackboard.redis_client.get("sv2:pipeline:max_active_jobs")
+            if val:
+                return max(1, int(val.decode() if isinstance(val, bytes) else val))
+        except Exception:
+            pass
+        try:
+            val = await self._blackboard.redis_client.get("pipeline:max_active_jobs")
             if val:
                 return max(1, int(val.decode() if isinstance(val, bytes) else val))
         except Exception:
@@ -104,6 +105,12 @@ class JobInitWorker(StageWorkerBase):
             if status in ("completed", "failed", "stopped", "cancelled"):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
+
+            final_video = job_fields.get("final_video_path")
+            if final_video and Path(str(final_video)).exists():
+                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
+                continue
+
             target_langs_raw = job_fields.get("target_languages")
             try:
                 target_langs = json.loads(target_langs_raw) if target_langs_raw else ["vi"]
@@ -153,14 +160,12 @@ class JobInitWorker(StageWorkerBase):
         if not stage_input.job_data:
             raise ValueError(f"Job {stage_input.job_id} not found in Redis")
 
-        # Block jobs already in terminal or legacy blocked states.
         current_status = stage_input.job_data.get("status", "")
         if _is_blocked_job_status(current_status):
             raise ValueError(
                 f"Job {stage_input.job_id} is zombie (status={current_status.strip().lower()}) — skipping"
             )
 
-        # Chỉ chấp nhận execution jobs (download_type = "video" hoặc rỗng)
         download_type = stage_input.job_data.get("download_type", "video").strip().lower()
         if download_type not in self.supported_download_types():
             raise ValueError(
@@ -172,12 +177,9 @@ class JobInitWorker(StageWorkerBase):
         """Phân tích URL và điều phối dựa trên download_type (từ UI) hoặc tự động nhận diện."""
         job_id = stage_input.job_id
         source_url = stage_input.job_data.get("source_url", "")
-        # Lấy type người dùng chọn ở UI (nếu có)
         user_type = stage_input.job_data.get("download_type", "").strip().lower()
-        
+
         detected_type = None
-        
-        # 1. Ưu tiên ý chí người dùng từ UI hoặc mặc định
         if user_type == "video" or not user_type:
             detected_type = SourceType.VIDEO
             logger.info("job_init: job_id=%s using VIDEO workflow (download_type=%r)", job_id, user_type)
@@ -200,11 +202,15 @@ class JobInitWorker(StageWorkerBase):
 
         # --- ROUTING ---
         if detected_type == SourceType.VIDEO:
-            # Luồng Video đơn: Kiểm tra và chờ slot trống trên pipeline (MAX_ACTIVE_JOBS = 3)
+            final_video = stage_input.job_data.get("final_video_path", "")
+            fc_done = stage_input.job_data.get("final_concat_state") == StageState.DONE.value
+            if fc_done and final_video and Path(final_video).exists():
+                logger.info("job_init: job %s already has final video rendered — skipping slot wait", job_id)
+                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
+                return JobInitOutput(job_id=job_id, source_type=SourceType.VIDEO)
+
             await self._wait_and_claim_pipeline_slot(job_id)
 
-            # Đi thẳng sang metadata
-            # KHÔNG set job_init_state ở đây vì base class _mark_stage_running() đã xử lý
             current_status = _parse_job_status(stage_input.job_data.get("status", "")) or JobStatus.PENDING
             if current_status != JobStatus.RUNNING:
                 await self._blackboard.set_job_status_cas(job_id, current_status, JobStatus.RUNNING)
@@ -216,25 +222,19 @@ class JobInitWorker(StageWorkerBase):
                 fields["profile_id"] = profile_id
             await self._blackboard.set_job_fields(job_id, fields)
             return JobInitOutput(job_id=job_id, source_type=SourceType.VIDEO)
-        
+
         else:
-            # Luồng Playlist / Short Film: Đăng ký vào Watcher
             logger.info("job_init: job_id=%s (%s) delegating to Watcher", job_id, detected_type.upper())
             await self._delegate_to_watcher(job_id, source_url, stage_input.job_data, detected_type.value)
 
-            # Kết thúc Job điều hướng — chuyển status qua transition matrix.
-            # Job có thể đến đây ở PENDING (chưa có ai mark RUNNING) hoặc RUNNING.
-            # Cần tới đích COMPLETED nhưng phải qua RUNNING.
             current_status = await self._blackboard.get_job_status(job_id)
             if current_status is None:
-                # Hash thiếu status — set PENDING rồi CAS sang RUNNING
                 await self._blackboard.set_job_fields(
                     job_id, {"status": JobStatus.PENDING.value}
                 )
                 current_status = JobStatus.PENDING
 
             if current_status != JobStatus.RUNNING:
-                # PENDING / WAITING_RETRY → RUNNING qua CAS để giữ invariant.
                 if not await self._blackboard.set_job_status_cas(
                     job_id, current_status, JobStatus.RUNNING
                 ):
@@ -262,31 +262,26 @@ class JobInitWorker(StageWorkerBase):
             return JobInitOutput(job_id=job_id, source_type=detected_type)
 
     async def _delegate_to_watcher(self, job_id: str, url: str, job_data: dict[str, str] | None = None, source_type: str = "") -> None:
-        """Đăng ký nguồn vào Watcher và kích hoạt quét.
-
-        Truyền render_profile_id, target_channels, voice_id, series_title_reuse
-        từ job gốc vào source để WatcherWorker dùng khi tạo child jobs.
-        """
         import json
         from sever.services.watcher import WatcherService, PlaylistCreateRequest
-        
+
         job_data = job_data or {}
         render_profile_id = job_data.get("render_profile_id", "")
         voice_id = job_data.get("voice_id", "")
-        
+
         raw_target = job_data.get("target_channels", "")
         try:
             target_channels = json.loads(raw_target) if raw_target else []
         except (json.JSONDecodeError, TypeError):
             target_channels = [raw_target] if raw_target else []
-        
+
         options: dict[str, Any] = {}
         raw_series_reuse = job_data.get("series_title_reuse", "")
         if raw_series_reuse.lower() in {"1", "true", "yes", "on"}:
             options["series_title_reuse"] = True
-        
+
         service = WatcherService(self._blackboard.redis_client)
-        
+
         request = PlaylistCreateRequest(
             url=url,
             name=f"Auto-Source-{job_id[:8]}",
@@ -296,10 +291,9 @@ class JobInitWorker(StageWorkerBase):
             options=options,
             source_type=source_type or str(job_data.get("download_type") or ""),
         )
-        
+
         source_data = await service.add_playlist(request)
-        
-        # Ghi đè voice_id nếu user chọn khác default của render profile
+
         if voice_id:
             from sever.core.keys import playlist_source_key
             source_id = source_data.get("id", "")
@@ -307,7 +301,6 @@ class JobInitWorker(StageWorkerBase):
                 await self._blackboard.redis_client.hset(playlist_source_key(source_id), "voice_id", voice_id)
 
     async def persist_done(self, output: JobInitOutput) -> None:
-        """Ghi updated_at (StageWorkerBase tự chuyển job_init_state sang DONE qua CAS)."""
         await self._blackboard.set_job_fields(
             output.job_id,
             {
@@ -315,12 +308,11 @@ class JobInitWorker(StageWorkerBase):
             },
         )
 
-        # Track job.created event (only for VIDEO type, not playlist/short_film delegation)
         if output.source_type == SourceType.VIDEO:
             job_fields = await self._blackboard.get_job_fields(output.job_id)
             await track("job.created", {
                 "job_id": output.job_id,
-                "source": "manual",  # TODO: detect from job metadata (playlist/reup/drip_feed)
+                "source": "manual",
                 "source_url": job_fields.get("source_url", ""),
                 "target_platforms": job_fields.get("target_channels", ""),
                 "profile_id": job_fields.get("render_profile_id"),
@@ -329,15 +321,165 @@ class JobInitWorker(StageWorkerBase):
             })
 
     async def persist_failed(self, error: Exception) -> None:
-        """Ghi job_init_state = failed — được gọi bởi handle_controlled_error."""
-        # handle_controlled_error trong StageWorkerBase đã lo việc này
         pass
 
     async def emit_next(self, output: JobInitOutput) -> None:
-        """Chỉ push sang metadata nếu là Video đơn lẻ (ưu tiên queue:metadata:priority)."""
+        """Smart Routing: Định tuyến job video tới stage phù hợp nhất."""
         if output.source_type == SourceType.VIDEO:
-            item = {"job_id": output.job_id, "item_id": output.job_id}
-            await self._queue_consumer.enqueue("queue:metadata:priority", item)
-            logger.info("job_init: job_id=%s (VIDEO) pushed to queue:metadata:priority", output.job_id)
+            await self._route_video_job(output.job_id)
         else:
             logger.info("job_init: job_id=%s (%s) finished dispatcher role", output.job_id, output.source_type)
+
+    async def _route_video_job(self, job_id: str) -> None:
+        """Smart Routing: Tái sử dụng tối đa artifacts đã có, chỉ chạy lại phần cần thiết."""
+        job_fields = await self._blackboard.get_job_fields(job_id)
+        if not job_fields:
+            logger.error("job_init smart_routing: job %s not found in Redis", job_id)
+            await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
+            return
+
+        # 1. Video đã hoàn tất render -> publish hoặc mark completed
+        final_video = job_fields.get("final_video_path", "")
+        fc_done = job_fields.get("final_concat_state") == StageState.DONE.value
+        if fc_done and final_video and Path(final_video).exists():
+            await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
+            pub_state = job_fields.get("publish_state")
+            if pub_state != StageState.DONE.value:
+                await self._blackboard.set_job_fields(job_id, {"publish_state": StageState.RETRY_SCHEDULED.value})
+                await self._queue_consumer.enqueue("queue:publish", {"job_id": job_id, "item_id": job_id})
+                logger.info("job_init smart_routing: job %s final video exists -> queue:publish", job_id)
+            else:
+                await self._blackboard.set_job_fields(job_id, {"status": JobStatus.COMPLETED.value})
+                logger.info("job_init smart_routing: job %s already fully completed", job_id)
+            return
+
+        # 2. Metadata chưa xong hoặc thiếu tiêu đề -> metadata
+        meta_state = job_fields.get("metadata_state")
+        title = job_fields.get("title")
+        if meta_state != StageState.DONE.value or not title:
+            item = {"job_id": job_id, "item_id": job_id}
+            await self._queue_consumer.enqueue("queue:metadata:priority", item)
+            logger.info("job_init smart_routing: job %s -> queue:metadata:priority", job_id)
+            return
+
+        # 3. File video gốc chưa tải xong hoặc không tồn tại trên đĩa -> download
+        video_path = job_fields.get("video_path", "")
+        vocals_path = job_fields.get("vocals_path", "")
+        has_video = (video_path and Path(video_path).exists()) or (vocals_path and Path(vocals_path).exists())
+        dl_state = job_fields.get("download_state")
+        if not has_video or dl_state != StageState.DONE.value:
+            await self._blackboard.set_job_fields(job_id, {"download_state": StageState.RETRY_SCHEDULED.value})
+            await self._queue_consumer.enqueue("queue:download", {"job_id": job_id, "item_id": job_id})
+            logger.info("job_init smart_routing: job %s source video missing -> queue:download", job_id)
+            return
+
+        # 4. Watermark chưa xong -> watermark
+        wm_state = job_fields.get("watermark_state")
+        if wm_state != StageState.DONE.value:
+            await self._blackboard.set_job_fields(job_id, {"watermark_state": StageState.RETRY_SCHEDULED.value})
+            await self._queue_consumer.enqueue("queue:watermark", {"job_id": job_id, "item_id": job_id})
+            logger.info("job_init smart_routing: job %s -> queue:watermark", job_id)
+            return
+
+        # 5. Audio chunks chưa tách xong hoặc num_chunks chưa có -> audio_chunk
+        total_chunks_raw = job_fields.get("num_chunks") or job_fields.get("total_chunks")
+        num_chunks = int(total_chunks_raw) if total_chunks_raw and str(total_chunks_raw).isdigit() else 0
+        ac_state = job_fields.get("audio_chunk_state")
+        if ac_state != StageState.DONE.value or num_chunks <= 0:
+            await self._blackboard.set_job_fields(job_id, {"audio_chunk_state": StageState.RETRY_SCHEDULED.value})
+            await self._queue_consumer.enqueue("queue:audio_chunk", {"job_id": job_id, "item_id": job_id})
+            logger.info("job_init smart_routing: job %s -> queue:audio_chunk", job_id)
+            return
+
+        # 6. Dịch thuật chưa xong -> kiểm tra STT vs Translate
+        trans_state = job_fields.get("translate_state")
+        if trans_state != StageState.DONE.value:
+            missing_stt_chunks = []
+            for i in range(num_chunks):
+                cdata = await self._blackboard.get_chunk_fields(job_id, i)
+                c_stt = cdata.get("stt_state")
+                c_segs = cdata.get("segments")
+                if c_stt != StageState.DONE.value or not c_segs or c_segs == "[]":
+                    missing_stt_chunks.append(i)
+
+            if missing_stt_chunks:
+                for ci in missing_stt_chunks:
+                    await self._blackboard.set_chunk_fields(job_id, ci, {"stt_state": StageState.RETRY_SCHEDULED.value})
+                    await self._queue_consumer.enqueue("queue:stt", {
+                        "job_id": job_id,
+                        "chunk_index": ci,
+                        "item_id": f"job:{job_id}:chunk:{ci}",
+                    })
+                logger.info("job_init smart_routing: job %s pushed %d chunks to queue:stt", job_id, len(missing_stt_chunks))
+                return
+
+            await self._blackboard.set_job_fields(job_id, {"translate_state": StageState.RETRY_SCHEDULED.value})
+            await self._queue_consumer.enqueue("queue:translate", {
+                "job_id": job_id,
+                "item_id": job_id,
+                "language": "vi",
+            })
+            logger.info("job_init smart_routing: job %s all STT done -> queue:translate", job_id)
+            return
+
+        # 7. Dịch thuật ĐÃ XONG -> kiểm tra Overlay Chunk & TTS
+        all_overlay_done = True
+        missing_overlay_chunks = []
+        for i in range(num_chunks):
+            cdata = await self._blackboard.get_chunk_fields(job_id, i)
+            c_oc = cdata.get("overlay_chunk_state")
+            c_path = cdata.get("overlay_chunk_path")
+            if c_oc != StageState.DONE.value or not (c_path and Path(c_path).exists()):
+                all_overlay_done = False
+                missing_overlay_chunks.append(i)
+
+        if all_overlay_done:
+            await self._blackboard.set_job_fields(job_id, {"final_concat_state": StageState.RETRY_SCHEDULED.value})
+            await self._queue_consumer.enqueue("queue:final_concat", {
+                "job_id": job_id,
+                "item_id": job_id,
+                "language": "vi",
+            })
+            logger.info("job_init smart_routing: job %s all overlay chunks done -> queue:final_concat", job_id)
+            return
+
+        # 8. Chunks cần render overlay (hoặc do thay đổi zoom/profile/voice)
+        pushed_direct_overlay = 0
+        chunks_needing_tts = []
+        for ci in missing_overlay_chunks:
+            cdata = await self._blackboard.get_chunk_fields(job_id, ci)
+            total_segs = int(cdata.get("total_segments") or 0)
+            tts_ready = True
+            for si in range(total_segs):
+                sdata = await self._blackboard.get_segment_fields(job_id, ci, si)
+                if sdata.get("tts_state") != StageState.DONE.value or not (sdata.get("audio_path") and Path(sdata.get("audio_path", "")).exists()):
+                    tts_ready = False
+                    break
+            if tts_ready and total_segs > 0:
+                await self._blackboard.set_chunk_fields(job_id, ci, {"overlay_chunk_state": StageState.RETRY_SCHEDULED.value})
+                await self._queue_consumer.enqueue("queue:overlay_chunk", {
+                    "job_id": job_id,
+                    "chunk_index": ci,
+                    "item_id": f"job:{job_id}:chunk:{ci}",
+                    "language": "vi",
+                })
+                pushed_direct_overlay += 1
+            else:
+                chunks_needing_tts.append(ci)
+
+        if chunks_needing_tts:
+            await self._blackboard.set_job_fields(job_id, {"translate_state": StageState.RETRY_SCHEDULED.value})
+            await self._queue_consumer.enqueue("queue:translate", {
+                "job_id": job_id,
+                "item_id": job_id,
+                "language": "vi",
+            })
+            logger.info(
+                "job_init smart_routing: job %s pushed to queue:translate to re-emit TTS for %d chunks (direct overlay: %d)",
+                job_id, len(chunks_needing_tts), pushed_direct_overlay,
+            )
+        else:
+            logger.info(
+                "job_init smart_routing: job %s all TTS ready, pushed %d chunks to queue:overlay_chunk",
+                job_id, pushed_direct_overlay,
+            )

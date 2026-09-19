@@ -988,3 +988,36 @@ async def test_publish_worker_clears_stale_job_failure_after_successful_retry() 
     assert job[b"status"] == b"ready_for_upload"
     assert job[b"error_code"] == b""
     assert job[b"error_message"] == b""
+
+@pytest.mark.asyncio
+async def test_publish_worker_ignores_cancelled_or_completed_earlier_episode(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    video_path = tmp_path / "final.mp4"
+    video_path.write_bytes(b"final")
+    await redis.hset(
+        job_key("episode-1"),
+        mapping={
+            "status": "cancelled",
+            "series_key": "series-1",
+            "episode_number": "1",
+        },
+    )
+    await redis.hset(
+        job_key("episode-2"),
+        mapping={
+            "final_video_path": str(video_path),
+            "target_channels": json.dumps(["yt-main"]),
+            "series_key": "series-1",
+            "episode_number": "2",
+        },
+    )
+    await redis.zadd("series:series-1:episodes", {"episode-1": 1, "episode-2": 2})
+    await redis.sadd("jobs:all", "episode-1", "episode-2")
+    worker = _worker(redis)
+    stage_input = await worker.load_input({"job_id": "episode-2", "item_id": "episode-2"})
+
+    # Should NOT raise PublishOrderBlocked because episode-1 is cancelled
+    await worker.validate_preconditions(stage_input)
+    # Episode 1 should be pruned from ZSET
+    members = await redis.zrangebyscore("series:series-1:episodes", "-inf", "+inf")
+    assert b"episode-1" not in members and "episode-1" not in members

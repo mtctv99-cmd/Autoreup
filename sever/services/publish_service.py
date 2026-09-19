@@ -224,8 +224,79 @@ class PublishService:
                     continue
                 if scheduled_counts.get(day.isoformat(), 0) >= max_per_day:
                     break
-                return candidate.isoformat()
+                chosen = candidate.isoformat()
+                if series_key and episode_number is not None:
+                    chosen = self._realign_series_slots(channel_id, series_key, chosen, episode_number)
+                return chosen
         return None
+
+    def _realign_series_slots(
+        self,
+        channel_id: str,
+        series_key: str,
+        assigned_slot_iso: str,
+        episode_number: int,
+    ) -> str:
+        """Ensure all pending episodes of this series on this channel have
+        scheduled_time strictly sorted by episode_number.
+
+        If an earlier episode arrives after a later episode was already scheduled,
+        the earlier slot is reassigned to the earlier episode, shifting the later
+        episode to the later slot.
+        """
+        if not series_key or episode_number is None:
+            return assigned_slot_iso
+
+        pending_items = []
+        for manifest_path in self.base_dir.glob(f"{channel_id}/pending/*/manifest.json"):
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if str(manifest.get("series_key") or "") != series_key:
+                continue
+            try:
+                ep = int(manifest.get("episode_number")) if manifest.get("episode_number") is not None else None
+            except (ValueError, TypeError):
+                ep = None
+            if ep is None:
+                continue
+            sched = manifest.get("scheduled_time")
+            if sched:
+                pending_items.append((ep, sched, manifest_path, manifest))
+
+        if not pending_items:
+            return assigned_slot_iso
+
+        all_items = [(episode_number, assigned_slot_iso, None, None)]
+        all_items.extend(pending_items)
+
+        sorted_by_ep = sorted(all_items, key=lambda x: x[0])
+        sorted_by_sched = sorted(all_items, key=lambda x: x[1])
+
+        if [x[0] for x in sorted_by_ep] == [x[0] for x in sorted_by_sched]:
+            return assigned_slot_iso
+
+        slots = [x[1] for x in sorted_by_sched]
+        assigned_result = assigned_slot_iso
+
+        for i, (ep_num, old_sched, path, manifest) in enumerate(sorted_by_ep):
+            new_sched = slots[i]
+            if path is None:
+                assigned_result = new_sched
+            else:
+                if old_sched != new_sched and manifest is not None:
+                    manifest["scheduled_time"] = new_sched
+                    try:
+                        path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+                        logger.info(
+                            "publish_service: realigned series schedule chan=%s series=%s ep=%s: %s -> %s",
+                            channel_id, series_key, ep_num, old_sched, new_sched
+                        )
+                    except OSError:
+                        pass
+
+        return assigned_result
 
     def _latest_earlier_episode_slot(
         self,

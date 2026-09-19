@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import socket
+import psutil
 import time
 from datetime import datetime
 from pathlib import Path
@@ -29,6 +30,27 @@ YOUTUBE_PROCESSING_FALLBACK_SECONDS = 1800
 YOUTUBE_VIDEOS_PAGE_POLL_SECONDS = 60
 YOUTUBE_UPLOAD_DIALOG_SETTLE_SECONDS = 8
 YOUTUBE_UPLOAD_MAX_ATTEMPTS = 4
+
+KNOWN_CHANNEL_UCIDS: dict[str, str] = {
+    "0e171cb6": "UC8BcVS2yxmvRVlSZjxzKMOA",  # ReviewSinhTồn_chu.maitv99 -> Maika Studio
+    "3655bff1": "UC_pkAcS6rSbDY5DcvHBaquA",  # Tutiên_Truyện Cực Hay _ chu.maitv99 -> Truyện Cực Hay
+    "a24cb036": "UC9l7kbkMt4bEFo8oa4cFupA",  # Thailan_tutien
+    "545d2f1e": "UC9l7kbkMt4bEFo8oa4cFupA",  # Maika Studio api1
+    "385c2cd1": "UCPdifdyWjvxl7EbRBwR6hzg",  # Maika_api2 -> Maika_Bili
+    "04a12416": "UC3lpO0y_vyaj6SYRViw_hVw",  # MK_Studio_Bili_api3 -> MK_Studio_Bili
+    "5f227fbc": "UCX-vlfW_n0RecUMd2XD9cdg",  # Manhua_Recap
+    "yt-default": "UCj8qO1UEuT1SShhb-mem1hA", # MTC ST -> MTC Vietsub
+}
+
+CHANNEL_NAME_ALIASES: dict[str, list[str]] = {
+    "UC8BcVS2yxmvRVlSZjxzKMOA": ["Maika Studio", "@MaikaStudio1126", "ReviewSinhTồn_chu.maitv99", "ReviewSinhTồn", "0e171cb6"],
+    "UC_pkAcS6rSbDY5DcvHBaquA": ["Truyện Cực Hay", "@TruyệnCựcHay24", "Tutiên_Truyện Cực Hay _ chu.maitv99", "Tutiên", "3655bff1"],
+    "UCPdifdyWjvxl7EbRBwR6hzg": ["Maika_Bili", "@Maika_Bili", "Maika_api2", "385c2cd1"],
+    "UC3lpO0y_vyaj6SYRViw_hVw": ["MK_Studio_Bili", "@MK_Studio_Bili", "MK_Studio_Bili_api3", "04a12416"],
+    "UCX-vlfW_n0RecUMd2XD9cdg": ["Manhua_Recap", "@Manhua_Recap", "Manhua", "5f227fbc"],
+    "UCj8qO1UEuT1SShhb-mem1hA": ["MTC Vietsub", "@MTCVietsub", "MTC ST", "yt-default"],
+    "UC9l7kbkMt4bEFo8oa4cFupA": ["Maika Studio", "@Maika_Studio", "Thailan_tutien", "Maika Studio api1", "a24cb036", "545d2f1e"],
+}
 
 
 class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
@@ -64,6 +86,12 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                 privacy = self._normalize_privacy(metadata.get("privacy"))
             title = str(metadata.get("title") or "").strip()
 
+            # Resolve target YouTube channel UCID
+            channel_id = str(metadata.get("channel_id") or "").strip()
+            target_ucid = str(metadata.get("channel_ucid") or "").strip() or KNOWN_CHANNEL_UCIDS.get(channel_id, "")
+            # Always open root studio; avoid direct /channel/UCID navigation which causes 404/Oops on brand accounts
+            self.studio_url = "https://studio.youtube.com"
+
             # Step 1: Open Studio & Verify Auth
             self.execute_step(
                 1,
@@ -75,14 +103,49 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                 heal_callback=self._dismiss_popup_by_text,
             )
 
-            # AI Gate 1: Check Channel
+            # Gate 1: Check Channel Identity & Auto-Switch
             expected_channel = str(metadata.get("channel_name") or "").strip()
+            current_url = str(getattr(self.page, "url", "") or "")
+            actual_ucid = ""
+            if "/channel/" in current_url:
+                actual_ucid = current_url.split("/channel/")[1].split("/")[0].split("?")[0]
+
+            if target_ucid:
+                if target_ucid in current_url:
+                    self.logger.info("YouTube channel verified by UCID: %s", target_ucid)
+                else:
+                    self.logger.warning(
+                        "YouTube channel mismatch (target=%s vs actual=%s). Attempting auto-switch...",
+                        target_ucid, actual_ucid or "unknown"
+                    )
+                    switched = self._switch_youtube_channel(target_ucid, expected_channel)
+                    current_url = str(getattr(self.page, "url", "") or "")
+                    if switched and target_ucid in current_url:
+                        self.logger.info("YouTube channel auto-switched successfully to UCID: %s", target_ucid)
+                    else:
+                        err = (
+                            f"YouTube channel UCID mismatch! Target is '{target_ucid}' ({expected_channel}), "
+                            f"but browser studio is on '{current_url}'. Auto-switch failed. Aborted upload to prevent posting to wrong channel!"
+                        )
+                        self.logger.error(err)
+                        raise RuntimeError(err)
+
             if expected_channel and self.page:
                 page_text = self._page_body_text()
-                chan_check = self.ai_verify_channel(expected_channel, page_text=page_text)
-                if not chan_check.get("matched", True) and chan_check.get("confidence", 0) > 0.85:
-                    self.logger.warning("AI Sentinel YouTube channel mismatch: detected=%s, expected=%s",
-                                        chan_check.get("detected_channel"), expected_channel)
+                # Check if page text matches any known alias for this channel
+                valid_aliases = list(CHANNEL_NAME_ALIASES.get(target_ucid, []))
+                if expected_channel:
+                    valid_aliases.append(expected_channel)
+                matched_alias = any(alias.lower() in page_text.lower() for alias in valid_aliases if len(alias) >= 4)
+                if not matched_alias:
+                    chan_check = self.ai_verify_channel(expected_channel, page_text=page_text)
+                    if not chan_check.get("matched", True) and chan_check.get("confidence", 0) > 0.85:
+                        err = (
+                            f"AI Sentinel YouTube channel mismatch: detected='{chan_check.get('detected_channel')}', "
+                            f"expected='{expected_channel}'. Aborted upload to prevent posting to wrong channel!"
+                        )
+                        self.logger.error(err)
+                        raise RuntimeError(err)
 
             if title:
                 existing = self._video_already_uploaded(str(path.resolve()), title)
@@ -188,6 +251,78 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         except Exception:
             return False
 
+    def _switch_youtube_channel(self, target_ucid: str, expected_channel: str) -> bool:
+        """Switch brand channel within the same Google account using Studio UI."""
+        if not self.page:
+            return False
+
+        self.logger.info("Attempting automatic YouTube channel switch to target UCID=%s (%s)", target_ucid, expected_channel)
+
+        avatar = self._find(("#avatar-btn", "button#avatar-btn", "ytcp-icon-button#avatar-btn"), timeout=5)
+        if not avatar:
+            self.logger.warning("Channel switch: avatar button not found")
+            return False
+        try:
+            avatar.click()
+        except Exception as exc:
+            self.logger.warning("Channel switch: clicking avatar failed: %s", exc)
+            return False
+        time.sleep(1.5)
+
+        switch_btn = self._find((
+            "text:Chuyển đổi tài khoản",
+            "text:Switch account",
+            "#switch-account-button",
+        ), timeout=3)
+        if not switch_btn:
+            self.logger.warning("Channel switch: 'Switch account' menu option not found")
+            return False
+        try:
+            switch_btn.click()
+        except Exception as exc:
+            self.logger.warning("Channel switch: clicking switch button failed: %s", exc)
+            return False
+        time.sleep(2)
+
+        items = (
+            self.page.eles("tag:ytd-account-item-renderer")
+            or self.page.eles("tag:paper-item")
+            or self.page.eles("tag:tp-yt-paper-item")
+        )
+        if not items:
+            self.logger.warning("Channel switch: no channel items found in account list")
+            return False
+
+        aliases = list(CHANNEL_NAME_ALIASES.get(target_ucid, []))
+        if expected_channel:
+            aliases.append(expected_channel)
+
+        target_item = None
+        for item in items:
+            item_text = " ".join((item.text or "").split()).lower()
+            for alias in aliases:
+                norm_alias = alias.lower().strip()
+                if len(norm_alias) >= 3 and norm_alias in item_text:
+                    target_item = item
+                    self.logger.info("Found matching channel item for alias '%s': %s", alias, item_text[:100])
+                    break
+            if target_item:
+                break
+
+        if not target_item:
+            available = [" ".join((it.text or "").split())[:80] for it in items]
+            self.logger.error("Target channel (UCID=%s, name=%s) not found in account channels: %s", target_ucid, expected_channel, available)
+            return False
+
+        try:
+            target_item.click()
+        except Exception as exc:
+            self.logger.error("Channel switch: failed clicking target channel item: %s", exc)
+            return False
+
+        time.sleep(6)
+        return True
+
     def _step_open_studio(self) -> None:
         self._open_page()
         if not self._open_studio():
@@ -229,6 +364,42 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             raise FileNotFoundError(f"Browser profile path not found: {self.profile_path}")
         if not (self.profile_path / "Default").is_dir():
             raise FileNotFoundError(f"Browser profile Default directory not found: {self.profile_path}")
+
+        # Auto-restore valid session cookies from backup if active Cookies lost session
+        cookie_db = self.profile_path / "Default" / "Cookies"
+        backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
+        if backup_db.exists():
+            try:
+                import sqlite3, shutil
+                has_auth = False
+                if cookie_db.exists():
+                    try:
+                        conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
+                        row = conn.execute("SELECT 1 FROM cookies WHERE host_key LIKE '%youtube%' AND name = 'LOGIN_INFO' LIMIT 1").fetchone()
+                        has_auth = row is not None
+                        conn.close()
+                    except Exception:
+                        pass
+                if not has_auth:
+                    shutil.copy2(backup_db, cookie_db)
+                    self.logger.info("Auto-restored YouTube session cookies from backup for %s", self.profile_path.name)
+            except Exception as exc:
+                self.logger.warning("Cookie backup check failed: %s", exc)
+
+        # Ensure no leftover Chrome processes lock this profile directory
+        try:
+            profile_str = str(self.profile_path.resolve())
+            for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+                try:
+                    cmdline = " ".join(proc.info.get('cmdline') or [])
+                    if "chrome" in (proc.info.get('name') or '').lower() and (profile_str in cmdline or str(self.profile_path) in cmdline):
+                        proc.terminate()
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+            time.sleep(0.5)
+        except Exception:
+            pass
+
         options = ChromiumOptions(read_file=False)
         options.set_user_data_path(str(self.profile_path))
         options.set_argument("--disable-blink-features=AutomationControlled")
@@ -261,26 +432,43 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
 
     def _open_studio(self) -> bool:
         assert self.page is not None
+        # Warm up session with youtube.com first to activate Google SSO cookies
+        try:
+            self.page.get("https://www.youtube.com", timeout=20)
+            time.sleep(1.5)
+        except Exception as exc:
+            self.logger.debug("YouTube warmup get failed: %s", exc)
+
         self.page.get(self.studio_url, timeout=30)
         time.sleep(2)
-        deadline = time.time() + 30
+        deadline = time.time() + 45
         while time.time() < deadline:
             current_url = str(getattr(self.page, "url", "") or "").lower()
-            if "accounts.google.com" in current_url or "signin" in current_url:
-                time.sleep(1.5)
-                current_url = str(getattr(self.page, "url", "") or "").lower()
-                if "accounts.google.com" in current_url or "signin" in current_url:
-                    self.logger.error("YouTube profile session expired or redirected to sign-in: %s", current_url)
-                    return False
+            # If Google is performing passive SSO handshake, wait for redirect back to Studio
+            if "accounts.google.com" in current_url:
+                if "passive=true" in current_url:
+                    self.logger.debug("Google SSO passive handshake in progress: %s", current_url[:100])
+                    time.sleep(2)
+                    continue
+                # Interactive login form displayed (true sign-in required)
+                login_input = self._find(("#identifierId", "input[type='email']"), timeout=1)
+                if login_input and getattr(getattr(login_input, "states", None), "is_displayed", False):
+                    time.sleep(3)
+                    current_url = str(getattr(self.page, "url", "") or "").lower()
+                    if "accounts.google.com" in current_url and "passive=true" not in current_url:
+                        self.logger.error("YouTube profile session expired or redirected to sign-in: %s", current_url)
+                        return False
+
             signin_btn = self._find(("xpath://a[contains(@href, 'accounts.google.com') and (contains(., 'Đăng nhập') or contains(., 'Sign in'))]",), timeout=0.5)
             if signin_btn and getattr(getattr(signin_btn, "states", None), "is_displayed", False):
                 self.logger.error("YouTube Studio shows sign-in button — profile session is logged out")
                 return False
             # Dismiss onboarding / welcome modal ("Chào mừng bạn đến với YouTube Studio") if present
             self._dismiss_welcome_popup()
-            create_btn = self._find(("ytcp-button#create-icon", "#create-icon", "@aria-label=Create", "@aria-label=Tạo", "@aria-label=Tải lên"), timeout=1)
-            if create_btn and getattr(getattr(create_btn, "states", None), "is_displayed", True):
-                return True
+            if "studio.youtube.com" in current_url:
+                create_btn = self._find(("ytcp-button#create-icon", "#create-icon", "@aria-label=Create", "@aria-label=Tạo", "@aria-label=Tải lên"), timeout=1)
+                if create_btn and getattr(getattr(create_btn, "states", None), "is_displayed", True):
+                    return True
             time.sleep(1)
         return False
 
@@ -690,67 +878,113 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                 month = dt.month
                 year = dt.year
 
-                # Set time input in #time-of-day-container
-                script_time = f"""
-                return (() => {{
-                    const dialog = document.querySelector('ytcp-uploads-dialog') || document.body;
-                    const container = dialog.querySelector('#time-of-day-container');
-                    const input = container ? container.querySelector('input') : null;
-                    if (!input) return false;
-                    input.focus();
-                    input.value = '{time_str}';
-                    input.dispatchEvent(new Event('input', {{ bubbles: true, composed: true }}));
-                    input.dispatchEvent(new Event('change', {{ bubbles: true, composed: true }}));
-                    input.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}}));
-                    return true;
-                }})()
-                """
+                # 2a. Set time input in #time-of-day-container
                 try:
-                    res_time = self.page.run_js(script_time)
-                    self.logger.info("YouTube schedule: set time '%s' success=%s", time_str, res_time)
+                    time_input = self.page.ele("css:#time-of-day-container input")
+                    if time_input:
+                        time_input.click()
+                        time_input.input(time_str, clear=True)
+                        time_input.input("\n")
+                        self.logger.info("YouTube schedule: native set time '%s' success", time_str)
+                    else:
+                        script_time = f"""
+                        return (() => {{
+                            const dialog = document.querySelector('ytcp-uploads-dialog') || document.body;
+                            const container = dialog.querySelector('#time-of-day-container');
+                            const input = container ? container.querySelector('input') : null;
+                            if (!input) return false;
+                            input.focus();
+                            input.value = '{time_str}';
+                            input.dispatchEvent(new Event('input', {{ bubbles: true, composed: true }}));
+                            input.dispatchEvent(new Event('change', {{ bubbles: true, composed: true }}));
+                            input.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}}));
+                            return true;
+                        }})()
+                        """
+                        res_time = self.page.run_js(script_time)
+                        self.logger.info("YouTube schedule: js set time '%s' success=%s", time_str, res_time)
                 except Exception as exc:
                     self.logger.warning("YouTube schedule: set time failed: %s", exc)
 
-                time.sleep(0.5)
+                time.sleep(0.8)
 
-                # Set date in datepicker if target date differs from current default
+                # 2b. Set date in datepicker with regex check + native DrissionPage typing (no Escape cancel)
                 date_str_vi = f"{day} thg {month}, {year}"
-                script_date = f"""
-                return (() => {{
-                    const dialog = document.querySelector('ytcp-uploads-dialog') || document.body;
-                    const trigger = dialog.querySelector('#datepicker-trigger');
-                    if (trigger) {{
-                        const cur = (trigger.innerText || '').trim();
-                        if (cur.includes('{day}') && cur.includes('{month}')) {{
-                            return 'already_set';
-                        }}
-                        trigger.click();
-                    }}
-                    const pickerInput = document.querySelector('ytcp-date-picker tp-yt-paper-input#textbox input')
-                                      || document.querySelector('ytcp-date-picker input');
-                    if (pickerInput) {{
-                        pickerInput.focus();
-                        pickerInput.value = '{date_str_vi}';
-                        pickerInput.dispatchEvent(new Event('input', {{ bubbles: true, composed: true }}));
-                        pickerInput.dispatchEvent(new Event('change', {{ bubbles: true, composed: true }}));
-                        pickerInput.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}}));
-                        return 'date_typed';
-                    }}
-                    return 'date_not_found';
-                }})()
-                """
                 try:
-                    res_date = self.page.run_js(script_date)
-                    self.logger.info("YouTube schedule: set date '%s' result=%s", date_str_vi, res_date)
-                    time.sleep(1)
-                    # Close datepicker popup if open
-                    self.page.run_js("document.querySelector('ytcp-date-picker #dialog')?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true}))")
+                    trigger_ele = self.page.ele("css:#datepicker-trigger")
+                    cur_text = (trigger_ele.text if trigger_ele else "").strip()
+
+                    # Exact check: verify whether trigger already matches target day and year
+                    day_pattern = rf"\b0?{day}\b"
+                    has_day = bool(re.search(day_pattern, cur_text))
+                    has_year = str(year) in cur_text
+                    already_matches = has_day and has_year
+
+                    if already_matches:
+                        self.logger.info("YouTube schedule: trigger already displays target date: '%s'", cur_text)
+                    else:
+                        if trigger_ele:
+                            trigger_ele.click()
+                        else:
+                            self.page.run_js("document.querySelector('#datepicker-trigger')?.click()")
+
+                        time.sleep(0.8)
+
+                        picker_input = self.page.ele("css:ytcp-date-picker tp-yt-paper-input#textbox input") or self.page.ele("css:ytcp-date-picker input")
+                        if picker_input:
+                            picker_input.click()
+                            picker_input.input(date_str_vi, clear=True)
+                            picker_input.input("\n")
+                            self.logger.info("YouTube schedule: typed date '%s' via native input", date_str_vi)
+                        else:
+                            # Fallback to JS input
+                            script_date = f"""
+                            return (() => {{
+                                const pickerInput = document.querySelector('ytcp-date-picker tp-yt-paper-input#textbox input')
+                                                  || document.querySelector('ytcp-date-picker input');
+                                if (pickerInput) {{
+                                    pickerInput.focus();
+                                    pickerInput.value = '{date_str_vi}';
+                                    pickerInput.dispatchEvent(new Event('input', {{ bubbles: true, composed: true }}));
+                                    pickerInput.dispatchEvent(new Event('change', {{ bubbles: true, composed: true }}));
+                                    pickerInput.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}}));
+                                    return true;
+                                }}
+                                return false;
+                            }})()
+                            """
+                            res_js = self.page.run_js(script_date)
+                            self.logger.info("YouTube schedule: typed date '%s' via JS fallback=%s", date_str_vi, res_js)
+
+                        time.sleep(0.8)
+
+                        # Close datepicker popup by clicking time container or dialog backdrop (DO NOT use Escape)
+                        self.page.run_js("""
+                            const container = document.querySelector('#time-of-day-container');
+                            if (container) container.click();
+                            else {
+                                const d = document.querySelector('ytcp-uploads-dialog #dialog');
+                                if (d) d.click();
+                            }
+                        """)
+                        time.sleep(0.5)
+
+                        # Verify final trigger text
+                        after_text = ""
+                        try:
+                            after_ele = self.page.ele("css:#datepicker-trigger")
+                            if after_ele:
+                                after_text = (after_ele.text or "").strip()
+                        except Exception:
+                            pass
+                        self.logger.info("YouTube schedule: datepicker after set: '%s' (expected day=%d, month=%d, year=%d)",
+                                         after_text, day, month, year)
+
                 except Exception as exc:
                     self.logger.warning("YouTube schedule: set date failed: %s", exc)
 
             except Exception as exc:
                 self.logger.warning("YouTube schedule: failed to parse scheduled_time '%s': %s", scheduled_time, exc)
-
         return True
 
     def _click_visibility_by_elements(self, privacy: str) -> bool:

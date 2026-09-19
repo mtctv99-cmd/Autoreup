@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "rea
 import { useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Card, CardTitle, Button, Badge, SkeletonTable, EmptyState, PageHeader,
+  Card, CardTitle, Button, Badge, SkeletonTable, EmptyState,
 } from "../components/ui";
 import { PlatformIcon } from "../components/ui/PlatformIcon";
 import {
@@ -19,6 +19,18 @@ import {
 import type { QueueEntry, UploadProfile } from "../lib/types";
 import { safeHref } from "../lib/url-safety";
 
+/* ── Custom Calendar Icon Component (Native SVG) ── */
+function CalendarIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+      <line x1="16" y1="2" x2="16" y2="6" />
+      <line x1="8" y1="2" x2="8" y2="6" />
+      <line x1="3" y1="10" x2="21" y2="10" />
+    </svg>
+  );
+}
+
 /* ── Types ── */
 interface QueueStats {
   pending?: number; uploading?: number; done?: number;
@@ -29,6 +41,25 @@ interface EnrichedEntry extends QueueEntry {
   normalizedStatus: string;
 }
 
+type ViewMode = "date" | "series" | "flat";
+
+interface DateGroupInfo {
+  dateKey: string;
+  displayDate: string;
+  dayBadge: string;
+  isToday: boolean;
+  isTomorrow: boolean;
+  isPast: boolean;
+  isFuture: boolean;
+  doneCount: number;
+  pendingCount: number;
+  uploadingCount: number;
+  failedCount: number;
+  totalCount: number;
+  channelMap: Record<string, { channelName: string; platform: string; done: number; pending: number; total: number }>;
+  items: EnrichedEntry[];
+}
+
 const TAB_OPTIONS = [
   { label: "All Items", value: "" },
   { label: "Pending", value: "pending" },
@@ -37,15 +68,6 @@ const TAB_OPTIONS = [
   { label: "Failed", value: "failed" },
   { label: "Cancelled", value: "cancelled" },
 ];
-
-/* Map display tab values → backend queue_status values */
-const TAB_TO_BACKEND: Record<string, string> = {
-  pending: "queued",
-  uploading: "uploading",
-  done: "uploaded",
-  failed: "error",
-  cancelled: "cancelled",
-};
 
 const PLATFORM_OPTIONS = [
   { label: "All Platforms", value: "" },
@@ -79,7 +101,6 @@ function getQueueStatusStyle(status: string) {
       title: "Done",
     };
   }
-  // pending / uploading / queued / cancelled -> white / neutral
   return {
     dot: "bg-slate-300 dark:bg-slate-400 ring-2 ring-slate-400/20",
     row: "border-l-2 border-l-slate-300 dark:border-l-slate-600 hover:bg-surface-muted/30",
@@ -92,7 +113,6 @@ function isRecentOrToday(dateStr?: string): boolean {
   try {
     const d = new Date(dateStr).getTime();
     const now = Date.now();
-    // Video added within last 24 hours
     return now - d < 24 * 60 * 60 * 1000;
   } catch {
     return false;
@@ -111,12 +131,94 @@ function formatTime(iso: string | undefined): string {
   return iso ? toVietnamTime(iso) : "-";
 }
 
+function formatDateTime(iso: string | undefined): { time: string; date: string; full: string } {
+  if (!iso) return { time: "-", date: "-", full: "-" };
+  try {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return { time: "-", date: "-", full: String(iso) };
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const date = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+    return { time, date, full: `${time} ${date}` };
+  } catch {
+    return { time: "-", date: "-", full: String(iso) };
+  }
+}
+
 function truncate(s: string, n: number): string {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
+/* Extract date key YYYY-MM-DD in Vietnam timezone */
+function getEntryDateKey(e: QueueEntry): string {
+  const raw = e.scheduled_time || e.uploaded_at || e.created_at;
+  if (!raw) return "no_date";
+  try {
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) return "no_date";
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    return formatter.format(d);
+  } catch {
+    return "no_date";
+  }
+}
+
+/* Parse dateKey into human-friendly Vietnamese label */
+function formatDateGroupDetails(dateKey: string, nowVN: string) {
+  if (dateKey === "no_date") {
+    return {
+      displayDate: "Chưa hẹn lịch ngày",
+      dayBadge: "Chưa xếp lịch",
+      isToday: false,
+      isTomorrow: false,
+      isPast: false,
+      isFuture: false,
+    };
+  }
+  try {
+    const [y, m, d] = dateKey.split("-").map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    const [ny, nm, nd] = nowVN.split("-").map(Number);
+    const todayObj = new Date(ny, nm - 1, nd);
+    const diffDays = Math.round((dateObj.getTime() - todayObj.getTime()) / (24 * 60 * 60 * 1000));
+
+    const isToday = diffDays === 0;
+    const isTomorrow = diffDays === 1;
+    const isPast = diffDays < 0;
+    const isFuture = diffDays > 0;
+
+    const weekdayFmt = new Intl.DateTimeFormat("vi-VN", { weekday: "long" }).format(dateObj);
+    const dayStr = `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
+
+    let dayBadge = "";
+    if (isToday) dayBadge = "Hôm nay";
+    else if (isTomorrow) dayBadge = "Ngày mai";
+    else if (diffDays === -1) dayBadge = "Hôm qua";
+    else if (diffDays > 1 && diffDays <= 7) dayBadge = `${diffDays} ngày tới`;
+    else if (isPast) dayBadge = "Đã qua";
+    else dayBadge = "Tương lai";
+
+    const displayDate = `${weekdayFmt}, ${dayStr}`;
+    return { displayDate, dayBadge, isToday, isTomorrow, isPast, isFuture };
+  } catch {
+    return {
+      displayDate: dateKey,
+      dayBadge: "",
+      isToday: false,
+      isTomorrow: false,
+      isPast: false,
+      isFuture: false,
+    };
+  }
+}
+
 /* ── UploadQueuePage ── */
-function UploadQueuePage() {
+export function UploadQueuePage() {
   const [entries, setEntries] = useState<EnrichedEntry[]>([]);
   const [stats, setStats] = useState<QueueStats>({});
   const [uploadProfiles, setUploadProfiles] = useState<UploadProfile[]>([]);
@@ -124,7 +226,7 @@ function UploadQueuePage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const initialTab = searchParams.get("tab");
 
   /* Filters */
@@ -138,13 +240,20 @@ function UploadQueuePage() {
       setActiveTab(tabParam === "all" ? "" : tabParam);
     }
   }, [searchParams]);
+
   const [search, setSearch] = useState("");
   const [platformFilter, setPlatformFilter] = useState("");
   const [channelFilter, setChannelFilter] = useState<string | null>(null);
   const [seriesFilter, setSeriesFilter] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
-  const [groupBySeries, setGroupBySeries] = useState(true);
+
+  /* View Mode: Date Schedule (default), Series Grouped, Flat List */
+  const [viewMode, setViewMode] = useState<ViewMode>("date");
+  const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null);
+  const [dateTimelineTab, setDateTimelineTab] = useState<"all" | "upcoming" | "history">("all");
+  const [dateGroupsOpen, setDateGroupsOpen] = useState<Record<string, boolean>>({});
   const [seriesOpen, setSeriesOpen] = useState<Record<string, boolean>>({});
+
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
 
@@ -214,11 +323,14 @@ function UploadQueuePage() {
     if (channelFilter) {
       f = f.filter((e) => (e.channel_name || e.channel_id) === channelFilter);
     }
-    if (seriesFilter && !groupBySeries) {
+    if (seriesFilter && viewMode !== "series") {
       f = f.filter((e) => e.series_key === seriesFilter);
     }
+    if (selectedDateFilter) {
+      f = f.filter((e) => getEntryDateKey(e) === selectedDateFilter);
+    }
     return f;
-  }, [entries, activeTab, search, channelFilter, seriesFilter, groupBySeries]);
+  }, [entries, activeTab, search, channelFilter, seriesFilter, viewMode, selectedDateFilter]);
 
   /* Preserve selected across filter changes */
   useEffect(() => {
@@ -262,6 +374,7 @@ function UploadQueuePage() {
     return new Set(Array.from(nextMap.values()).map((v) => v.jobId));
   }, [entries]);
 
+  /* ── Series Groups ── */
   const groups = useMemo(() => {
     const g = new Map<string, EnrichedEntry[]>();
     const noSeries: EnrichedEntry[] = [];
@@ -274,7 +387,6 @@ function UploadQueuePage() {
       }
     }
 
-    // Sort items within each series by episode_number ascending, then scheduled/created time
     for (const items of g.values()) {
       items.sort((a, b) => {
         if (a.episode_number != null && b.episode_number != null) {
@@ -296,15 +408,130 @@ function UploadQueuePage() {
     };
   }, [filteredEntries]);
 
+  /* ── Date Groups (Timeline by Schedule / Done Date) ── */
+  const dateGroups = useMemo(() => {
+    const map = new Map<string, EnrichedEntry[]>();
+
+    // Note: compute across entries matching search & channel, but not selectedDateFilter
+    let baseList = entries;
+    if (activeTab) baseList = baseList.filter((e) => e.normalizedStatus === activeTab);
+    if (search) {
+      const q = search.toLowerCase();
+      baseList = baseList.filter((e) =>
+        (e.title && e.title.toLowerCase().includes(q))
+        || (e.job_id && e.job_id.toLowerCase().includes(q))
+        || (e.source_url && e.source_url.toLowerCase().includes(q))
+        || (e.channel_name && e.channel_name.toLowerCase().includes(q))
+        || (e.series_key && e.series_key.toLowerCase().includes(q))
+        || (e.tags && e.tags.some((t) => t.toLowerCase().includes(q)))
+      );
+    }
+    if (channelFilter) {
+      baseList = baseList.filter((e) => (e.channel_name || e.channel_id) === channelFilter);
+    }
+
+    for (const e of baseList) {
+      const k = getEntryDateKey(e);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k)!.push(e);
+    }
+
+    // Sort items within each date by time
+    for (const items of map.values()) {
+      items.sort((a, b) => {
+        const timeA = a.scheduled_time || a.uploaded_at || a.created_at || "";
+        const timeB = b.scheduled_time || b.uploaded_at || b.created_at || "";
+        return timeA.localeCompare(timeB);
+      });
+    }
+
+    const nowVN = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+
+    const result: DateGroupInfo[] = [];
+
+    for (const [dateKey, items] of map.entries()) {
+      const details = formatDateGroupDetails(dateKey, nowVN);
+      let doneCount = 0;
+      let pendingCount = 0;
+      let uploadingCount = 0;
+      let failedCount = 0;
+      const channelMap: Record<string, { channelName: string; platform: string; done: number; pending: number; total: number }> = {};
+
+      for (const e of items) {
+        const st = e.normalizedStatus;
+        if (st === "done") doneCount++;
+        else if (st === "pending") pendingCount++;
+        else if (st === "uploading") uploadingCount++;
+        else if (st === "failed") failedCount++;
+
+        const chKey = e.channel_name || e.channel_id || "Kênh chưa đặt tên";
+        if (!channelMap[chKey]) {
+          channelMap[chKey] = {
+            channelName: chKey,
+            platform: e.platform || "youtube",
+            done: 0,
+            pending: 0,
+            total: 0,
+          };
+        }
+        channelMap[chKey].total++;
+        if (st === "done") channelMap[chKey].done++;
+        else if (st === "pending") channelMap[chKey].pending++;
+      }
+
+      result.push({
+        dateKey,
+        displayDate: details.displayDate,
+        dayBadge: details.dayBadge,
+        isToday: details.isToday,
+        isTomorrow: details.isTomorrow,
+        isPast: details.isPast,
+        isFuture: details.isFuture,
+        doneCount,
+        pendingCount,
+        uploadingCount,
+        failedCount,
+        totalCount: items.length,
+        channelMap,
+        items,
+      });
+    }
+
+    // Sort upcoming dates ASC (Today -> Tomorrow -> Next week)
+    const upcoming = result
+      .filter((g) => !g.isPast && g.dateKey !== "no_date")
+      .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+    // Sort past dates DESC (Yesterday -> earlier)
+    const past = result
+      .filter((g) => g.isPast && g.dateKey !== "no_date")
+      .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+
+    const noDate = result.filter((g) => g.dateKey === "no_date");
+
+    return {
+      all: result,
+      upcoming,
+      past,
+      noDate,
+      timelineDates: [...upcoming, ...past],
+    };
+  }, [entries, activeTab, search, channelFilter]);
+
   /* Pagination */
   const totalPages = useMemo(() => Math.ceil(filteredEntries.length / pageSize), [filteredEntries.length, pageSize]);
   const paginatedEntries = useMemo(() => {
-    if (groupBySeries) return filteredEntries;
+    if (viewMode !== "flat") return filteredEntries;
     return filteredEntries.slice(page * pageSize, (page + 1) * pageSize);
-  }, [filteredEntries, page, pageSize, groupBySeries]);
+  }, [filteredEntries, page, pageSize, viewMode]);
 
   /* Reset page when filters change */
-  useEffect(() => { setPage(0); }, [search, activeTab, platformFilter, channelFilter, seriesFilter, groupBySeries]);
+  useEffect(() => { setPage(0); }, [search, activeTab, platformFilter, channelFilter, seriesFilter, viewMode, selectedDateFilter]);
 
   /* ── Bulk ops ── */
   const toggleSelect = useCallback((id: string) => {
@@ -323,14 +550,15 @@ function UploadQueuePage() {
 
   const bulkRetry = useCallback(async () => {
     const targets = entries.filter((e) => selected.has(e.job_id ?? "") && e.normalizedStatus === "failed");
-    if (targets.length === 0) { setMessage("No failed uploads selected"); return; }
+    if (targets.length === 0) { setMessage("Không có video thất bại nào được chọn"); return; }
     const results = await Promise.allSettled(
       targets.map((e) => retryUpload(e.channel_id!, e.job_id!)),
     );
     const ok = results.filter((r) => r.status === "fulfilled").length;
     const errs = results.filter((r) => r.status === "rejected").length;
     if (errs > 0) setError(`${errs} of ${results.length} retries failed`);
-    setMessage(`Retried ${ok} upload(s)`); fetchAll();
+    setMessage(`Đã kích hoạt thử lại ${ok} video`);
+    fetchAll();
   }, [entries, selected, fetchAll]);
 
   const bulkDelete = useCallback(async () => {
@@ -340,49 +568,50 @@ function UploadQueuePage() {
       }
     }
     setConfirmBulkDelete(false);
-    setMessage(`Deleted ${selected.size} uploads`); fetchAll();
+    setMessage(`Đã xóa ${selected.size} video khỏi hàng đợi`);
+    fetchAll();
   }, [entries, selected, fetchAll]);
 
-  /* ── Batch actions per series ── */
-  const retrySeriesFailed = useCallback(async (seriesItems: EnrichedEntry[]) => {
-    const failedItems = seriesItems.filter((e) => e.normalizedStatus === "failed");
+  /* ── Batch actions per series or date ── */
+  const retryItemsFailed = useCallback(async (items: EnrichedEntry[]) => {
+    const failedItems = items.filter((e) => e.normalizedStatus === "failed");
     if (failedItems.length === 0) return;
     const results = await Promise.allSettled(
       failedItems.map((e) => retryUpload(e.channel_id!, e.job_id!)),
     );
     const ok = results.filter((r) => r.status === "fulfilled").length;
-    setMessage(`Retried ${ok} failed item(s) in series`);
+    setMessage(`Đã thử lại ${ok} video lỗi`);
     fetchAll();
   }, [fetchAll]);
 
-  const deleteSeriesItems = useCallback(async (seriesItems: EnrichedEntry[]) => {
-    for (const e of seriesItems) {
+  const deleteItemsGroup = useCallback(async (items: EnrichedEntry[]) => {
+    for (const e of items) {
       if (e.channel_id && e.job_id) {
-        try { await deleteUpload(e.channel_id, e.job_id); } catch (ex) { console.warn("Delete series item failed:", ex); }
+        try { await deleteUpload(e.channel_id, e.job_id); } catch (ex) { console.warn("Delete item failed:", ex); }
       }
     }
-    setMessage(`Deleted ${seriesItems.length} items from series`);
+    setMessage(`Đã xóa ${items.length} video`);
     fetchAll();
   }, [fetchAll]);
 
   /* ── Single Actions ── */
   const handleRetry = useCallback(async (channelId: string, jobId: string) => {
-    try { setError(null); await retryUpload(channelId, jobId); setMessage("Retry initiated"); fetchAll(); }
+    try { setError(null); await retryUpload(channelId, jobId); setMessage("Đã gửi yêu cầu thử lại"); fetchAll(); }
     catch (e) { setError(e instanceof Error ? e.message : "Retry failed"); }
   }, [fetchAll]);
 
   const handleUploadNow = useCallback(async (channelId: string, jobId: string) => {
-    try { setError(null); await uploadNow(channelId, jobId); setMessage("Upload now queued"); fetchAll(); }
+    try { setError(null); await uploadNow(channelId, jobId); setMessage("Đã đẩy video vào tiến trình tải ngay"); fetchAll(); }
     catch (e) { setError(e instanceof Error ? e.message : "Upload now failed"); }
   }, [fetchAll]);
 
   const handleCancel = useCallback(async (channelId: string, jobId: string) => {
-    try { setError(null); await cancelUpload(channelId, jobId); setMessage("Upload cancelled"); fetchAll(); }
+    try { setError(null); await cancelUpload(channelId, jobId); setMessage("Đã hủy lượt tải"); fetchAll(); }
     catch (e) { setError(e instanceof Error ? e.message : "Cancel failed"); }
   }, [fetchAll]);
 
   const handleDelete = useCallback(async (channelId: string, jobId: string) => {
-    try { setError(null); await deleteUpload(channelId, jobId); setMessage("Upload deleted"); fetchAll(); }
+    try { setError(null); await deleteUpload(channelId, jobId); setMessage("Đã xóa khỏi hàng đợi"); fetchAll(); }
     catch (e) { setError(e instanceof Error ? e.message : "Delete failed"); }
   }, [fetchAll]);
 
@@ -412,7 +641,7 @@ function UploadQueuePage() {
     try {
       await requeueUpload(requeueJobId, selectedChannels);
       setRequeueJobId(null); setSelectedChannels([]);
-      setMessage("Requeued successfully"); fetchAll();
+      setMessage("Đã chuyển hàng đợi sang kênh mới thành công"); fetchAll();
     } catch (e) { setError(e instanceof Error ? e.message : "Requeue failed"); }
     finally { setRequeuing(false); }
   }, [requeueJobId, selectedChannels, fetchAll]);
@@ -430,7 +659,7 @@ function UploadQueuePage() {
   }, []);
 
   const copyToClipboard = useCallback((text: string, label: string) => {
-    navigator.clipboard.writeText(text).then(() => setMessage(`${label} copied`));
+    navigator.clipboard.writeText(text).then(() => setMessage(`Đã sao chép ${label}`));
     setContextMenu(null);
   }, []);
 
@@ -439,48 +668,48 @@ function UploadQueuePage() {
     const chId = entry.channel_id!;
     const jId = entry.job_id!;
     const ns = entry.normalizedStatus;
-    const publishedUrl = entry.uploaded_video_url || entry.published_url || (entry.upload_result && typeof entry.upload_result === 'object' ? (entry.upload_result as any).url : undefined);
+    const publishedUrl = entry.uploaded_video_url || entry.published_url || (entry.upload_result && typeof entry.upload_result === "object" ? (entry.upload_result as any).url : undefined);
     return (
       <div className="flex items-center justify-end gap-1">
-        <Button variant="ghost" size="sm" onClick={() => handleOpen(chId, jId, publishedUrl)} title={publishedUrl ? "Open Published Post" : "Open Video Preview"} aria-label="Open video">
+        <Button variant="ghost" size="sm" onClick={() => handleOpen(chId, jId, publishedUrl)} title={publishedUrl ? "Mở bài đăng trên nền tảng" : "Xem trước video"} aria-label="Open video">
           <ExternalLink weight="bold" className="h-3.5 w-3.5" />
         </Button>
         {ns === "failed" && (
-          <Button variant="ghost" size="sm" onClick={() => handleRetry(chId, jId)} title="Retry Upload" aria-label="Retry upload" className="text-amber-600 hover:text-amber-700">
+          <Button variant="ghost" size="sm" onClick={() => handleRetry(chId, jId)} title="Thử lại đăng video" aria-label="Retry upload" className="text-amber-600 hover:text-amber-700">
             <RefreshCw weight="bold" className="h-3.5 w-3.5" />
           </Button>
         )}
         {ns === "pending" && (
           <Button variant="ghost" size="sm" onClick={() => handleUploadNow(chId, jId)}
-            className="text-emerald-600 hover:text-emerald-700" title="Upload Now" aria-label="Upload now">
+            className="text-emerald-600 hover:text-emerald-700" title="Tải lên ngay lập tức" aria-label="Upload now">
             <UploadCloud weight="bold" className="h-3.5 w-3.5" />
           </Button>
         )}
         {["pending", "uploading"].includes(ns) && (
           <Button variant="ghost" size="sm" onClick={() => handleCancel(chId, jId)}
-            className="text-amber-500 hover:text-amber-600" title="Cancel Upload" aria-label="Cancel upload">
+            className="text-amber-500 hover:text-amber-600" title="Hủy lượt tải" aria-label="Cancel upload">
             <X className="h-3.5 w-3.5" />
           </Button>
         )}
         {ns === "done" && (
-          <Button variant="ghost" size="sm" onClick={() => openRequeue(entry)} title="Requeue to other channels" aria-label="Requeue upload">
+          <Button variant="ghost" size="sm" onClick={() => openRequeue(entry)} title="Đăng lại sang kênh khác (Requeue)" aria-label="Requeue upload">
             <RefreshCw weight="bold" className="h-3.5 w-3.5 text-primary" />
           </Button>
         )}
         {confirmRowDelete === jId ? (
           <div className="flex items-center gap-1 bg-rose-500/10 rounded-lg p-0.5 border border-rose-500/20">
             <Button variant="ghost" size="sm" onClick={() => setConfirmRowDelete(null)}
-              className="text-content-muted !px-1.5" title="Cancel">
+              className="text-content-muted !px-1.5" title="Hủy">
               <X className="h-3.5 w-3.5" />
             </Button>
             <Button variant="ghost" size="sm" onClick={() => { setConfirmRowDelete(null); handleDelete(chId, jId); }}
-              className="text-rose-600 hover:text-rose-700 font-medium !px-1.5 text-[11px]" title="Confirm Delete">
-              Delete
+              className="text-rose-600 hover:text-rose-700 font-bold !px-1.5 text-[11px]" title="Xác nhận xóa">
+              Xóa
             </Button>
           </div>
         ) : (
           <Button variant="ghost" size="sm" onClick={() => setConfirmRowDelete(jId)}
-            className="text-rose-500/80 hover:text-rose-600" title="Delete Upload" aria-label="Delete upload">
+            className="text-rose-500/80 hover:text-rose-600" title="Xóa khỏi hàng đợi" aria-label="Delete upload">
             <Trash2 weight="bold" className="h-3.5 w-3.5" />
           </Button>
         )}
@@ -488,19 +717,12 @@ function UploadQueuePage() {
     );
   }
 
-  function StatusIcon({ status }: { status: string }) {
-    const meta = STATUS_META[status] ?? STATUS_META.pending;
-    const Icon = meta.icon;
-    const spin = status === "uploading";
-    return <Icon weight={status === "uploading" ? "bold" : "fill"}
-      className={`h-3.5 w-3.5 shrink-0 ${meta.color} ${spin ? "animate-spin" : ""}`} />;
-  }
-
-  function renderDetailRow(entry: EnrichedEntry) {
+  function renderDetailRow(entry: EnrichedEntry, showSeriesCol: boolean = true) {
+    const detailColSpan = (bulkMode ? 1 : 0) + 4 + (showSeriesCol ? 1 : 0);
     return (
       <tr key={`detail-${entry.channel_id}-${entry.job_id}`}
         className="border-b border-border/50 last:border-0 bg-surface-muted/20">
-        <td colSpan={6} className="px-5 py-4">
+        <td colSpan={detailColSpan} className="px-5 py-4">
           <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
             {entry.job_id && (
               <div className="space-y-0.5">
@@ -545,7 +767,7 @@ function UploadQueuePage() {
             )}
             {entry.upload_result && (
               <div className="col-span-full space-y-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-rose-500 block">Upload Error Details</span>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-rose-500 block">Upload Details</span>
                 <pre className="max-h-32 overflow-auto rounded-lg bg-rose-500/10 p-3 border border-rose-500/20 font-mono text-[11px] text-rose-700 dark:text-rose-300">
                   {JSON.stringify(entry.upload_result, null, 2)}
                 </pre>
@@ -572,7 +794,7 @@ function UploadQueuePage() {
     const isNextUp = Boolean(entry.job_id && nextUpJobIds.has(entry.job_id));
 
     return (
-      <tbody key={rowId}>
+      <Fragment key={rowId}>
         <tr className={`border-b border-border transition-all duration-150 last:border-0 group ${statusStyle.row} ${
           isSelected ? "bg-primary/10" : ""
         } ${isNextUp ? "bg-amber-500/[0.05] dark:bg-amber-500/[0.08]" : ""}`}
@@ -621,9 +843,9 @@ function UploadQueuePage() {
           </td>
           {/* Channel */}
           <td className="px-3 py-2">
-            <div className="flex items-center gap-1.5 max-w-[150px]">
+            <div className="flex items-center gap-1.5 max-w-[170px]">
               <PlatformIcon platform={entry.platform ?? ""} size="sm" />
-              <span className="truncate text-xs font-semibold text-content">
+              <span className="truncate text-xs font-semibold text-content" title={entry.channel_name || entry.channel_id}>
                 {entry.channel_name && entry.channel_name !== entry.channel_id
                   ? entry.channel_name
                   : entry.channel_id ?? "-"}
@@ -631,7 +853,7 @@ function UploadQueuePage() {
             </div>
             {entry.scheduled_time && (
               <span className="mt-0.5 block text-[9px] font-medium text-amber-600 dark:text-amber-400">
-                ⏱ {formatTime(entry.scheduled_time)}
+                ⏱ {formatDateTime(entry.scheduled_time).full}
               </span>
             )}
           </td>
@@ -640,7 +862,7 @@ function UploadQueuePage() {
             <div className="flex flex-col gap-1 items-start">
               {isNextUp && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 animate-pulse">
-                  ⚡ Sắp đăng đợt tới
+                  ⚡ Sắp tải đợt tới
                 </span>
               )}
               {isToday && (
@@ -648,13 +870,22 @@ function UploadQueuePage() {
                   ✨ Mới thêm hôm nay
                 </span>
               )}
-              {entry.uploaded_at ? (
+              {entry.uploaded_at && entry.scheduled_time ? (
+                <div className="flex flex-col">
+                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                    ✓ Đã upload lên Cloud (Xong)
+                  </span>
+                  <span className="text-[9px] font-medium text-amber-600 dark:text-amber-400">
+                    ⏱ Hẹn công chiếu: {formatDateTime(entry.scheduled_time).time} ngày {formatDateTime(entry.scheduled_time).date}
+                  </span>
+                </div>
+              ) : entry.uploaded_at ? (
                 <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                  ✓ Đã đăng: {formatTime(entry.uploaded_at).slice(0, 16)}
+                  ✓ Đã tải lên: {formatDateTime(entry.uploaded_at).full}
                 </span>
               ) : entry.scheduled_time ? (
-                <span className="text-[10px] font-medium text-content-muted flex items-center gap-1">
-                  ⏱ Hẹn giờ: {formatTime(entry.scheduled_time).slice(0, 16)}
+                <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                  ⏱ Chờ upload (Hẹn giờ: {formatDateTime(entry.scheduled_time).time})
                 </span>
               ) : (
                 <span className="text-[10px] text-content-subtle italic">Chờ xếp lịch</span>
@@ -678,8 +909,8 @@ function UploadQueuePage() {
           {/* Actions */}
           <td className="px-3 py-2 text-right">{renderActions(entry)}</td>
         </tr>
-        {isExpanded && renderDetailRow(entry)}
-      </tbody>
+        {isExpanded && renderDetailRow(entry, showSeriesCol)}
+      </Fragment>
     );
   }
 
@@ -692,19 +923,22 @@ function UploadQueuePage() {
               <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Episode</th>
-                <th className="px-3 py-2">Target Channel</th>
-                <th className="px-3 py-2">Đợt đăng & Trạng thái</th>
+                <th className="px-3 py-2">Kênh đăng</th>
+                <th className="px-3 py-2">Lịch công chiếu & Trạng thái</th>
                 {showSeriesCol && <th className="px-3 py-2">Series Key</th>}
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
-            {items.map((e) => renderRow(e, showSeriesCol))}
+            <tbody>
+              {items.map((e) => renderRow(e, showSeriesCol))}
+            </tbody>
           </table>
         </div>
       </Card>
     );
   }
 
+  /* ── Series Grouped Table ── */
   function renderGroupedTable() {
     const colSpan = bulkMode ? 5 : 4;
     return (
@@ -715,15 +949,17 @@ function UploadQueuePage() {
               <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Episode</th>
-                <th className="px-3 py-2">Target Channel</th>
-                <th className="px-3 py-2">Đợt đăng & Trạng thái</th>
+                <th className="px-3 py-2">Kênh đăng</th>
+                <th className="px-3 py-2">Lịch công chiếu & Trạng thái</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
-            {/* Items without series */}
-            {groups.noSeries.length > 0 && groups.noSeries.map((e) => renderRow(e, false))}
+            {groups.noSeries.length > 0 && (
+              <tbody className="border-b border-border last:border-0">
+                {groups.noSeries.map((e) => renderRow(e, false))}
+              </tbody>
+            )}
 
-            {/* Series Groups */}
             {groups.series.map((g) => {
               const isOpen = seriesOpen[g.key] !== false;
               let pending = 0, uploading = 0, done = 0, failed = 0;
@@ -736,8 +972,7 @@ function UploadQueuePage() {
               const total = g.items.length;
 
               return (
-                <Fragment key={g.key}>
-                  {/* Series Section Header Row */}
+                <tbody key={g.key} className="border-b border-border last:border-0">
                   <tr className="border-y border-border bg-surface-muted/60 hover:bg-surface-muted/80 transition-colors">
                     <td colSpan={colSpan} className="px-3 py-2">
                       <div className="flex items-center justify-between gap-3">
@@ -753,10 +988,10 @@ function UploadQueuePage() {
                             {total} Episodes
                           </span>
                           <div className="flex items-center gap-2 text-[10px] font-semibold text-content-muted ml-2">
-                            {pending > 0 && <span className="text-amber-600 dark:text-amber-400">⏱ {pending} Pending</span>}
-                            {uploading > 0 && <span className="text-sky-600 dark:text-sky-400">⚡ {uploading} Uploading</span>}
-                            {done > 0 && <span className="text-emerald-600 dark:text-emerald-400">✓ {done} Done</span>}
-                            {failed > 0 && <span className="text-rose-600 dark:text-rose-400">⚠ {failed} Failed</span>}
+                            {pending > 0 && <span className="text-amber-600 dark:text-amber-400">⏱ {pending} Chờ</span>}
+                            {uploading > 0 && <span className="text-sky-600 dark:text-sky-400">⚡ {uploading} Đang tải</span>}
+                            {done > 0 && <span className="text-emerald-600 dark:text-emerald-400">✓ {done} Xong</span>}
+                            {failed > 0 && <span className="text-rose-600 dark:text-rose-400">⚠ {failed} Lỗi</span>}
                           </div>
                         </button>
 
@@ -765,18 +1000,18 @@ function UploadQueuePage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              onClick={() => retrySeriesFailed(g.items)}
-                              title="Retry all failed in series"
+                              onClick={() => retryItemsFailed(g.items)}
+                              title="Thử lại các video lỗi trong series"
                               className="text-amber-600 font-semibold text-[11px] !py-0.5 !px-2"
                             >
-                              <RefreshCw weight="bold" className="h-3 w-3" /> Retry Failed ({failed})
+                              <RefreshCw weight="bold" className="h-3 w-3" /> Thử lại ({failed})
                             </Button>
                           )}
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => deleteSeriesItems(g.items)}
-                            title="Delete all items in series"
+                            onClick={() => deleteItemsGroup(g.items)}
+                            title="Xóa tất cả video trong series"
                             className="text-rose-500/80 hover:text-rose-600 text-[11px] !py-0.5 !px-1.5"
                           >
                             <Trash2 weight="bold" className="h-3 w-3" />
@@ -791,10 +1026,305 @@ function UploadQueuePage() {
                       </div>
                     </td>
                   </tr>
-
-                  {/* Series Items */}
                   {isOpen && g.items.map((e) => renderRow(e, false))}
-                </Fragment>
+                </tbody>
+              );
+            })}
+          </table>
+        </div>
+      </Card>
+    );
+  }
+
+  /* ── Date Timeline Strip (Horizontal Overview) ── */
+  function renderDateTimelineStrip() {
+    const totalEntries = entries.length;
+    const upcomingEntriesCount = dateGroups.upcoming.reduce((acc, g) => acc + g.totalCount, 0);
+    const pastEntriesCount = dateGroups.past.reduce((acc, g) => acc + g.totalCount, 0);
+
+    return (
+      <div className="space-y-2 rounded-xl border border-border/70 bg-surface/60 p-2.5 backdrop-blur-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-content-muted flex items-center gap-1">
+              <CalendarIcon className="h-3.5 w-3.5 text-primary" />
+              Lịch trình theo ngày
+            </span>
+            {selectedDateFilter && (
+              <button
+                onClick={() => setSelectedDateFilter(null)}
+                className="inline-flex items-center gap-1 rounded-md bg-primary/10 border border-primary/20 px-1.5 py-0.5 text-[10px] font-bold text-primary hover:bg-primary/20 transition-colors"
+              >
+                Đang lọc ngày: {selectedDateFilter} <X className="h-2.5 w-2.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Quick Segment Filter */}
+          <div className="flex items-center gap-1 text-[11px]">
+            <button
+              onClick={() => { setDateTimelineTab("all"); setSelectedDateFilter(null); }}
+              className={`px-2 py-0.5 rounded-md font-semibold transition-all ${
+                dateTimelineTab === "all" && !selectedDateFilter
+                  ? "bg-primary text-white shadow-xs"
+                  : "text-content-muted hover:text-content hover:bg-surface"
+              }`}
+            >
+              Tất cả ({totalEntries})
+            </button>
+            <button
+              onClick={() => { setDateTimelineTab("upcoming"); setSelectedDateFilter(null); }}
+              className={`px-2 py-0.5 rounded-md font-semibold transition-all ${
+                dateTimelineTab === "upcoming" && !selectedDateFilter
+                  ? "bg-primary text-white shadow-xs"
+                  : "text-content-muted hover:text-content hover:bg-surface"
+              }`}
+            >
+              ⚡ Sắp tới & Hôm nay ({upcomingEntriesCount})
+            </button>
+            <button
+              onClick={() => { setDateTimelineTab("history"); setSelectedDateFilter(null); }}
+              className={`px-2 py-0.5 rounded-md font-semibold transition-all ${
+                dateTimelineTab === "history" && !selectedDateFilter
+                  ? "bg-primary text-white shadow-xs"
+                  : "text-content-muted hover:text-content hover:bg-surface"
+              }`}
+            >
+              📜 Đã xong ({pastEntriesCount})
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Day Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-0.5 no-scrollbar">
+          {dateGroups.timelineDates.map((g) => {
+            const isSelected = selectedDateFilter === g.dateKey;
+            const isToday = g.isToday;
+            const isTomorrow = g.isTomorrow;
+
+            return (
+              <button
+                key={g.dateKey}
+                onClick={() => setSelectedDateFilter(isSelected ? null : g.dateKey)}
+                className={`flex shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all ${
+                  isSelected
+                    ? "border-primary bg-primary/15 text-primary ring-2 ring-primary/20 shadow-sm"
+                    : isToday
+                      ? "border-emerald-500/40 bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-300 hover:border-emerald-500"
+                      : isTomorrow
+                        ? "border-sky-500/30 bg-sky-500/[0.06] text-sky-700 dark:text-sky-300 hover:border-sky-500"
+                        : "border-border bg-surface text-content-muted hover:border-primary/40 hover:text-content"
+                }`}
+              >
+                <div className="flex flex-col text-left">
+                  <span className="text-[10px] font-bold leading-tight">
+                    {isToday ? "Hôm nay" : isTomorrow ? "Ngày mai" : (g.dayBadge || "Lịch ngày")}
+                  </span>
+                  <span className="text-[9px] text-content-subtle font-mono">
+                    {g.dateKey === "no_date" ? "—" : `${g.dateKey.split("-")[2]}/${g.dateKey.split("-")[1]}`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 text-[10px] font-bold">
+                  {g.doneCount > 0 && (
+                    <span className="rounded bg-emerald-500/20 px-1 py-0.2 text-emerald-600 dark:text-emerald-400">
+                      ✓{g.doneCount}
+                    </span>
+                  )}
+                  {g.pendingCount > 0 && (
+                    <span className="rounded bg-amber-500/20 px-1 py-0.2 text-amber-600 dark:text-amber-400">
+                      ⏱{g.pendingCount}
+                    </span>
+                  )}
+                  {g.failedCount > 0 && (
+                    <span className="rounded bg-rose-500/20 px-1 py-0.2 text-rose-600 dark:text-rose-400">
+                      ⚠{g.failedCount}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  /* ── Date Schedule Grouped Table ── */
+  function renderDateGroupedTable() {
+    let targetGroups: DateGroupInfo[] = [];
+
+    if (selectedDateFilter) {
+      targetGroups = dateGroups.all.filter((g) => g.dateKey === selectedDateFilter);
+    } else if (dateTimelineTab === "upcoming") {
+      targetGroups = dateGroups.upcoming;
+    } else if (dateTimelineTab === "history") {
+      targetGroups = dateGroups.past;
+    } else {
+      // Default "all": upcoming first (ASC), then past (DESC), then noDate
+      targetGroups = [...dateGroups.upcoming, ...dateGroups.past, ...dateGroups.noDate];
+    }
+
+    if (targetGroups.length === 0) {
+      return (
+        <EmptyState
+          icon={CalendarIcon}
+          title="Không có video nào trong ngày đã chọn"
+          description="Thử chọn ngày khác hoặc xóa bộ lọc ngày."
+          action={
+            <Button variant="secondary" size="sm" onClick={() => { setSelectedDateFilter(null); setDateTimelineTab("all"); }}>
+              Xem tất cả các ngày
+            </Button>
+          }
+        />
+      );
+    }
+
+    const colSpan = bulkMode ? 6 : 5;
+
+    return (
+      <Card className="overflow-hidden p-0 border border-border shadow-xs" inset={false}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
+                {bulkMode && <th className="w-8 px-2.5 py-2" />}
+                <th className="px-3 py-2">Video / Episode</th>
+                <th className="px-3 py-2">Kênh đăng</th>
+                <th className="px-3 py-2">Lịch công chiếu & Trạng thái</th>
+                <th className="px-3 py-2">Series</th>
+                <th className="px-3 py-2 text-right">Actions</th>
+              </tr>
+            </thead>
+
+            {targetGroups.map((g) => {
+              // Default open for today and upcoming dates, collapsed for older past dates
+              const defaultOpen = g.isToday || g.isTomorrow || g.isFuture;
+              const isOpen = dateGroupsOpen[g.dateKey] !== undefined ? dateGroupsOpen[g.dateKey] : defaultOpen;
+
+              return (
+                <tbody key={g.dateKey} className="border-b border-border last:border-0">
+                  {/* Date Group Header Row */}
+                  <tr className={`border-y border-border transition-colors ${
+                    g.isToday
+                      ? "bg-emerald-500/[0.08] hover:bg-emerald-500/[0.12] border-l-4 border-l-emerald-500"
+                      : g.isTomorrow
+                        ? "bg-sky-500/[0.06] hover:bg-sky-500/[0.10] border-l-4 border-l-sky-500"
+                        : "bg-surface-muted/60 hover:bg-surface-muted/80"
+                  }`}>
+                    <td colSpan={colSpan} className="px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-3 flex-wrap">
+                        {/* Left: Date title and badges */}
+                        <button
+                          type="button"
+                          onClick={() => setDateGroupsOpen((p) => ({ ...p, [g.dateKey]: !isOpen }))}
+                          className="flex items-center gap-2.5 text-left hover:opacity-85 transition-opacity min-w-0 flex-wrap"
+                        >
+                          <div className={`flex h-6 w-6 items-center justify-center rounded-lg shrink-0 ${
+                            g.isToday
+                              ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+                              : g.isTomorrow
+                                ? "bg-sky-500/20 text-sky-600 dark:text-sky-400"
+                                : "bg-primary/15 text-primary"
+                          }`}>
+                            <CalendarIcon className="h-3.5 w-3.5" />
+                          </div>
+
+                          <span className="text-xs font-bold text-content">
+                            {g.displayDate}
+                          </span>
+
+                          <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold shrink-0 ${
+                            g.isToday
+                              ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                              : g.isTomorrow
+                                ? "bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-500/30"
+                                : "bg-surface text-content-muted border border-border"
+                          }`}>
+                            {g.dayBadge}
+                          </span>
+
+                          <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[9px] font-bold text-primary shrink-0">
+                            {g.totalCount} Video
+                          </span>
+
+                          {/* Status breakdown pills */}
+                          <div className="flex items-center gap-2 text-[10px] font-semibold ml-1">
+                            {g.doneCount > 0 && (
+                              <span className="text-emerald-600 dark:text-emerald-400">✓ {g.doneCount} Đã xong</span>
+                            )}
+                            {g.pendingCount > 0 && (
+                              <span className="text-amber-600 dark:text-amber-400">⏱ {g.pendingCount} Chờ đăng</span>
+                            )}
+                            {g.uploadingCount > 0 && (
+                              <span className="text-sky-600 dark:text-sky-400 animate-pulse">⚡ {g.uploadingCount} Đang tải</span>
+                            )}
+                            {g.failedCount > 0 && (
+                              <span className="text-rose-600 dark:text-rose-400">⚠ {g.failedCount} Lỗi</span>
+                            )}
+                          </div>
+                        </button>
+
+                        {/* Middle: Quota indicators per channel */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {Object.values(g.channelMap).map((ch) => {
+                            const isOverQuota = ch.total > 2;
+                            const isExactQuota = ch.total === 2;
+
+                            return (
+                              <span
+                                key={ch.channelName}
+                                className={`rounded-md px-2 py-0.5 text-[9px] font-semibold border ${
+                                  isOverQuota
+                                    ? "bg-rose-500/10 text-rose-600 border-rose-500/30"
+                                    : isExactQuota
+                                      ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                                      : "bg-surface text-content-muted border-border"
+                                }`}
+                                title={`${ch.channelName}: ${ch.done} đã xong, ${ch.pending} chờ đăng (Tổng ${ch.total})`}
+                              >
+                                {truncate(ch.channelName, 18)}: {ch.total}/2 video {isOverQuota ? "⚠️" : ""}
+                              </span>
+                            );
+                          })}
+                        </div>
+
+                        {/* Right: Actions */}
+                        <div className="flex items-center gap-1.5 ml-auto">
+                          {g.failedCount > 0 && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => retryItemsFailed(g.items)}
+                              title="Thử lại các video lỗi trong ngày này"
+                              className="text-amber-600 font-semibold text-[11px] !py-0.5 !px-2"
+                            >
+                              <RefreshCw weight="bold" className="h-3 w-3" /> Thử lại ({g.failedCount})
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => deleteItemsGroup(g.items)}
+                            title="Xóa tất cả video trong ngày này"
+                            className="text-rose-500/80 hover:text-rose-600 text-[11px] !py-0.5 !px-1.5"
+                          >
+                            <Trash2 weight="bold" className="h-3 w-3" />
+                          </Button>
+                          <button
+                            type="button"
+                            onClick={() => setDateGroupsOpen((p) => ({ ...p, [g.dateKey]: !isOpen }))}
+                            className="flex h-6 w-6 items-center justify-center rounded hover:bg-surface-muted transition-colors text-content-muted"
+                          >
+                            {isOpen ? <CaretUp weight="bold" className="h-3.5 w-3.5" /> : <CaretDown weight="bold" className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+
+                  {/* Date Items Rows */}
+                  {isOpen && g.items.map((e) => renderRow(e, true))}
+                </tbody>
               );
             })}
           </table>
@@ -816,10 +1346,10 @@ function UploadQueuePage() {
   if (loading && entries.length === 0) return renderSkeleton();
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col h-full space-y-4 overflow-hidden">
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col h-full space-y-3 overflow-hidden">
 
-      <div className="shrink-0 space-y-3">
-        {/* ── Header Toolbar (Tabs) ── */}
+      <div className="shrink-0 space-y-2.5">
+        {/* ── Header Toolbar (Row 1: Status Tabs & Search) ── */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface/80 p-3 shadow-diffuse backdrop-blur">
           {/* Status Tabs */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -841,10 +1371,121 @@ function UploadQueuePage() {
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
             <Search weight="bold" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-subtle" />
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by title, job ID, channel, series, tag..."
+              placeholder="Tìm theo tiêu đề, job ID, kênh, series..."
               className="w-full rounded-xl border border-border bg-surface py-1.5 pl-9 pr-4 text-xs text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
           </div>
         </div>
+
+        {/* ── Sub-Toolbar (Row 2: View Mode Switcher + Controls) ── */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/70 bg-surface/60 px-3 py-2">
+          {/* View Mode Switcher */}
+          <div className="flex items-center gap-1 rounded-xl border border-border bg-surface-muted/40 p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("date")}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                viewMode === "date"
+                  ? "bg-primary text-white shadow-xs"
+                  : "text-content-muted hover:text-content hover:bg-surface"
+              }`}
+            >
+              <CalendarIcon className="h-3.5 w-3.5" />
+              Lịch theo ngày
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("series")}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                viewMode === "series"
+                  ? "bg-primary text-white shadow-xs"
+                  : "text-content-muted hover:text-content hover:bg-surface"
+              }`}
+            >
+              <Folder weight="bold" className="h-3.5 w-3.5" />
+              Theo Series
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("flat")}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                viewMode === "flat"
+                  ? "bg-primary text-white shadow-xs"
+                  : "text-content-muted hover:text-content hover:bg-surface"
+              }`}
+            >
+              <Film weight="bold" className="h-3.5 w-3.5" />
+              Danh sách phẳng
+            </button>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex items-center gap-2">
+            <Button
+              variant={bulkMode ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => {
+                setBulkMode(!bulkMode);
+                if (bulkMode) setSelected(new Set());
+              }}
+              className="text-xs font-semibold"
+            >
+              <CheckSquare weight="bold" className="h-3.5 w-3.5" />
+              {bulkMode ? "Tắt chọn nhiều" : "Chọn nhiều"}
+            </Button>
+
+            <Button
+              variant={showFilters ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => setShowFilters(!showFilters)}
+              className="text-xs font-semibold relative"
+            >
+              <Filter weight="bold" className="h-3.5 w-3.5" />
+              Bộ lọc
+              {(platformFilter || channelFilter || seriesFilter) && (
+                <span className="h-2 w-2 rounded-full bg-amber-500 absolute -top-0.5 -right-0.5" />
+              )}
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={fetchAll}
+              disabled={loading}
+              className="text-xs font-semibold text-content-muted hover:text-content"
+              title="Làm mới hàng đợi"
+            >
+              <RefreshCw weight="bold" className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              Làm mới
+            </Button>
+          </div>
+        </div>
+
+        {/* ── Bulk Action Floating/Docked Bar ── */}
+        {selected.size > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-semibold text-primary shadow-sm"
+          >
+            <div className="flex items-center gap-2">
+              <span>Đã chọn <strong className="text-content font-bold">{selected.size}</strong> video</span>
+              <Button variant="ghost" size="sm" onClick={selectAll} className="text-[11px] !py-0.5">
+                Chọn tất cả ({filteredEntries.length})
+              </Button>
+              <Button variant="ghost" size="sm" onClick={clearSelection} className="text-[11px] !py-0.5 text-content-muted">
+                Bỏ chọn
+              </Button>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" size="sm" onClick={bulkRetry} className="text-amber-600 font-bold text-xs">
+                <RefreshCw weight="bold" className="h-3.5 w-3.5" /> Thử lại lỗi
+              </Button>
+              <Button variant="danger" size="sm" onClick={() => setConfirmBulkDelete(true)} className="text-xs font-bold">
+                <Trash2 weight="bold" className="h-3.5 w-3.5" /> Xóa ({selected.size})
+              </Button>
+            </div>
+          </motion.div>
+        )}
 
         {/* ── Messages ── */}
         <AnimatePresence>
@@ -894,40 +1535,43 @@ function UploadQueuePage() {
                   <div>
                     <label className="mb-1 block text-[9px] font-bold uppercase tracking-wider text-content-muted">Series Key</label>
                     <input value={seriesFilter ?? ""} onChange={(e) => setSeriesFilter(e.target.value || null)}
-                      placeholder="Search series_key…" className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
+                      placeholder="Tìm theo series_key…" className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
                   </div>
                   <div className="flex items-end pb-1">
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input type="checkbox" checked={groupBySeries} onChange={(e) => setGroupBySeries(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary/20 cursor-pointer" />
-                      <span className="text-xs text-content font-semibold">Group by Series (Accordion)</span>
-                    </label>
+                    <Button variant="secondary" size="sm" onClick={() => { setPlatformFilter(""); setChannelFilter(null); setSeriesFilter(null); }} className="text-xs font-semibold">
+                      Xóa bộ lọc
+                    </Button>
                   </div>
                 </div>
               </Card>
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* ── Date Timeline Strip (Rendered when in Date View) ── */}
+        {viewMode === "date" && renderDateTimelineStrip()}
       </div>
 
       {/* ── Data Display (Scrollable Container) ── */}
       <div className="flex-1 min-h-0 overflow-auto rounded-xl">
         {filteredEntries.length === 0 ? (
-          <EmptyState icon={UploadCloud} title="No upload queue items found"
-            description="The upload queue is empty."
-            action={<Button variant="primary" size="sm" onClick={fetchAll}><RefreshCw weight="bold" className="h-3.5 w-3.5" /> Refresh Queue</Button>} />
-        ) : groupBySeries ? (
+          <EmptyState icon={UploadCloud} title="Không tìm thấy video trong hàng đợi"
+            description="Hàng đợi đăng video hiện đang trống hoặc không có mục nào khớp bộ lọc."
+            action={<Button variant="primary" size="sm" onClick={fetchAll}><RefreshCw weight="bold" className="h-3.5 w-3.5" /> Làm mới</Button>} />
+        ) : viewMode === "date" ? (
+          renderDateGroupedTable()
+        ) : viewMode === "series" ? (
           renderGroupedTable()
         ) : (
           renderTable(paginatedEntries, true)
         )}
       </div>
 
-      {/* ── Pagination ── */}
-      {!groupBySeries && totalPages > 1 && (
+      {/* ── Pagination (Flat view only) ── */}
+      {viewMode === "flat" && totalPages > 1 && (
         <div className="shrink-0 flex items-center justify-between gap-4 pt-1">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-content-muted">Rows per page:</span>
+            <span className="text-xs font-semibold text-content-muted">Số hàng mỗi trang:</span>
             <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(0); }}
               className="rounded-lg border border-border bg-surface px-2 py-0.5 text-xs font-medium text-content focus:border-primary focus:outline-none">
               {[10, 25, 50, 100].map((n) => (<option key={n} value={n}>{n}</option>))}
@@ -938,7 +1582,7 @@ function UploadQueuePage() {
               {page * pageSize + 1}–{Math.min((page + 1) * pageSize, filteredEntries.length)} of {filteredEntries.length}
             </span>
             <div className="flex items-center gap-1">
-              <Button variant="ghost" size="sm" disabled={page <= 0} onClick={() => setPage(page - 1)}>Prev</Button>
+              <Button variant="ghost" size="sm" disabled={page <= 0} onClick={() => setPage(page - 1)}>Trước</Button>
               {Array.from({ length: Math.min(totalPages, 10) }, (_, i) => {
                 const startPage = Math.max(0, Math.min(page - 4, totalPages - 10));
                 const p = startPage + i;
@@ -950,9 +1594,29 @@ function UploadQueuePage() {
                   </Button>
                 );
               })}
-              <Button variant="ghost" size="sm" disabled={page >= totalPages - 1} onClick={() => setPage(page + 1)}>Next</Button>
+              <Button variant="ghost" size="sm" disabled={page >= totalPages - 1} onClick={() => setPage(page + 1)}>Sau</Button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ── Confirm Bulk Delete Modal ── */}
+      {confirmBulkDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <Card inset className="w-full max-w-md space-y-4 border-rose-500/30 shadow-xl bg-surface">
+            <CardTitle className="text-base font-bold text-rose-600 dark:text-rose-400">Xác nhận xóa hàng đợi</CardTitle>
+            <p className="text-xs text-content leading-relaxed">
+              Bạn có chắc chắn muốn xóa <strong className="font-bold text-rose-600">{selected.size}</strong> video đã chọn khỏi hàng đợi upload không?
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+              <Button variant="secondary" size="sm" onClick={() => setConfirmBulkDelete(false)}>
+                Hủy bỏ
+              </Button>
+              <Button variant="danger" size="sm" onClick={bulkDelete}>
+                Xác nhận xóa ({selected.size})
+              </Button>
+            </div>
+          </Card>
         </div>
       )}
 
@@ -960,12 +1624,12 @@ function UploadQueuePage() {
       {requeueJobId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <Card inset className="w-full max-w-lg space-y-4 border-border shadow-xl">
-            <CardTitle className="text-base font-bold">Requeue to Target Channels</CardTitle>
+            <CardTitle className="text-base font-bold">Requeue sang kênh khác</CardTitle>
             <p className="text-xs text-content-muted">
-              Select channels to upload job <span className="font-mono font-semibold text-content">{requeueJobId.slice(0, 14)}…</span>
+              Chọn kênh đích để đăng lại video cho job <span className="font-mono font-semibold text-content">{requeueJobId.slice(0, 14)}…</span>
             </p>
             {uploadProfiles.length === 0 ? (
-              <p className="text-sm text-content-muted">No upload profiles configured.</p>
+              <p className="text-sm text-content-muted">Chưa có cấu hình kênh nào.</p>
             ) : (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 max-h-64 overflow-y-auto pr-1">
                 {uploadProfiles.map((p) => {
@@ -985,7 +1649,7 @@ function UploadQueuePage() {
                       {sel && <span className="absolute right-2.5 top-2.5 text-primary"><CheckSquare weight="fill" className="h-4 w-4" /></span>}
                       <span className="font-bold text-content text-xs">{p.name || p.id}</span>
                       {p.facebook_role && <span className="text-[10px] text-content-muted font-medium">{p.facebook_role}</span>}
-                      {!hasTarget && <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">No target configured</span>}
+                      {!hasTarget && <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">Chưa cấu hình trang đích</span>}
                     </button>
                   );
                 })}
@@ -993,12 +1657,12 @@ function UploadQueuePage() {
             )}
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
               <Button variant="secondary" size="sm" onClick={() => { setRequeueJobId(null); setSelectedChannels([]); }} disabled={requeuing}>
-                Cancel
+                Hủy bỏ
               </Button>
               <Button variant="primary" size="sm" onClick={handleRequeue}
                 disabled={selectedChannels.length === 0 || requeuing}>
                 {requeuing ? (
-                  <><RefreshCw weight="bold" className="h-3.5 w-3.5 animate-spin" /> Requeuing…</>
+                  <><RefreshCw weight="bold" className="h-3.5 w-3.5 animate-spin" /> Đang chuyển…</>
                 ) : (
                   <><Plus weight="bold" className="h-3.5 w-3.5" /> Requeue ({selectedChannels.length})</>
                 )}
@@ -1016,14 +1680,14 @@ function UploadQueuePage() {
             style={{ position: "fixed", left: contextMenu.x, top: contextMenu.y, zIndex: 100 }}
             className="min-w-[170px] rounded-xl border border-border bg-surface py-1.5 shadow-xl">
             <button onClick={() => copyToClipboard(contextMenu.entry.job_id ?? "", "Job ID")}
-              className="w-full px-3.5 py-2 text-left text-xs font-semibold text-content hover:bg-surface-muted transition-colors">Copy Job ID</button>
+              className="w-full px-3.5 py-2 text-left text-xs font-semibold text-content hover:bg-surface-muted transition-colors">Sao chép Job ID</button>
             <button onClick={() => copyToClipboard(contextMenu.entry.channel_id ?? "", "Channel ID")}
-              className="w-full px-3.5 py-2 text-left text-xs font-semibold text-content hover:bg-surface-muted transition-colors">Copy Channel ID</button>
+              className="w-full px-3.5 py-2 text-left text-xs font-semibold text-content hover:bg-surface-muted transition-colors">Sao chép Channel ID</button>
             <button onClick={() => copyToClipboard(contextMenu.entry.source_url ?? "", "Source URL")}
-              className="w-full px-3.5 py-2 text-left text-xs font-semibold text-content hover:bg-surface-muted transition-colors">Copy Source URL</button>
+              className="w-full px-3.5 py-2 text-left text-xs font-semibold text-content hover:bg-surface-muted transition-colors">Sao chép Source URL</button>
             <div className="my-1 border-t border-border" />
             <button onClick={() => { handleOpen(contextMenu.entry.channel_id!, contextMenu.entry.job_id!); setContextMenu(null); }}
-              className="w-full px-3.5 py-2 text-left text-xs font-semibold text-primary hover:bg-primary/10 transition-colors">Open Video</button>
+              className="w-full px-3.5 py-2 text-left text-xs font-semibold text-primary hover:bg-primary/10 transition-colors">Mở xem video</button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1031,4 +1695,4 @@ function UploadQueuePage() {
   );
 }
 
-export { UploadQueuePage };
+export default UploadQueuePage;

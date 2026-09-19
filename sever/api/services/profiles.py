@@ -161,6 +161,8 @@ def upload_target_from_browser_profile(profile: dict[str, object]) -> dict[str, 
         target["remove_watermark"] = flattened["remove_watermark"]
     if flattened.get("flip") is not None:
         target["flip"] = flattened["flip"]
+    if flattened.get("channel_ucid"):
+        target["channel_ucid"] = str(flattened["channel_ucid"])
     if platform.lower() == "tiktok":
         target["browser_profile_id"] = str(flattened.get("id") or "")
         for key in ("tts_profile_id", "upload_ready", "tts_session_ready", "auth_source", "has_cookies", "cookies_valid"):

@@ -223,16 +223,16 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
     if input.waiting_for_dependency and input.stage == "publish":
         target_status = (input.dependency_target_status or "").lower()
         target_id = input.waiting_for_job_id or "<unknown>"
-        if target_status in {"uploaded", "ready_for_upload", "completed"}:
+        if target_status in {"uploaded", "ready_for_upload", "completed", "done", "cancelled", "deleted"}:
             return ClassifierDecision(
                 ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY,
                 input.stage,
                 (
-                    f"dependency target {target_id} reached terminal-success "
+                    f"dependency target {target_id} reached terminal state "
                     f"({target_status}) — promoting {input.stage}"
                 ),
             )
-        if target_status in {"failed", "cancelled", "upload_failed"}:
+        if target_status in {"failed", "upload_failed"}:
             # Do not cascade-kill downstream episodes immediately.
             # Keep downstream in retry_scheduled / waiting so recovery or user retry
             # of the target can unblock the series, preventing mass cascading failure.

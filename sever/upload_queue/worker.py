@@ -140,16 +140,20 @@ async def default_upload_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
 
 def _manifest_metadata(manifest: dict[str, Any]) -> dict[str, Any]:
     page_name = str(manifest.get("page_name") or manifest.get("channel_name") or "").strip()
-    if not page_name:
-        channel_id = str(manifest.get("channel_id") or manifest.get("browser_profile_id") or "").strip()
-        if channel_id:
-            try:
-                from sever.data.db import BrowserProfilesDB
-                prof = BrowserProfilesDB.get(channel_id)
-                if prof:
-                    page_name = str(prof.get("name") or (prof.get("config") or {}).get("page_name") or "").strip()
-            except Exception:
-                pass
+    channel_id = str(manifest.get("channel_id") or manifest.get("browser_profile_id") or "").strip()
+    channel_ucid = str(manifest.get("channel_ucid") or "").strip()
+    if channel_id and not (page_name and channel_ucid):
+        try:
+            from sever.data.db import BrowserProfilesDB
+            prof = BrowserProfilesDB.get(channel_id)
+            if prof:
+                cfg = prof.get("config") or {}
+                if not page_name:
+                    page_name = str(prof.get("name") or cfg.get("page_name") or "").strip()
+                if not channel_ucid:
+                    channel_ucid = str(cfg.get("channel_ucid") or "").strip()
+        except Exception:
+            pass
     return {
         "title": manifest.get("title", ""),
         "description": manifest.get("description", ""),
@@ -164,7 +168,8 @@ def _manifest_metadata(manifest: dict[str, Any]) -> dict[str, Any]:
         "page_url": manifest.get("page_url"),
         "page_name": page_name,
         "channel_name": manifest.get("channel_name", "") or page_name,
-        "channel_id": manifest.get("channel_id", ""),
+        "channel_id": channel_id,
+        "channel_ucid": channel_ucid,
         "page_id": manifest.get("page_id", ""),
         "tiktok_mode": manifest.get("tiktok_mode"),
     }
@@ -308,35 +313,63 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 continue
 
         # Phase 2: Process Pending — collect one eligible entry per channel,
-        # then run the uploads CONCURRENTLY across channels. A slow upload on
-        # one channel (e.g. TikTok 20 min) no longer blocks the whole fleet;
-        # ``busy_channels`` still guarantees at most one upload per channel.
-        pending_dirs: list[Path] = []
+        # sorted strictly by scheduled_time ASC (earliest first), then episode_number ASC.
+        # This guarantees upload order NEVER leapfrogs (không nhảy cóc) schedule or episodes.
+        from collections import defaultdict
+
+        channel_pending: dict[str, list[tuple[Path, dict[str, Any]]]] = defaultdict(list)
         for entry_dir, manifest in manifests:
             if entry_dir.parent.name != "pending":
                 continue
-
             channel_id = str(manifest.get("channel_id") or entry_dir.parent.parent.name)
             if channel_id in busy_channels:
-                # This channel already has an active or just-recovered upload.
                 continue
+            channel_pending[channel_id].append((entry_dir, manifest))
 
-            if str(manifest.get("move_conflict") or "").lower() == "true":
-                continue
-            if not self._is_due(manifest):
-                continue
+        def _pending_sort_key(item: tuple[Path, dict[str, Any]]) -> tuple[datetime, int, datetime]:
+            d, m = item
+            sched_val = m.get("scheduled_time")
+            sched_dt = _parse_datetime(sched_val) if sched_val else None
+            if sched_dt is None or m.get("upload_immediately") is True:
+                sched_dt = datetime.min.replace(tzinfo=timezone.utc)
+            elif sched_dt.tzinfo is None:
+                sched_dt = sched_dt.replace(tzinfo=timezone.utc)
 
-            if await self._has_unready_earlier_manifest(manifest, entry_dirs):
-                logger.debug(
-                    "upload_queue: blocked by earlier episode — chan=%s series=%s ep=%s",
-                    channel_id,
-                    manifest.get("series_key", "?"),
-                    manifest.get("episode_number", "?"),
-                )
-                continue
+            ep_num = _parse_episode_number(m.get("episode_number"))
+            ep_val = ep_num if ep_num is not None else 0
 
-            pending_dirs.append(entry_dir)
-            busy_channels.add(channel_id)
+            created_val = m.get("created_at")
+            created_dt = _parse_datetime(created_val) if created_val else None
+            if created_dt is None:
+                created_dt = datetime.max.replace(tzinfo=timezone.utc)
+            elif created_dt.tzinfo is None:
+                created_dt = created_dt.replace(tzinfo=timezone.utc)
+
+            return (sched_dt, ep_val, created_dt)
+
+        pending_dirs: list[Path] = []
+        for channel_id, entries in channel_pending.items():
+            # Sort: earliest scheduled date first, then lowest episode number first, then FIFO
+            entries.sort(key=_pending_sort_key)
+
+            for entry_dir, manifest in entries:
+                if str(manifest.get("move_conflict") or "").lower() == "true":
+                    continue
+                if not self._is_due(manifest):
+                    continue
+
+                if await self._has_unready_earlier_manifest(manifest, entry_dirs):
+                    logger.debug(
+                        "upload_queue: blocked by earlier episode — chan=%s series=%s ep=%s",
+                        channel_id,
+                        manifest.get("series_key", "?"),
+                        manifest.get("episode_number", "?"),
+                    )
+                    continue
+
+                pending_dirs.append(entry_dir)
+                busy_channels.add(channel_id)
+                break
 
         if self._upload_semaphore is None:
             self._upload_semaphore = asyncio.Semaphore(self._max_concurrent_uploads)
@@ -462,6 +495,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
         use_cloud_schedule = manifest.get("cloud_schedule", True) if platform in ("youtube", "facebook", "tiktok") else bool(manifest.get("cloud_schedule", False))
 
         if not use_cloud_schedule and due_at > now:
+            return False
+
+        # TikTok web scheduler only allows dates up to 10 days in advance
+        if platform == "tiktok" and due_at > now + timedelta(days=9):
             return False
 
         upload_window = manifest.get("upload_window") or manifest.get("schedule")
@@ -609,6 +646,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
         manifests = [(d, self._read_manifest(d)) for d in entry_dirs if (d / "manifest.json").is_file()]
 
         # 1. Check filesystem manifests for earlier episodes not yet done.
+        # This applies universally: if Ep 1 and Ep 2 are both in the queue for the same
+        # channel & series, Ep 2 MUST NOT upload before Ep 1 reaches done/.
         for other_dir, other in manifests:
             if str(other.get("channel_id") or "") != channel_id:
                 continue
@@ -622,7 +661,18 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     continue
                 return True
 
-        # 2. Check Redis ZSET for earlier series episodes that have no
+        # 2. Check Redis ZSET for earlier series episodes in pipeline.
+        # Only enforce pipeline-level series ordering if this is an actual series or short film,
+        # or has an explicit series_key (not a loose source_id fallback like a playlist collection).
+        content_type = str(manifest.get("content_type") or "").lower()
+        if not content_type and manifest.get("job_id"):
+            job_fields = await self._blackboard.get_job_fields(str(manifest.get("job_id")))
+            if job_fields:
+                content_type = str(job_fields.get("content_type") or "").lower()
+        if content_type not in ("series", "short_film") and not series_key.startswith(("series-", "sf-", "bili-series-")):
+            return False
+
+        # Check Redis ZSET for earlier series episodes that have no
         #    filesystem manifest at all (e.g. publish crashed before writing
         #    the manifest). Without this check, episode 3 could upload before
         #    episode 1 if episode 1's manifest never arrived.

@@ -4,7 +4,7 @@ import logging
 import socket
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,17 @@ def _find_free_port() -> int:
         s.bind(('127.0.0.1', 0))
         return s.getsockname()[1]
 
+
+TIKTOK_ACCOUNT_ALIASES: dict[str, list[str]] = {
+    "8ce8f2ac": ["thanh.ch.mai", "MTC_DO Thi_chudicanh", "chudicanh"],
+    "3636ffd1": ["shortflimkhua", "Shortflim_shortflimkhua"],
+    "c6674ea9": ["chumai1403", "Tu Tiên_Maika Studio _ 1", "Tu Tiên"],
+    "369bc778": ["hng.bin.ngoi.ng", "HÓng"],
+    "5e9b18f3": ["hongtranapi3", "Shortfilm_Đi Cảnh", "Đi Cảnh"],
+    "91ea42e9": ["hongtranapi3", "Recap_hongtran"],
+    "9ac08ffd": ["Maikastudio_Review"],
+    "100fcb36": ["Tutiên_MTC_ST_02"],
+}
 
 class TikTokManifestUploader(BaseAgentUploader):
     upload_url = "https://www.tiktok.com/tiktokstudio/upload"
@@ -66,12 +77,22 @@ class TikTokManifestUploader(BaseAgentUploader):
 
             # AI Gate 1: Check Channel / Account
             expected_channel = str(metadata.get("channel_name") or metadata.get("channel_id") or "").strip()
+            channel_id = str(metadata.get("channel_id") or "").strip()
             if expected_channel and self.page:
                 page_text = self._page_body_text()
-                chan_check = self.ai_verify_channel(expected_channel, page_text=page_text)
-                if not chan_check.get("matched", True) and chan_check.get("confidence", 0) > 0.85:
-                    self.logger.warning("AI Sentinel TikTok channel mismatch: detected=%s, expected=%s",
-                                        chan_check.get("detected_channel"), expected_channel)
+                valid_aliases = list(TIKTOK_ACCOUNT_ALIASES.get(channel_id, []))
+                if expected_channel:
+                    valid_aliases.append(expected_channel)
+                matched_alias = any(alias.lower() in page_text.lower() for alias in valid_aliases if len(alias) >= 4)
+                if not matched_alias:
+                    chan_check = self.ai_verify_channel(expected_channel, page_text=page_text)
+                    if not chan_check.get("matched", True) and chan_check.get("confidence", 0) > 0.85:
+                        err = (
+                            f"AI Sentinel TikTok channel mismatch: detected='{chan_check.get('detected_channel')}', "
+                            f"expected='{expected_channel}'. Aborted upload to prevent posting to wrong channel!"
+                        )
+                        self.logger.error(err)
+                        raise RuntimeError(err)
 
             # Check if post already uploaded
             if caption and self._post_already_uploaded(caption):
@@ -494,6 +515,33 @@ class TikTokManifestUploader(BaseAgentUploader):
             self.logger.warning("tiktok_uploader: could not parse scheduled_time %s: %s", scheduled_time, exc)
             return False
 
+        # If scheduled time is in the past or < 16 min from now, fall back to post_now to avoid TikTok's 15m constraint
+        now_dt = datetime.now(dt.tzinfo) if dt.tzinfo else datetime.now(timezone.utc)
+        if dt < now_dt + timedelta(minutes=16):
+            self.logger.warning(
+                "tiktok_uploader: scheduled_time (%s) is in the past or <16m from now (%s). Falling back to 'post_now'.",
+                dt.isoformat(), now_dt.isoformat()
+            )
+            try:
+                self.page.run_js("""
+                    const inp = document.querySelector('input[name="postSchedule"][value="post_now"]');
+                    if (inp) {
+                        const fKey = Object.keys(inp).find(k => k.startsWith('__reactFiber'));
+                        let fiber = inp[fKey];
+                        while (fiber && fiber.type?.name !== 'Radio' && fiber.type?.displayName !== 'Radio') {
+                            fiber = fiber.return;
+                        }
+                        if (fiber && fiber.memoizedProps?.onChange) {
+                            fiber.memoizedProps.onChange();
+                        } else {
+                            inp.click();
+                        }
+                    }
+                """)
+            except Exception as exc:
+                self.logger.warning("tiktok_uploader: error selecting post_now: %s", exc)
+            return True
+
         target_year = dt.year
         target_month = dt.month
         target_day = dt.day
@@ -571,18 +619,46 @@ class TikTokManifestUploader(BaseAgentUploader):
                 """)
                 time.sleep(1.0)
 
-                # Check month header and navigate month if needed
-                month_nav_js = f"""
-                    const cal = document.querySelector('.calendar-wrapper');
-                    if (!cal) return 'no_cal';
-                    const title = cal.querySelector('.title-wrapper')?.innerText || '';
-                    const arrows = Array.from(cal.querySelectorAll('.arrow'));
-                    if (arrows.length >= 2 && !title.includes('{target_year}')) {{
-                        arrows[1].click();
-                    }}
-                    return 'ok';
-                """
-                self.page.run_js(month_nav_js)
+                # Check month/year and navigate calendar to target month if needed
+                for _ in range(12):
+                    cal_title = (self.page.run_js("""
+                        const cal = document.querySelector('.calendar-wrapper');
+                        return cal ? (cal.querySelector('.title-wrapper')?.innerText || '') : '';
+                    """) or "").strip().lower()
+
+                    if not cal_title:
+                        break
+
+                    vi_months = ["tháng 1", "tháng 2", "tháng 3", "tháng 4", "tháng 5", "tháng 6",
+                                 "tháng 7", "tháng 8", "tháng 9", "tháng 10", "tháng 11", "tháng 12"]
+                    en_months = ["january", "february", "march", "april", "may", "june",
+                                 "july", "august", "september", "october", "november", "december"]
+
+                    target_m_vi = vi_months[target_month - 1]
+                    target_m_en = en_months[target_month - 1]
+
+                    month_matches = (
+                        (target_m_vi in cal_title) or
+                        (target_m_en in cal_title) or
+                        (f"{target_month:02d}" in cal_title and str(target_year) in cal_title)
+                    )
+                    year_matches = str(target_year) in cal_title
+
+                    if month_matches and year_matches:
+                        break
+
+                    clicked_next = self.page.run_js("""
+                        const arrows = Array.from(document.querySelectorAll('.calendar-wrapper .arrow'));
+                        if (arrows.length >= 2) {
+                            arrows[1].click();
+                            return true;
+                        }
+                        return false;
+                    """)
+                    if not clicked_next:
+                        break
+                    time.sleep(0.5)
+
                 time.sleep(0.5)
 
                 # Click target day in calendar
@@ -648,9 +724,14 @@ class TikTokManifestUploader(BaseAgentUploader):
                 self.logger.warning("tiktok_uploader: error setting schedule time: %s", exc)
 
         # Final verification
-        final_date = self.page.run_js("""return document.querySelector('.scheduled-picker input[value*="-"]')?.value;""")
-        final_time = self.page.run_js("""return document.querySelector('.scheduled-picker input[value*=":"]')?.value;""")
-        self.logger.info("tiktok_uploader: schedule configured: date=%s, time=%s", final_date, final_time)
+        final_date = (self.page.run_js("""return document.querySelector('.scheduled-picker input[value*="-"]')?.value || '';""") or "").strip()
+        final_time = (self.page.run_js("""return document.querySelector('.scheduled-picker input[value*=":"]')?.value || '';""") or "").strip()
+        self.logger.info("tiktok_uploader: schedule configured: date=%s, time=%s (target: date=%s, time=%s)", final_date, final_time, str_date, str_time)
+
+        if final_date != str_date:
+            self.logger.error("tiktok_uploader: schedule date verification failed! Current='%s', Expected='%s'", final_date, str_date)
+            return False
+
         return True
 
     def _post_button(self):

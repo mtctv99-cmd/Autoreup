@@ -226,7 +226,8 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             raise RuntimeError("Facebook Share tab not reachable")
         self._ensure_share_to_feed_enabled()
         if privacy == "schedule" or scheduled_time:
-            self._set_schedule(scheduled_time)
+            if not self._set_schedule(scheduled_time):
+                raise RuntimeError(f"Failed to configure Facebook schedule: {scheduled_time}")
 
     def _set_schedule(self, scheduled_time: str | None = None) -> bool:
         assert self._page is not None
@@ -287,28 +288,49 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 year = str(dt.year)
                 date_str = f"{day}/{month}/{year}"
 
-                # 2. Set date input via React property descriptor setter
-                page.evaluate(f"""() => {{
-                    const setValue = (inp, val) => {{
-                        inp.focus();
-                        const proto = window.HTMLInputElement.prototype;
-                        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-                        if (setter) setter.call(inp, val); else inp.value = val;
-                        inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                        inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                    }};
-                    const inputs = Array.from(document.querySelectorAll('input'));
-                    for (const inp of inputs) {{
-                        const ph = (inp.getAttribute('placeholder') || '').toLowerCase();
-                        const aria = (inp.getAttribute('aria-label') || '').toLowerCase();
-                        if (ph.includes('dd/mm') || ph.includes('ngày') || aria.includes('ngày') || aria.includes('date')) {{
-                            setValue(inp, '{date_str}');
-                            return true;
-                        }}
-                    }}
-                    return false;
-                }}""")
+                # 2. Set date input via Playwright native typing first, fallback to JS
+                date_set = False
+                try:
+                    for sel in [
+                        'input[placeholder*="dd/mm" i]',
+                        'input[placeholder*="mm/dd" i]',
+                        'input[aria-label*="ngày" i]',
+                        'input[aria-label*="date" i]',
+                    ]:
+                        loc = page.locator(sel).first
+                        if loc.is_visible(timeout=1000):
+                            loc.click()
+                            page.keyboard.press("Control+A")
+                            page.keyboard.press("Backspace")
+                            page.keyboard.type(date_str)
+                            time.sleep(0.3)
+                            page.keyboard.press("Enter")
+                            date_set = True
+                            break
+                except Exception as exc:
+                    self.logger.warning("facebook_uploader: native date type failed: %s", exc)
 
+                if not date_set:
+                    page.evaluate(f"""() => {{
+                        const setValue = (inp, val) => {{
+                            inp.focus();
+                            const proto = window.HTMLInputElement.prototype;
+                            const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+                            if (setter) setter.call(inp, val); else inp.value = val;
+                            inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                            inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                        }};
+                        const inputs = Array.from(document.querySelectorAll('input'));
+                        for (const inp of inputs) {{
+                            const ph = (inp.getAttribute('placeholder') || '').toLowerCase();
+                            const aria = (inp.getAttribute('aria-label') || '').toLowerCase();
+                            if (ph.includes('dd/mm') || ph.includes('mm/dd') || ph.includes('ngày') || aria.includes('ngày') || aria.includes('date')) {{
+                                setValue(inp, '{date_str}');
+                                return true;
+                            }}
+                        }}
+                        return false;
+                    }}""")
                 # 3. Set hour & minute via keyboard
                 try:
                     focused_hour = page.evaluate("""() => {
@@ -764,11 +786,10 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 pass
 
             id_matches = bool(active_id and page_target and str(active_id).strip() == str(page_target).strip())
-            name_matches = bool(active_name and _fb_page_names_match(page_name, active_name))
-            body_matches = bool(_normalize_fb_name(page_name) in body_text.lower())
+            name_matches = bool(active_name and page_name and _fb_page_names_match(page_name, active_name))
 
             if active_name or active_id:
-                if not (id_matches or name_matches or body_matches):
+                if not (id_matches or name_matches):
                     self.logger.error(
                         "facebook_uploader: PAGE MISMATCH GUARD TRIGGERED! Target='%s' (id=%s) but composer is on '%s' (scope_id=%s). Aborting to prevent wrong page upload!",
                         page_name, page_target, active_name, active_id
@@ -781,10 +802,12 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 )
                 self._active_asset_id = active_id
             else:
+                body_matches = bool(page_name and _normalize_fb_name(page_name) in body_text.lower())
                 if not body_matches:
-                    self.logger.warning(
-                        "facebook_uploader: target '%s' not confirmed in composer text", page_name
+                    self.logger.error(
+                        "facebook_uploader: target '%s' not confirmed in composer text. Aborting to prevent wrong page upload!", page_name
                     )
+                    return False
 
         return True
 
