@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -188,19 +189,102 @@ _DEFAULT_SPILLOVER_DIR = "/media/reup/output2"
 _DEFAULT_DISK_SPILLOVER_THRESHOLD = 0.75
 
 
+def is_disk_healthy(path: Path | str | None) -> bool:
+    """Return True if path exists on an active mount, is writable, and has sufficient free space."""
+    if not path:
+        return False
+    try:
+        p = Path(path)
+        str_p = str(p)
+        # 1. On Linux, if path is under /media/, verify it is an actual active mountpoint
+        if str_p.startswith("/media/"):
+            cur = p
+            mounted = False
+            while cur and str(cur) not in ("/", "/media", "/media/reup"):
+                if os.path.ismount(str(cur)):
+                    mounted = True
+                    break
+                cur = cur.parent
+            if not mounted:
+                return False
+
+        if not p.exists():
+            if str_p.startswith("/media/"):
+                return False
+            p.mkdir(parents=True, exist_ok=True)
+
+        if not p.is_dir():
+            return False
+
+        # 2. Check writability with a small probe file
+        probe = p / f".disk_probe_{uuid.uuid4().hex}"
+        try:
+            probe.write_text("probe", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+        except (OSError, PermissionError):
+            return False
+
+        # 3. Check space: total must be > 0 and free > 1GB
+        usage = shutil.disk_usage(p)
+        if usage.total <= 0 or usage.free < 1024 * 1024 * 1024:
+            return False
+
+        return True
+    except Exception:
+        return False
+
+
+def get_default_fallback_output_dir() -> Path:
+    """Return the default output directory in the project root."""
+    fallback = get_project_root() / "output"
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
 def get_output_dir() -> Path:
     override = os.getenv("SEVER_OUTPUT_DIR", "").strip()
     if override:
-        return Path(override).expanduser()
-    candidate = Path(_DEFAULT_OUTPUT_DIR)
-    if candidate.exists() and candidate.is_dir():
-        return candidate
-    return get_project_root() / "output"
+        candidate = Path(override).expanduser()
+        if is_disk_healthy(candidate):
+            return candidate
+        logger.warning("get_output_dir: SEVER_OUTPUT_DIR=%s not usable/mounted; falling back", override)
+
+    # 1. Primary candidate
+    primary = Path(_DEFAULT_OUTPUT_DIR)
+    if is_disk_healthy(primary):
+        return primary
+
+    # 2. Secondary candidate (spillover drive)
+    secondary = Path(_DEFAULT_SPILLOVER_DIR)
+    if is_disk_healthy(secondary):
+        logger.warning("get_output_dir: primary %s unavailable/unplugged; using secondary %s", primary, secondary)
+        return secondary
+
+    # 3. Old default output directory in project root
+    fallback = get_default_fallback_output_dir()
+    logger.warning("get_output_dir: both external output disks unavailable; falling back to default repo output %s", fallback)
+    return fallback
 
 
 def get_spillover_dir() -> Path:
-    override = os.getenv("SEVER_SPILLOVER_DIR", _DEFAULT_SPILLOVER_DIR).strip()
-    return Path(override).expanduser()
+    override = os.getenv("SEVER_SPILLOVER_DIR", "").strip()
+    if override:
+        candidate = Path(override).expanduser()
+        if is_disk_healthy(candidate):
+            return candidate
+
+    primary = get_output_dir()
+    candidate1 = Path(_DEFAULT_OUTPUT_DIR)
+    candidate2 = Path(_DEFAULT_SPILLOVER_DIR)
+
+    if primary == candidate1:
+        if is_disk_healthy(candidate2):
+            return candidate2
+    elif primary == candidate2:
+        if is_disk_healthy(candidate1):
+            return candidate1
+
+    return get_default_fallback_output_dir()
 
 
 def get_disk_spillover_threshold() -> float:
@@ -222,51 +306,88 @@ def is_disk_full(path: Path | None = None, threshold: float | None = None) -> bo
     try:
         usage = shutil.disk_usage(target)
         if usage.total <= 0:
-            return False
+            return True
         used_ratio = (usage.total - usage.free) / usage.total
         return used_ratio >= limit
     except OSError:
-        return False
+        return True
 
 
 def allocate_job_output_dir(folder_name: str) -> Path:
-    """Allocate an output directory for a job, spilling over to secondary disk if usage >= threshold.
-
-    If primary output disk usage >= threshold (default 95%), creates the physical
-    directory in spillover_dir and establishes a symlink under primary output_dir.
-    Returns the primary path (which transparently points to spillover), so all
-    downstream workers, Redis job hashes, and APIs work without modification.
+    """Allocate an output directory for a job, spilling over to secondary disk if usage >= threshold,
+    and automatically falling back to the old default output directory in the project root if
+    both external disks are erroring, full, or unplugged.
     """
-    # ponytail: spillover to output2 when output1 >= 75%; upgrade to multi-disk pool if output2 reaches 75%
     primary_root = get_output_dir()
-    primary_target = primary_root / folder_name
+    spillover_root = get_spillover_dir()
+    repo_fallback = get_default_fallback_output_dir()
 
+    primary_target = primary_root / folder_name
     if primary_target.is_symlink() or primary_target.exists():
         return primary_target
 
-    if is_disk_full(primary_root):
-        spillover_root = get_spillover_dir()
+    # 1. Primary is healthy and not full: allocate directly
+    if is_disk_healthy(primary_root) and not is_disk_full(primary_root):
+        try:
+            primary_target.mkdir(parents=True, exist_ok=True)
+            return primary_target
+        except OSError as exc:
+            logger.warning("allocate_job_output_dir: failed creating primary target %s (%s)", primary_target, exc)
+
+    # 2. Primary is full (>= threshold), erroring, or failed to create.
+    # Try secondary (spillover) disk
+    if is_disk_healthy(spillover_root) and not is_disk_full(spillover_root) and spillover_root != primary_root:
         try:
             spillover_target = spillover_root / folder_name
             spillover_target.mkdir(parents=True, exist_ok=True)
-            primary_root.mkdir(parents=True, exist_ok=True)
-            if not primary_target.is_symlink() and not primary_target.exists():
-                primary_target.symlink_to(spillover_target)
-                logger.warning(
-                    "allocate_job_output_dir: primary disk >= %.0f%%; spilled over %s -> %s",
-                    get_disk_spillover_threshold() * 100,
-                    primary_target,
-                    spillover_target,
-                )
-            return primary_target
+            # If primary root is still healthy and writable, symlink primary_target -> spillover_target
+            if is_disk_healthy(primary_root):
+                try:
+                    primary_root.mkdir(parents=True, exist_ok=True)
+                    if not primary_target.is_symlink() and not primary_target.exists():
+                        primary_target.symlink_to(spillover_target)
+                        logger.warning(
+                            "allocate_job_output_dir: primary disk >= %.0f%%; spilled over %s -> %s",
+                            get_disk_spillover_threshold() * 100,
+                            primary_target,
+                            spillover_target,
+                        )
+                        return primary_target
+                except (OSError, NotImplementedError):
+                    pass
+            return spillover_target
         except OSError as exc:
-            logger.warning(
-                "allocate_job_output_dir: spillover creation failed (%s); fallback to primary",
-                exc,
-            )
+            logger.warning("allocate_job_output_dir: spillover creation failed (%s)", exc)
 
-    primary_target.mkdir(parents=True, exist_ok=True)
-    return primary_target
+    # 3. Both external disks are full, erroring, or unplugged.
+    # Save directly to default repo output directory
+    try:
+        repo_fallback.mkdir(parents=True, exist_ok=True)
+        fallback_target = repo_fallback / folder_name
+        fallback_target.mkdir(parents=True, exist_ok=True)
+        # If primary root is still healthy, symlink from primary to fallback
+        if is_disk_healthy(primary_root) and primary_root != repo_fallback:
+            try:
+                primary_root.mkdir(parents=True, exist_ok=True)
+                if not primary_target.is_symlink() and not primary_target.exists():
+                    primary_target.symlink_to(fallback_target)
+                    logger.warning(
+                        "allocate_job_output_dir: external disks unavailable/full; spilled over %s -> %s",
+                        primary_target,
+                        fallback_target,
+                    )
+                    return primary_target
+            except (OSError, NotImplementedError):
+                pass
+        logger.warning(
+            "allocate_job_output_dir: external disks unavailable/full; saving directly to default output %s",
+            fallback_target,
+        )
+        return fallback_target
+    except OSError as exc:
+        logger.error("allocate_job_output_dir: all storage options failed (%s); forcing primary_target", exc)
+        primary_target.mkdir(parents=True, exist_ok=True)
+        return primary_target
 
 
 def remove_job_output_dir(path: Path | str) -> None:
