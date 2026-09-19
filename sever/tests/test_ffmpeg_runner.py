@@ -42,7 +42,8 @@ async def test_ffmpeg_runner_concat_uses_safe_list_file_and_escapes_paths(monkey
         list_file = Path(cmd[cmd.index("-i") + 1])
         list_files.append(list_file)
         assert "title's folder" not in str(list_file)
-        assert list_file.read_text() == f"file '{str(input_path.resolve()).replace("'", "'\\''")}'\n"
+        escaped_path = str(input_path.resolve()).replace("'", "'\\''")
+        assert list_file.read_text() == f"file '{escaped_path}'\n"
         output_path.write_bytes(b"merged")
         return b"", b""
 

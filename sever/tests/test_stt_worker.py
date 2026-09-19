@@ -57,7 +57,10 @@ def _worker(redis: _FakeRedis, segments: list[dict]) -> STTWorker:
     worker.queue_name = "queue:stt"
     worker._event_emitter = None
     worker._adapter = _STTAdapter(segments)
-    worker._stt_service = type("STTFileService", (), {"save_segments_to_file": AsyncMock(return_value=Path("/tmp/stt.jsonl"))})()
+    worker._stt_service = type("STTFileService", (), {
+        "save_segments_to_file": AsyncMock(return_value=Path("/tmp/stt.jsonl")),
+        "read_segments_from_file": AsyncMock(return_value=[]),
+    })()
     worker.stage = "stt"
     worker.worker_id = "stt-test"
     worker._inflight_ttl = 60
@@ -164,7 +167,7 @@ def test_stt_adapter_adds_existing_tools_dir_to_path(monkeypatch, tmp_path: Path
 
     adapters_stt._ensure_media_tool_path()
 
-    assert os.environ["PATH"] == f"{tools_dir}:/usr/bin"
+    assert os.environ["PATH"] == f"{tools_dir}{os.pathsep}/usr/bin"
 
 
 def test_stt_adapter_uses_model_ids_when_local_models_are_missing(monkeypatch, tmp_path: Path) -> None:

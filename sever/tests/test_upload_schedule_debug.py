@@ -203,7 +203,7 @@ async def test_series_ordering_blocks_later_episodes(isolated_queue: Path, fake_
 
     # Giả lập tập 1 chuyển sang done/
     done_ep1 = isolated_queue / "chan_1" / "done" / "ep1"
-    done_ep1.mkdir(parents=True, exist_ok=True)
+    done_ep1.parent.mkdir(parents=True, exist_ok=True)
     pending_ep1.rename(done_ep1)
     entry_dirs = [done_ep1, pending_ep2]
 

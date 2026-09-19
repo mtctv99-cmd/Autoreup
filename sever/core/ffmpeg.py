@@ -40,32 +40,125 @@ class FFmpegRunner:
             return str(path.resolve())
         return name
 
-    async def _run_command(self, cmd: List[str], timeout: Optional[float] = None) -> Tuple[bytes, bytes]:
-        """Run an FFmpeg/FFprobe command and capture output, raising FFmpegError on failure."""
+    async def _run_command(
+        self,
+        cmd: List[str],
+        timeout: Optional[float] = None,
+        stall_timeout: Optional[float] = None,
+        **kwargs: Any,
+    ) -> Tuple[bytes, bytes]:
+        """Run an FFmpeg/FFprobe command with smart stall detection and CPU fallback.
+
+        Monitors output file growth during execution. If the output file size
+        stops growing and no stream activity occurs for `stall_timeout` seconds,
+        the process is considered stalled and terminated.
+        """
+        resolved_stall_timeout = stall_timeout if stall_timeout is not None else 90.0
+        output_path: Optional[Path] = None
+        if len(cmd) > 1 and not cmd[-1].startswith("-") and cmd[-1] != "-":
+            try:
+                candidate = Path(cmd[-1])
+                output_path = candidate
+            except Exception:
+                output_path = None
+
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
+
+        loop = asyncio.get_running_loop()
+        start_time = loop.time()
+        last_activity = start_time
+        last_size = 0
+        if output_path and output_path.exists():
+            try:
+                last_size = output_path.stat().st_size
+            except OSError:
+                last_size = 0
+
+        stdout_chunks: list[bytes] = []
+        stderr_chunks: list[bytes] = []
+
+        async def _read_stream(reader: asyncio.StreamReader, accumulator: list[bytes]) -> None:
+            nonlocal last_activity
+            while True:
+                chunk = await reader.read(4096)
+                if not chunk:
+                    break
+                accumulator.append(chunk)
+                last_activity = loop.time()
+
+        stdout_task = asyncio.create_task(_read_stream(proc.stdout, stdout_chunks))
+        stderr_task = asyncio.create_task(_read_stream(proc.stderr, stderr_chunks))
+
         try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except asyncio.TimeoutError:
-            proc.kill()
+            while True:
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=1.0)
+                    break
+                except asyncio.TimeoutError:
+                    pass
+
+                now = loop.time()
+
+                # Check output file size growth
+                if output_path and output_path.exists():
+                    try:
+                        current_size = output_path.stat().st_size
+                        if current_size > last_size:
+                            last_activity = now
+                            last_size = current_size
+                    except OSError:
+                        pass
+
+                # Stall check (no output and no file growth)
+                if now - last_activity > resolved_stall_timeout:
+                    proc.kill()
+                    await proc.wait()
+                    cmd_str = " ".join(str(c) for c in cmd)
+                    logger.error("FFmpeg stalled (%0.1fs without activity or file growth): %s", resolved_stall_timeout, cmd_str)
+                    raise FFmpegTimeoutError(f"FFmpeg stalled after {resolved_stall_timeout}s without file growth or output")
+
+                # Total timeout check
+                if timeout is not None and (now - start_time > timeout):
+                    proc.kill()
+                    await proc.wait()
+                    cmd_str = " ".join(str(c) for c in cmd)
+                    logger.error("FFmpeg command timed out (%0.1fs): %s", timeout, cmd_str)
+                    raise FFmpegTimeoutError(f"FFmpeg timed out after {timeout}s")
+
+            await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
             await proc.wait()
-            cmd_str = " ".join(str(c) for c in cmd)
-            logger.error("FFmpeg command timed out: %s", cmd_str)
-            raise FFmpegTimeoutError(f"FFmpeg timed out after {timeout}s")
+        except (asyncio.CancelledError, FFmpegTimeoutError):
+            stdout_task.cancel()
+            stderr_task.cancel()
+            try:
+                proc.kill()
+                await proc.wait()
+            except Exception:
+                pass
+            raise
         except Exception as e:
-            proc.kill()
-            await proc.wait()
+            stdout_task.cancel()
+            stderr_task.cancel()
+            try:
+                proc.kill()
+                await proc.wait()
+            except Exception:
+                pass
             cmd_str = " ".join(str(c) for c in cmd)
             logger.exception("FFmpeg execution error: %s", cmd_str)
             raise FFmpegError(f"FFmpeg execution error: {e}")
 
+        stdout = b"".join(stdout_chunks)
+        stderr = b"".join(stderr_chunks)
+
         if proc.returncode != 0:
             cmd_str = " ".join(str(c) for c in cmd)
             err_msg = stderr.decode(errors="replace").strip()
-            # If a hardware encoder failed (NVENC/VAAPI/CUDA session error), retry automatically with CPU libx264
+            # If a hardware encoder failed (NVENC/VAAPI/CUDA/QSV session error), retry automatically with CPU libx264
             hw_error_markers = (
                 "h264_nvenc",
                 "OpenEncodeSessionEx",
@@ -74,8 +167,21 @@ class FFmpegRunner:
                 "Cannot load libcuda.so",
                 "Device creation failed",
                 "Failed to initialise VAAPI connection",
+                "Failed to create a VAAPI device",
+                "No VA display found",
+                "Cannot open DRM device",
+                "vaInitialize",
+                "vaDeriveImage",
+                "No NVENC capable devices found",
+                "out of memory",
+                "Error initializing filter 'hwupload'",
+                "No such file or directory",
+                "Impossible to convert between the formats",
+                "Error opening filters",
+                "Function not implemented",
+                "Invalid device",
             )
-            if any(marker in err_msg for marker in hw_error_markers) and any(c in cmd for c in ("h264_nvenc", "h264_vaapi", "h264_qsv", "-hwaccel")):
+            if any(marker.lower() in err_msg.lower() for marker in hw_error_markers) and any(c in cmd for c in ("h264_nvenc", "h264_vaapi", "h264_qsv", "-hwaccel")):
                 logger.warning(
                     "FFmpeg hardware encoder error detected. Retrying with CPU libx264 fallback:\n%s",
                     err_msg,
@@ -95,12 +201,17 @@ class FFmpegRunner:
             if skip_next:
                 skip_next = False
                 continue
-            if token in ("-hwaccel", "-filter_hw_device", "-gpu", "-init_hw_device"):
+            if token in ("-hwaccel", "-filter_hw_device", "-gpu", "-init_hw_device", "-extra_hw_frames", "-hwaccel_device", "-hwaccel_output_format"):
                 skip_next = True
                 continue
             if token in ("-rc:v", "-spatial-aq", "-temporal-aq"):
                 skip_next = True
                 continue
+            if token == "-global_quality":
+                if i + 1 < len(cmd):
+                    new_cmd.extend(["-crf", cmd[i + 1]])
+                    skip_next = True
+                    continue
             if token == "-cq":
                 # Convert NVENC -cq to libx264 -crf
                 if i + 1 < len(cmd):
@@ -117,11 +228,18 @@ class FFmpegRunner:
             if token in ("h264_nvenc", "h264_vaapi", "h264_qsv"):
                 new_cmd.append("libx264")
                 continue
-            if token == "-filter:v" or token == "-vf":
+            if token in ("-filter:v", "-vf", "-filter_complex"):
                 if i + 1 < len(cmd):
                     val = cmd[i + 1]
                     # strip hwupload and nv12 conversions if present
-                    val = val.replace(",format=nv12,hwupload", "").replace(",hwupload", "").replace("format=nv12,hwupload", "null")
+                    val = (
+                        val.replace(",format=nv12,hwupload", "")
+                        .replace("format=nv12,hwupload,", "")
+                        .replace("format=nv12,hwupload", "null")
+                        .replace(",hwupload", "")
+                        .replace("hwupload,", "")
+                        .replace("hwupload", "null")
+                    )
                     new_cmd.extend([token, val])
                     skip_next = True
                     continue
@@ -343,7 +461,7 @@ class FFmpegRunner:
         if filter_v:
             cmd.extend(["-vf", filter_v])
         cmd.extend(["-c:v", encoder, "-c:a", "copy", output_path])
-        await self._run_command(cmd)
+        await self._run_command(cmd, timeout=300)
         return True
 
     async def apply_speed(self, input_path: str, speed: float, output_path: str, start_time: float = 0.0) -> bool:
@@ -371,7 +489,7 @@ class FFmpegRunner:
         cmd.extend(["-filter:a", ",".join(a_filter)])
         cmd.extend(["-c:v", encoder, "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", output_path])
 
-        await self._run_command(cmd)
+        await self._run_command(cmd, timeout=600)
         return True
 
     async def apply_video_speed(self, input_path: str, output_path: str, speed: float, start_time: float = 0.0) -> bool:
@@ -437,7 +555,7 @@ class FFmpegRunner:
             else:
                 cmd.extend(["-preset", "veryfast", "-crf", "26"])
             cmd.append(output_path)
-            await self._run_command(cmd)
+            await self._run_command(cmd, timeout=1800)
             # Run faststart separately to avoid "Unable to re-open" bug with
             # static FFmpeg builds when the output path contains non-ASCII
             # characters (Vietnamese, CJK).  The in-band -movflags +faststart
@@ -488,10 +606,11 @@ class FFmpegRunner:
             self.ffmpeg_path, "-y", "-f", "concat", "-safe", "0",
             "-i", str(list_file),
             "-map", "0",
-            "-c", "copy",
+            "-c:v", "copy",
+            "-c:a", "copy",
             output_path,
         ]
-        await self._run_command(cmd)
+        await self._run_command(cmd, timeout=600)
 
     async def _faststart(self, path: str) -> None:
         """Move moov atom to file head so it can be streamed.
@@ -510,10 +629,17 @@ class FFmpegRunner:
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
-            rc = await proc.wait()
-            if rc == 0 and os.path.exists(path + ".tmp"):
-                shutil.move(path + ".tmp", path)
-                return
+            try:
+                rc = await asyncio.wait_for(proc.wait(), timeout=120)
+                if rc == 0 and os.path.exists(path + ".tmp"):
+                    shutil.move(path + ".tmp", path)
+                    return
+            except (asyncio.TimeoutError, Exception):
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
             # qt-faststart failed — remove residue
             Path(path + ".tmp").unlink(missing_ok=True)
 
@@ -525,10 +651,18 @@ class FFmpegRunner:
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
-        rc = await proc.wait()
-        if rc == 0 and os.path.exists(tmp):
-            shutil.move(tmp, path)
-        else:
+        try:
+            rc = await asyncio.wait_for(proc.wait(), timeout=180)
+            if rc == 0 and os.path.exists(tmp):
+                shutil.move(tmp, path)
+            else:
+                Path(tmp).unlink(missing_ok=True)
+        except (asyncio.TimeoutError, Exception):
+            try:
+                proc.kill()
+                await proc.wait()
+            except Exception:
+                pass
             Path(tmp).unlink(missing_ok=True)
 
     @staticmethod

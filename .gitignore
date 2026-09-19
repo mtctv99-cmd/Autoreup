@@ -67,6 +67,7 @@ docs/recovery-runtime-audit-2026-05-13.md
 docs/sever-v2-review-and-roadmap-2026-05-28.md
 docs/worker_migration_risk_report.md
 scripts/
+!scripts/cleanup.sh
 
 # AI agent metadata
 *.rvf

@@ -140,6 +140,7 @@ class PublishService:
             manifest = {
                 "job_id": job_id,
                 "video_path": str(dest_video_path.absolute()),
+                "source_video_path": str(Path(video_path).resolve()),
                 "channel_id": channel_id,
                 "channel_name": channel_name,
                 "platform": platform,

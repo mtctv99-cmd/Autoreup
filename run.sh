@@ -24,7 +24,6 @@ BACKEND_DEPENDENCIES=(
   pydub
   deep-translator
   torch
-  torch
   torchaudio
   funasr
   psutil
@@ -37,6 +36,8 @@ BACKEND_DEPENDENCIES=(
   demucs
   torchcodec
   piper-tts
+  playwright
+  selenium
 )
 
 ulimit -n 65535 2>/dev/null || true

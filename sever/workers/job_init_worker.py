@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from sever.config.static import get_max_active_pipeline_jobs
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.keys import pipeline_active_jobs_key
 from sever.core.stage_worker_base import StageWorkerBase
@@ -81,13 +82,7 @@ class JobInitWorker(StageWorkerBase):
                 return max(1, int(val.decode() if isinstance(val, bytes) else val))
         except Exception:
             pass
-        env_val = os.getenv("SEVER_MAX_ACTIVE_PIPELINE_JOBS")
-        if env_val:
-            try:
-                return max(1, int(env_val))
-            except ValueError:
-                pass
-        return DEFAULT_MAX_ACTIVE_PIPELINE_JOBS
+        return get_max_active_pipeline_jobs()
 
     async def _count_active_pipeline_jobs(self) -> int:
         # ponytail: active job count uses Redis set with self-healing prune; upgrade to distributed semaphore if worker scales > 1

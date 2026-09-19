@@ -134,14 +134,33 @@ class STTTranscriber:
     def _load_model(self) -> None:
         from funasr import AutoModel  # type: ignore
 
-        self._model = AutoModel(
-            model=str(self._model_path),
-            vad_model=str(self._vad_model_path),
-            punc_model=str(self._punc_model_path),
-            device=self._device,
-            trust_remote_code=True,
-            disable_update=True,
-        )
+        try:
+            self._model = AutoModel(
+                model=str(self._model_path),
+                vad_model=str(self._vad_model_path),
+                punc_model=str(self._punc_model_path),
+                device=self._device,
+                trust_remote_code=True,
+                disable_update=True,
+            )
+        except Exception as exc:
+            if self._device != "cpu":
+                logger.warning(
+                    "stt_adapter: failed to load STT model on device %s (%s) — falling back to CPU",
+                    self._device,
+                    exc,
+                )
+                self._device = "cpu"
+                self._model = AutoModel(
+                    model=str(self._model_path),
+                    vad_model=str(self._vad_model_path),
+                    punc_model=str(self._punc_model_path),
+                    device="cpu",
+                    trust_remote_code=True,
+                    disable_update=True,
+                )
+            else:
+                raise
         self._last_used_at = time.time()
 
     def _unload_model(self) -> None:
@@ -218,7 +237,10 @@ class STTTranscriber:
                                 max_single_segment_time=15000,
                                 vad_tail_silence=250,
                             )
-                    except Exception:
+                    except Exception as ctx_exc:
+                        err_str = str(ctx_exc).lower()
+                        if self._device != "cpu" and any(k in err_str for k in ("cuda", "device-side", "out of memory", "invalid device")):
+                            raise ctx_exc
                         logger.debug("stt_adapter: torch inference context failed", exc_info=True)
                 return active_model.generate(
                     input=str(audio_path),
@@ -228,6 +250,39 @@ class STTTranscriber:
                     max_single_segment_time=15000,
                     vad_tail_silence=250,
                 )
+            except Exception as exc:
+                err_str = str(exc).lower()
+                if self._device != "cpu" and any(k in err_str for k in ("cuda", "device-side", "out of memory", "invalid device")):
+                    logger.warning(
+                        "stt_adapter: CUDA inference error on %s (%s) — falling back to CPU",
+                        self._device,
+                        exc,
+                    )
+                    self._device = "cpu"
+                    self._unload_model()
+                    fallback_model = self._get_model()
+                    if self._torch is not None:
+                        try:
+                            with self._torch.inference_mode():
+                                return fallback_model.generate(
+                                    input=str(audio_path),
+                                    batch_size=1,
+                                    sentence_timestamp=True,
+                                    return_raw_text=True,
+                                    max_single_segment_time=15000,
+                                    vad_tail_silence=250,
+                                )
+                        except Exception:
+                            pass
+                    return fallback_model.generate(
+                        input=str(audio_path),
+                        batch_size=1,
+                        sentence_timestamp=True,
+                        return_raw_text=True,
+                        max_single_segment_time=15000,
+                        vad_tail_silence=250,
+                    )
+                raise
             finally:
                 self._last_used_at = time.time()
 

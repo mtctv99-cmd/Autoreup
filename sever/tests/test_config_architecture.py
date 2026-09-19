@@ -45,6 +45,7 @@ _STATIC_CONFIG_DIRECT_ENV_NAMES = {
     "SEVER_DISK_SPILLOVER_THRESHOLD",
     "SEVER_HWACCEL",
     "SEVER_MAX_CONCURRENT_UPLOADS",
+    "SEVER_MAX_ACTIVE_PIPELINE_JOBS",
     "SEVER_MAX_ESCALATION_COUNT",
     "SEVER_OUTPUT_DIR",
     "SEVER_OVERLAY_CHUNK_WORKERS",
@@ -100,7 +101,7 @@ def _python_paths() -> tuple[Path, ...]:
 
 
 def _parse(path: Path) -> ast.Module:
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     _ParentAnnotator().visit(tree)
     return tree
 
@@ -504,7 +505,7 @@ def test_settings_compatibility_cleanup_removes_dead_wrapper_modules_from_repo_s
 
 
 def test_settings_compatibility_cleanup_preserves_config_package_surface() -> None:
-    config_init_text = (REPO_ROOT / "config" / "__init__.py").read_text()
+    config_init_text = (REPO_ROOT / "config" / "__init__.py").read_text(encoding="utf-8")
 
     assert "get_shared_tier_configs" in config_init_text
     assert "get_render_config" in config_init_text
@@ -516,7 +517,7 @@ def test_settings_compatibility_cleanup_preserves_config_package_surface() -> No
 
 
 def test_settings_compatibility_cleanup_preserves_services_package_surface() -> None:
-    services_init_text = (REPO_ROOT / "services" / "__init__.py").read_text()
+    services_init_text = (REPO_ROOT / "services" / "__init__.py").read_text(encoding="utf-8")
 
     assert "get_runtime_settings" in services_init_text
     assert "get_worker_settings" in services_init_text
@@ -545,7 +546,7 @@ def test_settings_compatibility_cleanup_removes_get_all_settings_call_sites() ->
 
 
 def test_settings_compatibility_cleanup_translation_debt_is_removed() -> None:
-    translation_service_text = (REPO_ROOT / "services" / "translation_service.py").read_text()
+    translation_service_text = (REPO_ROOT / "services" / "translation_service.py").read_text(encoding="utf-8")
 
     assert "app.services.settings_service" not in translation_service_text
     assert "get_all_settings" not in translation_service_text
@@ -568,12 +569,12 @@ def test_settings_compatibility_cleanup_narrows_dynamic_helpers_but_keeps_live_o
 
 
 def test_settings_compatibility_cleanup_preserves_runtime_settings_import_path_for_services_package() -> None:
-    assert "sever.config.runtime_settings" in (REPO_ROOT / "services" / "__init__.py").read_text()
+    assert "sever.config.runtime_settings" in (REPO_ROOT / "services" / "__init__.py").read_text(encoding="utf-8")
 
 
 
 def test_settings_compatibility_cleanup_preserves_runtime_settings_import_path_for_config_package() -> None:
-    assert "sever.config.runtime_settings" in (REPO_ROOT / "config" / "__init__.py").read_text()
+    assert "sever.config.runtime_settings" in (REPO_ROOT / "config" / "__init__.py").read_text(encoding="utf-8")
 
 
 
@@ -598,7 +599,7 @@ def test_settings_compatibility_cleanup_preserves_importable_runtime_helpers_via
 
 
 def test_settings_compatibility_cleanup_does_not_reintroduce_dead_dynamic_wrapper_imports() -> None:
-    dynamic_text = (REPO_ROOT / "config" / "dynamic.py").read_text()
+    dynamic_text = (REPO_ROOT / "config" / "dynamic.py").read_text(encoding="utf-8")
 
     assert "get_worker_setting as _get_worker_setting" not in dynamic_text
     assert "get_tts_voice_for_profile as _get_tts_voice_for_profile" not in dynamic_text
@@ -607,7 +608,7 @@ def test_settings_compatibility_cleanup_does_not_reintroduce_dead_dynamic_wrappe
 
 
 def test_settings_compatibility_cleanup_preserves_live_dynamic_behavior_home() -> None:
-    dynamic_text = (REPO_ROOT / "config" / "dynamic.py").read_text()
+    dynamic_text = (REPO_ROOT / "config" / "dynamic.py").read_text(encoding="utf-8")
 
     assert "async def get_shared_tier_configs" in dynamic_text
     assert "async def get_render_config" not in dynamic_text
@@ -638,7 +639,7 @@ def test_settings_compatibility_cleanup_keeps_services_package_render_config_imp
 
 
 def test_settings_compatibility_cleanup_keeps_translation_service_free_of_removed_settings_debt() -> None:
-    text = (REPO_ROOT / "services" / "translation_service.py").read_text()
+    text = (REPO_ROOT / "services" / "translation_service.py").read_text(encoding="utf-8")
 
     assert "settings_service.get_all_settings()" not in text
     assert "app.services.settings_service" not in text
@@ -648,7 +649,7 @@ def test_settings_compatibility_cleanup_keeps_translation_service_free_of_remove
 def test_settings_compatibility_cleanup_removes_dead_wrapper_import_modules_from_repo_text() -> None:
     violations: list[str] = []
     for path in _python_paths():
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         if "sever.services.settings" in text or "sever.services.profiles" in text:
             violations.append(str(path.relative_to(REPO_ROOT)))
 
@@ -662,10 +663,10 @@ def test_settings_compatibility_cleanup_preserves_dynamic_target_channel_helper(
 
 
 def test_settings_compatibility_cleanup_preserves_runtime_helpers_visible_through_package_surfaces() -> None:
-    assert "get_worker_setting" in (REPO_ROOT / "config" / "__init__.py").read_text()
-    assert "get_tts_voice_for_profile" in (REPO_ROOT / "config" / "__init__.py").read_text()
-    assert "get_runtime_settings" in (REPO_ROOT / "services" / "__init__.py").read_text()
-    assert "get_profile" in (REPO_ROOT / "services" / "__init__.py").read_text()
+    assert "get_worker_setting" in (REPO_ROOT / "config" / "__init__.py").read_text(encoding="utf-8")
+    assert "get_tts_voice_for_profile" in (REPO_ROOT / "config" / "__init__.py").read_text(encoding="utf-8")
+    assert "get_runtime_settings" in (REPO_ROOT / "services" / "__init__.py").read_text(encoding="utf-8")
+    assert "get_profile" in (REPO_ROOT / "services" / "__init__.py").read_text(encoding="utf-8")
 
 
 
@@ -686,14 +687,14 @@ def test_settings_compatibility_cleanup_preserves_zero_class_dynamic_module() ->
 
 
 def test_settings_compatibility_cleanup_keeps_removed_wrappers_absent_from_services_package_imports() -> None:
-    text = (REPO_ROOT / "services" / "__init__.py").read_text()
+    text = (REPO_ROOT / "services" / "__init__.py").read_text(encoding="utf-8")
     assert "services.settings" not in text
     assert "services.profiles" not in text
 
 
 
 def test_settings_compatibility_cleanup_preserves_bounded_dynamic_import_set() -> None:
-    dynamic_text = (REPO_ROOT / "config" / "dynamic.py").read_text()
+    dynamic_text = (REPO_ROOT / "config" / "dynamic.py").read_text(encoding="utf-8")
     assert "sever.config.activation" not in dynamic_text
     assert "sever.config.schemas" not in dynamic_text
 

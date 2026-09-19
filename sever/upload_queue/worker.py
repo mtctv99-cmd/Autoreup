@@ -972,6 +972,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             done_manifest = self._read_manifest(final_dir)
             await self._set_job_upload_state(done_manifest, "done", result)
             self._cleanup_after_upload(done_manifest)
+            await self._cleanup_job_artifacts_async(str(done_manifest.get("job_id") or ""))
             await track("upload.succeeded", {
                 "job_id": str(manifest.get("job_id") or ""),
                 "platform": str(manifest.get("platform") or ""),
@@ -1086,7 +1087,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 except OSError as exc:
                     logger.debug("upload cleanup skipped %s: %s", path, exc)
 
-        # Remove source video file after successful upload to free space
+        # Remove video file in done folder after successful upload to free space
         video_path = manifest.get("video_path")
         if video_path and not manifest.get("keep_job_output_artifacts", False):
             vp = Path(str(video_path))
@@ -1096,6 +1097,87 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     logger.info("upload cleanup: removed video %s after upload", vp)
                 except OSError as exc:
                     logger.debug("upload cleanup: failed to remove video %s: %s", vp, exc)
+
+        # Check whether other upload channels are still pending for this job
+        job_id = str(manifest.get("job_id") or "")
+        keep_artifacts = bool(manifest.get("keep_job_output_artifacts", False))
+        if not keep_artifacts and job_id:
+            has_other_pending = False
+            try:
+                current_entry_dir = str(Path(str(video_path or "")).parent.resolve()) if video_path else ""
+                for status in ("pending", "uploading"):
+                    for p in self.base_dir.glob(f"*/{status}/*/manifest.json"):
+                        try:
+                            if current_entry_dir and str(p.parent.resolve()) == current_entry_dir:
+                                continue
+                            m = json.loads(p.read_text(encoding="utf-8"))
+                            if str(m.get("job_id") or "") == job_id:
+                                has_other_pending = True
+                                break
+                        except Exception:
+                            continue
+                    if has_other_pending:
+                        break
+            except Exception as exc:
+                logger.debug("upload cleanup: check other pending failed: %s", exc)
+
+            if not has_other_pending:
+                # 1. Clean up original source video path in output
+                source_video = manifest.get("source_video_path")
+                if source_video:
+                    svp = Path(str(source_video))
+                    if svp.exists() and svp.is_file():
+                        try:
+                            svp.unlink()
+                            logger.info("upload cleanup: removed source video %s for job %s", svp, job_id)
+                        except OSError as exc:
+                            logger.debug("upload cleanup: failed to remove source video %s: %s", svp, exc)
+
+                # 2. Clean up job output directory
+                output_dir = manifest.get("output_dir")
+                if output_dir:
+                    from sever.workers.final_concat_worker import cleanup_job_artifacts
+                    try:
+                        cleanup_job_artifacts(output_dir)
+                        logger.info("upload cleanup: cleaned artifacts in output_dir %s for job %s", output_dir, job_id)
+                    except Exception as exc:
+                        logger.debug("upload cleanup: failed to clean output_dir %s: %s", output_dir, exc)
+
+                # 3. Clean up any leftover temporary files in scratch dir matching this job
+                try:
+                    from sever.config.static import get_scratch_dir
+                    scratch = get_scratch_dir()
+                    for pattern in (f"*{job_id}*", f"sever-concat-*{job_id}*", f"sever-tts-mix-*{job_id}*"):
+                        for tmp_f in scratch.glob(pattern):
+                            try:
+                                if tmp_f.is_file():
+                                    tmp_f.unlink()
+                                elif tmp_f.is_dir():
+                                    shutil.rmtree(tmp_f, ignore_errors=True)
+                            except OSError:
+                                pass
+                except Exception:
+                    pass
+
+    async def _cleanup_job_artifacts_async(self, job_id: str) -> None:
+        if not job_id or not getattr(self, "_blackboard", None):
+            return
+        try:
+            job_fields = await self._blackboard.get_job_fields(job_id)
+            output_dir = job_fields.get("output_dir", "")
+            final_video = job_fields.get("final_video_path", "")
+            if final_video and Path(final_video).exists():
+                try:
+                    Path(final_video).unlink()
+                    logger.info("upload cleanup: removed final_video_path %s for job %s", final_video, job_id)
+                except OSError as exc:
+                    logger.debug("upload cleanup: failed to remove final video %s: %s", final_video, exc)
+            if output_dir:
+                from sever.workers.final_concat_worker import cleanup_job_artifacts
+                cleanup_job_artifacts(output_dir)
+                logger.info("upload cleanup: cleaned artifacts in output_dir %s for job %s", output_dir, job_id)
+        except Exception as exc:
+            logger.debug("upload cleanup: async output_dir cleanup failed: %s", exc)
 
     async def _ensure_browser_open(
         self, profile_id: str, profile_path: str, devtools_port: int, open_url: str, *, platform: str = ""

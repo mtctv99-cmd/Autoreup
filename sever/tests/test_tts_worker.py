@@ -20,7 +20,7 @@ from sever.workers.tts_worker import TTSInput, TTSWorker
 
 class _Adapter:
     async def _get_profile_tts_config(self, profile_id: str):
-        return {"voice_id": "vi", "engine": "tiktok"}
+        return {"voice_id": "BV074_streaming", "engine": "remote_tts"}
 
     async def generate_audio(self, *, text: str, voice_id: str, engine: str, output_path: str, language: str | None = None) -> bool:
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
@@ -44,13 +44,11 @@ class _AudioQC:
 
 @pytest.mark.asyncio
 async def test_tts_adapter_defaults_to_local_tiktok_when_profile_is_missing() -> None:
-    from sever.adapters_tts import TTSAdapter
+    from sever.adapters_tts import TTSAdapter, DEFAULT_REMOTE_TTS_VOICE
 
     config = await TTSAdapter()._get_profile_tts_config("missing-profile")
 
-    # Default voice is settings defaults.voice_id (local TikTok), engine derived
-    # from the voice registry — remote is only used for explicitly remote voices.
-    assert config == {"voice_id": "BV074_streaming", "engine": "remote_tts"}
+    assert config == {"voice_id": DEFAULT_REMOTE_TTS_VOICE, "engine": "remote_tts"}
 
 
 def _worker(redis: _FakeRedis) -> TTSWorker:

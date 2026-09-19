@@ -309,6 +309,15 @@ def get_max_concurrent_uploads() -> int:
         return 1
 
 
+def get_max_active_pipeline_jobs() -> int:
+    """Return max active pipeline jobs allowed concurrently (default 3)."""
+    raw = os.getenv("SEVER_MAX_ACTIVE_PIPELINE_JOBS", "3").strip()
+    try:
+        return max(1, int(raw))
+    except (ValueError, TypeError):
+        return 3
+
+
 def get_models_dir() -> Path:
     return get_data_dir() / "models"
 

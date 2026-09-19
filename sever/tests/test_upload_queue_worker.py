@@ -169,7 +169,7 @@ async def test_default_facebook_upload_uses_manifest_uploader(monkeypatch: pytes
 
     assert result["ok"] is True
     assert uploads[0][0] == str(video_path)
-    assert uploads[0][1]["profile_path"] == "data/browser_profiles/facebook-main"
+    assert str(uploads[0][1]["profile_path"]).replace("\\", "/") == "data/browser_profiles/facebook-main"
     assert uploads[0][1]["devtools_port"] == 40435
     assert uploads[0][1]["title"] == "Video title"
     assert uploads[0][1]["description"] == "Description text"
@@ -1959,7 +1959,7 @@ def test_move_conflict_is_marked_once_and_skipped_thereafter(tmp_path: Path) -> 
         assert pending_dir.exists()
         written = json.loads((pending_dir / "manifest.json").read_text(encoding="utf-8"))
         assert written.get("move_conflict") == "true"
-        assert written.get("move_conflict_target", "").endswith("uploading/job-1_final")
+        assert written.get("move_conflict_target", "").replace("\\", "/").endswith("uploading/job-1_final")
 
         # Subsequent attempts must not rewrite the manifest.
         mtime_before = (pending_dir / "manifest.json").stat().st_mtime_ns
