@@ -417,7 +417,8 @@ async def test_recovery_failed_download_with_existing_video_targets_audio_chunk(
     action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
 
     assert action.target_stage == "watermark"
-    assert action.action_type == "retry_same_stage"
+    # target (watermark) differs from candidate stage (download) → rollback
+    assert action.action_type == "rollback"
 
 
 @pytest.mark.asyncio
@@ -563,7 +564,8 @@ async def test_recovery_translate_rolls_back_after_same_stage_budget(tmp_path) -
     action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
 
     assert action.target_stage == "watermark"
-    assert action.action_type == "retry_same_stage"
+    # target (watermark) differs from candidate stage (translate) → rollback
+    assert action.action_type == "rollback"
 
 
 @pytest.mark.asyncio

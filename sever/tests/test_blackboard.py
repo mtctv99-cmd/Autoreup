@@ -166,6 +166,9 @@ class _FakeRedis:
         self._expires_at[key] = time.monotonic() + ttl
         return True
 
+    async def unlink(self, *keys: str) -> int:
+        return await self.delete(*keys)
+
     async def delete(self, *keys: str) -> int:
         deleted = 0
         for key in keys:

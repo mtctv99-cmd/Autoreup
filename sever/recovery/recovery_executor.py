@@ -91,6 +91,20 @@ async def execute_decision(
             candidate.stage,
             decision.reason,
         )
+        # If this candidate is blocked waiting on an earlier series episode,
+        # proactively diagnose and heal the blocker so the series unblocks!
+        if "waiting for dependency target" in decision.reason or "waiting for target recovery" in decision.reason:
+            try:
+                from sever.recovery.series_doctor import check_and_heal_series_dependency
+                job_data = await blackboard.get_job_fields(candidate.job_id)
+                target_id = job_data.get("waiting_for_job_id")
+                series_key = job_data.get("series_key") or job_data.get("source_id") or ""
+                if target_id and series_key:
+                    await check_and_heal_series_dependency(
+                        blackboard, redis, target_id, series_key, waiting_job_id=candidate.job_id
+                    )
+            except Exception as exc:
+                logger.warning("Series doctor failed during skip resolution: %s", exc)
         return
 
     if decision.decision_type == ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE:
