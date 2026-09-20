@@ -813,19 +813,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if not os.path.exists(logo_path):
             return "", ""
 
-        scale = float(logo_config.get("scale", 0.4))
+        scale = float(logo_config.get("scale", 0.28))
         opacity = float(logo_config.get("opacity", 1.0))
-        margin_h = int(logo_config.get("margin_h", 10))
-        margin_v = int(logo_config.get("margin_v", 10))
+        margin_h = int(logo_config.get("margin_h", 8))
+        margin_v = int(logo_config.get("margin_v", 8))
         position = str(logo_config.get("position", "top-right"))
 
-        # Fixed 200px logo (x2 size) covering top-right watermark zone [630..850, 4..56]
-        fixed_size = int(logo_config.get("size") or 200)
-        target_w, target_h = OverlayRenderService._target_dimensions(config)
-        # Center logo at cx=743 on 852 canvas -> lx = round(target_w * (743 / 852) - fixed_size / 2)
-        scale_x = target_w / 852.0 if target_w else 1.0
-        default_fixed_lx = max(0, round(743 * scale_x - fixed_size / 2.0))
-        default_fixed_ly = 0
+        # Fixed logo size: default 140px (reduced 30% from legacy 200px)
+        fixed_size = int(logo_config.get("size") or 140)
 
         if position == "top-left":
             overlay_pos = f"{margin_h}:{margin_v}"
@@ -835,9 +830,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             overlay_pos = f"{margin_h}:H-h-{margin_v}"
         elif position == "manual":
             overlay_pos = f"{int(logo_config.get('x', margin_h) or margin_h)}:{int(logo_config.get('y', margin_v) or margin_v)}"
-        elif position == "fixed-top-right" or position == "top-right":
-            # Cover top-right watermark region with fixed 100px logo
-            overlay_pos = f"{default_fixed_lx}:{default_fixed_ly}"
+        elif position in ("top-right", "fixed-top-right"):
+            # Cận góc trên bên phải: bám sát mép phải (W-w-margin_h) và mép trên (margin_v)
+            overlay_pos = f"W-w-{margin_h}:{margin_v}"
         else:
             overlay_pos = f"W-w-{margin_h}:{margin_v}"
 
