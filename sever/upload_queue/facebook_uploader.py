@@ -440,23 +440,45 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
     def _ensure_page(self) -> None:
         pw = sync_playwright().start()
         self._playwright = pw
-        if self._devtools_port is None:
-            self._context = pw.chromium.launch_persistent_context(
-                user_data_dir=str(self.profile_path),
-                channel="chrome",
-                headless=False,
-                args=[
-                    "--disable-blink-features=AutomationControlled",
-                    "--password-store=basic",
-                ],
-            )
-            self._page = self._context.new_page()
-            self._setup_dialog_handler(self._page)
-            return
-        cdp_url = f"http://127.0.0.1:{self._devtools_port}"
-        self._browser = pw.chromium.connect_over_cdp(cdp_url)
-        contexts = self._browser.contexts
-        self._context = contexts[0] if contexts else self._browser.new_context()
+        use_cdp = False
+        if self._devtools_port is not None:
+            import socket
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(1.0)
+            try:
+                res = sock.connect_ex(("127.0.0.1", int(self._devtools_port)))
+                use_cdp = (res == 0)
+            except Exception:
+                use_cdp = False
+            finally:
+                sock.close()
+
+        if use_cdp:
+            try:
+                cdp_url = f"http://127.0.0.1:{self._devtools_port}"
+                self._browser = pw.chromium.connect_over_cdp(cdp_url, timeout=5000)
+                contexts = self._browser.contexts
+                self._context = contexts[0] if contexts else self._browser.new_context()
+                self._page = self._context.new_page()
+                self._setup_dialog_handler(self._page)
+                return
+            except Exception as cdp_err:
+                self.logger.warning(
+                    "facebook_uploader: CDP connect failed on port %s: %s. Falling back to persistent context.",
+                    self._devtools_port,
+                    cdp_err,
+                )
+
+        # Fallback / direct persistent context
+        self._context = pw.chromium.launch_persistent_context(
+            user_data_dir=str(self.profile_path),
+            channel="chrome",
+            headless=False,
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--password-store=basic",
+            ],
+        )
         self._page = self._context.new_page()
         self._setup_dialog_handler(self._page)
 
@@ -1142,12 +1164,14 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             driver.quit()
         return False
 
-    def _wait_upload_ready(self, timeout_seconds: int = 30 * 60) -> None:
+    def _wait_upload_ready(self, timeout_seconds: int = 30 * 60, stall_timeout_seconds: int = 120) -> None:
         assert self._page is not None
         page = self._page
-        deadline = time.time() + timeout_seconds
+        start_time = time.time()
+        deadline = start_time + timeout_seconds
         logged_minute = 0
         last_progress = -1
+        last_progress_time = start_time
         while time.time() < deadline:
             # Method 1: video preview element
             video = page.locator("video").first
@@ -1178,6 +1202,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 }""")
                 if progress_text is not None and progress_text != last_progress:
                     last_progress = progress_text
+                    last_progress_time = time.time()
                     self.logger.info("facebook_uploader: video uploading... %d%%", progress_text)
                     if progress_text == 100:
                         time.sleep(3)
@@ -1185,10 +1210,31 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             except Exception:
                 pass
 
-            elapsed = int(time.time() - (deadline - timeout_seconds))
+            now = time.time()
+            # Smart stall detection: progress % hasn't advanced for stall_timeout_seconds
+            if last_progress >= 0 and (now - last_progress_time > stall_timeout_seconds):
+                self.logger.error(
+                    "facebook_uploader: upload stalled at %d%% for >%ds without progress",
+                    last_progress,
+                    stall_timeout_seconds,
+                )
+                raise RuntimeError(
+                    f"Facebook video upload stalled at {last_progress}% for more than {stall_timeout_seconds}s"
+                )
+
+            # Initial stall detection: no progress and no video preview for > 300s (5 min)
+            if last_progress < 0 and (now - start_time > 300):
+                self.logger.error("facebook_uploader: no upload progress detected after 300s")
+                raise RuntimeError("Facebook video upload failed to start after 300s")
+
+            elapsed = int(now - start_time)
             if elapsed // 60 > logged_minute:
                 logged_minute = elapsed // 60
-                self.logger.info("facebook_uploader: waiting for upload... %d min elapsed", logged_minute)
+                self.logger.info(
+                    "facebook_uploader: waiting for upload... %d min elapsed (progress=%s%%)",
+                    logged_minute,
+                    last_progress if last_progress >= 0 else "?",
+                )
 
             time.sleep(2)
 
