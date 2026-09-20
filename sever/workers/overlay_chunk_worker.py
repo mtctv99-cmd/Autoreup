@@ -145,8 +145,26 @@ class OverlayChunkWorker(StageWorkerBase):
                         lang_targets = [t for t in target_objs if str(t.get("language") or "vi").lower() == language.lower()]
                         first_target = lang_targets[0] if lang_targets else target_objs[0]
 
+                        # Platform resolution & policies:
+                        # - YouTube: default zoom 1.3 (unless overridden), 16:9 aspect ratio, original audio muted (volume=0)
+                        # - TikTok & Facebook: target aspect ratio 3:4 (9:16 vertical cropped top/bottom, 16:9 horizontal centered with blurred background),
+                        #   zoom 1.0 default, original background audio at -20dB
+                        check_targets = lang_targets if lang_targets else target_objs
+                        platforms = {str(t.get("platform") or "").lower() for t in check_targets}
+                        first_plat = str(first_target.get("platform") or "").lower()
+
                         target_zoom = first_target.get("zoom")
-                        render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
+                        if first_plat in ("tiktok", "facebook") or (("tiktok" in platforms or "facebook" in platforms) and "youtube" not in platforms):
+                            render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
+                            render_config["target_aspect_ratio"] = "3:4"
+                            render_config["background_audio"] = {"enabled": True, "volume": "-20dB"}
+                        elif first_plat == "youtube" or "youtube" in platforms:
+                            render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.3
+                            render_config["target_aspect_ratio"] = "16:9"
+                            render_config["background_audio"] = {"enabled": False, "volume": "0"}
+                        else:
+                            render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
+
                         if first_target.get("remove_sub") is not None:
                             render_config["remove_sub"] = bool(first_target["remove_sub"])
                             if not first_target["remove_sub"]:
@@ -165,17 +183,6 @@ class OverlayChunkWorker(StageWorkerBase):
                             render_config["flip"] = bool(first_target["flip"])
                         else:
                             render_config["flip"] = True
-
-                        # Audio policy per platform:
-                        # YouTube -> mute original completely (volume=0)
-                        # TikTok & Facebook -> original background audio at -20dB
-                        check_targets = lang_targets if lang_targets else target_objs
-                        platforms = {str(t.get("platform") or "").lower() for t in check_targets}
-
-                        if platforms == {"youtube"}:
-                            render_config["background_audio"] = {"enabled": False, "volume": "0"}
-                        elif "facebook" in platforms or "tiktok" in platforms:
-                            render_config["background_audio"] = {"enabled": True, "volume": "-20dB"}
             except Exception:
                 pass
 

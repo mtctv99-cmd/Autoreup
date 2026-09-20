@@ -716,19 +716,37 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     @staticmethod
     def _target_dimensions(config: dict[str, Any]) -> tuple[int, int]:
-        output_scale = int(config.get("output_scale", 720))
+        # Always preserve source resolution & aspect ratio; only zoom & crop apply
         src_w = int(config.get("_source_w", 0))
         src_h = int(config.get("_source_h", 0))
-        if src_w > 0 and src_h > 0:
-            aspect = src_w / src_h
-            if aspect >= 1.0:
-                target_h = output_scale
-                target_w = int(round(target_h * aspect))
+        target_ar = str(config.get("target_aspect_ratio") or config.get("aspect_ratio") or "").strip()
+
+        if target_ar in ("3:4", "3/4", "0.75"):
+            if src_w > 0 and src_h > 0:
+                aspect = src_w / src_h
+                if aspect <= 0.65:
+                    # Video dọc (9:16) -> crop 2 đầu (top/bottom) để thành 3:4
+                    target_w = src_w
+                    target_h = int(round(src_w * 4 / 3))
+                else:
+                    # Video ngang (16:9 / 4:3) -> đưa vào khung 3:4
+                    if src_w >= 1080:
+                        target_w = 1080
+                        target_h = 1440
+                    else:
+                        target_w = src_w
+                        target_h = int(round(src_w * 4 / 3))
             else:
-                target_w = output_scale
-                target_h = int(round(target_w / aspect))
+                target_w, target_h = 1080, 1440
         else:
-            target_w, target_h = int(output_scale * 16 / 9), output_scale
+            if src_w > 0 and src_h > 0:
+                target_w, target_h = src_w, src_h
+            else:
+                orientation = str(config.get("orientation", "horizontal")).lower()
+                if orientation == "vertical":
+                    target_w, target_h = 1080, 1920
+                else:
+                    target_w, target_h = 1920, 1080
         return target_w - target_w % 2, target_h - target_h % 2
 
     @staticmethod
@@ -769,6 +787,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         crop_w = config.get("crop_w")
         crop_h = config.get("crop_h")
+        target_ar = str(config.get("target_aspect_ratio") or config.get("aspect_ratio") or "").strip()
+        is_3_4 = target_ar in ("3:4", "3/4", "0.75")
+        src_aspect = (src_w / src_h) if (src_w > 0 and src_h > 0) else 1.777
+
         if crop_w not in (None, "") and crop_h not in (None, "") and int(crop_w) > 0 and int(crop_h) > 0:
             cw = int(crop_w)
             ch = int(crop_h)
@@ -780,6 +802,22 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             out_y = (by - cy) * sy
             out_w = bw * sx
             out_h = bh * sy
+        elif is_3_4 and src_aspect > 0.65:
+            # Horizontal 16:9 placed in center of 3:4 canvas with blurred background
+            s = target_w / float(src_w)
+            main_h = src_h * s
+            off_y = (target_h - main_h) / 2.0
+            out_x = bx * s
+            out_y = by * s + off_y
+            out_w = bw * s
+            out_h = bh * s
+        elif is_3_4 and src_aspect <= 0.65:
+            # Vertical 9:16 cropped 2 đầu (top/bottom) into 3:4 canvas
+            crop_y = (src_h - target_h) / 2.0
+            out_x = bx
+            out_y = by - crop_y
+            out_w = bw
+            out_h = bh
         else:
             zoom = float(config.get("zoom", 1.0)) or 1.0
             scale_factor = max(target_w * zoom / src_w, target_h * zoom / src_h)
@@ -993,40 +1031,71 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             video_label_out = "[vbase]"
 
             # Step 5b: Reframe (zoom + crop + flip), optionally with a blurred background fill.
-            vis_filters: list[str] = []
             manual_crop = self._manual_crop_filter(render_config)
+            target_ar = str(render_config.get("target_aspect_ratio") or render_config.get("aspect_ratio") or "").strip()
+            is_3_4 = target_ar in ("3:4", "3/4", "0.75")
+            src_aspect = (src_w / src_h) if (src_w > 0 and src_h > 0) else 1.777
 
             if manual_crop:
-                vis_filters.append(manual_crop)
-            else:
-                scale_w = int(max(target_w * zoom, 2))
-                scale_h = int(max(target_h * zoom, 2))
-                vis_filters.append(
-                    f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
-                    f"crop={target_w}:{target_h}"
-                )
+                vis_filters = [manual_crop]
+                if flip_enabled:
+                    vis_filters.append("hflip")
+                vis_filters.append("setsar=1")
+                vis_parts.append(f"{video_label_in}{','.join(vis_filters)}{video_label_out}")
+            elif is_3_4 and src_aspect > 0.65:
+                # Video ngang (16:9 / 4:3) đưa vào khung 3:4: vừa vặn bề ngang ở giữa, phần dư trên/dưới tạo nền mờ (blurred bg)
+                main_w = target_w
+                main_h = int(round(target_w * src_h / src_w)) if src_w > 0 else int(round(target_w * 9 / 16))
+                main_h = main_h - (main_h % 2)
+                if zoom > 1.01:
+                    main_w = int(round(main_w * zoom))
+                    main_h = int(round(main_h * zoom))
 
-            if flip_enabled:
-                vis_filters.append("hflip")
+                main_filter_list = [f"scale={main_w}:{main_h}"]
+                if flip_enabled:
+                    main_filter_list.append("hflip")
+                main_filter = ",".join(main_filter_list)
 
-            use_bg_blur = bg_blur and not manual_crop
-            if use_bg_blur:
-                main_filter = ",".join(vis_filters) if vis_filters else "null"
-                vis_parts.append(f"{video_label_in}split=2[reframe_main][reframe_bg]")
-                vis_parts.append(f"[reframe_main]{main_filter}[main_fill]")
                 bg_chain = (
                     f"[reframe_bg]scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
-                    f"crop={target_w}:{target_h},boxblur=20:10"
+                    f"crop={target_w}:{target_h},boxblur=25:15"
                 )
                 if flip_enabled:
                     bg_chain += ",hflip"
+
+                vis_parts.append(f"{video_label_in}split=2[reframe_main][reframe_bg]")
+                vis_parts.append(f"[reframe_main]{main_filter}[main_fill]")
                 vis_parts.append(f"{bg_chain}[bg]")
                 vis_parts.append(f"[bg][main_fill]overlay=(W-w)/2:(H-h)/2,setsar=1{video_label_out}")
-            elif vis_filters:
+            elif is_3_4 and src_aspect <= 0.65:
+                # Video dọc (9:16) đưa vào khung 3:4: crop 2 đầu (top/bottom) để vừa khít 3:4
+                vis_filters = []
+                if zoom > 1.01:
+                    scale_w = int(max(target_w * zoom, 2))
+                    scale_h = int(max(src_h * (scale_w / max(src_w, 1)), 2))
+                    vis_filters.append(f"scale={scale_w}:{scale_h},crop={target_w}:{target_h}")
+                else:
+                    vis_filters.append(f"crop={target_w}:{target_h}")
+                if flip_enabled:
+                    vis_filters.append("hflip")
                 vis_filters.append("setsar=1")
                 vis_parts.append(f"{video_label_in}{','.join(vis_filters)}{video_label_out}")
             else:
-                vis_parts.append(f"{video_label_in}setsar=1{video_label_out}")
+                # YouTube hoặc chuẩn ngang: giữ nguyên tỉ lệ, áp dụng zoom (mặc định 1.3 cho YouTube)
+                vis_filters = []
+                scale_w = int(max(target_w * zoom, 2))
+                scale_h = int(max(target_h * zoom, 2))
+                if zoom > 1.01:
+                    vis_filters.append(
+                        f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
+                        f"crop={target_w}:{target_h}"
+                    )
+                else:
+                    vis_filters.append(f"scale={target_w}:{target_h}")
+                if flip_enabled:
+                    vis_filters.append("hflip")
+                vis_filters.append("setsar=1")
+                vis_parts.append(f"{video_label_in}{','.join(vis_filters)}{video_label_out}")
 
             # Color grading / 3D LUT filter chain (anti-copyright & aesthetic adjustments)
             color_parts, video_label_post_color = self._color_grading_filter_chain(render_config, video_label_out)
