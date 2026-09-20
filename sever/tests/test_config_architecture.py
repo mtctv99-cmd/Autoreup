@@ -276,6 +276,8 @@ def test_runtime_execution_state_inventory_closes_declared_writers_and_exception
         REPO_ROOT / "core" / "worker_runtime.py",
         REPO_ROOT / "observer" / "observer_worker.py",
         REPO_ROOT / "recovery" / "recovery_worker.py",
+        REPO_ROOT / "recovery" / "series_doctor.py",
+        REPO_ROOT / "workers" / "job_init_worker.py",
         REPO_ROOT / "startup" / "resume.py",
     }
 
