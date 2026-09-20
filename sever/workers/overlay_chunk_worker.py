@@ -167,10 +167,6 @@ class OverlayChunkWorker(StageWorkerBase):
 
                         if first_target.get("remove_sub") is not None:
                             render_config["remove_sub"] = bool(first_target["remove_sub"])
-                            if not first_target["remove_sub"]:
-                                subtitle_dict = dict(render_config.get("subtitle", {})) if isinstance(render_config.get("subtitle"), dict) else {}
-                                subtitle_dict["enabled"] = False
-                                render_config["subtitle"] = subtitle_dict
                         else:
                             render_config["remove_sub"] = True
 
