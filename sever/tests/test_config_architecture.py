@@ -70,6 +70,7 @@ _RUNTIME_STATE_OWNER_PATHS = {
 _RUNTIME_STATE_READER_PATHS = {
     REPO_ROOT / "observer" / "observer_worker.py",
     REPO_ROOT / "recovery" / "recovery_worker.py",
+    REPO_ROOT / "recovery" / "series_doctor.py",
     REPO_ROOT / "api" / "services" / "jobs.py",
     REPO_ROOT / "api" / "services" / "workers.py",
     REPO_ROOT / "core" / "stage_worker_base.py",

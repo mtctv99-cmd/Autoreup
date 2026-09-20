@@ -13,6 +13,7 @@ CONTROL_RECONCILER_PATH = REPO_ROOT / "control" / "reconciler.py"
 OBSERVER_WORKER_PATH = REPO_ROOT / "observer" / "observer_worker.py"
 RECOVERY_WORKER_PATH = REPO_ROOT / "recovery" / "recovery_worker.py"
 RECOVERY_EXECUTOR_PATH = REPO_ROOT / "recovery" / "recovery_executor.py"
+SERIES_DOCTOR_PATH = REPO_ROOT / "recovery" / "series_doctor.py"
 WATCHER_STATE_PATH = REPO_ROOT / "core" / "watcher_state.py"
 TTS_SERVICE_PATH = REPO_ROOT / "services" / "tts_service.py"
 TTS_WORKER_PATH = REPO_ROOT / "workers" / "tts_worker.py"
@@ -113,6 +114,9 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (RECOVERY_EXECUTOR_PATH, "_clear_candidate_fields", None, "hdel"),
     (RECOVERY_EXECUTOR_PATH, "_set_candidate_fields", None, "hset"),
     (RECOVERY_EXECUTOR_PATH, "_emit_audit_record", None, "rpush"),
+    (SERIES_DOCTOR_PATH, "heal_series_blocker", None, "set"),
+    (SERIES_DOCTOR_PATH, "heal_series_blocker", None, "delete"),
+    (SERIES_DOCTOR_PATH, "heal_series_blocker", None, "hset"),
 }
 _MUTATION_METHODS = {
     "delete",
