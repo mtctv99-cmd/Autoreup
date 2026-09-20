@@ -90,6 +90,7 @@ class JobInitWorker(StageWorkerBase):
         if not members:
             return 0
         active_count = 0
+        now = datetime.now(tz=timezone.utc)
         for m in members:
             jid = m.decode() if isinstance(m, bytes) else str(m)
             job_fields = await self._blackboard.get_job_fields(jid)
@@ -97,7 +98,10 @@ class JobInitWorker(StageWorkerBase):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
             status = job_fields.get("status", "").strip().lower()
-            if status in ("completed", "failed", "stopped", "cancelled"):
+            if status in (
+                "completed", "failed", "stopped", "cancelled",
+                "uploaded", "upload_failed", "ready_for_upload",
+            ):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
 
@@ -120,6 +124,33 @@ class JobInitWorker(StageWorkerBase):
             if all_fc_done:
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
+
+            # Stale pipeline slot protection: if a job has been completely inactive
+            # (no update for > 4 hours and zero active inflight claims), release its
+            # slot so it does not permanently block new incoming jobs.
+            updated_str = job_fields.get("updated_at") or job_fields.get("created_at")
+            if updated_str:
+                try:
+                    dt = datetime.fromisoformat(updated_str)
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    if (now - dt).total_seconds() > 14400:  # 4 hours
+                        has_inflight = False
+                        try:
+                            inflight = await self._blackboard.redis_client.keys(f"inflight:*:{jid}*")
+                            has_inflight = bool(inflight)
+                        except Exception:
+                            has_inflight = False
+                        if not has_inflight:
+                            logger.warning(
+                                "job_init: released stale pipeline slot for inactive job %s (idle since %s)",
+                                jid, updated_str,
+                            )
+                            await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
+                            continue
+                except Exception:
+                    pass
+
             active_count += 1
         return active_count
 

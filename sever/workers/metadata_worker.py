@@ -332,6 +332,17 @@ class MetadataWorker(StageWorkerBase):
 
         await self._blackboard.set_job_fields(output.job_id, fields)
 
+        # Register in series episodes ZSET so series order is tracked from the start
+        if series_key:
+            ep_raw = job_data.get("episode_number")
+            if ep_raw is not None:
+                try:
+                    ep_num = int(float(str(ep_raw)))
+                    from sever.core.keys import series_episodes_key
+                    await self._blackboard.redis_client.zadd(series_episodes_key(series_key), {output.job_id: ep_num})
+                except (ValueError, TypeError):
+                    pass
+
     async def persist_failed(self, error: Exception) -> None:
         """Được gọi bởi handle_controlled_error trong StageWorkerBase."""
         pass

@@ -509,8 +509,12 @@ class PublishWorker(StageWorkerBase):
             return None, None
 
         # Only enforce series ordering if this job is an actual series or short film,
-        # or has an explicit series_key (not a loose source_id fallback like a playlist collection).
-        if stage_input.content_type not in ("series", "short_film") and not stage_input.series_key.startswith(("series-", "sf-", "bili-series-")):
+        # or has an explicit series_key with valid episode number.
+        is_known_series_prefix = stage_input.series_key.startswith(
+            ("series-", "sf-", "bili-series-", "bili-video-", "bili-fav-", "bili-playlist-")
+        )
+        has_valid_episode = stage_input.episode_number is not None and stage_input.episode_number > 0
+        if stage_input.content_type not in ("series", "short_film") and not (is_known_series_prefix and has_valid_episode):
             return None, None
 
         # Use ZSET index: only fetch earlier episodes (score < current episode_number).
@@ -548,42 +552,6 @@ class PublishWorker(StageWorkerBase):
             # If earlier episode is pending or not done with final_concat, do not block downstream finished episode
             fcs = str(job_data.get("final_concat_state") or "").lower()
             if status == "pending" and fcs != StageState.DONE.value:
-                continue
-            ep = self._parse_episode_number(job_data.get("episode_number"))
-            return job_id, ep
-        return None, None
-
-        # Use ZSET index: only fetch earlier episodes (score < current episode_number).
-        zkey = series_episodes_key(stage_input.series_key)
-        raw_members = await self._blackboard.redis_client.zrangebyscore(
-            zkey, "-inf", stage_input.episode_number - 1, withscores=False,
-        )
-        if not raw_members and not await self._blackboard.redis_client.zrangebyscore(zkey, "-inf", "+inf", withscores=False):
-            await self._backfill_series_episode_index(stage_input.series_key, zkey)
-            raw_members = await self._blackboard.redis_client.zrangebyscore(
-                zkey, "-inf", stage_input.episode_number - 1, withscores=False,
-            )
-        for raw_member in raw_members:
-            job_id = raw_member.decode() if isinstance(raw_member, bytes) else str(raw_member)
-            if job_id == stage_input.job_id:
-                continue
-            job_data = await self._blackboard.get_job_fields(job_id)
-            if not job_data:
-                await self._blackboard.redis_client.zrem(zkey, job_id)
-                continue
-            status = str(job_data.get("status") or "").lower()
-            if status in ("cancelled", "deleted"):
-                await self._blackboard.redis_client.zrem(zkey, job_id)
-                continue
-            if (
-                job_data.get("queued_for_upload") == "true"
-                or status in ("ready_for_upload", "completed", "uploaded", "done")
-                or job_data.get("publish_state") == StageState.DONE.value
-            ):
-                continue
-            # Short film individual episodes with non-TikTok targets do not queue manifests
-            # until full_series is ready; their publish_state reaches DONE without queued_for_upload.
-            if job_data.get("publish_state") == StageState.DONE.value and job_data.get("content_type") == "short_film":
                 continue
             ep = self._parse_episode_number(job_data.get("episode_number"))
             return job_id, ep

@@ -26,6 +26,7 @@ import asyncio
 import json
 import logging
 import shutil
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List
@@ -81,7 +82,8 @@ def _is_safe_job_output_dir(path: Path) -> bool:
             Path("/media/reup/output1").resolve(),
             Path("/media/reup/output2").resolve(),
         ]
-        return any(resolved.is_relative_to(r) for r in allowed_roots) or resolved.is_relative_to(Path("/tmp").resolve())
+        tempdir = Path(tempfile.gettempdir()).resolve()
+        return any(resolved.is_relative_to(r) for r in allowed_roots) or resolved.is_relative_to(Path("/tmp").resolve()) or resolved.is_relative_to(tempdir)
     except Exception:
         return False
 

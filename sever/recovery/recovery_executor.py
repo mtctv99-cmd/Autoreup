@@ -769,9 +769,10 @@ async def _refine_action_with_artifacts(
     )
     if target.stage == action.target_stage:
         return action
+    action_type = "retry_same_stage" if target.stage == candidate.stage else "rollback"
     return RecoveryAction(
         candidate=candidate,
-        action_type="retry_same_stage",
+        action_type=action_type,
         target_stage=target.stage,
         reason=f"{action.reason}; artifact-aware target {target.stage}: {target.reason}",
     )

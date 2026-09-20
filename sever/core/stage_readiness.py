@@ -207,6 +207,16 @@ async def choose_artifact_resume_target(
                 return ResumeTarget("stt", "chunk", "video exists, resuming from stt", source_stage=stage)
             return ResumeTarget("audio_chunk", "job", "video exists, resuming from audio_chunk", source_stage=stage)
 
+        if job.get("watermark_state") == StageState.DONE.value:
+            if job.get("audio_chunk_state") == StageState.DONE.value:
+                return ResumeTarget(
+                    "stt" if chunk_index is not None else "audio_chunk",
+                    "chunk" if chunk_index is not None else "job",
+                    "watermark & audio_chunk already done; resuming next stage",
+                    source_stage=stage,
+                )
+            return ResumeTarget("audio_chunk", "job", "watermark already done; resuming audio_chunk", source_stage=stage)
+
         return ResumeTarget("watermark", "job", "source video exists; resuming from watermark", source_stage=stage)
 
     if not video_exists and stage in {"watermark", "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:

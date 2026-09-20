@@ -669,7 +669,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
             job_fields = await self._blackboard.get_job_fields(str(manifest.get("job_id")))
             if job_fields:
                 content_type = str(job_fields.get("content_type") or "").lower()
-        if content_type not in ("series", "short_film") and not series_key.startswith(("series-", "sf-", "bili-series-")):
+        is_known_series_prefix = series_key.startswith(
+            ("series-", "sf-", "bili-series-", "bili-video-", "bili-fav-", "bili-playlist-")
+        )
+        has_valid_episode = episode_number is not None and episode_number > 0
+        if content_type not in ("series", "short_film") and not (is_known_series_prefix and has_valid_episode):
             return False
 
         # Check Redis ZSET for earlier series episodes that have no

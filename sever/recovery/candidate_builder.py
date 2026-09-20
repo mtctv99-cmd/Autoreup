@@ -25,7 +25,7 @@ from sever.core.contracts import (
 )
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.ffmpeg import FFmpegRunner
-from sever.core.keys import queue_key, stage_queue_keys
+from sever.core.keys import chunk_key, job_key, queue_key, stage_queue_keys
 from sever.core.stage_readiness import check_stage_readiness
 from sever.recovery.models import QueueState, RecoveryCandidate, RuntimeState
 
@@ -536,9 +536,18 @@ class CandidateBuilder:
             job_id = match.group("job_id")
             chunk_index = int(match.group("chunk_index"))
             segment_index = int(match.group("segment_index"))
+            # If the parent chunk does not exist in Redis, this segment is a detached zombie.
+            # Unlink it so recovery doesn't waste CPU scanning it every cycle.
+            if not await self._redis.exists(chunk_key(job_id, chunk_index)):
+                await self._redis.unlink(key)
+                return None
         elif match := _CHUNK_KEY_RE.match(key):
             job_id = match.group("job_id")
             chunk_index = int(match.group("chunk_index"))
+            # If the parent job does not exist in Redis, this chunk is a detached zombie.
+            if not await self._redis.exists(job_key(job_id)):
+                await self._redis.unlink(key)
+                return None
         elif match := _JOB_KEY_RE.match(key):
             job_id = match.group("job_id")
         else:
