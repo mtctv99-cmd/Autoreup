@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 _LEGACY_BLOCKED_JOB_STATUSES = {"stopped", "error"}
 _SUPPORTED_DOWNLOAD_TYPES = frozenset({"", "video", "playlist", "short_film"})
-DEFAULT_MAX_ACTIVE_PIPELINE_JOBS: int = 5
+DEFAULT_MAX_ACTIVE_PIPELINE_JOBS: int = 10
 
 def _parse_job_status(raw_status: str) -> JobStatus | None:
     normalized = raw_status.strip().lower()

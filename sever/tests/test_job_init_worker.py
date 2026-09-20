@@ -148,8 +148,9 @@ async def test_pipeline_blocks_at_capacity(monkeypatch) -> None:
     worker = _worker_without_init(redis)
     worker._running = True
 
-    # Fill 3 active jobs
-    for jid in ("a1", "a2", "a3"):
+    # Fill 10 active jobs
+    for i in range(10):
+        jid = f"a{i}"
         await redis.sadd(pipeline_active_jobs_key(), jid)
         await redis.hset(job_key(jid), mapping={"status": "running"})
 
@@ -161,7 +162,7 @@ async def test_pipeline_blocks_at_capacity(monkeypatch) -> None:
 
     monkeypatch.setattr("sever.workers.job_init_worker.BilibiliService", _Bili)
 
-    # After 2 sleep iterations, mark a1 completed so slot opens
+    # After 2 sleep iterations, mark a0 completed so slot opens
     call_count = 0
     _real_sleep = asyncio.sleep
 
@@ -169,7 +170,7 @@ async def test_pipeline_blocks_at_capacity(monkeypatch) -> None:
         nonlocal call_count
         call_count += 1
         if call_count >= 2:
-            await redis.hset(job_key("a1"), mapping={"status": "completed"})
+            await redis.hset(job_key("a0"), mapping={"status": "completed"})
         await _real_sleep(0)
 
     monkeypatch.setattr("sever.workers.job_init_worker.asyncio.sleep", _fake_sleep)
@@ -180,7 +181,7 @@ async def test_pipeline_blocks_at_capacity(monkeypatch) -> None:
     assert output.job_id == "j-wait"
     members = await redis.smembers(pipeline_active_jobs_key())
     assert b"j-wait" in members
-    assert b"a1" not in members  # self-healing pruned completed job
+    assert b"a0" not in members  # self-healing pruned completed job
     assert call_count >= 2
 
 
@@ -235,10 +236,10 @@ async def test_get_max_active_jobs_env_override(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_get_max_active_jobs_default() -> None:
-    """Falls back to DEFAULT_MAX_ACTIVE_PIPELINE_JOBS = 3."""
+    """Falls back to DEFAULT_MAX_ACTIVE_PIPELINE_JOBS = 10."""
     redis = _FakeRedis()
     worker = _worker_without_init(redis)
-    assert await worker._get_max_active_jobs() == 3
+    assert await worker._get_max_active_jobs() == 10
 
 
 @pytest.mark.asyncio
