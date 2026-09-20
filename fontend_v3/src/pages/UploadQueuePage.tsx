@@ -1792,6 +1792,9 @@ export function UploadQueuePage() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* ── Date Timeline Strip (Rendered when in Date View) ── */}
+        {viewMode === "date" && renderDateTimelineStrip()}
       </div>
 
       {/* ── Data Display (Scrollable Container) ── */}
