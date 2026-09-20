@@ -2,19 +2,18 @@ import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "rea
 import { useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Card, CardTitle, Button, Badge, SkeletonTable, EmptyState,
+  Card, Button, SkeletonTable, EmptyState,
 } from "../components/ui";
 import { PlatformIcon } from "../components/ui/PlatformIcon";
 import {
   UploadCloud, RefreshCw, ExternalLink, Trash2,
-  Search, X, CheckSquare, Plus, Filter, CaretDown, CaretUp,
+  Search, X, CheckSquare, Filter, CaretDown, CaretUp,
   Folder, Clock, Film, CheckCircle2, AlertCircle,
   LoaderCircle,
 } from "../lib/icons";
 import {
   getUploadQueue, getQueueStats, getUploadProfiles,
   retryUpload, uploadNow, cancelUpload, deleteUpload, requeueUpload,
-  toVietnamTime,
 } from "../lib/api";
 import type { QueueEntry, UploadProfile } from "../lib/types";
 import { safeHref } from "../lib/url-safety";
@@ -85,14 +84,6 @@ const PLATFORM_OPTIONS = [
   { label: "YouTube", value: "youtube" },
   { label: "Bilibili", value: "bilibili" },
 ];
-
-const STATUS_META: Record<string, { icon: typeof CheckCircle2; color: string; bg: string; border: string; label: string }> = {
-  pending:    { icon: Clock,        color: "text-amber-500",   bg: "bg-amber-500/10", border: "border-amber-500/20", label: "Pending" },
-  uploading:  { icon: LoaderCircle, color: "text-sky-500",     bg: "bg-sky-500/10",   border: "border-sky-500/20",   label: "Uploading" },
-  done:       { icon: CheckCircle2, color: "text-emerald-500", bg: "bg-emerald-500/10", border: "border-emerald-500/20", label: "Done" },
-  failed:     { icon: AlertCircle,  color: "text-rose-500",    bg: "bg-rose-500/10",  border: "border-rose-500/20",  label: "Failed" },
-  cancelled:  { icon: X,            color: "text-content-muted", bg: "bg-surface-muted", border: "border-border",     label: "Cancelled" },
-};
 
 function getQueueStatusStyle(entry: EnrichedEntry | string) {
   if (typeof entry === "string") {
@@ -179,27 +170,12 @@ function getTodayVietnamDateStr(): string {
   }).format(new Date());
 }
 
-function isRecentOrToday(dateStr?: string): boolean {
-  if (!dateStr) return false;
-  try {
-    const d = new Date(dateStr).getTime();
-    const now = Date.now();
-    return now - d < 24 * 60 * 60 * 1000;
-  } catch {
-    return false;
-  }
-}
-
 function normalizeForDisplay(raw: string): string {
   const map: Record<string, string> = {
     queued: "pending", uploading: "uploading", uploaded: "done",
     done: "done", error: "failed", cancelled: "cancelled",
   };
   return map[raw] ?? raw;
-}
-
-function formatTime(iso: string | undefined): string {
-  return iso ? toVietnamTime(iso) : "-";
 }
 
 function formatDateTime(iso: string | undefined): { time: string; date: string; full: string } {
@@ -305,6 +281,7 @@ export function UploadQueuePage() {
   const [channelFilter, setChannelFilter] = useState<string | null>(null);
   const [seriesFilter, setSeriesFilter] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
+  const [showMoreStatus, setShowMoreStatus] = useState(false);
 
   /* View Mode: Date Schedule (default), Series Grouped, Flat List */
   const [viewMode, setViewMode] = useState<ViewMode>("date");
@@ -764,9 +741,12 @@ export function UploadQueuePage() {
     finally { setRequeuing(false); }
   }, [requeueJobId, selectedChannels, fetchAll]);
 
-  /* ── Context menu ── */
+  /* ── Context menu & dropdown dismissal ── */
   useEffect(() => {
-    const handler = () => setContextMenu(null);
+    const handler = () => {
+      setContextMenu(null);
+      setShowMoreStatus(false);
+    };
     document.addEventListener("click", handler);
     return () => document.removeEventListener("click", handler);
   }, []);
@@ -786,7 +766,7 @@ export function UploadQueuePage() {
     const chId = entry.channel_id!;
     const jId = entry.job_id!;
     const ns = entry.normalizedStatus;
-    const publishedUrl = entry.uploaded_video_url || entry.published_url || (entry.upload_result && typeof entry.upload_result === "object" ? (entry.upload_result as any).url : undefined);
+    const publishedUrl = entry.uploaded_video_url || (entry as any).published_url || (entry.upload_result && typeof entry.upload_result === "object" ? (entry.upload_result as any).url : undefined);
     return (
       <div className="flex items-center justify-end gap-1">
         <Button variant="ghost" size="sm" onClick={() => handleOpen(chId, jId, publishedUrl)} title={publishedUrl ? "Mở bài đăng trên nền tảng" : "Xem trước video"} aria-label="Open video">
@@ -835,8 +815,8 @@ export function UploadQueuePage() {
     );
   }
 
-  function renderDetailRow(entry: EnrichedEntry, showSeriesCol: boolean = true) {
-    const detailColSpan = (bulkMode ? 1 : 0) + 4 + (showSeriesCol ? 1 : 0);
+  function renderDetailRow(entry: EnrichedEntry) {
+    const detailColSpan = (bulkMode ? 1 : 0) + 4;
     return (
       <tr key={`detail-${entry.channel_id}-${entry.job_id}`}
         className="border-b border-border/50 last:border-0 bg-surface-muted/20">
@@ -903,7 +883,7 @@ export function UploadQueuePage() {
     );
   }
 
-  function renderRow(entry: EnrichedEntry, showSeriesCol: boolean) {
+  function renderRow(entry: EnrichedEntry) {
     const rowId = `${entry.channel_id}-${entry.job_id}`;
     const isSelected = selected.has(entry.job_id ?? "");
     const isExpanded = expandedRow === rowId;
@@ -947,12 +927,26 @@ export function UploadQueuePage() {
                     {entry.title || "Untitled"}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5 mt-0.5">
+                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                   <span className="font-mono text-[9px] text-content-muted font-medium bg-surface-muted px-1 py-0.2 rounded">
                     {entry.job_id ? entry.job_id.slice(0, 10) + "…" : "-"}
                   </span>
                   {entry.series_key && (
-                    <span className="text-[9px] font-medium text-primary/80 truncate">· {entry.series_key.slice(0, 14)}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSeriesFilter(seriesFilter === entry.series_key ? null : entry.series_key!);
+                      }}
+                      className={`rounded px-1.5 py-0.2 text-[9px] font-semibold transition-all max-w-[150px] truncate cursor-pointer ${
+                        seriesFilter === entry.series_key
+                          ? "bg-primary/25 text-primary border border-primary/40 font-bold"
+                          : "bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20"
+                      }`}
+                      title={`Lọc theo Series: ${entry.series_key}`}
+                    >
+                      📁 {entry.series_key}
+                    </button>
                   )}
                 </div>
               </div>
@@ -969,7 +963,7 @@ export function UploadQueuePage() {
               </span>
             </div>
             {entry.scheduled_time && (
-              <span className="mt-0.5 block text-[9px] font-medium text-amber-600 dark:text-amber-400">
+              <span className="mt-0.5 block text-[10px] font-medium text-amber-600 dark:text-amber-400">
                 ⏱ {formatDateTime(entry.scheduled_time).full}
               </span>
             )}
@@ -1019,50 +1013,30 @@ export function UploadQueuePage() {
                 </span>
               )}
 
-              {/* Timestamps breakdown: clearly contrasting schedule time vs upload time vs queue entry time */}
-              <div className="flex flex-col gap-0.5 text-[10px] text-content-muted">
-                {entry.scheduled_time && (
-                  <span className="font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                    <Clock weight="bold" className="h-3 w-3 shrink-0" />
-                    Lịch chiếu: <strong className="font-semibold">{formatDateTime(entry.scheduled_time).full}</strong>
-                  </span>
-                )}
+              {/* Timestamps breakdown */}
+              <div className="flex flex-col gap-0.5 text-[9px] text-content-muted mt-0.5">
                 {entry.uploaded_at && (
-                  <span className="text-[9px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                  <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                     ✓ Gửi Cloud: {formatDateTime(entry.uploaded_at).time} ({formatDateTime(entry.uploaded_at).date})
                   </span>
                 )}
                 {entry.created_at && (
-                  <span className="text-[9px] text-content-subtle flex items-center gap-1">
+                  <span className="text-content-subtle flex items-center gap-1">
                     📥 Vào queue: {formatDateTime(entry.created_at).time} ({formatDateTime(entry.created_at).date})
                   </span>
                 )}
               </div>
             </div>
           </td>
-          {/* Series col */}
-          {showSeriesCol && (
-            <td className="px-3 py-2">
-              {entry.series_key ? (
-                <button onClick={(e) => { e.stopPropagation(); setSeriesFilter(seriesFilter === entry.series_key ? null : entry.series_key!); }}
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition-all
-                    ${seriesFilter === entry.series_key
-                      ? "bg-primary/20 text-primary border border-primary/30"
-                      : "bg-surface-muted text-content-muted hover:text-content hover:bg-surface-muted/80"}`}>
-                  {entry.series_key.slice(0, 14)}
-                </button>
-              ) : <span className="text-[10px] text-content-muted">—</span>}
-            </td>
-          )}
           {/* Actions */}
           <td className="px-3 py-2 text-right">{renderActions(entry)}</td>
         </tr>
-        {isExpanded && renderDetailRow(entry, showSeriesCol)}
+        {isExpanded && renderDetailRow(entry)}
       </Fragment>
     );
   }
 
-  function renderTable(items: EnrichedEntry[], showSeriesCol: boolean) {
+  function renderTable(items: EnrichedEntry[]) {
     return (
       <Card className="overflow-hidden p-0 border border-border shadow-xs" inset={false}>
         <div className="overflow-x-auto">
@@ -1070,15 +1044,14 @@ export function UploadQueuePage() {
             <thead>
               <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
-                <th className="px-3 py-2">Video / Episode</th>
-                <th className="px-3 py-2">Kênh đăng & Nền tảng</th>
-                <th className="px-3 py-2">Trạng thái Upload & Thời gian</th>
-                {showSeriesCol && <th className="px-3 py-2">Series Key</th>}
+                <th className="px-3 py-2">Video / Tập & Series</th>
+                <th className="px-3 py-2">Kênh đăng & Lịch chiếu</th>
+                <th className="px-3 py-2">Trạng thái Upload</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((e) => renderRow(e, showSeriesCol))}
+              {items.map((e) => renderRow(e))}
             </tbody>
           </table>
         </div>
@@ -1096,15 +1069,15 @@ export function UploadQueuePage() {
             <thead>
               <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
-                <th className="px-3 py-2">Video / Episode</th>
-                <th className="px-3 py-2">Kênh đăng & Nền tảng</th>
-                <th className="px-3 py-2">Trạng thái Upload & Thời gian</th>
+                <th className="px-3 py-2">Video / Tập</th>
+                <th className="px-3 py-2">Kênh đăng & Lịch chiếu</th>
+                <th className="px-3 py-2">Trạng thái Upload</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
             {groups.noSeries.length > 0 && (
               <tbody className="border-b border-border last:border-0">
-                {groups.noSeries.map((e) => renderRow(e, false))}
+                {groups.noSeries.map((e) => renderRow(e))}
               </tbody>
             )}
 
@@ -1174,7 +1147,7 @@ export function UploadQueuePage() {
                       </div>
                     </td>
                   </tr>
-                  {isOpen && g.items.map((e) => renderRow(e, false))}
+                  {isOpen && g.items.map((e) => renderRow(e))}
                 </tbody>
               );
             })}
@@ -1186,94 +1159,51 @@ export function UploadQueuePage() {
 
   /* ── Date Timeline Strip (Horizontal Overview) ── */
   function renderDateTimelineStrip() {
-    const totalEntries = entries.length;
-    const upcomingEntriesCount = dateGroups.upcoming.reduce((acc, g) => acc + g.totalCount, 0);
-    const pastEntriesCount = dateGroups.past.reduce((acc, g) => acc + g.totalCount, 0);
-
     return (
-      <div className="space-y-2 rounded-xl border border-border/70 bg-surface/60 p-2.5 backdrop-blur-xs">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-content-muted flex items-center gap-1">
-              <CalendarIcon className="h-3.5 w-3.5 text-primary" />
-              Lịch trình theo ngày
-            </span>
-
-            {/* Mode Switcher: Scheduled vs Created */}
-            <div className="flex items-center gap-1 rounded-lg border border-border bg-surface-muted/60 p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => setDateGroupingMode("schedule")}
-                className={`px-2 py-0.5 rounded-md font-bold transition-all ${
-                  dateGroupingMode === "schedule"
-                    ? "bg-primary text-white shadow-xs"
-                    : "text-content-muted hover:text-content"
-                }`}
-                title="Gom nhóm theo ngày hẹn công chiếu trên YouTube/TikTok/Facebook"
-              >
-                📅 Ngày hẹn chiếu
-              </button>
-              <button
-                type="button"
-                onClick={() => setDateGroupingMode("created")}
-                className={`px-2 py-0.5 rounded-md font-bold transition-all ${
-                  dateGroupingMode === "created"
-                    ? "bg-primary text-white shadow-xs"
-                    : "text-content-muted hover:text-content"
-                }`}
-                title="Gom nhóm theo ngày render xong và được đưa vào hàng chờ upload"
-              >
-                📥 Ngày vào queue
-              </button>
-            </div>
-
-            {selectedDateFilter && (
-              <button
-                onClick={() => setSelectedDateFilter(null)}
-                className="inline-flex items-center gap-1 rounded-md bg-primary/10 border border-primary/20 px-1.5 py-0.5 text-[10px] font-bold text-primary hover:bg-primary/20 transition-colors"
-              >
-                Đang lọc ngày: {selectedDateFilter} <X className="h-2.5 w-2.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Quick Segment Filter */}
-          <div className="flex items-center gap-1 text-[11px]">
-            <button
-              onClick={() => { setDateTimelineTab("all"); setSelectedDateFilter(null); }}
-              className={`px-2 py-0.5 rounded-md font-semibold transition-all ${
-                dateTimelineTab === "all" && !selectedDateFilter
-                  ? "bg-primary text-white shadow-xs"
-                  : "text-content-muted hover:text-content hover:bg-surface"
-              }`}
-            >
-              Tất cả ({totalEntries})
-            </button>
-            <button
-              onClick={() => { setDateTimelineTab("upcoming"); setSelectedDateFilter(null); }}
-              className={`px-2 py-0.5 rounded-md font-semibold transition-all ${
-                dateTimelineTab === "upcoming" && !selectedDateFilter
-                  ? "bg-primary text-white shadow-xs"
-                  : "text-content-muted hover:text-content hover:bg-surface"
-              }`}
-            >
-              {dateGroupingMode === "created" ? "✨ Hôm nay & Gần đây" : "⚡ Sắp tới & Hôm nay"} ({upcomingEntriesCount})
-            </button>
-            <button
-              onClick={() => { setDateTimelineTab("history"); setSelectedDateFilter(null); }}
-              className={`px-2 py-0.5 rounded-md font-semibold transition-all ${
-                dateTimelineTab === "history" && !selectedDateFilter
-                  ? "bg-primary text-white shadow-xs"
-                  : "text-content-muted hover:text-content hover:bg-surface"
-              }`}
-            >
-              {dateGroupingMode === "created" ? "📜 Ngày cũ hơn" : "📜 Đã xong"} ({pastEntriesCount})
-            </button>
-          </div>
+      <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface/60 px-2.5 py-1.5 backdrop-blur-xs">
+        {/* Mode Switcher: Scheduled vs Created */}
+        <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-surface-muted/60 p-0.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => setDateGroupingMode("schedule")}
+            className={`px-2 py-0.5 rounded-md font-bold transition-all text-xs cursor-pointer ${
+              dateGroupingMode === "schedule"
+                ? "bg-primary text-white shadow-xs"
+                : "text-content-muted hover:text-content"
+            }`}
+            title="Gom nhóm theo ngày hẹn công chiếu trên YouTube/TikTok/Facebook"
+          >
+            📅 Hẹn chiếu
+          </button>
+          <button
+            type="button"
+            onClick={() => setDateGroupingMode("created")}
+            className={`px-2 py-0.5 rounded-md font-bold transition-all text-xs cursor-pointer ${
+              dateGroupingMode === "created"
+                ? "bg-primary text-white shadow-xs"
+                : "text-content-muted hover:text-content"
+            }`}
+            title="Gom nhóm theo ngày render xong và được đưa vào hàng chờ upload"
+          >
+            📥 Vào queue
+          </button>
         </div>
 
+        {/* Clear filter indicator if active */}
+        {selectedDateFilter && (
+          <button
+            type="button"
+            onClick={() => setSelectedDateFilter(null)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary/10 border border-primary/25 px-2 py-0.5 text-[11px] font-bold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
+          >
+            {selectedDateFilter} <X className="h-3 w-3" />
+          </button>
+        )}
+
+        <div className="h-4 w-px bg-border shrink-0" />
+
         {/* Scrollable Day Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-0.5 no-scrollbar">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-0.5 no-scrollbar flex-1">
           {dateGroups.timelineDates.map((g) => {
             const isSelected = selectedDateFilter === g.dateKey;
             const isToday = g.isToday;
@@ -1282,10 +1212,11 @@ export function UploadQueuePage() {
             return (
               <button
                 key={g.dateKey}
+                type="button"
                 onClick={() => setSelectedDateFilter(isSelected ? null : g.dateKey)}
-                className={`flex shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all ${
+                className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
                   isSelected
-                    ? "border-primary bg-primary/15 text-primary ring-2 ring-primary/20 shadow-sm"
+                    ? "border-primary bg-primary/15 text-primary ring-2 ring-primary/20 shadow-xs"
                     : isToday
                       ? "border-emerald-500/40 bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-300 hover:border-emerald-500"
                       : isTomorrow
@@ -1293,27 +1224,25 @@ export function UploadQueuePage() {
                         : "border-border bg-surface text-content-muted hover:border-primary/40 hover:text-content"
                 }`}
               >
-                <div className="flex flex-col text-left">
-                  <span className="text-[10px] font-bold leading-tight">
-                    {isToday ? (dateGroupingMode === "created" ? "✨ Vào hôm nay" : "Hôm nay") : isTomorrow ? "Ngày mai" : (g.dayBadge || "Lịch ngày")}
-                  </span>
-                  <span className="text-[9px] text-content-subtle font-mono">
-                    {g.dateKey === "no_date" ? "—" : `${g.dateKey.split("-")[2]}/${g.dateKey.split("-")[1]}`}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1 text-[10px] font-bold">
+                <span className="text-[11px] font-bold">
+                  {isToday ? (dateGroupingMode === "created" ? "Hôm nay" : "Hôm nay") : isTomorrow ? "Ngày mai" : (g.dayBadge || "Ngày")}
+                </span>
+                <span className="text-[10px] text-content-subtle font-mono">
+                  {g.dateKey === "no_date" ? "—" : `${g.dateKey.split("-")[2]}/${g.dateKey.split("-")[1]}`}
+                </span>
+                <div className="flex items-center gap-0.5 text-[10px] font-bold ml-0.5">
                   {g.doneCount > 0 && (
-                    <span className="rounded bg-purple-500/20 px-1 py-0.2 text-purple-600 dark:text-purple-400" title={`${g.doneCount} video đã lên lịch`}>
+                    <span className="rounded bg-purple-500/20 px-1 text-purple-600 dark:text-purple-400" title={`${g.doneCount} video đã lên lịch`}>
                       ☁️{g.doneCount}
                     </span>
                   )}
                   {g.pendingCount > 0 && (
-                    <span className="rounded bg-amber-500/20 px-1 py-0.2 text-amber-600 dark:text-amber-400" title={`${g.pendingCount} video chờ tải`}>
+                    <span className="rounded bg-amber-500/20 px-1 text-amber-600 dark:text-amber-400" title={`${g.pendingCount} video chờ tải`}>
                       ⏳{g.pendingCount}
                     </span>
                   )}
                   {g.failedCount > 0 && (
-                    <span className="rounded bg-rose-500/20 px-1 py-0.2 text-rose-600 dark:text-rose-400" title={`${g.failedCount} video lỗi`}>
+                    <span className="rounded bg-rose-500/20 px-1 text-rose-600 dark:text-rose-400" title={`${g.failedCount} video lỗi`}>
                       ⚠{g.failedCount}
                     </span>
                   )}
@@ -1356,7 +1285,7 @@ export function UploadQueuePage() {
       );
     }
 
-    const colSpan = bulkMode ? 6 : 5;
+    const colSpan = bulkMode ? 5 : 4;
 
     return (
       <Card className="overflow-hidden p-0 border border-border shadow-xs" inset={false}>
@@ -1365,10 +1294,9 @@ export function UploadQueuePage() {
             <thead>
               <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
-                <th className="px-3 py-2">Video / Episode</th>
-                <th className="px-3 py-2">Kênh đăng & Nền tảng</th>
-                <th className="px-3 py-2">Trạng thái Upload & Thời gian</th>
-                <th className="px-3 py-2">Series</th>
+                <th className="px-3 py-2">Video / Tập & Series</th>
+                <th className="px-3 py-2">Kênh đăng & Lịch chiếu</th>
+                <th className="px-3 py-2">Trạng thái Upload</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
@@ -1500,7 +1428,7 @@ export function UploadQueuePage() {
                   </tr>
 
                   {/* Date Items Rows */}
-                  {isOpen && g.items.map((e) => renderRow(e, true))}
+                  {isOpen && g.items.map((e) => renderRow(e))}
                 </tbody>
               );
             })}
@@ -1525,186 +1453,231 @@ export function UploadQueuePage() {
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col h-full space-y-3 overflow-hidden">
 
-      <div className="shrink-0 space-y-2.5">
-        {/* ── Bento KPI Overview Cards (Quick Diagnosis & Status Breakdown) ── */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {/* Card 1: Mới vào hôm nay */}
-          <button
-            type="button"
-            onClick={() => setActiveTab(activeTab === "new_today" ? "" : "new_today")}
-            className={`flex items-center justify-between rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
-              activeTab === "new_today"
-                ? "border-emerald-500 bg-emerald-500/15 ring-2 ring-emerald-500/20 shadow-xs"
-                : "border-border/80 bg-surface/70 hover:border-emerald-500/40 hover:bg-surface"
-            }`}
-          >
-            <div className="flex flex-col">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-content-muted">Mới vào hôm nay</span>
-              <span className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">{summary.newToday}</span>
-              <span className="text-[9px] text-content-subtle">Vừa vào hàng chờ</span>
-            </div>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-sm font-bold shrink-0">
-              ✨
-            </div>
-          </button>
+      <div className="shrink-0 space-y-2">
+        {/* ── Unified Clean Toolbar (Single row ~44px) ── */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-surface/80 p-2 shadow-xs backdrop-blur">
+          {/* Left: Primary Status Filter Pills */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {/* Tất cả */}
+            <button
+              type="button"
+              onClick={() => setActiveTab("")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === ""
+                  ? "border-primary bg-primary/15 text-primary shadow-xs"
+                  : "border-border/80 bg-surface text-content-muted hover:border-primary/40 hover:text-content"
+              }`}
+            >
+              Tất cả
+              <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+                activeTab === "" ? "bg-primary/20 text-content" : "bg-surface-muted text-content-muted"
+              }`}>
+                {summary.totalAll}
+              </span>
+            </button>
 
-          {/* Card 2: Chờ server tải lên */}
-          <button
-            type="button"
-            onClick={() => setActiveTab(activeTab === "pending" ? "" : "pending")}
-            className={`flex items-center justify-between rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
-              activeTab === "pending"
-                ? "border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/20 shadow-xs"
-                : "border-border/80 bg-surface/70 hover:border-amber-500/40 hover:bg-surface"
-            }`}
-          >
-            <div className="flex flex-col">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-content-muted">Chờ server tải lên</span>
-              <span className="text-lg font-extrabold text-amber-600 dark:text-amber-400">{summary.pending}</span>
-              <span className="text-[9px] text-content-subtle">Đang chờ giờ đăng</span>
-            </div>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
-              <Clock weight="bold" className="h-4 w-4" />
-            </div>
-          </button>
+            {/* Chờ tải */}
+            <button
+              type="button"
+              onClick={() => setActiveTab(activeTab === "pending" ? "" : "pending")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "pending"
+                  ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 shadow-xs"
+                  : "border-border/80 bg-surface text-content-muted hover:border-amber-500/40 hover:text-content"
+              }`}
+            >
+              ⏳ Chờ tải
+              <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+                activeTab === "pending" ? "bg-amber-500/20 text-amber-800 dark:text-amber-200" : "bg-surface-muted text-content-muted"
+              }`}>
+                {summary.pending}
+              </span>
+            </button>
 
-          {/* Card 3: Đã upload lên lịch */}
-          <button
-            type="button"
-            onClick={() => setActiveTab(activeTab === "scheduled" ? "" : "scheduled")}
-            className={`flex items-center justify-between rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
-              activeTab === "scheduled"
-                ? "border-purple-500 bg-purple-500/15 ring-2 ring-purple-500/20 shadow-xs"
-                : "border-border/80 bg-surface/70 hover:border-purple-500/40 hover:bg-surface"
-            }`}
-          >
-            <div className="flex flex-col">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-content-muted">Đã upload lên lịch</span>
-              <span className="text-lg font-extrabold text-purple-600 dark:text-purple-400">{summary.scheduled}</span>
-              <span className="text-[9px] text-content-subtle">Nền tảng giữ, chờ chiếu</span>
-            </div>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 shrink-0">
-              <UploadCloud weight="bold" className="h-4 w-4" />
-            </div>
-          </button>
+            {/* Đã lên lịch */}
+            <button
+              type="button"
+              onClick={() => setActiveTab(activeTab === "scheduled" ? "" : "scheduled")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "scheduled"
+                  ? "border-purple-500 bg-purple-500/15 text-purple-700 dark:text-purple-300 shadow-xs"
+                  : "border-border/80 bg-surface text-content-muted hover:border-purple-500/40 hover:text-content"
+              }`}
+            >
+              ☁️ Đã lên lịch
+              <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+                activeTab === "scheduled" ? "bg-purple-500/20 text-purple-800 dark:text-purple-200" : "bg-surface-muted text-content-muted"
+              }`}>
+                {summary.scheduled}
+              </span>
+            </button>
 
-          {/* Card 4: Lỗi tải lên */}
-          <button
-            type="button"
-            onClick={() => setActiveTab(activeTab === "failed" ? "" : "failed")}
-            className={`flex items-center justify-between rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
-              activeTab === "failed"
-                ? "border-rose-500 bg-rose-500/15 ring-2 ring-rose-500/20 shadow-xs"
-                : "border-border/80 bg-surface/70 hover:border-rose-500/40 hover:bg-surface"
-            }`}
-          >
-            <div className="flex flex-col">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-content-muted">Lỗi cần xử lý</span>
-              <span className="text-lg font-extrabold text-rose-600 dark:text-rose-400">{summary.failed}</span>
-              <span className="text-[9px] text-content-subtle">{summary.failed > 0 ? "Bấm để xem và thử lại" : "Hoạt động tốt"}</span>
-            </div>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 shrink-0">
-              <AlertCircle weight="bold" className="h-4 w-4" />
-            </div>
-          </button>
-        </div>
+            {/* Lỗi cần xử lý */}
+            <button
+              type="button"
+              onClick={() => setActiveTab(activeTab === "failed" ? "" : "failed")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "failed"
+                  ? "border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300 shadow-xs"
+                  : "border-border/80 bg-surface text-content-muted hover:border-rose-500/40 hover:text-content"
+              }`}
+            >
+              ❌ Lỗi
+              <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+                activeTab === "failed" ? "bg-rose-500/20 text-rose-800 dark:text-rose-200" : "bg-surface-muted text-content-muted"
+              }`}>
+                {summary.failed}
+              </span>
+            </button>
 
-        {/* ── Header Toolbar (Row 1: Status Tabs & Search) ── */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface/80 p-3 shadow-diffuse backdrop-blur">
-          {/* Status Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {TAB_OPTIONS.map((t) => {
-              const count =
-                t.value === "" ? summary.totalAll :
-                t.value === "new_today" ? summary.newToday :
-                t.value === "scheduled" ? summary.scheduled :
-                t.value === "published" ? summary.published :
-                t.value === "pending" ? summary.pending :
-                t.value === "uploading" ? summary.uploading :
-                t.value === "failed" ? summary.failed :
-                t.value === "cancelled" ? summary.cancelled :
-                (stats[t.value] ?? 0);
+            {/* More Statuses Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowMoreStatus(!showMoreStatus);
+                }}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                  ["new_today", "published", "uploading", "cancelled"].includes(activeTab)
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border/80 bg-surface text-content-muted hover:border-border-strong hover:text-content"
+                }`}
+              >
+                <span>
+                  {activeTab === "new_today" ? `✨ Mới (${summary.newToday})` :
+                   activeTab === "published" ? `✅ Đã phát (${summary.published})` :
+                   activeTab === "uploading" ? `🚀 Đang tải (${summary.uploading})` :
+                   activeTab === "cancelled" ? `Đã hủy (${summary.cancelled})` : "Khác"}
+                </span>
+                <CaretDown weight="bold" className="h-3 w-3" />
+              </button>
 
-              const isActive = activeTab === t.value;
-
-              return (
-                <button
-                  key={t.value}
-                  onClick={() => setActiveTab(isActive ? "" : t.value)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
-                    isActive
-                      ? t.value === "new_today"
-                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-xs"
-                        : t.value === "scheduled"
-                          ? "border-purple-500 bg-purple-500/15 text-purple-700 dark:text-purple-300 shadow-xs"
-                          : "border-primary bg-primary/15 text-primary shadow-xs"
-                      : "border-border/80 bg-surface text-content-muted hover:border-primary/40 hover:text-content"
-                  }`}
+              {showMoreStatus && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute left-0 top-full mt-1 z-30 w-44 rounded-xl border border-border bg-surface p-1 shadow-lg"
                 >
-                  {t.label}
-                  <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
-                    isActive
-                      ? "bg-primary/20 text-content"
-                      : "bg-surface-muted text-content-muted"
-                  }`}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
-            <Search weight="bold" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-subtle" />
-            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm theo tiêu đề, job ID, kênh, series..."
-              className="w-full rounded-xl border border-border bg-surface py-1.5 pl-9 pr-4 text-xs text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
-          </div>
-        </div>
-
-        {/* ── Sub-Toolbar (Row 2: View Mode Switcher + Controls) ── */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/70 bg-surface/60 px-3 py-2">
-          {/* View Mode Switcher */}
-          <div className="flex items-center gap-1 rounded-xl border border-border bg-surface-muted/40 p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode("date")}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                viewMode === "date"
-                  ? "bg-primary text-white shadow-xs"
-                  : "text-content-muted hover:text-content hover:bg-surface"
-              }`}
-            >
-              <CalendarIcon className="h-3.5 w-3.5" />
-              Lịch theo ngày
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("series")}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                viewMode === "series"
-                  ? "bg-primary text-white shadow-xs"
-                  : "text-content-muted hover:text-content hover:bg-surface"
-              }`}
-            >
-              <Folder weight="bold" className="h-3.5 w-3.5" />
-              Theo Series
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("flat")}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                viewMode === "flat"
-                  ? "bg-primary text-white shadow-xs"
-                  : "text-content-muted hover:text-content hover:bg-surface"
-              }`}
-            >
-              <Film weight="bold" className="h-3.5 w-3.5" />
-              Danh sách phẳng
-            </button>
+                  <button
+                    type="button"
+                    onClick={() => { setActiveTab("new_today"); setShowMoreStatus(false); }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
+                      activeTab === "new_today" ? "bg-primary/15 text-primary font-bold" : "text-content hover:bg-surface-muted"
+                    }`}
+                  >
+                    <span>✨ Mới hôm nay</span>
+                    <span className="font-mono text-[10px] text-content-muted">{summary.newToday}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setActiveTab("published"); setShowMoreStatus(false); }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
+                      activeTab === "published" ? "bg-primary/15 text-primary font-bold" : "text-content hover:bg-surface-muted"
+                    }`}
+                  >
+                    <span>✅ Đã phát trực tiếp</span>
+                    <span className="font-mono text-[10px] text-content-muted">{summary.published}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setActiveTab("uploading"); setShowMoreStatus(false); }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
+                      activeTab === "uploading" ? "bg-primary/15 text-primary font-bold" : "text-content hover:bg-surface-muted"
+                    }`}
+                  >
+                    <span>🚀 Đang tải lên</span>
+                    <span className="font-mono text-[10px] text-content-muted">{summary.uploading}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setActiveTab("cancelled"); setShowMoreStatus(false); }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
+                      activeTab === "cancelled" ? "bg-primary/15 text-primary font-bold" : "text-content hover:bg-surface-muted"
+                    }`}
+                  >
+                    <span>Đã hủy</span>
+                    <span className="font-mono text-[10px] text-content-muted">{summary.cancelled}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-2">
+          {/* Center: Search Box */}
+          <div className="relative min-w-[160px] max-w-xs flex-1">
+            <Search weight="bold" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-content-subtle" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm video, kênh, series..."
+              className="w-full rounded-lg border border-border bg-surface py-1 pl-8 pr-7 text-xs text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-content-subtle hover:text-content cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Right: View Mode + Actions */}
+          <div className="flex items-center gap-1.5">
+            {/* View Mode Segment */}
+            <div className="flex items-center gap-0.5 rounded-lg border border-border bg-surface-muted/50 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("date")}
+                className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === "date" ? "bg-primary text-white shadow-xs" : "text-content-muted hover:text-content"
+                }`}
+                title="Xem theo Lịch ngày"
+              >
+                <CalendarIcon className="h-3 w-3" />
+                <span className="hidden sm:inline">Lịch</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("series")}
+                className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === "series" ? "bg-primary text-white shadow-xs" : "text-content-muted hover:text-content"
+                }`}
+                title="Gom nhóm theo Series"
+              >
+                <Folder weight="bold" className="h-3 w-3" />
+                <span className="hidden sm:inline">Series</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("flat")}
+                className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === "flat" ? "bg-primary text-white shadow-xs" : "text-content-muted hover:text-content"
+                }`}
+                title="Danh sách phẳng"
+              >
+                <Film weight="bold" className="h-3 w-3" />
+                <span className="hidden sm:inline">Phẳng</span>
+              </button>
+            </div>
+
+            {/* Filter Button */}
+            <Button
+              variant={showFilters ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => setShowFilters(!showFilters)}
+              className="text-xs font-semibold relative !py-1 !px-2"
+              title="Mở bộ lọc nâng cao"
+            >
+              <Filter weight="bold" className="h-3 w-3" />
+              {(platformFilter || channelFilter || seriesFilter) && (
+                <span className="h-2 w-2 rounded-full bg-amber-500 absolute -top-0.5 -right-0.5" />
+              )}
+            </Button>
+
+            {/* Bulk Mode Button */}
             <Button
               variant={bulkMode ? "primary" : "secondary"}
               size="sm"
@@ -1712,35 +1685,22 @@ export function UploadQueuePage() {
                 setBulkMode(!bulkMode);
                 if (bulkMode) setSelected(new Set());
               }}
-              className="text-xs font-semibold"
+              className="text-xs font-semibold !py-1 !px-2"
+              title="Chọn nhiều video để thao tác hàng loạt"
             >
-              <CheckSquare weight="bold" className="h-3.5 w-3.5" />
-              {bulkMode ? "Tắt chọn nhiều" : "Chọn nhiều"}
+              <CheckSquare weight="bold" className="h-3 w-3" />
             </Button>
 
-            <Button
-              variant={showFilters ? "primary" : "secondary"}
-              size="sm"
-              onClick={() => setShowFilters(!showFilters)}
-              className="text-xs font-semibold relative"
-            >
-              <Filter weight="bold" className="h-3.5 w-3.5" />
-              Bộ lọc
-              {(platformFilter || channelFilter || seriesFilter) && (
-                <span className="h-2 w-2 rounded-full bg-amber-500 absolute -top-0.5 -right-0.5" />
-              )}
-            </Button>
-
+            {/* Refresh Button */}
             <Button
               variant="ghost"
               size="sm"
               onClick={fetchAll}
               disabled={loading}
-              className="text-xs font-semibold text-content-muted hover:text-content"
+              className="text-xs font-semibold text-content-muted hover:text-content !py-1 !px-2"
               title="Làm mới hàng đợi"
             >
-              <RefreshCw weight="bold" className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              Làm mới
+              <RefreshCw weight="bold" className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
             </Button>
           </div>
         </div>
@@ -1876,7 +1836,7 @@ export function UploadQueuePage() {
         ) : viewMode === "series" ? (
           renderGroupedTable()
         ) : (
-          renderTable(paginatedEntries, true)
+          renderTable(paginatedEntries)
         )}
       </div>
 
