@@ -84,30 +84,31 @@ class AISentinel:
             return self._custom_tiers
         tiers = await get_shared_tier_configs()
 
-        default_tiers = [
-            {
-                "model": "Qwen2.5-7B-Instruct-Q4_K_M",
-                "base_url": "https://llm.maika.sbs/v1",
-                "supports_vision": False,
-            },
-            {
-                "model": "AGY",
-                "base_url": "http://localhost:20128/v1",
-                "supports_vision": True,
-            },
-            {
-                "model": "gemini-3.8-flash",
-                "base_url": "http://localhost:8081/v1",
-                "supports_vision": True,
-            },
-        ]
-        tier_models = {t.get("model") for t in tiers}
-        combined = list(tiers)
-        for dt in default_tiers:
-            if dt["model"] not in tier_models:
-                combined.append(dt)
+        # Strictly prioritize the shared tiers configured on the web UI
+        active_tiers = [t for t in tiers if t.get("enabled", True) is not False]
+        if not active_tiers:
+            # Emergency fallback ONLY when no shared tiers have been configured on the web
+            active_tiers = [
+                {
+                    "model": "Qwen2.5-7B-Instruct-Q4_K_M",
+                    "base_url": "https://llm.maika.sbs/v1",
+                    "supports_vision": False,
+                },
+                {
+                    "model": "AGY",
+                    "base_url": "http://localhost:20128/v1",
+                    "supports_vision": True,
+                },
+                {
+                    "model": "gemini-3.8-flash",
+                    "base_url": "http://localhost:8081/v1",
+                    "supports_vision": True,
+                },
+            ]
 
-        # Always prioritize user-specified Colab URL at Tier 1 if configured
+        combined = list(active_tiers)
+
+        # Allow explicit user override via env var if configured (e.g. Colab tunnel)
         colab_url = (os.getenv("QWEN_COLAB_URL") or os.getenv("AI_SENTINEL_COLAB_URL") or "").strip()
         if colab_url:
             colab_tier = {

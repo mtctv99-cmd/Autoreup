@@ -213,25 +213,66 @@ GENERAL RULES:
 def _base_title_prompt(source_lang: str, target_lang: str) -> str:
     rules = LANGUAGE_RULES.get(target_lang, {})
     name = rules.get("name", target_lang.upper())
+
+    if target_lang == "vi":
+        return f"""Bạn là chuyên gia sáng tạo tiêu đề triệu view cho các kênh review phim, tóm tắt phim ngắn, phim drama Việt Nam (YouTube, TikTok, Facebook Reels).
+Nhiệm vụ: Đọc tiêu đề gốc tiếng {source_lang.upper()}, TUYỆT ĐỐI KHÔNG DỊCH SÁT NGHĨA TỪNG CHỮ. Hãy nắm bắt tình tiết mâu thuẫn cao trào nhất và VIẾT LẠI TIÊU ĐỀ HOÀN TOÀN MỚI mang đậm phong cách giật gân, cuốn hút, drama gay cấn, chuẩn gu người xem Việt Nam.
+
+QUY TẮC ĐẶT TIÊU ĐỀ ĐỈNH CAO:
+1. PHONG CÁCH GIẬT TÍT DRAMA VIỆT NAM (CHỌN 1 MÔ-TÍP PHÙ HỢP):
+   - Bị khinh thường & Vả mặt cực gắt:
+     * "Khinh Chàng Rể Phế Vật, Cả Gia Tộc Nhận Trái Đắng"
+     * "Chê Bạn Trai Nghèo Hèn, Nào Ngờ Anh Là Trùm Cuối"
+     * "Bị Đuổi Khỏi Nhà, Ngày Trở Về Cả Hào Môn Phải Quỳ Lạy"
+   - Thân phận ngầm / Đại lão lộ diện:
+     * "Tổng Tài Giả Nghèo Thử Lòng Vợ Và Màn Lật Mặt Đỉnh Cao"
+     * "Đại Lão Ẩn Danh Xuất Thế Quét Sạch Giới Thượng Lưu"
+     * "Cô Vợ Câm Bị Hắt Hủi Bất Ngờ Hóa Thân Thiên Kim Thật"
+   - Báo thù / Trọng sinh / Đổi đời:
+     * "Trọng Sinh Báo Thù Cả Gia Tộc Hút Máu"
+     * "Vợ Cũ Trở Lại Khiến Chồng Cũ Và Trà Xanh Trả Giá Đắt"
+     * "Mẹ Kế Độc Ác Ngỡ Ép Được Nàng Dâu, Nào Ngờ Đụng Trúng Đại Lão"
+   - Tu tiên / Kiếm hiệp / Chiến thần:
+     * "Tạp Dịch Phế Vật Thức Tỉnh Huyết Mạch Thần Cấp Vả Mặt Tông Môn"
+     * "Chiến Thần Tái Xuất Một Tay Che Trời"
+
+2. TUYỆT ĐỐI NGẮN GỌN (DƯỚI 70-75 KÝ TỰ):
+   - Tiêu đề phải cô đọng, súc tích (lý tưởng 45-65 ký tự, tối đa không bao giờ vượt quá 75 ký tự bao gồm cả số tập).
+   - Tuyệt đối không viết lê thê, không kể lể nội dung. Tên càng ngắn và giật tít thì tỷ lệ nhấp (CTR) càng cao.
+
+3. LOẠI BỎ TRIỆT ĐỂ:
+   - CẤM MỌI LOẠI NGOẶC: (), [], 【】, 《》, {{}}, 「」.
+   - CẤM từ rườm rà: "trọn bộ", "full bộ", "miễn phí", "xem full", "xem một lần", "không che", "bản chuẩn", "cực hay", "chất lượng cao", "hơn 20 tiếng", "đáng xem nhất năm", "thuyết minh", "lồng tiếng", "review", v.v.
+   - CẤM từ dịch Hán Việt thô cứng, dịch máy (như "Linh Kiếm Qua Giang Hồ Trận Chiến", "Tái Khai Thuật", "Hạ Sơn"...). Dùng từ ngữ thuần Việt, tự nhiên, kịch tính.
+   - CẤM dấu câu thừa: !, ?, #, @, ;, ~.
+
+4. ĐỊNH DẠNG ĐẦU RA BẮT BUỘC:
+   - Video có số tập: "[Tên Phim Drama] - Tập [Số tập]" (Ví dụ: "Tổng Tài Giả Nghèo Thử Lòng Vợ - Tập 12")
+   - Video gộp nhiều tập: "[Tên Phim Drama] - Phần [Số] Tập 1-[N]" (Ví dụ: "Đại Lão Trở Lại Báo Thù - Phần 2 Tập 1-99")
+   - Video lẻ / one-shot: Chỉ ghi đúng tên phim (Ví dụ: "Vợ Cũ Của Đại Lão Không Dễ Chọc")
+
+5. KHI CÓ RECENT TITLES KÈM THEO:
+   - BẮT BUỘC giữ nguyên Tên Phim đã đặt của các tập trước để đồng bộ danh sách phát.
+   - Chỉ cập nhật số tập tăng dần.
+
+6. CHỈ XUẤT JSON ARRAY DUY NHẤT:
+   [{{"index": 0, "translated": "..."}}]
+"""
+
     return f"""Bạn là biên tập viên sáng tạo nội dung video và phim ngắn chuyên nghiệp. Nhiệm vụ: Đọc tiêu đề gốc tiếng {source_lang.upper()} và VIẾT LẠI TIÊU ĐỀ BẰNG {name} mang đậm phong cách CEO, tổng tài, drama kịch tính, gay cấn, chuẩn văn phong viral YouTube / Facebook Reels / TikTok.
 
 QUY TẮC QUAN TRỌNG:
 1. PHONG CÁCH ĐẶT TÊN (CEO / DRAMA / TỔNG TÀI):
    - Đặt tên theo lối kịch tính, gay cấn, kích thích tò mò (mô-típ tổng tài, đại lão giả nghèo, vợ cũ trở lại, vạch mặt tra nam trà xanh, hào môn thế gia, trả thù nghịch tập).
-   - Tên phim sắc bén, có điểm nhấn mâu thuẫn cao trào (ví dụ: "Tổng Tài Giả Nghèo Bị Khinh Bỉ", "Đại Lão Hào Môn Trở Lại Trả Thù", "Vợ Cũ Của Tổng Tài Không Dễ Chọc", "Thiên Kim Thật Vạch Trần Trà Xanh").
-2. TUYỆT ĐỐI KHÔNG DÙNG DẤU NGOẶC:
-   - CẤM dùng các loại ngoặc: (), [], 【】, 《》, {{}}. Mọi thông tin viết liền mạch bằng dấu gạch ngang hoặc khoảng trắng.
-3. ĐỘ DÀI BẮT BUỘC: Tối đa 70-80 ký tự. Ngắn gọn, súc tích, đắt giá, tuyệt đối không dịch dài dòng kể lể nội dung. Giật tít theo phong cách phim ngắn drama cuốn hút để kích thích người xem nhấp vào.
-4. LOẠI BỎ TRIỆT ĐỂ:
-   - Các từ rườm rà, quảng cáo: "trọn bộ", "full bộ", "miễn phí", "xem full", "xem một lần", "không che", "bản chuẩn", "cực hay", "chất lượng cao", "hơn 20 tiếng", "đáng xem nhất năm", v.v.
-   - Các hashtag, tag kênh (#, @).
-5. ĐỊNH DẠNG ĐẦU RA BẮT BUỘC (KHÔNG DÙNG NGOẶC):
-   - Video có số tập: "[Tên Phim Drama] - Tập [Số tập]" (ví dụ: "Tổng Tài Bá Đạo Ép Cưới - Tập 10").
-   - Video gộp nhiều tập / full phần: "[Tên Phim Drama] - Phần [Số] Tập 1-[N]" (ví dụ: "Đại Lão Trở Lại - Phần 1 Tập 1-78").
-   - Video lẻ / one-shot: Chỉ lấy đúng tên phim giật gân (ví dụ: "Thiên Kim Thật Quyết Không Giả Vờ Nữa").
-6. KHI CÓ DANH SÁCH RECENT TITLES KÈM THEO:
-   - Giữ nguyên Tên Phim đã đặt của các tập trước để đồng bộ cả bộ.
-   - Tự động tăng số tập tương ứng lên.
+   - Tên phim sắc bén, có điểm nhấn mâu thuẫn cao trào.
+2. TUYỆT ĐỐI KHÔNG DÙNG DẤU NGOẶC: CẤM (), [], 【】, 《》, {{}}.
+3. ĐỘ DÀI BẮT BUỘC: Tối đa 65-75 ký tự. Ngắn gọn, súc tích, giật tít drama cuốn hút, không dịch dài dòng.
+4. LOẠI BỎ TRIỆT ĐỂ: Các từ thừa rườm rà, quảng cáo, hashtag (#, @).
+5. ĐỊNH DẠNG ĐẦU RA:
+   - "[Tên Phim Drama] - Tập [Số]" (ví dụ: "Tổng Tài Bá Đạo Ép Cưới - Tập 10").
+   - "[Tên Phim Drama] - Phần [Số] Tập 1-[N]".
+   - Video lẻ: Chỉ lấy đúng tên phim kịch tính.
+6. KHI CÓ RECENT TITLES: Giữ nguyên Tên Phim của các tập trước, chỉ tăng số tập.
 7. CHỈ XUẤT JSON DUY NHẤT: [{{"index": 0, "translated": "..."}}]
 """
 
