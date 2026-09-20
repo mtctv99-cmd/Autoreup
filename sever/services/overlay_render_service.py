@@ -1326,9 +1326,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             # Separate static regions (watermarks/logos) and dynamic subtitle regions
             static_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
             glyph_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+            logo_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
 
             static_region_masks: list[tuple[float | None, float | None, np.ndarray]] = []
             dynamic_subtitle_regions: list[dict[str, Any]] = []
+            dynamic_logo_regions: list[dict[str, Any]] = []
 
             for reg in regions:
                 start_s = float(reg["start_s"]) if reg.get("start_s") is not None else None
@@ -1355,9 +1357,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         "h": rh,
                     })
                 else:
-                    mask = np.zeros((height, width), dtype=np.uint8)
                     polys = reg.get("polygons")
                     if polys and isinstance(polys, list):
+                        mask = np.zeros((height, width), dtype=np.uint8)
                         for poly in polys:
                             try:
                                 pts = np.array(poly, dtype=np.int32)
@@ -1365,13 +1367,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             except Exception:
                                 continue
                         mask = cv2.dilate(mask, static_kernel, iterations=1)
+                        if np.count_nonzero(mask) > 0:
+                            static_region_masks.append((start_s, end_s, mask))
                     else:
-                        cv2.rectangle(mask, (rx, ry), (rx + rw, ry + rh), 255, -1)
+                        # Non-polygon logo/watermark regions use glyph masking to avoid blurry solid rectangle smudges
+                        dynamic_logo_regions.append({
+                            "start_s": start_s,
+                            "end_s": end_s,
+                            "x": rx,
+                            "y": ry,
+                            "w": rw,
+                            "h": rh,
+                        })
 
-                    if np.count_nonzero(mask) > 0:
-                        static_region_masks.append((start_s, end_s, mask))
-
-            if not static_region_masks and not dynamic_subtitle_regions:
+            if not static_region_masks and not dynamic_subtitle_regions and not dynamic_logo_regions:
                 cap.release()
                 return False
 
@@ -1432,6 +1441,40 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
                     if dynamic_mask is not None and np.count_nonzero(dynamic_mask) > 0:
                         active_masks.append(dynamic_mask)
+
+                    # 3. Active dynamic logo regions (glyph extraction for watermark text/icons)
+                    dynamic_logo_mask = None
+                    for logo in dynamic_logo_regions:
+                        s_time = logo["start_s"]
+                        e_time = logo["end_s"]
+                        if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
+                            continue
+
+                        lx, ly, lw, lh = logo["x"], logo["y"], logo["w"], logo["h"]
+                        roi = frame[ly:ly+lh, lx:lx+lw]
+                        if roi.size == 0:
+                            continue
+
+                        gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+                        # Threshold at 180 + 7x7 dilation to swallow watermark text and icons cleanly
+                        _, bin_roi = cv2.threshold(gray_roi, 180, 255, cv2.THRESH_BINARY)
+                        dilated_roi = cv2.dilate(bin_roi, logo_kernel, iterations=1)
+
+                        nonzero = np.count_nonzero(dilated_roi)
+                        roi_area = lw * lh
+                        if 0.001 * roi_area <= nonzero <= 0.85 * roi_area:
+                            if dynamic_logo_mask is None:
+                                dynamic_logo_mask = np.zeros((height, width), dtype=np.uint8)
+                            dynamic_logo_mask[ly:ly+lh, lx:lx+lw] = np.bitwise_or(
+                                dynamic_logo_mask[ly:ly+lh, lx:lx+lw], dilated_roi
+                            )
+                        else:
+                            if dynamic_logo_mask is None:
+                                dynamic_logo_mask = np.zeros((height, width), dtype=np.uint8)
+                            cv2.rectangle(dynamic_logo_mask, (lx, ly), (lx + lw, ly + lh), 255, -1)
+
+                    if dynamic_logo_mask is not None and np.count_nonzero(dynamic_logo_mask) > 0:
+                        active_masks.append(dynamic_logo_mask)
 
                     if active_masks:
                         combined = active_masks[0] if len(active_masks) == 1 else np.bitwise_or.reduce(active_masks)
