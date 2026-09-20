@@ -110,15 +110,6 @@ class RecoveryWorker(WorkerRuntimeBase):
             return True
         if not item_id.startswith("job:") and "job:" + item_id in ids:
             return True
-        # tts queue items carry a ``:lang`` suffix (``...:segment:22:vi``)
-        # while recovery builds item_ids from the raw segment key (no
-        # suffix). Match the prefix so an item that IS queued is not
-        # mistaken for missing and re-enqueued every cycle.
-        if item_id in ids:
-            return True
-        for i in ids:
-            if i.startswith(item_id + ":"):
-                return True
         return False
 
     async def _refresh_queue_cache(self) -> None:
@@ -143,7 +134,9 @@ class RecoveryWorker(WorkerRuntimeBase):
                 ids.add(item_id)
                 ids.add(item_id.split(":", 1)[1] if item_id.startswith("job:") else "job:" + item_id)
                 if ":segment:" in item_id:
-                    ids.add(item_id.rsplit(":", 1)[0])
+                    prefix = item_id.rsplit(":", 1)[0]
+                    ids.add(prefix)
+                    ids.add(prefix.split(":", 1)[1] if prefix.startswith("job:") else "job:" + prefix)
             self._queue_cache[base_stage] = ids
 
     @property
@@ -323,6 +316,9 @@ class RecoveryWorker(WorkerRuntimeBase):
         if hasattr(self._builder, "_terminal_cache"):
             self._builder._terminal_cache.clear()
 
+        active_jobs = getattr(self, "_active_jobs", None) or set()
+        all_jobs = getattr(self, "_all_jobs", None) or set()
+
         job_keys: list[str] = []
         chunk_keys: list[str] = []
         seg_keys: list[str] = []
@@ -333,6 +329,13 @@ class RecoveryWorker(WorkerRuntimeBase):
             cursor, keys = await self._redis.scan(cursor=cursor, match="job:*", count=5000)
             for raw_key in keys:
                 key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+                # Fast job-id extraction without regex for the hot loop
+                parts = key.split(":")
+                jid = parts[1] if len(parts) >= 2 else ""
+                # Skip keys not belonging to active or authoritative jobs
+                if active_jobs and jid not in active_jobs:
+                    if all_jobs and jid not in all_jobs:
+                        continue
                 if _SEGMENT_KEY_RE.match(key):
                     seg_keys.append(key)
                 elif _CHUNK_KEY_RE.match(key):
@@ -345,6 +348,9 @@ class RecoveryWorker(WorkerRuntimeBase):
                 break
 
         for key in job_keys:
+            jid = key.split(":")[1]
+            if await self._job_is_terminal(jid):
+                continue
             try:
                 candidate = await self._builder.build_candidate(key, stages=JOB_STAGES)
                 if candidate is not None:
@@ -352,7 +358,33 @@ class RecoveryWorker(WorkerRuntimeBase):
             except Exception as exc:  # noqa: BLE001
                 logger.warning("scan_blackboard: error reading job key %s -- %s", key, exc)
 
-        for key in chunk_keys:
+        # Pre-filter chunks: only process chunks that have a non-done, non-pending stage
+        chunk_candidates_keys: list[str] = []
+        _CHUNK_FILTER_FIELDS = [
+            "stt_state", "translate_state", "overlay_chunk_state",
+            "overlay_chunk_state:km", "overlay_chunk_state:th",
+            "queue_state", "runtime_state",
+        ]
+        for ci in range(0, len(chunk_keys), 500):
+            batch = chunk_keys[ci : ci + 500]
+            active_batch = [k for k in batch if (not active_jobs or k.split(":")[1] in active_jobs)]
+            if not active_batch:
+                continue
+            pipe = self._redis.pipeline()
+            if hasattr(pipe, "hmget"):
+                for ck in active_batch:
+                    pipe.hmget(ck, _CHUNK_FILTER_FIELDS)
+                results = await pipe.execute()
+                for ck, d in zip(active_batch, results):
+                    vals = [v.decode() if v else "" for v in d]
+                    # Include if any state is failed, retry_scheduled, running, or queue_state is queued
+                    dominated = {"done", "pending", "none", ""}
+                    if any(v not in dominated for v in vals):
+                        chunk_candidates_keys.append(ck)
+            else:
+                chunk_candidates_keys.extend(active_batch)
+
+        for key in chunk_candidates_keys:
             try:
                 candidate = await self._builder.build_candidate(key, stages=CHUNK_STAGES)
                 if candidate is not None:
@@ -360,7 +392,43 @@ class RecoveryWorker(WorkerRuntimeBase):
             except Exception as exc:  # noqa: BLE001
                 logger.warning("scan_blackboard: error reading chunk key %s -- %s", key, exc)
 
-        for key in seg_keys:
+        # Fast pipelined pre-filter for segment keys to avoid scanning 300k+ finished segments sequentially
+        seg_candidates_keys: list[str] = []
+        batch_size = 5000
+        for i in range(0, len(seg_keys), batch_size):
+            batch = seg_keys[i : i + batch_size]
+            active_batch = [k for k in batch if (not active_jobs or k.split(":")[1] in active_jobs)]
+            if not active_batch:
+                continue
+            pipe = self._redis.pipeline()
+            if hasattr(pipe, "hmget"):
+                for sk in active_batch:
+                    pipe.hmget(
+                        sk,
+                        [
+                            "runtime_state",
+                            "tts_state",
+                            "audio_path",
+                            "audio_path:km",
+                            "audio_path:th",
+                        ],
+                    )
+                results = await pipe.execute()
+                for sk, d in zip(active_batch, results):
+                    rt, tts_st, a_vi, a_km, a_th = d
+                    rt_s = rt.decode() if rt else ""
+                    tts_s = tts_st.decode() if tts_st else ""
+                    # If audio exists or tts_state == done, skip immediately!
+                    if a_vi or a_km or a_th or tts_s == "done":
+                        continue
+                    # If already queued in tts, skip!
+                    if await self._cached_queue_contains("tts", sk):
+                        continue
+                    seg_candidates_keys.append(sk)
+            else:
+                seg_candidates_keys.extend(active_batch)
+
+        for key in seg_candidates_keys:
             try:
                 candidate = await self._builder.build_candidate(key, stages=SEGMENT_STAGES)
                 if candidate is not None:

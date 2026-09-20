@@ -230,10 +230,34 @@ class CandidateBuilder:
         return ""
 
     async def _has_video_artifact(self, path: str) -> bool:
+        try:
+            p = Path(path)
+            if not p.exists():
+                return False
+            st = p.stat()
+            if st.st_size == 0:
+                return False
+            # Valid video files in pipeline are at least 100KB; avoid spawning ffprobe repeatedly
+            if st.st_size >= 100 * 1024:
+                return True
+        except Exception:
+            return False
         ffmpeg = getattr(self, "_ffmpeg", None) or FFmpegRunner()
         return await ffmpeg.has_video_stream(path)
 
     async def _has_audio_artifact(self, path: str) -> bool:
+        try:
+            p = Path(path)
+            if not p.exists():
+                return False
+            st = p.stat()
+            if st.st_size == 0:
+                return False
+            # Valid audio segments are at least 1KB; avoid spawning ffprobe repeatedly
+            if st.st_size >= 1024:
+                return True
+        except Exception:
+            return False
         ffmpeg = getattr(self, "_ffmpeg", None) or FFmpegRunner()
         return await ffmpeg.has_audio_stream(path)
 
