@@ -95,13 +95,13 @@ class BaseAgentUploader:
         caption = str(metadata.get("caption") or metadata.get("description") or title or "").strip()
 
         if "title_max" in limits and len(title) > limits["title_max"]:
-            return {
-                "ok": False,
-                "platform": self.platform,
-                "error_code": "TITLE_TOO_LONG",
-                "error": f"Title exceeds {limits['title_max']} characters (length: {len(title)})",
-                "details": {"title_length": len(title), "max": limits["title_max"]},
-            }
+            max_len = limits["title_max"]
+            truncated = title[:max_len].rsplit(" ", 1)[0] if " " in title[:max_len] else title[:max_len]
+            metadata["title"] = truncated
+            self.logger.warning(
+                "[%s] Title exceeded %d characters (length: %d) — auto-truncated to %d chars: '%s'",
+                self.platform, max_len, len(title), len(truncated), truncated,
+            )
 
         if "caption_max" in limits and len(caption) > limits["caption_max"]:
             return {

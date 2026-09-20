@@ -86,13 +86,28 @@ class TikTokManifestUploader(BaseAgentUploader):
                 matched_alias = any(alias.lower() in page_text.lower() for alias in valid_aliases if len(alias) >= 4)
                 if not matched_alias:
                     chan_check = self.ai_verify_channel(expected_channel, page_text=page_text)
-                    if not chan_check.get("matched", True) and chan_check.get("confidence", 0) > 0.85:
+                    detected = str(chan_check.get("detected_channel") or "").strip()
+                    is_real_mismatch = (
+                        not chan_check.get("matched", True)
+                        and chan_check.get("confidence", 0) > 0.85
+                        and detected.lower() not in {"", "none", "none detected", "unknown", "null", "n/a", "not found"}
+                        and "not found" not in detected.lower()
+                        and "no channel" not in detected.lower()
+                        and expected_channel.lower() not in detected.lower()
+                        and detected.lower() not in expected_channel.lower()
+                    )
+                    if is_real_mismatch:
                         err = (
-                            f"AI Sentinel TikTok channel mismatch: detected='{chan_check.get('detected_channel')}', "
+                            f"AI Sentinel TikTok channel mismatch: detected='{detected}', "
                             f"expected='{expected_channel}'. Aborted upload to prevent posting to wrong channel!"
                         )
                         self.logger.error(err)
                         raise RuntimeError(err)
+                    elif not chan_check.get("matched", True):
+                        self.logger.warning(
+                            "AI Sentinel TikTok: channel name not visible in page text (detected='%s', expected='%s'). Proceeding with profile session.",
+                            detected, expected_channel,
+                        )
 
             # Check if post already uploaded
             if caption and self._post_already_uploaded(caption):

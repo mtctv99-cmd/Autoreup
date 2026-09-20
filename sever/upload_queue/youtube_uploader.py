@@ -132,20 +132,37 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
 
             if expected_channel and self.page:
                 page_text = self._page_body_text()
-                # Check if page text matches any known alias for this channel
+                # Fast alias check
                 valid_aliases = list(CHANNEL_NAME_ALIASES.get(target_ucid, []))
                 if expected_channel:
                     valid_aliases.append(expected_channel)
                 matched_alias = any(alias.lower() in page_text.lower() for alias in valid_aliases if len(alias) >= 4)
-                if not matched_alias:
-                    chan_check = self.ai_verify_channel(expected_channel, page_text=page_text)
-                    if not chan_check.get("matched", True) and chan_check.get("confidence", 0) > 0.85:
-                        err = (
-                            f"AI Sentinel YouTube channel mismatch: detected='{chan_check.get('detected_channel')}', "
-                            f"expected='{expected_channel}'. Aborted upload to prevent posting to wrong channel!"
-                        )
-                        self.logger.error(err)
-                        raise RuntimeError(err)
+
+                # AI Sentinel Channel Gate
+                chan_check = self.ai_verify_channel(expected_channel, page_text=page_text)
+                detected = str(chan_check.get("detected_channel") or "").strip()
+                is_real_mismatch = (
+                    not matched_alias
+                    and not chan_check.get("matched", True)
+                    and chan_check.get("confidence", 0) > 0.85
+                    and detected.lower() not in {"", "none", "none detected", "unknown", "null", "n/a", "not found"}
+                    and "not found" not in detected.lower()
+                    and "no channel" not in detected.lower()
+                    and expected_channel.lower() not in detected.lower()
+                    and detected.lower() not in expected_channel.lower()
+                )
+                if is_real_mismatch:
+                    err = (
+                        f"AI Sentinel YouTube channel mismatch: detected='{detected}', "
+                        f"expected='{expected_channel}'. Aborted upload to prevent posting to wrong channel!"
+                    )
+                    self.logger.error(err)
+                    raise RuntimeError(err)
+                elif not chan_check.get("matched", True) and not matched_alias:
+                    self.logger.warning(
+                        "AI Sentinel YouTube: channel name not visible in page text (detected='%s', expected='%s'). Proceeding with profile session.",
+                        detected, expected_channel,
+                    )
 
             if title:
                 existing = self._video_already_uploaded(str(path.resolve()), title)
