@@ -278,6 +278,25 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         close_profile = getattr(self._manager, "close_profile", None)
         if close_profile is not None:
             close_profile(profile_id)
+
+        # Automatically back up valid session cookies upon browser close
+        try:
+            import sqlite3, shutil
+            profile_dir = Path("data/browser_profiles") / profile_id
+            cookie_db = profile_dir / "Default" / "Cookies"
+            backup_db = profile_dir / "Default" / "Cookies.last_valid.bak"
+            if cookie_db.exists():
+                conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
+                row = conn.execute(
+                    "SELECT 1 FROM cookies WHERE (host_key LIKE '%youtube%' AND name = 'LOGIN_INFO') OR (host_key LIKE '%google%' AND name IN ('SID', 'SAPISID')) OR (host_key LIKE '%tiktok%' AND name = 'sessionid') OR (host_key LIKE '%facebook%' AND name = 'c_user') LIMIT 1"
+                ).fetchone()
+                conn.close()
+                if row:
+                    shutil.copy2(cookie_db, backup_db)
+                    logger.info("browser_controller: auto-backed up valid session cookies for %s", profile_id)
+        except Exception as bkp_exc:
+            logger.debug("browser_controller: cookie backup on close skipped: %s", bkp_exc)
+
         await self._handle_release(profile_id)
 
     async def poll_tiktok_session_sync(self, command: dict[str, Any], *, attempts: int = 60, interval_seconds: int = 5) -> bool:

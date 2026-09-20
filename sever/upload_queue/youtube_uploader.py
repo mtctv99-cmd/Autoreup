@@ -377,45 +377,59 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         return video_url
 
     def _open_page(self) -> None:
+        import os, shutil, sqlite3
+        from sever.services.browser_profile_sessions import _is_cookie_db_valid
         if not self.profile_path.is_dir():
             raise FileNotFoundError(f"Browser profile path not found: {self.profile_path}")
         if not (self.profile_path / "Default").is_dir():
             raise FileNotFoundError(f"Browser profile Default directory not found: {self.profile_path}")
 
-        # Auto-restore valid session cookies from backup if active Cookies lost session
-        cookie_db = self.profile_path / "Default" / "Cookies"
-        backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
-        if backup_db.exists():
-            try:
-                import sqlite3, shutil
-                has_auth = False
-                if cookie_db.exists():
-                    try:
-                        conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
-                        row = conn.execute("SELECT 1 FROM cookies WHERE host_key LIKE '%youtube%' AND name = 'LOGIN_INFO' LIMIT 1").fetchone()
-                        has_auth = row is not None
-                        conn.close()
-                    except Exception:
-                        pass
-                if not has_auth:
-                    shutil.copy2(backup_db, cookie_db)
-                    self.logger.info("Auto-restored YouTube session cookies from backup for %s", self.profile_path.name)
-            except Exception as exc:
-                self.logger.warning("Cookie backup check failed: %s", exc)
-
-        # Ensure no leftover Chrome processes lock this profile directory
+        # 1. Terminate leftover Chrome processes locking this profile directory
         try:
             profile_str = str(self.profile_path.resolve())
             for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
                 try:
                     cmdline = " ".join(proc.info.get('cmdline') or [])
                     if "chrome" in (proc.info.get('name') or '').lower() and (profile_str in cmdline or str(self.profile_path) in cmdline):
-                        proc.terminate()
+                        proc.kill()
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     pass
             time.sleep(0.5)
         except Exception:
             pass
+
+        # 2. Clean up any stale Singleton locks so Chrome does not abort on startup
+        for f in ["SingletonLock", "SingletonCookie", "SingletonSocket"]:
+            lp = self.profile_path / f
+            if lp.exists() or lp.is_symlink():
+                try:
+                    os.remove(lp)
+                except Exception:
+                    pass
+
+        # 3. Auto-restore valid session cookies from backup if active Cookies lost session
+        cookie_db = self.profile_path / "Default" / "Cookies"
+        backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
+        legacy_bak = self.profile_path / "Default" / "Cookies.Cookies.bak"
+        if not _is_cookie_db_valid(cookie_db, "youtube"):
+            restored = False
+            for bak in [backup_db, legacy_bak]:
+                if _is_cookie_db_valid(bak, "youtube"):
+                    try:
+                        shutil.copy2(bak, cookie_db)
+                        for extra in [cookie_db.parent / "Cookies-wal", cookie_db.parent / "Cookies-shm", cookie_db.parent / "Cookies-journal"]:
+                            if extra.exists():
+                                try:
+                                    os.remove(extra)
+                                except Exception:
+                                    pass
+                        self.logger.info("Auto-restored YouTube session cookies from %s for %s", bak.name, self.profile_path.name)
+                        restored = True
+                        break
+                    except Exception as exc:
+                        self.logger.warning("Cookie restore from %s failed: %s", bak.name, exc)
+            if not restored:
+                self.logger.warning("YouTube: no valid cookie backup found for %s", self.profile_path.name)
 
         options = ChromiumOptions(read_file=False)
         options.set_user_data_path(str(self.profile_path))
@@ -426,11 +440,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         options.set_argument("--no-sandbox")
         options.set_argument("--disable-dev-shm-usage")
         options.set_argument("--password-store=basic")
-        # YouTube Studio rejects "HeadlessChrome" user-agent with an "Unsupported Browser" blocking page.
-        # Mask UA to regular Linux Chrome so YouTube Studio renders normally in headless mode.
-        options.set_user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36")
-        # Chrome ≥150 + DrissionPage 4.x: use set_local_port for CDP discovery.
-        # NOT options.auto_port() — that would override set_user_data_path with a temp dir.
+        options.set_user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.181 Safari/537.36")
         options.set_local_port(_find_free_port())
         if get_youtube_headless_mode():
             options.headless(True)
@@ -438,6 +448,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         self.page = ChromiumPage(options)
 
     def _close_page(self) -> None:
+        import os
         if self.page is None:
             return
         try:
@@ -446,6 +457,13 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             self.logger.debug("YouTube browser cleanup failed: %s", exc)
         finally:
             self.page = None
+            for f in ["SingletonLock", "SingletonCookie", "SingletonSocket"]:
+                lp = self.profile_path / f
+                if lp.exists() or lp.is_symlink():
+                    try:
+                        os.remove(lp)
+                    except Exception:
+                        pass
 
     def _open_studio(self) -> bool:
         assert self.page is not None
@@ -485,6 +503,16 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             if "studio.youtube.com" in current_url:
                 create_btn = self._find(("ytcp-button#create-icon", "#create-icon", "@aria-label=Create", "@aria-label=Tạo", "@aria-label=Tải lên"), timeout=1)
                 if create_btn and getattr(getattr(create_btn, "states", None), "is_displayed", True):
+                    # Auto-save fresh valid session on successful Studio load
+                    try:
+                        import shutil
+                        cookie_db = self.profile_path / "Default" / "Cookies"
+                        backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
+                        if cookie_db.exists():
+                            shutil.copy2(cookie_db, backup_db)
+                            self.logger.info("Auto-saved fresh working YouTube session cookies to backup for %s", self.profile_path.name)
+                    except Exception as bkp_err:
+                        self.logger.debug("Failed saving cookie backup: %s", bkp_err)
                     return True
             time.sleep(1)
         return False
