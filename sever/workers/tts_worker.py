@@ -438,6 +438,7 @@ class TTSWorker(StageWorkerBase):
             output.chunk_index,
             output.segment_index,
             {
+                tts_state_field: StageState.DONE.value,
                 audio_path_field: output.audio_path,
                 check_mode_field: output.audio_check_mode,
                 trimmed_field: str(output.trimmed).lower(),

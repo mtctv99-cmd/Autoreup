@@ -323,29 +323,58 @@ class RecoveryWorker(WorkerRuntimeBase):
         if hasattr(self._builder, "_terminal_cache"):
             self._builder._terminal_cache.clear()
 
-        for pattern, stages, matcher in (
-            ("job:*", JOB_STAGES, _JOB_KEY_RE),
-            ("job:*:chunk:*", CHUNK_STAGES, _CHUNK_KEY_RE),
-            ("job:*:chunk:*:segment:*", SEGMENT_STAGES, _SEGMENT_KEY_RE),
-            ("job:*:chunk:*:gap:*", SEGMENT_STAGES, _GAP_KEY_RE),
-        ):
-            cursor = 0
-            while True:
-                cursor, keys = await self._redis.scan(cursor=cursor, match=pattern, count=100)
-                for raw_key in keys:
-                    key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
-                    if matcher.match(key) is None:
-                        continue
-                    try:
-                        candidate = await self._builder.build_candidate(key, stages=stages)
-                        if candidate is not None:
-                            candidates.append(candidate)
-                    except Exception as exc:  # noqa: BLE001
-                        logger.warning(
-                            "scan_blackboard: error reading key %s -- %s", key, exc
-                        )
-                if cursor == 0:
-                    break
+        job_keys: list[str] = []
+        chunk_keys: list[str] = []
+        seg_keys: list[str] = []
+        gap_keys: list[str] = []
+
+        cursor = 0
+        while True:
+            cursor, keys = await self._redis.scan(cursor=cursor, match="job:*", count=5000)
+            for raw_key in keys:
+                key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+                if _SEGMENT_KEY_RE.match(key):
+                    seg_keys.append(key)
+                elif _CHUNK_KEY_RE.match(key):
+                    chunk_keys.append(key)
+                elif _JOB_KEY_RE.match(key):
+                    job_keys.append(key)
+                elif _GAP_KEY_RE.match(key):
+                    gap_keys.append(key)
+            if cursor == 0:
+                break
+
+        for key in job_keys:
+            try:
+                candidate = await self._builder.build_candidate(key, stages=JOB_STAGES)
+                if candidate is not None:
+                    candidates.append(candidate)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("scan_blackboard: error reading job key %s -- %s", key, exc)
+
+        for key in chunk_keys:
+            try:
+                candidate = await self._builder.build_candidate(key, stages=CHUNK_STAGES)
+                if candidate is not None:
+                    candidates.append(candidate)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("scan_blackboard: error reading chunk key %s -- %s", key, exc)
+
+        for key in seg_keys:
+            try:
+                candidate = await self._builder.build_candidate(key, stages=SEGMENT_STAGES)
+                if candidate is not None:
+                    candidates.append(candidate)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("scan_blackboard: error reading seg key %s -- %s", key, exc)
+
+        for key in gap_keys:
+            try:
+                candidate = await self._builder.build_candidate(key, stages=SEGMENT_STAGES)
+                if candidate is not None:
+                    candidates.append(candidate)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("scan_blackboard: error reading gap key %s -- %s", key, exc)
 
         deduped: dict[tuple[str, str], RecoveryCandidate] = {}
         for candidate in candidates:

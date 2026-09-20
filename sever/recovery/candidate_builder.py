@@ -424,6 +424,10 @@ class CandidateBuilder:
 
             if not pending_lang:
                 continue
+            if segment_index is not None:
+                aud_key = "audio_path" if pending_lang == "vi" else f"audio_path:{pending_lang}"
+                if fields.get(aud_key):
+                    continue
             # Language lanes must be probed (and reported) as suffixed
             # stages — plain-stage readiness would demand the vi lane's
             # artifacts and permanently hide a non-vi queue gap.
@@ -536,32 +540,15 @@ class CandidateBuilder:
             job_id = match.group("job_id")
             chunk_index = int(match.group("chunk_index"))
             segment_index = int(match.group("segment_index"))
-            # If the parent chunk does not exist in Redis, check if the parent job
-            # is valid before declaring it an orphan. (Unit tests may only register the job).
-            # A segment is only a true orphan if neither its chunk nor its parent job exists.
-            if not await self._redis.exists(chunk_key(job_id, chunk_index)):
-                if (
-                    not await self._redis.exists(job_key(job_id))
-                    and not await self._job_authoritative(job_id)
-                ):
-                    await self._redis.unlink(key)
-                    return None
         elif match := _CHUNK_KEY_RE.match(key):
             job_id = match.group("job_id")
             chunk_index = int(match.group("chunk_index"))
-            # If the parent job does not exist in Redis (neither hash nor
-            # ``jobs:all`` membership), this chunk is a detached zombie.
-            if (
-                not await self._redis.exists(job_key(job_id))
-                and not await self._job_authoritative(job_id)
-            ):
-                await self._redis.unlink(key)
-                return None
         elif match := _JOB_KEY_RE.match(key):
             job_id = match.group("job_id")
         else:
             return None
 
+        # Fast gate: check if job is active / authoritative / terminal first
         if not await self._job_active(job_id):
             if not await self._job_authoritative(job_id):
                 logger.debug(
@@ -577,6 +564,23 @@ class CandidateBuilder:
                 key,
                 job_id,
             )
+
+        # Clean up true orphan chunks and segments
+        if segment_index is not None:
+            if not await self._redis.exists(chunk_key(job_id, chunk_index)):
+                if (
+                    not await self._redis.exists(job_key(job_id))
+                    and not await self._job_authoritative(job_id)
+                ):
+                    await self._redis.unlink(key)
+                    return None
+        elif chunk_index is not None:
+            if (
+                not await self._redis.exists(job_key(job_id))
+                and not await self._job_authoritative(job_id)
+            ):
+                await self._redis.unlink(key)
+                return None
 
         raw: dict = await self._redis.hgetall(key)
         if not raw:
