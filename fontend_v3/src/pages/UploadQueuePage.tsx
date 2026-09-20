@@ -39,9 +39,16 @@ interface QueueStats {
 
 interface EnrichedEntry extends QueueEntry {
   normalizedStatus: string;
+  isCreatedToday: boolean;
+  isScheduledCloud: boolean;
+  isPendingServer: boolean;
+  isDirectPublished: boolean;
+  isUploading: boolean;
+  isFailed: boolean;
 }
 
 type ViewMode = "date" | "series" | "flat";
+type DateGroupingMode = "schedule" | "created";
 
 interface DateGroupInfo {
   dateKey: string;
@@ -61,12 +68,14 @@ interface DateGroupInfo {
 }
 
 const TAB_OPTIONS = [
-  { label: "All Items", value: "" },
-  { label: "Pending", value: "pending" },
-  { label: "Uploading", value: "uploading" },
-  { label: "Done", value: "done" },
-  { label: "Failed", value: "failed" },
-  { label: "Cancelled", value: "cancelled" },
+  { label: "Tất cả", value: "" },
+  { label: "✨ Mới vào hôm nay", value: "new_today" },
+  { label: "⏳ Chờ server tải lên", value: "pending" },
+  { label: "☁️ Đã upload lên lịch", value: "scheduled" },
+  { label: "✅ Đã phát trực tiếp", value: "published" },
+  { label: "🚀 Đang tải lên", value: "uploading" },
+  { label: "❌ Thất bại", value: "failed" },
+  { label: "Đã hủy", value: "cancelled" },
 ];
 
 const PLATFORM_OPTIONS = [
@@ -85,27 +94,89 @@ const STATUS_META: Record<string, { icon: typeof CheckCircle2; color: string; bg
   cancelled:  { icon: X,            color: "text-content-muted", bg: "bg-surface-muted", border: "border-border",     label: "Cancelled" },
 };
 
-function getQueueStatusStyle(status: string) {
-  const s = (status || "").toLowerCase();
-  if (s.includes("fail") || s.includes("err")) {
+function getQueueStatusStyle(entry: EnrichedEntry | string) {
+  if (typeof entry === "string") {
+    const s = (entry || "").toLowerCase();
+    if (s.includes("fail") || s.includes("err")) {
+      return {
+        dot: "bg-rose-500 ring-2 ring-rose-500/20",
+        row: "border-l-2 border-l-rose-500 bg-rose-500/[0.04] hover:bg-rose-500/[0.08]",
+        title: "Lỗi upload",
+      };
+    }
+    if (s.includes("done") || s.includes("uploaded") || s.includes("finish") || s.includes("complete") || s.includes("success")) {
+      return {
+        dot: "bg-purple-500 ring-2 ring-purple-500/20",
+        row: "border-l-2 border-l-purple-500 bg-purple-500/[0.03] hover:bg-purple-500/[0.07]",
+        title: "Đã upload lên lịch",
+      };
+    }
+    return {
+      dot: "bg-amber-500 ring-2 ring-amber-500/20",
+      row: "border-l-2 border-l-amber-500 bg-amber-500/[0.03] hover:bg-surface-muted/30",
+      title: "Chờ tải lên",
+    };
+  }
+
+  if (entry.isFailed) {
     return {
       dot: "bg-rose-500 ring-2 ring-rose-500/20",
       row: "border-l-2 border-l-rose-500 bg-rose-500/[0.04] hover:bg-rose-500/[0.08]",
-      title: "Failed",
+      title: "Lỗi tải lên",
     };
   }
-  if (s.includes("done") || s.includes("uploaded") || s.includes("finish") || s.includes("complete") || s.includes("success")) {
+  if (entry.isUploading) {
+    return {
+      dot: "bg-sky-500 ring-2 ring-sky-500/20 animate-pulse",
+      row: "border-l-2 border-l-sky-500 bg-sky-500/[0.04] hover:bg-sky-500/[0.08]",
+      title: "Đang tải lên mạng xã hội",
+    };
+  }
+  if (entry.isScheduledCloud) {
+    return {
+      dot: "bg-purple-500 ring-2 ring-purple-500/20",
+      row: "border-l-2 border-l-purple-500 bg-purple-500/[0.03] hover:bg-purple-500/[0.07]",
+      title: "Đã upload lên lịch (chờ giờ chiếu)",
+    };
+  }
+  if (entry.isDirectPublished) {
     return {
       dot: "bg-emerald-500 ring-2 ring-emerald-500/20",
       row: "border-l-2 border-l-emerald-500 bg-emerald-500/[0.04] hover:bg-emerald-500/[0.08]",
-      title: "Done",
+      title: "Đã phát trực tiếp",
     };
   }
+  // Pending server
   return {
-    dot: "bg-slate-300 dark:bg-slate-400 ring-2 ring-slate-400/20",
-    row: "border-l-2 border-l-slate-300 dark:border-l-slate-600 hover:bg-surface-muted/30",
-    title: s === "uploading" ? "Uploading" : "Pending / Queued",
+    dot: "bg-amber-500 ring-2 ring-amber-500/20",
+    row: "border-l-2 border-l-amber-500 bg-amber-500/[0.03] hover:bg-surface-muted/30",
+    title: "Chờ server tải lên",
   };
+}
+
+function getVietnamCalendarDay(iso?: string | number | Date | null): string {
+  if (!iso) return "no_date";
+  try {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "no_date";
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+  } catch {
+    return "no_date";
+  }
+}
+
+function getTodayVietnamDateStr(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
 function isRecentOrToday(dateStr?: string): boolean {
@@ -150,30 +221,17 @@ function truncate(s: string, n: number): string {
 }
 
 /* Extract date key YYYY-MM-DD in Vietnam timezone */
-function getEntryDateKey(e: QueueEntry): string {
-  const raw = e.scheduled_time || e.uploaded_at || e.created_at;
-  if (!raw) return "no_date";
-  try {
-    const d = new Date(raw);
-    if (isNaN(d.getTime())) return "no_date";
-    const formatter = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Ho_Chi_Minh",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
-    return formatter.format(d);
-  } catch {
-    return "no_date";
-  }
+function getEntryDateKey(e: QueueEntry, mode: DateGroupingMode = "schedule"): string {
+  const raw = mode === "created" ? e.created_at : (e.scheduled_time || e.uploaded_at || e.created_at);
+  return getVietnamCalendarDay(raw);
 }
 
 /* Parse dateKey into human-friendly Vietnamese label */
-function formatDateGroupDetails(dateKey: string, nowVN: string) {
+function formatDateGroupDetails(dateKey: string, nowVN: string, mode: DateGroupingMode = "schedule") {
   if (dateKey === "no_date") {
     return {
-      displayDate: "Chưa hẹn lịch ngày",
-      dayBadge: "Chưa xếp lịch",
+      displayDate: mode === "created" ? "Không có ngày vào hàng chờ" : "Chưa hẹn lịch ngày",
+      dayBadge: mode === "created" ? "Không rõ ngày" : "Chưa xếp lịch",
       isToday: false,
       isTomorrow: false,
       isPast: false,
@@ -196,14 +254,15 @@ function formatDateGroupDetails(dateKey: string, nowVN: string) {
     const dayStr = `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
 
     let dayBadge = "";
-    if (isToday) dayBadge = "Hôm nay";
-    else if (isTomorrow) dayBadge = "Ngày mai";
-    else if (diffDays === -1) dayBadge = "Hôm qua";
+    if (isToday) dayBadge = mode === "created" ? "✨ Vào hôm nay" : "Hôm nay";
+    else if (isTomorrow) dayBadge = mode === "created" ? "Vào ngày mai" : "Ngày mai";
+    else if (diffDays === -1) dayBadge = mode === "created" ? "Vào hôm qua" : "Hôm qua";
     else if (diffDays > 1 && diffDays <= 7) dayBadge = `${diffDays} ngày tới`;
-    else if (isPast) dayBadge = "Đã qua";
+    else if (isPast) dayBadge = mode === "created" ? `${Math.abs(diffDays)} ngày trước` : "Đã qua";
     else dayBadge = "Tương lai";
 
-    const displayDate = `${weekdayFmt}, ${dayStr}`;
+    const prefix = mode === "created" ? "Ngày vào queue:" : "Lịch công chiếu:";
+    const displayDate = `${prefix} ${weekdayFmt}, ${dayStr}`;
     return { displayDate, dayBadge, isToday, isTomorrow, isPast, isFuture };
   } catch {
     return {
@@ -249,6 +308,7 @@ export function UploadQueuePage() {
 
   /* View Mode: Date Schedule (default), Series Grouped, Flat List */
   const [viewMode, setViewMode] = useState<ViewMode>("date");
+  const [dateGroupingMode, setDateGroupingMode] = useState<DateGroupingMode>("schedule");
   const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null);
   const [dateTimelineTab, setDateTimelineTab] = useState<"all" | "upcoming" | "history">("all");
   const [dateGroupsOpen, setDateGroupsOpen] = useState<Record<string, boolean>>({});
@@ -288,8 +348,31 @@ export function UploadQueuePage() {
         getUploadProfiles(),
       ]);
       const raw = (queueData as QueueEntry[]) ?? [];
+      const todayVN = getTodayVietnamDateStr();
       setEntries(
-        raw.map((e) => ({ ...e, normalizedStatus: normalizeForDisplay(e.queue_status ?? "unknown") })),
+        raw.map((e) => {
+          const normStatus = normalizeForDisplay(e.queue_status ?? "unknown");
+          const createdDay = getVietnamCalendarDay(e.created_at);
+          const isCreatedToday = createdDay === todayVN;
+          const isScheduledCloud = normStatus === "done" && Boolean(
+            e.scheduled_time || (e.upload_result && typeof e.upload_result === "object" && (e.upload_result as any).status === "scheduled")
+          );
+          const isPendingServer = normStatus === "pending";
+          const isDirectPublished = normStatus === "done" && !isScheduledCloud;
+          const isUploading = normStatus === "uploading";
+          const isFailed = normStatus === "failed";
+
+          return {
+            ...e,
+            normalizedStatus: normStatus,
+            isCreatedToday,
+            isScheduledCloud,
+            isPendingServer,
+            isDirectPublished,
+            isUploading,
+            isFailed,
+          };
+        }),
       );
       setStats((statsData as QueueStats) ?? {});
       setUploadProfiles((profilesData as UploadProfile[]) ?? []);
@@ -306,9 +389,16 @@ export function UploadQueuePage() {
   /* ── Local filter & derived data ── */
   const filteredEntries = useMemo(() => {
     let f = entries;
-    if (activeTab) {
+    if (activeTab === "new_today") {
+      f = f.filter((e) => e.isCreatedToday);
+    } else if (activeTab === "scheduled") {
+      f = f.filter((e) => e.isScheduledCloud);
+    } else if (activeTab === "published") {
+      f = f.filter((e) => e.isDirectPublished);
+    } else if (activeTab) {
       f = f.filter((e) => e.normalizedStatus === activeTab);
     }
+
     if (search) {
       const q = search.toLowerCase();
       f = f.filter((e) =>
@@ -327,10 +417,10 @@ export function UploadQueuePage() {
       f = f.filter((e) => e.series_key === seriesFilter);
     }
     if (selectedDateFilter) {
-      f = f.filter((e) => getEntryDateKey(e) === selectedDateFilter);
+      f = f.filter((e) => getEntryDateKey(e, dateGroupingMode) === selectedDateFilter);
     }
     return f;
-  }, [entries, activeTab, search, channelFilter, seriesFilter, viewMode, selectedDateFilter]);
+  }, [entries, activeTab, search, channelFilter, seriesFilter, viewMode, selectedDateFilter, dateGroupingMode]);
 
   /* Preserve selected across filter changes */
   useEffect(() => {
@@ -349,15 +439,32 @@ export function UploadQueuePage() {
   }, [entries]);
 
   const summary = useMemo(() => {
-    const total = stats;
-    const pending = total.pending ?? 0;
-    const uploading = total.uploading ?? 0;
-    const done = total.done ?? 0;
-    const failed = total.failed ?? 0;
-    const totalAll = pending + uploading + done + failed;
+    let pending = 0;
+    let uploading = 0;
+    let done = 0;
+    let failed = 0;
+    let cancelled = 0;
+    let newToday = 0;
+    let scheduled = 0;
+    let published = 0;
+
+    for (const e of entries) {
+      const st = e.normalizedStatus;
+      if (st === "pending") pending++;
+      else if (st === "uploading") uploading++;
+      else if (st === "done") done++;
+      else if (st === "failed") failed++;
+      else if (st === "cancelled") cancelled++;
+
+      if (e.isCreatedToday) newToday++;
+      if (e.isScheduledCloud) scheduled++;
+      if (e.isDirectPublished) published++;
+    }
+
+    const totalAll = entries.length;
     const pctDone = totalAll > 0 ? Math.round((done / totalAll) * 100) : 0;
-    return { totalAll, failed, uploading, done, pending, pctDone };
-  }, [stats]);
+    return { totalAll, failed, uploading, done, pending, cancelled, newToday, scheduled, published, pctDone };
+  }, [entries]);
 
   /* Find Next Up entries (earliest scheduled pending upload per channel) */
   const nextUpJobIds = useMemo(() => {
@@ -408,13 +515,22 @@ export function UploadQueuePage() {
     };
   }, [filteredEntries]);
 
-  /* ── Date Groups (Timeline by Schedule / Done Date) ── */
+  /* ── Date Groups (Timeline by Schedule / Created Date) ── */
   const dateGroups = useMemo(() => {
     const map = new Map<string, EnrichedEntry[]>();
 
     // Note: compute across entries matching search & channel, but not selectedDateFilter
     let baseList = entries;
-    if (activeTab) baseList = baseList.filter((e) => e.normalizedStatus === activeTab);
+    if (activeTab === "new_today") {
+      baseList = baseList.filter((e) => e.isCreatedToday);
+    } else if (activeTab === "scheduled") {
+      baseList = baseList.filter((e) => e.isScheduledCloud);
+    } else if (activeTab === "published") {
+      baseList = baseList.filter((e) => e.isDirectPublished);
+    } else if (activeTab) {
+      baseList = baseList.filter((e) => e.normalizedStatus === activeTab);
+    }
+
     if (search) {
       const q = search.toLowerCase();
       baseList = baseList.filter((e) =>
@@ -431,7 +547,7 @@ export function UploadQueuePage() {
     }
 
     for (const e of baseList) {
-      const k = getEntryDateKey(e);
+      const k = getEntryDateKey(e, dateGroupingMode);
       if (!map.has(k)) map.set(k, []);
       map.get(k)!.push(e);
     }
@@ -439,23 +555,21 @@ export function UploadQueuePage() {
     // Sort items within each date by time
     for (const items of map.values()) {
       items.sort((a, b) => {
-        const timeA = a.scheduled_time || a.uploaded_at || a.created_at || "";
-        const timeB = b.scheduled_time || b.uploaded_at || b.created_at || "";
+        const timeA = dateGroupingMode === "created"
+          ? (a.created_at || "")
+          : (a.scheduled_time || a.uploaded_at || a.created_at || "");
+        const timeB = dateGroupingMode === "created"
+          ? (b.created_at || "")
+          : (b.scheduled_time || b.uploaded_at || b.created_at || "");
         return timeA.localeCompare(timeB);
       });
     }
 
-    const nowVN = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Ho_Chi_Minh",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-
+    const nowVN = getTodayVietnamDateStr();
     const result: DateGroupInfo[] = [];
 
     for (const [dateKey, items] of map.entries()) {
-      const details = formatDateGroupDetails(dateKey, nowVN);
+      const details = formatDateGroupDetails(dateKey, nowVN, dateGroupingMode);
       let doneCount = 0;
       let pendingCount = 0;
       let uploadingCount = 0;
@@ -514,14 +628,18 @@ export function UploadQueuePage() {
 
     const noDate = result.filter((g) => g.dateKey === "no_date");
 
+    const timelineDates = dateGroupingMode === "created"
+      ? result.filter((g) => g.dateKey !== "no_date").sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+      : [...upcoming, ...past];
+
     return {
       all: result,
       upcoming,
       past,
       noDate,
-      timelineDates: [...upcoming, ...past],
+      timelineDates,
     };
-  }, [entries, activeTab, search, channelFilter]);
+  }, [entries, activeTab, search, channelFilter, dateGroupingMode]);
 
   /* Pagination */
   const totalPages = useMemo(() => Math.ceil(filteredEntries.length / pageSize), [filteredEntries.length, pageSize]);
@@ -789,8 +907,7 @@ export function UploadQueuePage() {
     const rowId = `${entry.channel_id}-${entry.job_id}`;
     const isSelected = selected.has(entry.job_id ?? "");
     const isExpanded = expandedRow === rowId;
-    const statusStyle = getQueueStatusStyle(entry.normalizedStatus);
-    const isToday = isRecentOrToday(entry.created_at);
+    const statusStyle = getQueueStatusStyle(entry);
     const isNextUp = Boolean(entry.job_id && nextUpJobIds.has(entry.job_id));
 
     return (
@@ -858,38 +975,69 @@ export function UploadQueuePage() {
             )}
           </td>
           {/* Schedule / Status Badges */}
-          <td className="px-3 py-2 text-[11px] whitespace-nowrap">
-            <div className="flex flex-col gap-1 items-start">
-              {isNextUp && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 animate-pulse">
-                  ⚡ Sắp tải đợt tới
+          <td className="px-3 py-2 text-[11px]">
+            <div className="flex flex-col gap-1 items-start min-w-[210px] max-w-[300px]">
+              {/* Primary Status Pill: Clearly distinguishes Scheduled Cloud vs Pending Server vs Live */}
+              {entry.isScheduledCloud ? (
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300 shadow-xs">
+                  <span className="h-1.5 w-1.5 rounded-full bg-purple-500 shrink-0" />
+                  ☁️ ĐÃ UPLOAD LÊN LỊCH
                 </span>
-              )}
-              {isToday && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                  ✨ Mới thêm hôm nay
-                </span>
-              )}
-              {entry.uploaded_at && entry.scheduled_time ? (
-                <div className="flex flex-col">
-                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                    ✓ Đã upload lên Cloud (Xong)
+              ) : entry.isPendingServer ? (
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 shadow-xs">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" />
+                    ⏳ CHỜ SERVER TẢI LÊN
                   </span>
-                  <span className="text-[9px] font-medium text-amber-600 dark:text-amber-400">
-                    ⏱ Hẹn công chiếu: {formatDateTime(entry.scheduled_time).time} ngày {formatDateTime(entry.scheduled_time).date}
-                  </span>
+                  {isNextUp && (
+                    <span className="rounded-md bg-amber-500/25 border border-amber-500/40 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-200 animate-pulse">
+                      ⚡ Tiếp theo
+                    </span>
+                  )}
                 </div>
-              ) : entry.uploaded_at ? (
-                <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                  ✓ Đã tải lên: {formatDateTime(entry.uploaded_at).full}
+              ) : entry.isUploading ? (
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                  <LoaderCircle className="h-3 w-3 animate-spin shrink-0" />
+                  🚀 ĐANG TẢI LÊN...
                 </span>
-              ) : entry.scheduled_time ? (
-                <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                  ⏱ Chờ upload (Hẹn giờ: {formatDateTime(entry.scheduled_time).time})
+              ) : entry.isFailed ? (
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                  <AlertCircle weight="bold" className="h-3 w-3 shrink-0" />
+                  ⚠️ LỖI TẢI LÊN
                 </span>
               ) : (
-                <span className="text-[10px] text-content-subtle italic">Chờ xếp lịch</span>
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 weight="bold" className="h-3 w-3 shrink-0" />
+                  ✓ ĐÃ PHÁT TRỰC TIẾP
+                </span>
               )}
+
+              {/* Tag for newly entered queue today */}
+              {entry.isCreatedToday && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.2 text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+                  ✨ Vừa vào hàng chờ hôm nay
+                </span>
+              )}
+
+              {/* Timestamps breakdown: clearly contrasting schedule time vs upload time vs queue entry time */}
+              <div className="flex flex-col gap-0.5 text-[10px] text-content-muted">
+                {entry.scheduled_time && (
+                  <span className="font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                    <Clock weight="bold" className="h-3 w-3 shrink-0" />
+                    Lịch chiếu: <strong className="font-semibold">{formatDateTime(entry.scheduled_time).full}</strong>
+                  </span>
+                )}
+                {entry.uploaded_at && (
+                  <span className="text-[9px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                    ✓ Gửi Cloud: {formatDateTime(entry.uploaded_at).time} ({formatDateTime(entry.uploaded_at).date})
+                  </span>
+                )}
+                {entry.created_at && (
+                  <span className="text-[9px] text-content-subtle flex items-center gap-1">
+                    📥 Vào queue: {formatDateTime(entry.created_at).time} ({formatDateTime(entry.created_at).date})
+                  </span>
+                )}
+              </div>
             </div>
           </td>
           {/* Series col */}
@@ -923,8 +1071,8 @@ export function UploadQueuePage() {
               <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Episode</th>
-                <th className="px-3 py-2">Kênh đăng</th>
-                <th className="px-3 py-2">Lịch công chiếu & Trạng thái</th>
+                <th className="px-3 py-2">Kênh đăng & Nền tảng</th>
+                <th className="px-3 py-2">Trạng thái Upload & Thời gian</th>
                 {showSeriesCol && <th className="px-3 py-2">Series Key</th>}
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
@@ -949,8 +1097,8 @@ export function UploadQueuePage() {
               <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Episode</th>
-                <th className="px-3 py-2">Kênh đăng</th>
-                <th className="px-3 py-2">Lịch công chiếu & Trạng thái</th>
+                <th className="px-3 py-2">Kênh đăng & Nền tảng</th>
+                <th className="px-3 py-2">Trạng thái Upload & Thời gian</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
@@ -1044,12 +1192,41 @@ export function UploadQueuePage() {
 
     return (
       <div className="space-y-2 rounded-xl border border-border/70 bg-surface/60 p-2.5 backdrop-blur-xs">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="text-[11px] font-bold uppercase tracking-wider text-content-muted flex items-center gap-1">
               <CalendarIcon className="h-3.5 w-3.5 text-primary" />
               Lịch trình theo ngày
             </span>
+
+            {/* Mode Switcher: Scheduled vs Created */}
+            <div className="flex items-center gap-1 rounded-lg border border-border bg-surface-muted/60 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setDateGroupingMode("schedule")}
+                className={`px-2 py-0.5 rounded-md font-bold transition-all ${
+                  dateGroupingMode === "schedule"
+                    ? "bg-primary text-white shadow-xs"
+                    : "text-content-muted hover:text-content"
+                }`}
+                title="Gom nhóm theo ngày hẹn công chiếu trên YouTube/TikTok/Facebook"
+              >
+                📅 Ngày hẹn chiếu
+              </button>
+              <button
+                type="button"
+                onClick={() => setDateGroupingMode("created")}
+                className={`px-2 py-0.5 rounded-md font-bold transition-all ${
+                  dateGroupingMode === "created"
+                    ? "bg-primary text-white shadow-xs"
+                    : "text-content-muted hover:text-content"
+                }`}
+                title="Gom nhóm theo ngày render xong và được đưa vào hàng chờ upload"
+              >
+                📥 Ngày vào queue
+              </button>
+            </div>
+
             {selectedDateFilter && (
               <button
                 onClick={() => setSelectedDateFilter(null)}
@@ -1080,7 +1257,7 @@ export function UploadQueuePage() {
                   : "text-content-muted hover:text-content hover:bg-surface"
               }`}
             >
-              ⚡ Sắp tới & Hôm nay ({upcomingEntriesCount})
+              {dateGroupingMode === "created" ? "✨ Hôm nay & Gần đây" : "⚡ Sắp tới & Hôm nay"} ({upcomingEntriesCount})
             </button>
             <button
               onClick={() => { setDateTimelineTab("history"); setSelectedDateFilter(null); }}
@@ -1090,7 +1267,7 @@ export function UploadQueuePage() {
                   : "text-content-muted hover:text-content hover:bg-surface"
               }`}
             >
-              📜 Đã xong ({pastEntriesCount})
+              {dateGroupingMode === "created" ? "📜 Ngày cũ hơn" : "📜 Đã xong"} ({pastEntriesCount})
             </button>
           </div>
         </div>
@@ -1118,7 +1295,7 @@ export function UploadQueuePage() {
               >
                 <div className="flex flex-col text-left">
                   <span className="text-[10px] font-bold leading-tight">
-                    {isToday ? "Hôm nay" : isTomorrow ? "Ngày mai" : (g.dayBadge || "Lịch ngày")}
+                    {isToday ? (dateGroupingMode === "created" ? "✨ Vào hôm nay" : "Hôm nay") : isTomorrow ? "Ngày mai" : (g.dayBadge || "Lịch ngày")}
                   </span>
                   <span className="text-[9px] text-content-subtle font-mono">
                     {g.dateKey === "no_date" ? "—" : `${g.dateKey.split("-")[2]}/${g.dateKey.split("-")[1]}`}
@@ -1126,17 +1303,17 @@ export function UploadQueuePage() {
                 </div>
                 <div className="flex items-center gap-1 text-[10px] font-bold">
                   {g.doneCount > 0 && (
-                    <span className="rounded bg-emerald-500/20 px-1 py-0.2 text-emerald-600 dark:text-emerald-400">
-                      ✓{g.doneCount}
+                    <span className="rounded bg-purple-500/20 px-1 py-0.2 text-purple-600 dark:text-purple-400" title={`${g.doneCount} video đã lên lịch`}>
+                      ☁️{g.doneCount}
                     </span>
                   )}
                   {g.pendingCount > 0 && (
-                    <span className="rounded bg-amber-500/20 px-1 py-0.2 text-amber-600 dark:text-amber-400">
-                      ⏱{g.pendingCount}
+                    <span className="rounded bg-amber-500/20 px-1 py-0.2 text-amber-600 dark:text-amber-400" title={`${g.pendingCount} video chờ tải`}>
+                      ⏳{g.pendingCount}
                     </span>
                   )}
                   {g.failedCount > 0 && (
-                    <span className="rounded bg-rose-500/20 px-1 py-0.2 text-rose-600 dark:text-rose-400">
+                    <span className="rounded bg-rose-500/20 px-1 py-0.2 text-rose-600 dark:text-rose-400" title={`${g.failedCount} video lỗi`}>
                       ⚠{g.failedCount}
                     </span>
                   )}
@@ -1189,8 +1366,8 @@ export function UploadQueuePage() {
               <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Episode</th>
-                <th className="px-3 py-2">Kênh đăng</th>
-                <th className="px-3 py-2">Lịch công chiếu & Trạng thái</th>
+                <th className="px-3 py-2">Kênh đăng & Nền tảng</th>
+                <th className="px-3 py-2">Trạng thái Upload & Thời gian</th>
                 <th className="px-3 py-2">Series</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
@@ -1349,24 +1526,132 @@ export function UploadQueuePage() {
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col h-full space-y-3 overflow-hidden">
 
       <div className="shrink-0 space-y-2.5">
+        {/* ── Bento KPI Overview Cards (Quick Diagnosis & Status Breakdown) ── */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {/* Card 1: Mới vào hôm nay */}
+          <button
+            type="button"
+            onClick={() => setActiveTab(activeTab === "new_today" ? "" : "new_today")}
+            className={`flex items-center justify-between rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+              activeTab === "new_today"
+                ? "border-emerald-500 bg-emerald-500/15 ring-2 ring-emerald-500/20 shadow-xs"
+                : "border-border/80 bg-surface/70 hover:border-emerald-500/40 hover:bg-surface"
+            }`}
+          >
+            <div className="flex flex-col">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-content-muted">Mới vào hôm nay</span>
+              <span className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">{summary.newToday}</span>
+              <span className="text-[9px] text-content-subtle">Vừa vào hàng chờ</span>
+            </div>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-sm font-bold shrink-0">
+              ✨
+            </div>
+          </button>
+
+          {/* Card 2: Chờ server tải lên */}
+          <button
+            type="button"
+            onClick={() => setActiveTab(activeTab === "pending" ? "" : "pending")}
+            className={`flex items-center justify-between rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+              activeTab === "pending"
+                ? "border-amber-500 bg-amber-500/15 ring-2 ring-amber-500/20 shadow-xs"
+                : "border-border/80 bg-surface/70 hover:border-amber-500/40 hover:bg-surface"
+            }`}
+          >
+            <div className="flex flex-col">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-content-muted">Chờ server tải lên</span>
+              <span className="text-lg font-extrabold text-amber-600 dark:text-amber-400">{summary.pending}</span>
+              <span className="text-[9px] text-content-subtle">Đang chờ giờ đăng</span>
+            </div>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
+              <Clock weight="bold" className="h-4 w-4" />
+            </div>
+          </button>
+
+          {/* Card 3: Đã upload lên lịch */}
+          <button
+            type="button"
+            onClick={() => setActiveTab(activeTab === "scheduled" ? "" : "scheduled")}
+            className={`flex items-center justify-between rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+              activeTab === "scheduled"
+                ? "border-purple-500 bg-purple-500/15 ring-2 ring-purple-500/20 shadow-xs"
+                : "border-border/80 bg-surface/70 hover:border-purple-500/40 hover:bg-surface"
+            }`}
+          >
+            <div className="flex flex-col">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-content-muted">Đã upload lên lịch</span>
+              <span className="text-lg font-extrabold text-purple-600 dark:text-purple-400">{summary.scheduled}</span>
+              <span className="text-[9px] text-content-subtle">Nền tảng giữ, chờ chiếu</span>
+            </div>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 shrink-0">
+              <UploadCloud weight="bold" className="h-4 w-4" />
+            </div>
+          </button>
+
+          {/* Card 4: Lỗi tải lên */}
+          <button
+            type="button"
+            onClick={() => setActiveTab(activeTab === "failed" ? "" : "failed")}
+            className={`flex items-center justify-between rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+              activeTab === "failed"
+                ? "border-rose-500 bg-rose-500/15 ring-2 ring-rose-500/20 shadow-xs"
+                : "border-border/80 bg-surface/70 hover:border-rose-500/40 hover:bg-surface"
+            }`}
+          >
+            <div className="flex flex-col">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-content-muted">Lỗi cần xử lý</span>
+              <span className="text-lg font-extrabold text-rose-600 dark:text-rose-400">{summary.failed}</span>
+              <span className="text-[9px] text-content-subtle">{summary.failed > 0 ? "Bấm để xem và thử lại" : "Hoạt động tốt"}</span>
+            </div>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 shrink-0">
+              <AlertCircle weight="bold" className="h-4 w-4" />
+            </div>
+          </button>
+        </div>
+
         {/* ── Header Toolbar (Row 1: Status Tabs & Search) ── */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface/80 p-3 shadow-diffuse backdrop-blur">
           {/* Status Tabs */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {TAB_OPTIONS.map((t) => (
-              <button key={t.value}
-                onClick={() => setActiveTab(activeTab === t.value ? "" : t.value)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
-                  activeTab === t.value
-                    ? "border-primary bg-primary/15 text-primary shadow-xs"
-                    : "border-border/80 bg-surface text-content-muted hover:border-primary/40 hover:text-content"
-                }`}>
-                {t.label}
-                <span className="rounded bg-surface-muted px-1.5 py-0.2 text-[9px] font-bold opacity-80">
-                  {t.value === "" ? summary.totalAll : (stats[t.value] ?? 0)}
-                </span>
-              </button>
-            ))}
+            {TAB_OPTIONS.map((t) => {
+              const count =
+                t.value === "" ? summary.totalAll :
+                t.value === "new_today" ? summary.newToday :
+                t.value === "scheduled" ? summary.scheduled :
+                t.value === "published" ? summary.published :
+                t.value === "pending" ? summary.pending :
+                t.value === "uploading" ? summary.uploading :
+                t.value === "failed" ? summary.failed :
+                t.value === "cancelled" ? summary.cancelled :
+                (stats[t.value] ?? 0);
+
+              const isActive = activeTab === t.value;
+
+              return (
+                <button
+                  key={t.value}
+                  onClick={() => setActiveTab(isActive ? "" : t.value)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
+                    isActive
+                      ? t.value === "new_today"
+                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-xs"
+                        : t.value === "scheduled"
+                          ? "border-purple-500 bg-purple-500/15 text-purple-700 dark:text-purple-300 shadow-xs"
+                          : "border-primary bg-primary/15 text-primary shadow-xs"
+                      : "border-border/80 bg-surface text-content-muted hover:border-primary/40 hover:text-content"
+                  }`}
+                >
+                  {t.label}
+                  <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+                    isActive
+                      ? "bg-primary/20 text-content"
+                      : "bg-surface-muted text-content-muted"
+                  }`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
           <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
             <Search weight="bold" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-subtle" />
@@ -1555,9 +1840,37 @@ export function UploadQueuePage() {
       {/* ── Data Display (Scrollable Container) ── */}
       <div className="flex-1 min-h-0 overflow-auto rounded-xl">
         {filteredEntries.length === 0 ? (
-          <EmptyState icon={UploadCloud} title="Không tìm thấy video trong hàng đợi"
-            description="Hàng đợi đăng video hiện đang trống hoặc không có mục nào khớp bộ lọc."
-            action={<Button variant="primary" size="sm" onClick={fetchAll}><RefreshCw weight="bold" className="h-3.5 w-3.5" /> Làm mới</Button>} />
+          <EmptyState
+            icon={activeTab === "new_today" ? CheckCircle2 : UploadCloud}
+            title={
+              activeTab === "new_today"
+                ? "Chưa có video mới vào hàng chờ hôm nay"
+                : activeTab === "scheduled"
+                  ? "Chưa có video nào đã upload lên lịch"
+                  : activeTab === "pending"
+                    ? "Hiện không có video chờ server upload"
+                    : "Không tìm thấy video trong hàng đợi"
+            }
+            description={
+              activeTab === "new_today"
+                ? "Hôm nay chưa có video mới hoàn thành render vào hàng đợi. Bạn có thể xem các video đang chờ tải lên hoặc đã lên lịch."
+                : activeTab === "scheduled"
+                  ? "Chưa có video nào trong trạng thái hoàn tất upload hẹn giờ công chiếu."
+                  : "Hàng đợi đăng video hiện đang trống hoặc không có mục nào khớp bộ lọc."
+            }
+            action={
+              <div className="flex items-center gap-2">
+                {activeTab && (
+                  <Button variant="secondary" size="sm" onClick={() => setActiveTab("")}>
+                    Xem tất cả ({summary.totalAll})
+                  </Button>
+                )}
+                <Button variant="primary" size="sm" onClick={fetchAll}>
+                  <RefreshCw weight="bold" className="h-3.5 w-3.5" /> Làm mới
+                </Button>
+              </div>
+            }
+          />
         ) : viewMode === "date" ? (
           renderDateGroupedTable()
         ) : viewMode === "series" ? (
