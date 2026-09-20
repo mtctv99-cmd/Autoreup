@@ -1416,11 +1416,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             continue
 
                         gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+                        # Threshold at 195 + dilate 9x9 to fully swallow text core and dark drop shadow/stroke
                         _, bin_roi = cv2.threshold(gray_roi, 195, 255, cv2.THRESH_BINARY)
                         dilated_roi = cv2.dilate(bin_roi, glyph_kernel, iterations=1)
 
                         nonzero = np.count_nonzero(dilated_roi)
                         roi_area = sw * sh
+                        # Density gate: skip empty frames (no text) but allow heavy subtitles (up to 85% of ROI)
                         if 0.001 * roi_area <= nonzero <= 0.85 * roi_area:
                             if dynamic_mask is None:
                                 dynamic_mask = np.zeros((height, width), dtype=np.uint8)
@@ -1433,25 +1435,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
                     if active_masks:
                         combined = active_masks[0] if len(active_masks) == 1 else np.bitwise_or.reduce(active_masks)
-                        # ROI-bounded inpaint: only process the bounding box of the mask, not the full frame
-                        pts = cv2.findNonZero(combined)
-                        if pts is not None:
-                            rx, ry, rw, rh = cv2.boundingRect(pts)
-                            pad = 6
-                            x0 = max(0, rx - pad)
-                            y0 = max(0, ry - pad)
-                            x1 = min(width, rx + rw + pad)
-                            y1 = min(height, ry + rh + pad)
-                            roi_frame = frame[y0:y1, x0:x1]
-                            roi_mask = combined[y0:y1, x0:x1]
-                            inpainted_roi = cv2.inpaint(roi_frame, roi_mask, 2, cv2.INPAINT_TELEA)
-                            frame[y0:y1, x0:x1] = inpainted_roi
-                        writer.write(frame)
+                        inpainted_frame = cv2.inpaint(frame, combined, 4, cv2.INPAINT_TELEA)
+                        writer.write(inpainted_frame)
                     else:
                         writer.write(frame)
 
                     frame_idx += 1
-                    if frame_idx % 100 == 0:
+                    if frame_idx % 25 == 0:
                         await asyncio.sleep(0)
             finally:
                 cap.release()
