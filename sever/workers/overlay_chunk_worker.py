@@ -153,10 +153,18 @@ class OverlayChunkWorker(StageWorkerBase):
                                 subtitle_dict = dict(render_config.get("subtitle", {})) if isinstance(render_config.get("subtitle"), dict) else {}
                                 subtitle_dict["enabled"] = False
                                 render_config["subtitle"] = subtitle_dict
+                        else:
+                            render_config["remove_sub"] = True
+
                         if first_target.get("remove_watermark") is not None:
                             render_config["remove_watermark"] = bool(first_target["remove_watermark"])
+                        else:
+                            render_config["remove_watermark"] = True
+
                         if first_target.get("flip") is not None:
                             render_config["flip"] = bool(first_target["flip"])
+                        else:
+                            render_config["flip"] = True
 
                         # Audio policy per platform:
                         # YouTube -> mute original completely (volume=0)
@@ -170,6 +178,15 @@ class OverlayChunkWorker(StageWorkerBase):
                             render_config["background_audio"] = {"enabled": True, "volume": "-20dB"}
             except Exception:
                 pass
+
+        # Always default to True for anti-copyright filters
+        render_config.setdefault("flip", True)
+        render_config.setdefault("remove_sub", True)
+        render_config.setdefault("remove_watermark", True)
+        if "subtitle" not in render_config or not isinstance(render_config["subtitle"], dict):
+            render_config["subtitle"] = {"enabled": True}
+        else:
+            render_config["subtitle"].setdefault("enabled", True)
 
         render_config = self._merge_detected_blur_regions(render_config, job_data)
         output_path = str(Path(output_dir) / "overlay_chunks" / f"chunk_{chunk_index:04d}_{language}.mp4")
