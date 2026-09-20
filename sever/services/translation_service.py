@@ -221,7 +221,7 @@ QUY TẮC QUAN TRỌNG:
    - Tên phim sắc bén, có điểm nhấn mâu thuẫn cao trào (ví dụ: "Tổng Tài Giả Nghèo Bị Khinh Bỉ", "Đại Lão Hào Môn Trở Lại Trả Thù", "Vợ Cũ Của Tổng Tài Không Dễ Chọc", "Thiên Kim Thật Vạch Trần Trà Xanh").
 2. TUYỆT ĐỐI KHÔNG DÙNG DẤU NGOẶC:
    - CẤM dùng các loại ngoặc: (), [], 【】, 《》, {{}}. Mọi thông tin viết liền mạch bằng dấu gạch ngang hoặc khoảng trắng.
-3. ĐỘ DÀI TỐI ĐA: Dưới 80 ký tự. Ngắn gọn, súc tích, đắt giá.
+3. ĐỘ DÀI BẮT BUỘC: Tối đa 70-80 ký tự. Ngắn gọn, súc tích, đắt giá, tuyệt đối không dịch dài dòng kể lể nội dung. Giật tít theo phong cách phim ngắn drama cuốn hút để kích thích người xem nhấp vào.
 4. LOẠI BỎ TRIỆT ĐỂ:
    - Các từ rườm rà, quảng cáo: "trọn bộ", "full bộ", "miễn phí", "xem full", "xem một lần", "không che", "bản chuẩn", "cực hay", "chất lượng cao", "hơn 20 tiếng", "đáng xem nhất năm", v.v.
    - Các hashtag, tag kênh (#, @).
@@ -718,6 +718,21 @@ async def translate_title(title: str, redis: Any | None = None, source_language:
     )
     if not result.success or not result.segments:
         return title
-    translated = result.segments[0].translated or title
-    # No hard cut — LLM prompt already enforces 80-char limit via summarisation.
+    translated = (result.segments[0].translated or title).strip()
+    # Strip forbidden brackets if any slipped through
+    translated = re.sub(r'[()\[\]【】《》{}]', ' ', translated)
+    translated = re.sub(r'\s+', ' ', translated).strip(' -.')
+
+    # Enforce safe ceiling (max 90 chars) so platform title limits (100 chars on YouTube) are never exceeded
+    if len(translated) > 90:
+        match_ep = re.search(r'(\s*-\s*(?:Tập|Phần|Ep)\s+[\d\-]+(?:\s+Tập\s+[\d\-]+)?)$', translated, re.IGNORECASE)
+        if match_ep:
+            ep_suffix = match_ep.group(1)
+            base_part = translated[:match_ep.start()]
+            allowed_base_len = max(20, 90 - len(ep_suffix))
+            truncated_base = base_part[:allowed_base_len].rsplit(' ', 1)[0] if ' ' in base_part[:allowed_base_len] else base_part[:allowed_base_len]
+            translated = f"{truncated_base}{ep_suffix}".strip(' -.')
+        else:
+            translated = translated[:90].rsplit(' ', 1)[0] if ' ' in translated[:90] else translated[:90]
+
     return translated

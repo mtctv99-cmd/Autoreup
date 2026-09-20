@@ -121,3 +121,23 @@ def test_move_output_dir_is_idempotent_when_prefix_already_present(tmp_path) -> 
 
     assert Path(out) == src
     assert Path(out).is_dir()
+
+
+def test_translate_title_truncates_long_titles_while_preserving_episode() -> None:
+    """translate_title must enforce <= 90 chars while preserving episode suffix."""
+    from unittest.mock import AsyncMock, patch
+    from sever.services.translation_service import translate_title, TranslationResult, TranslatedSegment
+
+    fake_result = TranslationResult(
+        segments=[TranslatedSegment(
+            index=0,
+            text="raw",
+            translated="Anh Em Có Linh Kiếm Qua Giang Hồ Trận Chiến, Đồng Hành Trả Thù Nhật Ngụy! Tái Khai Thuật - Phần 2 Tập 1-99"
+        )],
+        success=True,
+    )
+    with patch("sever.services.translation_service.TranslationService.translate_batch", new=AsyncMock(return_value=fake_result)):
+        res = asyncio.run(translate_title("raw"))
+        assert len(res) <= 90
+        assert "Phần 2 Tập 1-99" in res
+
