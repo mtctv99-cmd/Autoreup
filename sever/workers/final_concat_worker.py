@@ -122,7 +122,7 @@ class FinalConcatWorker(StageWorkerBase):
             raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
 
         # Áp dụng final_speed cấu hình trên channel đích nếu khác 1.0
-        final_speed = await self._resolve_final_speed(stage_input.job_id)
+        final_speed = await self._resolve_final_speed(stage_input.job_id, language=stage_input.language)
         if abs(final_speed - 1.0) > 0.001:
             tmp_speed = str(Path(get_scratch_dir()) / f"sever-finalspeed-{uuid.uuid4().hex}.mp4")
             speed_ok = await self._ffmpeg.apply_speed(tmp_output, final_speed, tmp_speed)
@@ -148,8 +148,8 @@ class FinalConcatWorker(StageWorkerBase):
             language=stage_input.language,
         )
 
-    async def _resolve_final_speed(self, job_id: str) -> float:
-        """Lấy final_speed từ cấu hình channel đích hoặc fallback render profile."""
+    async def _resolve_final_speed(self, job_id: str, language: str = "vi") -> float:
+        """Lấy final_speed từ cấu hình channel đích theo ngôn ngữ hoặc fallback render profile."""
         if not job_id:
             return 1.05
         try:
@@ -160,9 +160,16 @@ class FinalConcatWorker(StageWorkerBase):
                     targets = json.loads(raw_targets) if isinstance(raw_targets, str) else raw_targets
                     if isinstance(targets, list):
                         from sever.workers.publish_bridge import get_upload_target
+                        target_objs = []
                         for cid in targets:
                             target = await get_upload_target(cid)
-                            if target and target.get("final_speed") is not None:
+                            if target:
+                                target_objs.append(target)
+                        # Match target channel by language first
+                        lang_targets = [t for t in target_objs if str(t.get("language") or "vi").lower() == language.lower()]
+                        check_targets = lang_targets if lang_targets else target_objs
+                        for target in check_targets:
+                            if target.get("final_speed") is not None:
                                 return float(target["final_speed"])
                 except Exception:
                     pass

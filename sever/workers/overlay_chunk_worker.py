@@ -141,7 +141,10 @@ class OverlayChunkWorker(StageWorkerBase):
                             target_objs.append(target)
                     if target_objs:
                         render_config = dict(render_config)
-                        first_target = target_objs[0]
+                        # Match target channel by chunk language first, fallback to first target
+                        lang_targets = [t for t in target_objs if str(t.get("language") or "vi").lower() == language.lower()]
+                        first_target = lang_targets[0] if lang_targets else target_objs[0]
+
                         target_zoom = first_target.get("zoom")
                         render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
                         if first_target.get("remove_sub") is not None:
@@ -158,10 +161,8 @@ class OverlayChunkWorker(StageWorkerBase):
                         # Audio policy per platform:
                         # YouTube -> mute original completely (volume=0)
                         # TikTok & Facebook -> original background audio at -20dB
-                        lang_targets = [t for t in target_objs if str(t.get("language") or "vi").lower() == language.lower()]
-                        if not lang_targets:
-                            lang_targets = target_objs
-                        platforms = {str(t.get("platform") or "").lower() for t in lang_targets}
+                        check_targets = lang_targets if lang_targets else target_objs
+                        platforms = {str(t.get("platform") or "").lower() for t in check_targets}
 
                         if platforms == {"youtube"}:
                             render_config["background_audio"] = {"enabled": False, "volume": "0"}
