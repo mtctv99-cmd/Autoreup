@@ -15,6 +15,60 @@ def browser_profile_devtools_port(profile_id: str) -> int:
     return 40000 + (int(digest[:8], 16) % 10000)
 
 
+def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
+    """Check if an on-disk cookie DB has active, unexpired auth cookies for the platform."""
+    if not db_file.exists() or db_file.stat().st_size == 0:
+        return False
+    chrome_now = int((time.time() + 11644473600) * 1_000_000)
+    plat = platform.lower()
+    try:
+        conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+        try:
+            if plat == "tiktok":
+                row = conn.execute(
+                    """
+                    SELECT 1 FROM cookies
+                    WHERE host_key LIKE '%tiktok%'
+                      AND name IN ('sessionid', 'sessionid_ss')
+                      AND (expires_utc > ? OR expires_utc = 0)
+                      AND (length(value) > 0 OR length(encrypted_value) > 0)
+                    LIMIT 1
+                    """,
+                    (chrome_now,),
+                ).fetchone()
+            elif plat == "youtube":
+                row = conn.execute(
+                    """
+                    SELECT 1 FROM cookies
+                    WHERE ((host_key LIKE '%youtube%' AND name = 'LOGIN_INFO')
+                        OR (host_key LIKE '%google%' AND name IN ('SID', 'SAPISID')))
+                      AND (expires_utc > ? OR expires_utc = 0)
+                      AND (length(value) > 0 OR length(encrypted_value) > 0)
+                    LIMIT 1
+                    """,
+                    (chrome_now,),
+                ).fetchone()
+            elif plat == "facebook":
+                row = conn.execute(
+                    """
+                    SELECT 1 FROM cookies
+                    WHERE host_key LIKE '%facebook%'
+                      AND name IN ('c_user', 'xs')
+                      AND (expires_utc > ? OR expires_utc = 0)
+                      AND (length(value) > 0 OR length(encrypted_value) > 0)
+                    LIMIT 1
+                    """,
+                    (chrome_now,),
+                ).fetchone()
+            else:
+                row = None
+            return row is not None
+        finally:
+            conn.close()
+    except Exception:
+        return False
+
+
 def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | None = None) -> bool:
     """Return True when the profile carries an unexpired TikTok ``sessionid``.
 
@@ -29,62 +83,39 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
     callers that already have a live browser can confirm the session via
     Network.getCookies; on failure we fall back to the on-disk presence check.
     If the active ``Cookies`` file lost the session but ``Cookies.last_valid.bak``
-    has an unexpired session, it auto-restores from backup.
+    or ``Cookies.Cookies.bak`` has an unexpired session, it auto-restores from backup.
     """
     if devtools_port is not None and _read_tiktok_session_from_devtools(devtools_port):
         return True
 
     cookie_db = Path(profile_path) / "Default" / "Cookies"
     backup_db = Path(profile_path) / "Default" / "Cookies.last_valid.bak"
+    legacy_bak = Path(profile_path) / "Default" / "Cookies.Cookies.bak"
 
-    def _check_db(db_file: Path) -> bool:
-        if not db_file.exists():
-            return False
-        # Chrome stores expires_utc as microseconds since 1601-01-01 UTC.
-        chrome_now = int((time.time() + 11644473600) * 1_000_000)
-        try:
-            conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
-            try:
-                row = conn.execute(
-                    """
-                    SELECT 1
-                    FROM cookies
-                    WHERE host_key LIKE '%tiktok%'
-                      AND name = 'sessionid'
-                      AND expires_utc > ?
-                      AND (length(value) > 0 OR length(encrypted_value) > 0)
-                    LIMIT 1
-                    """,
-                    (chrome_now,),
-                ).fetchone()
-            finally:
-                conn.close()
-            return row is not None
-        except sqlite3.Error as exc:
-            logger.warning(
-                "tiktok_browser_profile_has_session: failed to read TikTok cookies from %s: %s",
-                db_file,
-                exc,
-            )
-            return False
-
-    if _check_db(cookie_db):
+    if _is_cookie_db_valid(cookie_db, "tiktok"):
         if backup_db.parent.exists():
             try:
-                import shutil
                 shutil.copy2(cookie_db, backup_db)
             except Exception:
                 pass
         return True
 
-    if _check_db(backup_db):
+    if _is_cookie_db_valid(backup_db, "tiktok"):
         try:
-            import shutil
             shutil.copy2(backup_db, cookie_db)
             logger.info("tiktok_browser_profile_has_session: auto-restored %s from backup", cookie_db)
             return True
         except Exception as exc:
             logger.warning("tiktok_browser_profile_has_session: failed to restore backup %s: %s", backup_db, exc)
+
+    if _is_cookie_db_valid(legacy_bak, "tiktok"):
+        try:
+            shutil.copy2(legacy_bak, cookie_db)
+            shutil.copy2(legacy_bak, backup_db)
+            logger.info("tiktok_browser_profile_has_session: auto-restored %s from legacy backup", cookie_db)
+            return True
+        except Exception as exc:
+            logger.warning("tiktok_browser_profile_has_session: failed to restore legacy backup %s: %s", legacy_bak, exc)
 
     return False
 
@@ -362,6 +393,7 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
 
     cookie_db = pdir_path / "Default" / "Cookies"
     backup_db = pdir_path / "Default" / "Cookies.last_valid.bak"
+    legacy_bak = pdir_path / "Default" / "Cookies.Cookies.bak"
 
     url_map = {
         "tiktok": "https://www.tiktok.com/tiktokstudio/content",
@@ -372,15 +404,23 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
 
     try:
         async with async_playwright() as p:
-            context = await p.chromium.launch_persistent_context(
-                user_data_dir=str(pdir_path),
-                headless=True,
-                args=[
+            chrome_bin = shutil.which("google-chrome") or "/opt/google/chrome/chrome"
+            launch_kwargs = {
+                "user_data_dir": str(pdir_path),
+                "headless": True,
+                "args": [
                     "--disable-blink-features=AutomationControlled",
                     "--no-sandbox",
                     "--disable-dev-shm-usage",
+                    "--password-store=basic",
+                    "--disable-features=LockProfileCookieDatabase",
                 ],
-            )
+                "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.181 Safari/537.36",
+            }
+            if chrome_bin and Path(chrome_bin).exists():
+                launch_kwargs["executable_path"] = chrome_bin
+
+            context = await p.chromium.launch_persistent_context(**launch_kwargs)
             page = context.pages[0] if context.pages else await context.new_page()
             try:
                 await page.goto(target_url, wait_until="load", timeout=30000)
@@ -394,26 +434,40 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                 elif platform == "facebook":
                     is_valid = "login" not in curr and "checkpoint" not in curr and "business.facebook.com" in curr
 
-                if is_valid and cookie_db.exists():
+                if is_valid and _is_cookie_db_valid(cookie_db, platform):
                     shutil.copy2(cookie_db, backup_db)
                     logger.info("refresh_profile_session: successfully refreshed and backed up cookies for %s (%s)", profile_id, platform)
                 else:
                     logger.warning("refresh_profile_session: profile %s (%s) requires login (url=%s)", profile_id, platform, curr)
-                    if backup_db.exists():
+                    # Safe rollback: ONLY overwrite if backup has valid auth cookies
+                    if _is_cookie_db_valid(backup_db, platform):
                         try:
                             shutil.copy2(backup_db, cookie_db)
-                            logger.info("refresh_profile_session: rolled back %s from backup after failed refresh", cookie_db)
+                            logger.info("refresh_profile_session: rolled back %s from valid backup after failed refresh", cookie_db)
                         except Exception as rb_exc:
                             logger.warning("refresh_profile_session: failed rollback for %s: %s", cookie_db, rb_exc)
+                    elif _is_cookie_db_valid(legacy_bak, platform):
+                        try:
+                            shutil.copy2(legacy_bak, cookie_db)
+                            shutil.copy2(legacy_bak, backup_db)
+                            logger.info("refresh_profile_session: recovered %s from legacy backup after failed refresh", cookie_db)
+                        except Exception as rb_exc:
+                            logger.warning("refresh_profile_session: failed legacy recovery for %s: %s", cookie_db, rb_exc)
                 return is_valid
             finally:
                 await context.close()
     except Exception as exc:
         logger.warning("refresh_profile_session failed for %s (%s): %s", profile_id, platform, exc)
-        if backup_db.exists():
+        if _is_cookie_db_valid(backup_db, platform):
             try:
                 shutil.copy2(backup_db, cookie_db)
-                logger.info("refresh_profile_session: rolled back %s from backup after exception", cookie_db)
+                logger.info("refresh_profile_session: rolled back %s from valid backup after exception", cookie_db)
+            except Exception:
+                pass
+        elif _is_cookie_db_valid(legacy_bak, platform):
+            try:
+                shutil.copy2(legacy_bak, cookie_db)
+                logger.info("refresh_profile_session: recovered %s from legacy backup after exception", cookie_db)
             except Exception:
                 pass
         return False
