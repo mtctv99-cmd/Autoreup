@@ -949,3 +949,59 @@ async def test_translation_service_redis_cooldown_clears_local_cache() -> None:
     fake_redis.store.pop(GLOBAL_COOLDOWN_PREFIX.format("tier-1"), None)
     assert await service._is_tier_cooling("tier-1") is False
 
+
+def test_parse_tier_response_recovers_from_invalid_control_character():
+    """Verify that unescaped newlines/control characters inside JSON are parsed or salvaged cleanly."""
+    service = TranslationService(tier_configs=[])
+    original = [
+        TranslationSegment(index=0, text="你好", start=0.0, end=1.0),
+        TranslationSegment(index=1, text="世界", start=1.0, end=2.0),
+    ]
+    # Simulated malformed LLM response with unclosed prefix and raw newlines
+    raw_content = """[
+  {"index": 0, "translated": "Đây mới đích thực là đỉnh ch[
+  {"index": 0, "translated": "Xin chào"},
+  {"index": 1, "translated": "Thế giới"}
+]"""
+    result = service._parse_tier_response(raw_content, original, "test_tier")
+    assert result is not None
+    assert len(result) == 2
+    assert result[0].translated == "Xin chào"
+    assert result[1].translated == "Thế giới"
+
+
+def test_parse_tier_response_salvages_truncated_json():
+    """Verify that truncated JSON stream still extracts all completed segment translations."""
+    service = TranslationService(tier_configs=[])
+    original = [
+        TranslationSegment(index=0, text="第一句", start=0.0, end=1.0),
+        TranslationSegment(index=1, text="第二句", start=1.0, end=2.0),
+        TranslationSegment(index=2, text="第三句", start=2.0, end=3.0),
+    ]
+    # Truncated response that ends abruptly without closing ] or }
+    truncated = """[
+  {"index": 0, "translated": "Câu thứ nhất."},
+  {"index": 1, "translated": "Câu thứ hai."},
+  {"index": 2, "translated": "Câu thứ"""
+    result = service._parse_tier_response(truncated, original, "test_tier")
+    assert result is not None
+    # 2 segments salvaged, 3rd was truncated
+    assert len(result) == 2
+    assert result[0].translated == "Câu thứ nhất."
+    assert result[1].translated == "Câu thứ hai."
+
+
+def test_extract_json_payload_extracts_from_markdown_block():
+    """Verify JSON block inside conversational markdown is properly extracted."""
+    service = TranslationService(tier_configs=[])
+    content = """Dưới đây là bản dịch của bạn:
+```json
+[
+  {"index": 0, "translated": "Chào bạn"}
+]
+```
+Hy vọng bạn thích!"""
+    payload = service._extract_json_payload(content)
+    assert '[{"index": 0, "translated": "Chào bạn"}]' in payload.replace("\n", "").replace(" ", "")
+
+

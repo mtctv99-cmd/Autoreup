@@ -606,6 +606,49 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
             logger.warning("translation_service: tier [%s] request failed (%s)", tier_name, type(e).__name__)
             return None
 
+    def _salvage_segments_from_raw(self, raw_text: str) -> dict[int, str]:
+        """Salvage individual segment translations from malformed/truncated LLM outputs.
+
+        Recovers objects matching {"index": N, "translated": "..."} even if
+        the surrounding JSON array is broken, unclosed, or contains control characters.
+        """
+        salvaged: dict[int, str] = {}
+        # Pattern 1: {"index": 0, ..., "translated": "..."}
+        p1 = re.compile(
+            r'\{[^{}]*?"index"\s*:\s*(\d+)[^{}]*?"translated"\s*:\s*"((?:[^"\\]|\\.)*)"',
+            re.DOTALL,
+        )
+        for m in p1.finditer(raw_text):
+            try:
+                idx = int(m.group(1))
+                val_raw = m.group(2)
+                try:
+                    val = json.loads(f'"{val_raw}"', strict=False)
+                except Exception:
+                    val = val_raw.replace('\\"', '"').replace('\\\\', '\\').replace('\\n', ' ').replace('\\t', ' ')
+                salvaged[idx] = val
+            except Exception:
+                continue
+
+        # Pattern 2: {"translated": "...", ..., "index": 0}
+        p2 = re.compile(
+            r'\{[^{}]*?"translated"\s*:\s*"((?:[^"\\]|\\.)*)"[^{}]*?"index"\s*:\s*(\d+)',
+            re.DOTALL,
+        )
+        for m in p2.finditer(raw_text):
+            try:
+                idx = int(m.group(2))
+                if idx not in salvaged:
+                    val_raw = m.group(1)
+                    try:
+                        val = json.loads(f'"{val_raw}"', strict=False)
+                    except Exception:
+                        val = val_raw.replace('\\"', '"').replace('\\\\', '\\').replace('\\n', ' ').replace('\\t', ' ')
+                    salvaged[idx] = val
+            except Exception:
+                continue
+        return salvaged
+
     def _parse_tier_response(
         self,
         content: str,
@@ -613,53 +656,73 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
         tier_name: str,
         target_language: str = "vi",
     ) -> Optional[List[TranslatedSegment]]:
+        item_map: dict[int, str] = {}
         try:
             json_text = self._extract_json_payload(content)
-            data = json.loads(json_text)
-            if not isinstance(data, (dict, list)):
-                logger.warning("translation_service: unexpected response type %s from tier %s", type(data).__name__, tier_name)
-                return None
-            items = data if isinstance(data, list) else data.get("segments") or data.get("translations") or data.get("data")
-            if not isinstance(items, list):
-                return None
+            data = None
+            try:
+                data = json.loads(json_text, strict=False)
+            except Exception as json_err:
+                logger.debug(
+                    "translation_service: tier [%s] standard json.loads failed (%s), attempting raw salvage",
+                    tier_name, json_err,
+                )
 
-            item_map = {}
-            for item in items:
-                if not isinstance(item, dict) or "index" not in item or "translated" not in item:
-                    continue
-                item_map[item["index"]] = item["translated"]
-
-            result = []
-            for orig in original:
-                if orig.index not in item_map:
-                    continue
-                trans = self.validator.clean_text(str(item_map[orig.index]))
-                if not self.validator.is_valid(orig.text, trans, target_language=target_language):
-                    logger.warning(
-                        "translation_service: tier [%s] rejected segment %d: contains Chinese or invalid script (%r -> %r, lang=%s)",
-                        tier_name, orig.index, orig.text, trans, target_language
-                    )
-                    continue
-                result.append(TranslatedSegment(
-                    index=orig.index, text=orig.text, translated=trans,
-                    start=orig.start, end=orig.end, tier_used=tier_name
-                ))
-            return result if len(result) > 0 else None
+            if isinstance(data, (dict, list)):
+                items = data if isinstance(data, list) else data.get("segments") or data.get("translations") or data.get("data")
+                if isinstance(items, list):
+                    for item in items:
+                        if not isinstance(item, dict) or "index" not in item or "translated" not in item:
+                            continue
+                        try:
+                            item_map[int(item["index"])] = str(item["translated"])
+                        except (ValueError, TypeError):
+                            pass
         except Exception as e:
-            logger.warning("translation_service: parse error: %s — content=%r", e, content[:300], exc_info=True)
+            logger.warning("translation_service: parse error: %s — content=%r", e, content[:300])
+
+        # If standard JSON didn't recover all segments, attempt regex salvaging
+        if len(item_map) < len(original):
+            salvaged = self._salvage_segments_from_raw(content)
+            for idx, trans_text in salvaged.items():
+                if idx not in item_map:
+                    item_map[idx] = trans_text
+
+        if not item_map:
+            logger.warning("translation_service: tier [%s] produced 0 parsable segments — content=%r", tier_name, content[:300])
             return None
+
+        result = []
+        for orig in original:
+            if orig.index not in item_map:
+                continue
+            trans = self.validator.clean_text(str(item_map[orig.index]))
+            if not self.validator.is_valid(orig.text, trans, target_language=target_language):
+                logger.warning(
+                    "translation_service: tier [%s] rejected segment %d: contains Chinese or invalid script (%r -> %r, lang=%s)",
+                    tier_name, orig.index, orig.text, trans, target_language
+                )
+                continue
+            result.append(TranslatedSegment(
+                index=orig.index, text=orig.text, translated=trans,
+                start=orig.start, end=orig.end, tier_used=tier_name
+            ))
+        return result if len(result) > 0 else None
 
     def _extract_json_payload(self, content: str) -> str:
         clean = content.strip()
-        import re
-        clean = re.sub(r'^```(?:json)?\s*', '', clean, flags=re.IGNORECASE)
-        clean = re.sub(r'\s*```$', '', clean)
+        m = re.search(r'```(?:json)?\s*([\s\S]*?)\s*```', clean, flags=re.IGNORECASE)
+        if m:
+            clean = m.group(1).strip()
+        else:
+            clean = re.sub(r'^```(?:json)?\s*', '', clean, flags=re.IGNORECASE)
+            clean = re.sub(r'\s*```$', '', clean)
         
         # Try both { and [ and return whatever parses correctly
         # ProxyAPI returns a string inside a string sometimes (e.g. content: "[{...}]")
         try:
             import json
-            decoder = json.JSONDecoder()
+            decoder = json.JSONDecoder(strict=False)
             idx_brace = clean.find('{')
             idx_bracket = clean.find('[')
             
