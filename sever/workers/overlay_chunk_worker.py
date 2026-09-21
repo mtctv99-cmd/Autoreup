@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from sever.config.runtime_settings import get_render_config
+from sever.core.ffmpeg import FFmpegRunner
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.services.overlay_render_service import OverlayRenderService
