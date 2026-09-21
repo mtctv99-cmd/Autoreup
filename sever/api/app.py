@@ -145,6 +145,26 @@ async def shutdown_runtime() -> None:
     _blackboard = None
 
 
+async def _bilibili_periodic_refresh_loop() -> None:
+    """Periodic task to keep Bilibili sessions fresh using Web Cookie Refresh protocol."""
+    await asyncio.sleep(20)
+    while True:
+        try:
+            from sever.services.bilibili_service import BilibiliService
+            service = BilibiliService()
+            logger.info("bilibili_periodic_refresh: checking Bilibili accounts...")
+            res = await service.refresh_all_accounts()
+            logger.info("bilibili_periodic_refresh completed: %d accounts checked", len(res))
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.warning("bilibili_periodic_refresh error: %s", exc)
+        try:
+            await asyncio.sleep(6 * 3600)
+        except asyncio.CancelledError:
+            break
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application startup and shutdown."""
@@ -159,8 +179,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     _redis_client, _blackboard, _runtime_manager = await initialize_runtime(redis_url=redis_url)
     logger.info("sever API startup complete")
 
+    bili_refresh_task = asyncio.create_task(_bilibili_periodic_refresh_loop())
+
     yield
 
+    bili_refresh_task.cancel()
     logger.info("sever API shutting down")
     await shutdown_runtime()
     logger.info("sever API shutdown complete")

@@ -1426,13 +1426,16 @@ async def bilibili_status() -> dict:
         logged_in = acc.get("status") == "alive"
         username = acc.get("name", "Default")
         profiles.append({
+            "id": acc.get("id"),
             "profile_name": username,
             "logged_in": logged_in,
             "is_valid": logged_in,
+            "status": acc.get("status", "unknown"),
             "username": username,
             "dedeuserid": str(data_dict.get("DedeUserID", "")),
             "has_sessdata": bool(data_dict.get("SESSDATA")),
             "has_bili_jct": bool(data_dict.get("bili_jct")),
+            "has_refresh_token": bool(data_dict.get("refresh_token")),
             "updated_at": acc.get("updated_at"),
             "tier": acc.get("tier", "member"),
         })
@@ -1510,7 +1513,7 @@ async def bilibili_poll_post(request: dict) -> dict:
 
 @router.post("/bilibili/refresh")
 async def bilibili_refresh(request: dict | None = None) -> dict:
-    """Verify and refresh the Bilibili account session against the nav API."""
+    """Verify and refresh Bilibili account session using Bilibili Web Cookie Refresh protocol."""
     from sever.services.bilibili_service import BilibiliService
     service = BilibiliService()
 
@@ -1519,6 +1522,15 @@ async def bilibili_refresh(request: dict | None = None) -> dict:
         raise HTTPException(status_code=404, detail="No Bilibili account configured")
 
     req = request or {}
+    if req.get("all"):
+        results = await service.refresh_all_accounts()
+        any_success = any(r.get("success") for r in results)
+        return _envelope(
+            success=any_success,
+            message="Checked and refreshed all Bilibili accounts",
+            data={"results": results},
+        )
+
     account_id = req.get("account_id")
     if not account_id:
         profile_name = req.get("profile_name")
@@ -1530,21 +1542,24 @@ async def bilibili_refresh(request: dict | None = None) -> dict:
     if not account_id:
         account_id = accounts[0]["id"]
 
-    valid = await service.verify_account(int(account_id))
-    if not valid:
-        return _envelope(success=False, message="Session expired — re-login required (QR or import cookies)")
+    force = bool(req.get("force", False))
+    res = await service.check_and_refresh_cookie(int(account_id), force=force)
+    return _envelope(
+        success=res.get("success", False),
+        message=res.get("message", ""),
+        data=res,
+    )
 
-    # Session is valid: sync cookie files and refresh user info
-    acc = BilibiliAccountDB.get(int(account_id))
-    if acc and isinstance(acc.get("data"), dict):
-        user_info = await service._fetch_user_nav(acc["data"])
-        if user_info.get("uname"):
-            vip_status = user_info.get("vipStatus", 0)
-            vip_type = user_info.get("vipType", 0)
-            tier = "vip" if (vip_status == 1 or vip_type > 0) else "member"
-            BilibiliAccountDB.update_data(int(account_id), acc["data"], tier=tier, name=f"Default ({user_info['uname']})")
-    service._sync_default_cookie_files(int(account_id))
-    return _envelope(message="Session verified and active", data={"status": "ok", "account_id": account_id})
+
+@router.delete("/bilibili/account/{account_id}")
+@router.post("/bilibili/account/{account_id}/delete")
+async def bilibili_delete_account(account_id: int) -> dict:
+    """Delete a Bilibili account by ID."""
+    acc = BilibiliAccountDB.get(account_id)
+    if not acc:
+        raise HTTPException(status_code=404, detail="Account not found")
+    BilibiliAccountDB.delete(account_id)
+    return _envelope(message=f"Deleted Bilibili account {account_id}")
 
 
 @router.post("/bilibili/import-cookies")
@@ -1569,8 +1584,8 @@ async def bilibili_import_cookies(request: dict) -> dict:
     elif isinstance(cookies_input, str):
         parsed_cookies.update(_parse_bili_cookie_text(cookies_input))
 
-    # Support direct keys (sessdata, bili_jct, dedeuserid...)
-    for k in ["sessdata", "bili_jct", "dedeuserid", "SESSDATA", "DedeUserID", "buvid3", "bili_ticket"]:
+    # Support direct keys (sessdata, bili_jct, dedeuserid, refresh_token...)
+    for k in ["sessdata", "bili_jct", "dedeuserid", "SESSDATA", "DedeUserID", "buvid3", "bili_ticket", "refresh_token", "ac_time_value"]:
         val = request.get(k)
         if val:
             canon = "SESSDATA" if k.lower() == "sessdata" else ("bili_jct" if k.lower() == "bili_jct" else ("DedeUserID" if k.lower() == "dedeuserid" else k))

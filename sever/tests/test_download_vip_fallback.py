@@ -7,16 +7,16 @@ from sever.workers.download_worker import DownloadWorker
 
 def test_download_adapter_raises_vip_required():
     account_failures = [
-        "account 2 video too short (780.1s)",
-        "account 3 video too short (780.1s)",
-        "unauth video too short (780.1s)",
+        "account 2 video too short (30.1s)",
+        "account 3 video too short (30.1s)",
+        "unauth video too short (30.1s)",
     ]
-    # Simulate end of _download_bilibili_with_retry logic
-    estimated_duration = 8103.0
-    is_vip_paywall = any("video too short" in f for f in account_failures) and (
-        estimated_duration is not None and estimated_duration > 600.0
-    )
-    assert is_vip_paywall is True
+    # Simulate end of _download_bilibili_with_retry logic for both 464s and 8103s videos
+    for estimated_duration in [464.0, 8103.0]:
+        is_vip_paywall = any("video too short" in f for f in account_failures) and (
+            estimated_duration is not None and estimated_duration > max(5, 60.0)
+        )
+        assert is_vip_paywall is True
 
 
 @pytest.mark.asyncio

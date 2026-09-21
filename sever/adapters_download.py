@@ -175,7 +175,26 @@ class DownloadAdapter:
                 if result:
                     return result
 
-        # 2. Fallback: try unauth (like old system — BBDown/yt-dlp without cookies)
+        # 2. If no alive accounts or all failed, try fallback with any available account cookies
+        # (even expired sessions contain buvid3/_uuid which bypass Bilibili WAF 412 for public videos)
+        other_accounts = [a for a in BilibiliAccountDB.list() if int(a.get("id", 0)) not in tried_ids]
+        for a in other_accounts:
+            acc_cookie = BilibiliService().get_cookie_path(a, format="netscape")
+            if acc_cookie and Path(acc_cookie).exists():
+                tried_ids.add(int(a["id"]))
+                logger.info("download: trying cached cookie from account %s (id=%s) to bypass 412", a.get("name"), a["id"])
+                result = await _try(f"cached account {a['id']}", acc_cookie, str(a["id"]))
+                if result:
+                    return result
+
+        default_cookie_file = _PROJECT_ROOT / "data" / "cookies" / "cookies_bilibili_default.txt"
+        if default_cookie_file.exists() and default_cookie_file.stat().st_size > 50:
+            logger.info("download: trying default cookie file %s", default_cookie_file)
+            result = await _try("default cookie file", str(default_cookie_file), None)
+            if result:
+                return result
+
+        # 3. Fallback: try unauth (like old system — BBDown/yt-dlp without cookies)
         logger.info("download: trying unauth fallback for job %s", job_id)
         result = await _try("unauth", None, None)
         if result:
@@ -183,7 +202,7 @@ class DownloadAdapter:
 
         detail = "; ".join(account_failures) if account_failures else "no alive accounts"
         is_vip_paywall = any("video too short" in f for f in account_failures) and (
-            estimated_duration is not None and estimated_duration > max(_MIN_VIDEO_DURATION, 600.0)
+            estimated_duration is not None and estimated_duration > max(_MIN_VIDEO_DURATION, 60.0)
         )
         if is_vip_paywall:
             raise RuntimeError(

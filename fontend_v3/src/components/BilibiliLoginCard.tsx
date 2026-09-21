@@ -8,6 +8,7 @@ import {
   ShieldAlert,
   Smartphone,
   Timer,
+  Trash2,
   X,
   XCircle,
 } from '../lib/icons';
@@ -15,6 +16,7 @@ import { apiRequest } from '../lib/api';
 import { cn } from '../lib/utils';
 
 type BilibiliProfile = {
+  id?: number;
   profile_name: string;
   logged_in: boolean;
   username?: string;
@@ -24,6 +26,9 @@ type BilibiliProfile = {
   is_valid?: boolean;
   has_sessdata?: boolean;
   has_bili_jct?: boolean;
+  has_refresh_token?: boolean;
+  status?: string;
+  tier?: string;
 };
 
 type QrGenerateResult = {
@@ -70,9 +75,11 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
 
   const [showImport, setShowImport] = useState(false);
   const [importForm, setImportForm] = useState({
+    raw_cookie: '',
     sessdata: '',
     bili_jct: '',
     dedeuserid: '',
+    refresh_token: '',
     profile_name: 'default',
   });
 
@@ -178,12 +185,15 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
     setQrLoading(false);
   };
 
-  const forceRefresh = async (profileName: string) => {
+  const forceRefresh = async (p: BilibiliProfile) => {
     try {
-      await apiRequest(`/api/bilibili/refresh`, {
+      const res = await apiRequest(`/api/bilibili/refresh`, {
         method: 'POST',
-        body: JSON.stringify({ profile_name: profileName }),
-      });
+        body: JSON.stringify({ account_id: p.id, profile_name: p.profile_name, force: true }),
+      }) as { message?: string; success?: boolean };
+      if (res?.message) {
+        alert(res.message);
+      }
       void refreshStatus();
     } catch (err) {
       console.error('Failed to refresh Bilibili cookies:', err);
@@ -191,15 +201,37 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
     void refreshStatus();
   };
 
+  const deleteAccount = async (id?: number) => {
+    if (!id) return;
+    if (!window.confirm('Bạn có chắc muốn xoá tài khoản Bilibili này?')) return;
+    try {
+      await apiRequest(`/api/bilibili/account/${id}`, { method: 'DELETE' });
+      void refreshStatus();
+      window.dispatchEvent(new CustomEvent('browser-identities:refresh'));
+    } catch (err) {
+      console.error('Failed to delete account:', err);
+    }
+  };
+
   const submitImport = async () => {
-    if (!importForm.sessdata.trim()) return;
+    const payload: Record<string, string> = {
+      profile_name: importForm.profile_name,
+    };
+    if (importForm.raw_cookie.trim()) {
+      payload.cookie = importForm.raw_cookie.trim();
+    }
+    if (importForm.sessdata.trim()) payload.sessdata = importForm.sessdata.trim();
+    if (importForm.bili_jct.trim()) payload.bili_jct = importForm.bili_jct.trim();
+    if (importForm.dedeuserid.trim()) payload.dedeuserid = importForm.dedeuserid.trim();
+    if (importForm.refresh_token.trim()) payload.refresh_token = importForm.refresh_token.trim();
+
     try {
       await apiRequest('/api/bilibili/import-cookies', {
         method: 'POST',
-        body: JSON.stringify(importForm),
+        body: JSON.stringify(payload),
       });
       setShowImport(false);
-      setImportForm({ sessdata: '', bili_jct: '', dedeuserid: '', profile_name: 'default' });
+      setImportForm({ raw_cookie: '', sessdata: '', bili_jct: '', dedeuserid: '', refresh_token: '', profile_name: 'default' });
       void refreshStatus();
       window.dispatchEvent(new CustomEvent('browser-identities:refresh'));
     } catch (err) {
@@ -330,52 +362,92 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
         >
           {profiles.map((p) => (
             <div
-              key={p.profile_name}
+              key={p.id ?? p.profile_name}
               className={cn(
-                'flex items-center justify-between rounded-xl border border-slate-200 bg-white',
-                compact ? 'px-3 py-2' : 'px-4 py-3'
+                'flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-white shadow-sm',
+                compact ? 'p-2.5' : 'p-3.5'
               )}
             >
-              <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                {p.logged_in && p.is_valid ? (
-                  <CheckCircle2 size={compact ? 16 : 18} className="shrink-0 text-emerald-500" />
-                ) : (
-                  <ShieldAlert size={compact ? 16 : 18} className="shrink-0 text-rose-400" />
-                )}
-                <div className="min-w-0">
-                  <p
-                    className={cn(
-                      'truncate font-semibold text-slate-800',
-                      compact ? 'text-xs' : 'text-sm'
-                    )}
+              <div className="flex min-w-0 items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+                  {p.logged_in && p.is_valid ? (
+                    <CheckCircle2 size={compact ? 16 : 18} className="shrink-0 text-emerald-500" />
+                  ) : (
+                    <ShieldAlert size={compact ? 16 : 18} className="shrink-0 text-rose-400" />
+                  )}
+                  <div className="min-w-0">
+                    <p
+                      className={cn(
+                        'truncate font-semibold text-slate-800',
+                        compact ? 'text-xs' : 'text-sm'
+                      )}
+                    >
+                      {p.profile_name}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-500">
+                      {p.username || (p.dedeuserid ? `UID ${p.dedeuserid}` : 'Chưa đăng nhập')}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                      p.logged_in && p.is_valid
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-600'
+                        : 'border-rose-200 bg-rose-50 text-rose-600'
+                    }`}
                   >
-                    {p.profile_name}
-                  </p>
-                  <p className="truncate text-[11px] text-slate-500">
-                    {p.logged_in
-                      ? p.username || `UID ${p.dedeuserid || '?'}`
-                      : 'Chưa đăng nhập'}
-                  </p>
+                    {p.logged_in && p.is_valid ? 'Active' : 'Expired'}
+                  </span>
+                  {p.tier && (
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                        p.tier.toLowerCase() === 'vip'
+                          ? 'border-amber-200 bg-amber-50 text-amber-600'
+                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                      }`}
+                    >
+                      {p.tier.toUpperCase()}
+                    </span>
+                  )}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span
-                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
-                    p.logged_in && p.is_valid
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-600'
-                      : 'border-rose-200 bg-rose-50 text-rose-600'
-                  }`}
-                >
-                  {p.logged_in && p.is_valid ? 'Active' : 'Expired'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void forceRefresh(p.profile_name)}
-                  title="Force refresh cookies"
-                  className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-pink-500"
-                >
-                  <RefreshCw size={12} />
-                </button>
+
+              {/* Status and Action bar */}
+              <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-[11px]">
+                <div>
+                  {p.has_refresh_token ? (
+                    <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 border border-emerald-200" title="Hệ thống tự động gia hạn phiên không lo hết hạn">
+                      🔄 Tự gia hạn vĩnh viễn
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 border border-amber-200" title="Không có refresh_token. Quét QR để tài khoản tự duy trì không hết hạn">
+                      ⚠️ Cookie thủ công
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void forceRefresh(p)}
+                    title="Kiểm tra & Làm mới cookie ngay"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-slate-600 transition-colors hover:bg-pink-50 hover:text-pink-600"
+                  >
+                    <RefreshCw size={12} />
+                    <span>Làm mới</span>
+                  </button>
+                  {p.id && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteAccount(p.id)}
+                      title="Xoá tài khoản này"
+                      className="rounded-md p-1 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -489,10 +561,26 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
               <X size={16} />
             </button>
           </div>
+
+          <div className="mb-3">
+            <label className="mb-1 block text-[12px] font-medium text-slate-600">
+              Paste toàn bộ chuỗi Cookie (Netscape / Header / JSON)
+            </label>
+            <textarea
+              value={importForm.raw_cookie}
+              onChange={(e) =>
+                setImportForm((f) => ({ ...f, raw_cookie: e.target.value }))
+              }
+              rows={2}
+              placeholder="SESSDATA=...; bili_jct=...; DedeUserID=... (hoặc dán nguyên header/Netscape)"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs shadow-sm"
+            />
+          </div>
+
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div>
               <label className="mb-1 block text-[12px] font-medium text-slate-600">
-                SESSDATA <span className="text-rose-500">*</span>
+                SESSDATA {!importForm.raw_cookie && <span className="text-rose-500">*</span>}
               </label>
               <input
                 value={importForm.sessdata}
@@ -518,20 +606,20 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
             </div>
             <div>
               <label className="mb-1 block text-[12px] font-medium text-slate-600">
-                DedeUserID
+                refresh_token <span className="text-slate-400 font-normal">(để tự gia hạn)</span>
               </label>
               <input
-                value={importForm.dedeuserid}
+                value={importForm.refresh_token}
                 onChange={(e) =>
-                  setImportForm((f) => ({ ...f, dedeuserid: e.target.value }))
+                  setImportForm((f) => ({ ...f, refresh_token: e.target.value }))
                 }
-                placeholder="User ID…"
+                placeholder="refresh_token nếu có…"
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs shadow-sm"
               />
             </div>
             <div>
               <label className="mb-1 block text-[12px] font-medium text-slate-600">
-                Profile name
+                Tên profile
               </label>
               <input
                 value={importForm.profile_name}
@@ -553,7 +641,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
             </button>
             <button
               type="button"
-              disabled={!importForm.sessdata.trim()}
+              disabled={!importForm.raw_cookie.trim() && !importForm.sessdata.trim()}
               onClick={() => void submitImport()}
               className="rounded-lg bg-pink-600 px-5 py-2 text-xs font-medium text-white hover:bg-pink-500 disabled:opacity-50"
             >
