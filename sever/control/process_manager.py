@@ -164,14 +164,9 @@ class ProcessWorkerManager:
         # hwaccel.py dynamically queries the least loaded GPU (RTX 3080 / RTX 3060 Ti)
         # at render-time instead of rigid static round-robin pinning.
         if worker_name == "overlay_chunk":
-            # Multi-GPU & iGPU hybrid rendering:
-            # Alternate overlay_chunk instances between NVIDIA RTX 3080 (GPU 0) and Intel QuickSync VAAPI (/dev/dri/renderD128)
-            if count % 2 == 1:
-                env["SEVER_HWACCEL"] = "vaapi"
-                env.pop("SEVER_RENDER_GPU", None)
-            else:
-                env["SEVER_HWACCEL"] = "nvenc"
-                env["SEVER_RENDER_GPU"] = "0"
+            # RTX 3080 (GPU 0) provides dual NVENC hardware encoders with high throughput.
+            env["SEVER_HWACCEL"] = "nvenc"
+            env["SEVER_RENDER_GPU"] = "0"
             env.setdefault("SEVER_FFMPEG_PATH", "/usr/bin/ffmpeg")
         elif worker_name in ("final_concat", "watermark", "audio_chunk", "download"):
             env["SEVER_RENDER_GPU"] = "0"
