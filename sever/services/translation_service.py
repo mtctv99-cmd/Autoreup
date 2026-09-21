@@ -614,9 +614,10 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
         """
         salvaged: dict[int, str] = {}
         # Pattern 1: {"index": 0, ..., "translated": "..."}
+        # Note: [^"\r\n\\] ensures an unclosed quote on a corrupted line does not
+        # bleed across newlines into subsequent valid lines.
         p1 = re.compile(
-            r'\{[^{}]*?"index"\s*:\s*(\d+)[^{}]*?"translated"\s*:\s*"((?:[^"\\]|\\.)*)"',
-            re.DOTALL,
+            r'\{[^{}]*?"index"\s*:\s*(\d+)[^{}]*?"translated"\s*:\s*"([^"\r\n\\]*(?:\\.[^"\r\n\\]*)*)"',
         )
         for m in p1.finditer(raw_text):
             try:
@@ -632,8 +633,7 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
 
         # Pattern 2: {"translated": "...", ..., "index": 0}
         p2 = re.compile(
-            r'\{[^{}]*?"translated"\s*:\s*"((?:[^"\\]|\\.)*)"[^{}]*?"index"\s*:\s*(\d+)',
-            re.DOTALL,
+            r'\{[^{}]*?"translated"\s*:\s*"([^"\r\n\\]*(?:\\.[^"\r\n\\]*)*)"[^{}]*?"index"\s*:\s*(\d+)',
         )
         for m in p2.finditer(raw_text):
             try:

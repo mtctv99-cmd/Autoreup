@@ -1002,6 +1002,7 @@ def test_extract_json_payload_extracts_from_markdown_block():
 ```
 Hy vọng bạn thích!"""
     payload = service._extract_json_payload(content)
-    assert '[{"index": 0, "translated": "Chào bạn"}]' in payload.replace("\n", "").replace(" ", "")
+    data = json.loads(payload)
+    assert data == [{"index": 0, "translated": "Chào bạn"}]
 
 
