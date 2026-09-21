@@ -81,6 +81,9 @@ class WatermarkVisionService:
         pad_start_s: float = 0.55,
         pad_end_s: float = 0.65,
         merge_gap_s: float = 2.50,
+        base_box: dict[str, Any] | None = None,
+        max_samples: int | None = None,
+        fallback_bottom_strip: bool = False,
     ) -> list[dict[str, Any]]:
         """Sample frames at 0%, 30%, 75% per speech segment to extract exact subtitle envelopes.
 
@@ -89,6 +92,8 @@ class WatermarkVisionService:
         hardcoded video subtitles are never briefly exposed during speech pauses.
         When segments are bridged across gaps, uses the maximum envelope across connected
         segments so long subtitles in the transition are completely covered.
+        If base_box is provided (from watermark stage), locks the strip geometry immediately
+        without redundant frame extractions or OCR.
         """
         if not segments:
             return []
@@ -99,68 +104,92 @@ class WatermarkVisionService:
         if width <= 0 or height <= 0:
             return []
 
-        # 1. Collect 3 timestamps (0%, 30%, 75%) per segment
-        sample_tasks: list[tuple[int, float]] = []
-        for idx, seg in enumerate(segments):
-            s = float(seg.get("abs_start_ms", seg.get("start_ms", 0.0))) / 1000.0
-            e = float(seg.get("abs_end_ms", seg.get("end_ms", 0.0))) / 1000.0
-            if e <= s:
-                continue
-            dur = e - s
-            if dur < 0.08:
-                sample_tasks.append((idx, max(0.0, min(duration, s + dur / 2.0))))
+        seg_boxes: dict[int, list[dict[str, Any]]] = {}
+
+        if base_box and int(base_box.get("w", base_box.get("width", 0))) > 0 and int(base_box.get("h", base_box.get("height", 0))) > 0:
+            strip_x = int(base_box.get("x", 0))
+            strip_y = int(base_box.get("y", 0))
+            default_w = int(base_box.get("w", base_box.get("width", 0)))
+            strip_h = int(base_box.get("h", base_box.get("height", 0)))
+        else:
+            # 1. Collect timestamps (0%, 30%, 75%) across speech segments
+            sample_tasks: list[tuple[int, float]] = []
+            for idx, seg in enumerate(segments):
+                s = float(seg.get("abs_start_ms", seg.get("start_ms", 0.0))) / 1000.0
+                e = float(seg.get("abs_end_ms", seg.get("end_ms", 0.0))) / 1000.0
+                if e <= s:
+                    continue
+                dur = e - s
+                if dur < 0.08:
+                    sample_tasks.append((idx, max(0.0, min(duration, s + dur / 2.0))))
+                else:
+                    t0 = max(0.0, min(duration, s))
+                    t1 = max(0.0, min(duration, s + 0.30 * dur))
+                    t2 = max(0.0, min(duration, s + 0.75 * dur))
+                    sample_tasks.extend([(idx, t0), (idx, t1), (idx, t2)])
+
+            if not sample_tasks:
+                return []
+
+            if max_samples is not None and len(sample_tasks) > max_samples:
+                step = (len(sample_tasks) - 1) / float(max_samples - 1) if max_samples > 1 else 1.0
+                sample_tasks = [sample_tasks[int(round(i * step))] for i in range(max_samples)]
+
+            seg_boxes = {idx: [] for idx, _ in enumerate(segments)}
+            for seg_idx, t in sample_tasks:
+                paths = await self._extract_frames(video_path, [t])
+                if not paths:
+                    continue
+                try:
+                    boxes = self._detect_text_boxes(str(paths[0]), width=width, height=height)
+                    # Only keep boxes in subtitle region (bottom 45% of frame)
+                    sub_boxes = [
+                        b for b in boxes
+                        if (b["y"] + b["h"] / 2.0) >= height * self._subtitle_min_y_ratio
+                        and b["w"] >= width * self._min_width_ratio
+                    ]
+                    seg_boxes[seg_idx].extend(sub_boxes)
+                finally:
+                    paths[0].unlink(missing_ok=True)
+
+            # 2. Determine global vertical subtitle strip (median Y and median H)
+            all_sub_y = []
+            all_sub_h = []
+            all_sub_w = []
+            for b_list in seg_boxes.values():
+                for b in b_list:
+                    all_sub_y.append(b["y"])
+                    all_sub_h.append(b["h"])
+                    all_sub_w.append(b["w"])
+
+            if not all_sub_y or not all_sub_h:
+                if not fallback_bottom_strip:
+                    return []
+                # Safe default bottom strip for hardcoded subtitles
+                strip_h = max(24, int(height * 0.12))
+                strip_h -= strip_h % 2
+                strip_y = max(0, height - strip_h - int(height * 0.03))
+                strip_y -= strip_y % 2
+                default_w = int(width * 0.86)
+                default_w -= default_w % 2
+                strip_x = (width - default_w) // 2
+                strip_x -= strip_x % 2
             else:
-                t0 = max(0.0, min(duration, s))
-                t1 = max(0.0, min(duration, s + 0.30 * dur))
-                t2 = max(0.0, min(duration, s + 0.75 * dur))
-                sample_tasks.extend([(idx, t0), (idx, t1), (idx, t2)])
+                all_sub_y.sort()
+                all_sub_h.sort()
+                all_sub_w.sort()
+                median_y = all_sub_y[len(all_sub_y) // 2]
+                median_h = all_sub_h[len(all_sub_h) // 2]
+                default_w = all_sub_w[len(all_sub_w) // 2]
 
-        if not sample_tasks:
-            return []
-
-        seg_boxes: dict[int, list[dict[str, Any]]] = {idx: [] for idx, _ in enumerate(segments)}
-        for seg_idx, t in sample_tasks:
-            paths = await self._extract_frames(video_path, [t])
-            if not paths:
-                continue
-            try:
-                boxes = self._detect_text_boxes(str(paths[0]), width=width, height=height)
-                # Only keep boxes in subtitle region (bottom 45% of frame)
-                sub_boxes = [
-                    b for b in boxes
-                    if (b["y"] + b["h"] / 2.0) >= height * self._subtitle_min_y_ratio
-                    and b["w"] >= width * self._min_width_ratio
-                ]
-                seg_boxes[seg_idx].extend(sub_boxes)
-            finally:
-                paths[0].unlink(missing_ok=True)
-
-        # 2. Determine global vertical subtitle strip (median Y and median H)
-        all_sub_y = []
-        all_sub_h = []
-        all_sub_w = []
-        for b_list in seg_boxes.values():
-            for b in b_list:
-                all_sub_y.append(b["y"])
-                all_sub_h.append(b["h"])
-                all_sub_w.append(b["w"])
-
-        if not all_sub_y or not all_sub_h:
-            return []
-
-        all_sub_y.sort()
-        all_sub_h.sort()
-        all_sub_w.sort()
-        median_y = all_sub_y[len(all_sub_y) // 2]
-        median_h = all_sub_h[len(all_sub_h) // 2]
-        default_w = all_sub_w[len(all_sub_w) // 2]
-
-        # Clamp vertical strip and enforce even dimensions
-        strip_y = max(0, median_y - padding_y)
-        strip_y -= strip_y % 2
-        max_strip_h = int(height * 0.16)
-        strip_h = min(height - strip_y, min(max_strip_h, median_h + padding_y * 2))
-        strip_h = max(4, strip_h - (strip_h % 2))
+                # Clamp vertical strip and enforce even dimensions
+                strip_y = max(0, median_y - padding_y)
+                strip_y -= strip_y % 2
+                max_strip_h = int(height * 0.16)
+                strip_h = min(height - strip_y, min(max_strip_h, median_h + padding_y * 2))
+                strip_h = max(4, strip_h - (strip_h % 2))
+                strip_x = (width - default_w) // 2
+                strip_x -= strip_x % 2
 
         # 3. Calculate max width envelope per segment
         seg_envelopes: list[tuple[int, int]] = []
@@ -218,6 +247,7 @@ class WatermarkVisionService:
             adjusted_spans.append([s_adj, e_adj])
 
         # 5. Build final per-segment blur regions
+        base_polys = base_box.get("polygons") if base_box and isinstance(base_box.get("polygons"), list) else None
         per_segment_regions: list[dict[str, Any]] = []
         for idx in range(n):
             s_adj, e_adj = adjusted_spans[idx]
@@ -238,7 +268,7 @@ class WatermarkVisionService:
             }
             # Collect polygons for tight inpaint masks
             b_list = seg_boxes.get(idx, [])
-            seg_polys = [b["polygon"] for b in b_list if b.get("polygon")]
+            seg_polys = [b["polygon"] for b in b_list if b.get("polygon")] or base_polys
             if seg_polys:
                 region_dict["polygons"] = seg_polys
             per_segment_regions.append(region_dict)

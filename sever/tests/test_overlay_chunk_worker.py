@@ -198,3 +198,101 @@ def test_target_dimensions_3_4_framing():
     assert (w, h) == (852, 480)
 
 
+@pytest.mark.asyncio
+async def test_prepare_dynamic_subtitle_regions_binds_speech_timestamps(tmp_path: Path):
+    from unittest.mock import AsyncMock
+    from sever.services.watermark_vision_service import WatermarkVisionService
+
+    worker = OverlayChunkWorker.__new__(OverlayChunkWorker)
+    mock_watermark = AsyncMock(spec=WatermarkVisionService)
+    mock_watermark.detect_segment_subtitles = AsyncMock(return_value=[
+        {
+            "segment_index": 0,
+            "start_s": 0.5,
+            "end_s": 2.5,
+            "x": 100,
+            "y": 600,
+            "w": 800,
+            "h": 50,
+            "label": "subtitle",
+        },
+        {
+            "segment_index": 1,
+            "start_s": 5.0,
+            "end_s": 8.0,
+            "x": 100,
+            "y": 600,
+            "w": 800,
+            "h": 50,
+            "label": "subtitle",
+        },
+    ])
+    worker._watermark_service = mock_watermark
+
+    stage_input = OverlayChunkInput(
+        job_id="job_dyn_test",
+        chunk_index=0,
+        source_video=str(tmp_path / "chunk.mp4"),
+        segments=[
+            {"abs_start_ms": 1000, "abs_end_ms": 2000, "text": "hello"},
+            {"abs_start_ms": 5500, "abs_end_ms": 7500, "text": "world"},
+        ],
+        output_path=str(tmp_path / "out.mp4"),
+        render_config={
+            "remove_sub": True,
+            "remove_watermark": True,
+            "blur_regions": [
+                {"x": 10, "y": 10, "w": 100, "h": 50, "label": "logo"},
+                {"x": 100, "y": 600, "w": 800, "h": 50, "label": "subtitle"},
+            ],
+            "_subtitle_auto_box": {"x": 100, "y": 600, "w": 800, "h": 50},
+        },
+        duration_ms=10000.0,
+    )
+
+    new_config = await worker._prepare_dynamic_subtitle_regions(stage_input)
+
+    # Subtitle region replaced with dynamic speech spans, logo region preserved untouched
+    assert len(new_config["blur_regions"]) == 3
+    logo_reg = [r for r in new_config["blur_regions"] if r["label"] == "logo"][0]
+    assert logo_reg["x"] == 10 and logo_reg["y"] == 10
+    sub_regs = [r for r in new_config["blur_regions"] if r["label"] == "subtitle"]
+    assert len(sub_regs) == 2
+    assert sub_regs[0]["start_s"] == 0.5 and sub_regs[0]["end_s"] == 2.5
+    assert sub_regs[1]["start_s"] == 5.0 and sub_regs[1]["end_s"] == 8.0
+    mock_watermark.detect_segment_subtitles.assert_awaited_once_with(
+        video_path=stage_input.source_video,
+        segments=stage_input.segments,
+        base_box={"x": 100, "y": 600, "w": 800, "h": 50, "label": "subtitle"},
+        max_samples=4,
+        fallback_bottom_strip=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_prepare_dynamic_subtitle_regions_disabled_when_remove_sub_false(tmp_path: Path):
+    from unittest.mock import AsyncMock
+
+    worker = OverlayChunkWorker.__new__(OverlayChunkWorker)
+    mock_watermark = AsyncMock()
+    worker._watermark_service = mock_watermark
+
+    stage_input = OverlayChunkInput(
+        job_id="job_dyn_test2",
+        chunk_index=0,
+        source_video=str(tmp_path / "chunk.mp4"),
+        segments=[{"abs_start_ms": 1000, "abs_end_ms": 2000}],
+        output_path=str(tmp_path / "out.mp4"),
+        render_config={
+            "remove_sub": False,
+            "blur_regions": [{"x": 10, "y": 10, "w": 100, "h": 50, "label": "logo"}],
+        },
+        duration_ms=5000.0,
+    )
+
+    new_config = await worker._prepare_dynamic_subtitle_regions(stage_input)
+    assert new_config["blur_regions"] == [{"x": 10, "y": 10, "w": 100, "h": 50, "label": "logo"}]
+    mock_watermark.detect_segment_subtitles.assert_not_called()
+
+
+

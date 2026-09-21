@@ -12,6 +12,7 @@ from sever.config.runtime_settings import get_render_config
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.services.overlay_render_service import OverlayRenderService
+from sever.services.watermark_vision_service import WatermarkVisionService
 
 logger = logging.getLogger(__name__)
 
@@ -38,9 +39,16 @@ class OverlayChunkOutput:
 
 
 class OverlayChunkWorker(StageWorkerBase):
-    def __init__(self, *args, service: OverlayRenderService | None = None, **kwargs) -> None:
+    def __init__(
+        self,
+        *args,
+        service: OverlayRenderService | None = None,
+        watermark_service: WatermarkVisionService | None = None,
+        **kwargs,
+    ) -> None:
         super().__init__(*args, **kwargs)
         self._service = service or OverlayRenderService()
+        self._watermark_service = watermark_service
 
     async def load_input(self, item: dict) -> OverlayChunkInput:
         job_id = item["job_id"]
@@ -223,7 +231,7 @@ class OverlayChunkWorker(StageWorkerBase):
                 "overlay_chunk: no TTS segments for job %s chunk %d; rendering passthrough with reframe",
                 stage_input.job_id, stage_input.chunk_index,
             )
-        render_config = stage_input.render_config
+        render_config = await self._prepare_dynamic_subtitle_regions(stage_input)
         try:
             success = await self._service._render_single_pass(
                 source_video,
@@ -244,6 +252,62 @@ class OverlayChunkWorker(StageWorkerBase):
             duration_ms=stage_input.duration_ms,
             language=stage_input.language,
         )
+
+    async def _prepare_dynamic_subtitle_regions(self, stage_input: OverlayChunkInput) -> dict[str, Any]:
+        render_config = dict(stage_input.render_config)
+        remove_sub = bool(render_config.get("remove_sub", True))
+        if not remove_sub or not stage_input.segments:
+            return render_config
+
+        blur_regions = render_config.get("blur_regions", [])
+        if not isinstance(blur_regions, list):
+            blur_regions = []
+
+        logos = [
+            r for r in blur_regions
+            if isinstance(r, dict) and str(r.get("label", "")).lower() in ("logo", "ad_text", "watermark_logo")
+        ]
+        sub_regions = [
+            r for r in blur_regions
+            if isinstance(r, dict) and str(r.get("label", "")).lower() not in ("logo", "ad_text", "watermark_logo")
+        ]
+
+        base_box = None
+        if sub_regions:
+            base_box = max(sub_regions, key=lambda r: int(r.get("y", 0)) + int(r.get("h", 0)))
+        elif render_config.get("_subtitle_auto_box"):
+            base_box = render_config["_subtitle_auto_box"]
+
+        watermark_service = getattr(self, "_watermark_service", None)
+        if watermark_service is None:
+            watermark_service = WatermarkVisionService()
+            self._watermark_service = watermark_service
+
+        try:
+            dynamic_sub_regions = await watermark_service.detect_segment_subtitles(
+                video_path=stage_input.source_video,
+                segments=stage_input.segments,
+                base_box=base_box,
+                max_samples=4,
+                fallback_bottom_strip=True,
+            )
+        except Exception as exc:
+            logger.warning(
+                "overlay_chunk: detect_segment_subtitles failed for job %s chunk %d: %s",
+                stage_input.job_id, stage_input.chunk_index, exc,
+            )
+            dynamic_sub_regions = []
+
+        if dynamic_sub_regions:
+            render_config["blur_regions"] = [*logos, *dynamic_sub_regions]
+            bottom = max(dynamic_sub_regions, key=lambda r: int(r.get("y", 0)) + int(r.get("h", 0)))
+            render_config["_subtitle_auto_box"] = {
+                "x": int(bottom.get("x", 0)),
+                "y": int(bottom.get("y", 0)),
+                "w": int(bottom.get("w", bottom.get("width", 0))),
+                "h": int(bottom.get("h", 0)),
+            }
+        return render_config
 
     async def persist_done(self, output: OverlayChunkOutput) -> None:
         lang = output.language
