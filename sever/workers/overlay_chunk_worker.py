@@ -47,7 +47,17 @@ class OverlayChunkWorker(StageWorkerBase):
         **kwargs,
     ) -> None:
         super().__init__(*args, **kwargs)
-        self._service = service or OverlayRenderService()
+        # overlay_chunk requires NVENC for GPU acceleration (RTX 3080)
+        # Force NVENC if available, avoiding VAAPI or CPU fallback.
+        if service is None:
+            runner = FFmpegRunner()
+            from sever.core.hwaccel import _encoder_available, HWAccelConfig
+            if _encoder_available(runner.ffmpeg_path, "h264_nvenc"):
+                runner.hwaccel = HWAccelConfig.for_encoder("h264_nvenc", gpu_index=0)
+                runner.encoder = "h264_nvenc"
+                runner.use_gpu = True
+            service = OverlayRenderService(ffmpeg_runner=runner)
+        self._service = service
         self._watermark_service = watermark_service
 
     async def load_input(self, item: dict) -> OverlayChunkInput:

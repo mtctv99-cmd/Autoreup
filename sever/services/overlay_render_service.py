@@ -1405,12 +1405,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 x1 = min(width, int(xs.max()) + 1 + _PAD)
                 static_rois.append((s_time, e_time, m, y0, y1, x0, x1))
 
-            # ── Start FFmpeg pipe (single-pass: raw BGR24 → NVENC H.264) ─
-            encoder = self._ffmpeg.encoder if self._ffmpeg.use_gpu else "libx264"
-            if self._ffmpeg.use_gpu:
+            # ── Start FFmpeg pipe (single-pass: raw BGR24 → NVENC / libx264) ─
+            # Raw video pipes cannot use h264_vaapi without complex hwupload filters.
+            # Use h264_nvenc on RTX 3080 if available, otherwise fall back cleanly to libx264.
+            from sever.core.hwaccel import _encoder_available
+            if self._ffmpeg.use_gpu and "nvenc" in self._ffmpeg.encoder:
+                encoder = "h264_nvenc"
                 gpu_idx = self._ffmpeg.hwaccel.resolve_gpu_index()
                 enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=gpu_idx))
+            elif _encoder_available(self._ffmpeg.ffmpeg_path, "h264_nvenc"):
+                encoder = "h264_nvenc"
+                enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=0))
             else:
+                encoder = "libx264"
                 enc_flags = ["-preset", "veryfast", "-crf", "18"]
 
             pipe_cmd = [
@@ -1427,6 +1434,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 "-c:v", encoder,
                 *enc_flags,
                 "-c:a", "copy",
+                "-shortest",
                 "-pix_fmt", "yuv420p",
                 "-movflags", "+faststart",
                 output_path,
@@ -1508,7 +1516,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, rect_mask, 4, cv2.INPAINT_TELEA)
 
                     # Write frame to FFmpeg pipe
-                    ffmpeg_proc.stdin.write(frame.tobytes())  # type: ignore[union-attr]
+                    try:
+                        ffmpeg_proc.stdin.write(frame.tobytes())  # type: ignore[union-attr]
+                    except (BrokenPipeError, IOError) as pipe_err:
+                        logger.warning("overlay_render: FFmpeg stdin pipe broken at frame %d: %s", frame_idx, pipe_err)
+                        break
 
                     frame_idx += 1
                     if frame_idx % 25 == 0:
@@ -1520,7 +1532,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         ffmpeg_proc.stdin.close()
                     except Exception:
                         pass
-                ffmpeg_proc.wait(timeout=120)
+                try:
+                    ffmpeg_proc.wait(timeout=120)
+                except Exception:
+                    ffmpeg_proc.kill()
 
             if ffmpeg_proc.returncode != 0:
                 stderr_out = ""
