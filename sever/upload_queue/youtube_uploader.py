@@ -39,6 +39,7 @@ KNOWN_CHANNEL_UCIDS: dict[str, str] = {
     "385c2cd1": "UCPdifdyWjvxl7EbRBwR6hzg",  # Maika_api2 -> Maika_Bili
     "04a12416": "UC3lpO0y_vyaj6SYRViw_hVw",  # MK_Studio_Bili_api3 -> MK_Studio_Bili
     "5f227fbc": "UCX-vlfW_n0RecUMd2XD9cdg",  # Manhua_Recap
+    "5b876ec3": "UCWLDj0Tm5c78pxevFogUvKA",  # MTC Studio _ zihuty0 -> MTC Studio
     "yt-default": "UCj8qO1UEuT1SShhb-mem1hA", # MTC ST -> MTC Vietsub
 }
 
@@ -48,6 +49,7 @@ CHANNEL_NAME_ALIASES: dict[str, list[str]] = {
     "UCPdifdyWjvxl7EbRBwR6hzg": ["Maika_Bili", "@Maika_Bili", "Maika_api2", "385c2cd1"],
     "UC3lpO0y_vyaj6SYRViw_hVw": ["MK_Studio_Bili", "@MK_Studio_Bili", "MK_Studio_Bili_api3", "04a12416"],
     "UCX-vlfW_n0RecUMd2XD9cdg": ["Manhua_Recap", "@Manhua_Recap", "Manhua", "5f227fbc"],
+    "UCWLDj0Tm5c78pxevFogUvKA": ["MTC Studio", "@MTCStudio", "MTC Studio _ zihuty0", "5b876ec3"],
     "UCj8qO1UEuT1SShhb-mem1hA": ["MTC Vietsub", "@MTCVietsub", "MTC ST", "yt-default"],
     "UC9l7kbkMt4bEFo8oa4cFupA": ["Maika Studio", "@Maika_Studio", "Thailan_tutien", "Maika Studio api1", "a24cb036", "545d2f1e"],
 }
