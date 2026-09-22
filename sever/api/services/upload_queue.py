@@ -110,6 +110,22 @@ def read_upload_queue_entries(base_dir: str | Path = "data/upload_queue") -> lis
                 "channel_name": _resolve_channel_name(manifest),
             }
         )
+    # Sort entries by most recent activity descending:
+    # 1. uploaded_at (if already uploaded)
+    # 2. uploading_started_at / failed_at (if upload attempted)
+    # 3. scheduled_time (if scheduled)
+    # 4. created_at (when entered queue)
+    def _sort_key(e: dict[str, Any]) -> str:
+        return str(
+            e.get("uploaded_at")
+            or e.get("uploading_started_at")
+            or e.get("failed_at")
+            or e.get("scheduled_time")
+            or e.get("created_at")
+            or ""
+        )
+
+    entries.sort(key=_sort_key, reverse=True)
     return entries
 
 

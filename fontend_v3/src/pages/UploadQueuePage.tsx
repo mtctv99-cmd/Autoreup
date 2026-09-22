@@ -396,7 +396,12 @@ export function UploadQueuePage() {
     if (selectedDateFilter) {
       f = f.filter((e) => getEntryDateKey(e, dateGroupingMode) === selectedDateFilter);
     }
-    return f;
+    // Sort flat entries: most recently completed / created first
+    return [...f].sort((a, b) => {
+      const timeA = a.uploaded_at || a.uploading_started_at || a.failed_at || a.created_at || "";
+      const timeB = b.uploaded_at || b.uploading_started_at || b.failed_at || b.created_at || "";
+      return timeB.localeCompare(timeA);
+    });
   }, [entries, activeTab, search, channelFilter, seriesFilter, viewMode, selectedDateFilter, dateGroupingMode]);
 
   /* Preserve selected across filter changes */
@@ -529,15 +534,16 @@ export function UploadQueuePage() {
       map.get(k)!.push(e);
     }
 
-    // Sort items within each date by time
+    // Sort items within each date: latest first for completed/uploaded, chronological for upcoming schedules
     for (const items of map.values()) {
       items.sort((a, b) => {
-        const timeA = dateGroupingMode === "created"
-          ? (a.created_at || "")
-          : (a.scheduled_time || a.uploaded_at || a.created_at || "");
-        const timeB = dateGroupingMode === "created"
-          ? (b.created_at || "")
-          : (b.scheduled_time || b.uploaded_at || b.created_at || "");
+        if (dateGroupingMode === "created" || activeTab === "done" || activeTab === "published" || activeTab === "scheduled") {
+          const timeA = a.uploaded_at || a.uploading_started_at || a.created_at || a.scheduled_time || "";
+          const timeB = b.uploaded_at || b.uploading_started_at || b.created_at || b.scheduled_time || "";
+          return timeB.localeCompare(timeA);
+        }
+        const timeA = a.scheduled_time || a.uploaded_at || a.created_at || "";
+        const timeB = b.scheduled_time || b.uploaded_at || b.created_at || "";
         return timeA.localeCompare(timeB);
       });
     }
@@ -1509,6 +1515,25 @@ export function UploadQueuePage() {
                 activeTab === "scheduled" ? "bg-purple-500/20 text-purple-800 dark:text-purple-200" : "bg-surface-muted text-content-muted"
               }`}>
                 {summary.scheduled}
+              </span>
+            </button>
+
+            {/* Đã upload xong (Done) */}
+            <button
+              type="button"
+              onClick={() => setActiveTab(activeTab === "done" ? "" : "done")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "done"
+                  ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-xs"
+                  : "border-border/80 bg-surface text-content-muted hover:border-emerald-500/40 hover:text-content"
+              }`}
+              title="Xem tất cả video đã upload hoàn tất (Done)"
+            >
+              ✅ Đã Upload
+              <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+                activeTab === "done" ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-200" : "bg-surface-muted text-content-muted"
+              }`}>
+                {summary.done}
               </span>
             </button>
 
