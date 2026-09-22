@@ -295,4 +295,58 @@ async def test_prepare_dynamic_subtitle_regions_disabled_when_remove_sub_false(t
     mock_watermark.detect_segment_subtitles.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_inpaint_telea_uses_tempfile_for_stderr_to_prevent_deadlock(tmp_path: Path):
+    """Verify that _inpaint_video_with_telea sets -loglevel error and avoids PIPE on stderr."""
+    from unittest.mock import MagicMock, patch
+    from sever.services.overlay_render_service import OverlayRenderService
+    from sever.core.ffmpeg import FFmpegRunner
+
+    service = OverlayRenderService(ffmpeg_runner=FFmpegRunner())
+
+    # Create dummy source video file
+    dummy_src = tmp_path / "dummy_src.mp4"
+    dummy_src.write_bytes(b"dummy")
+    dummy_out = tmp_path / "dummy_out.mp4"
+
+    # Mock cv2.VideoCapture to return 1 frame then finish
+    mock_cap = MagicMock()
+    mock_cap.isOpened.side_effect = [True, True, False]
+    import numpy as np
+    dummy_frame = np.zeros((100, 100, 3), dtype=np.uint8)
+    mock_cap.read.return_value = (True, dummy_frame)
+    mock_cap.get.side_effect = lambda prop: 100 if prop in (3, 4) else (25.0 if prop == 5 else 1)
+
+    captured_popen_kwargs = {}
+    captured_pipe_cmd = []
+
+    def fake_popen(cmd, **kwargs):
+        nonlocal captured_popen_kwargs, captured_pipe_cmd
+        captured_pipe_cmd = list(cmd)
+        captured_popen_kwargs = dict(kwargs)
+        proc = MagicMock()
+        proc.stdin = MagicMock()
+        proc.stdin.write = MagicMock()
+        proc.returncode = 0
+        proc.wait = MagicMock(return_value=0)
+        return proc
+
+    with patch("cv2.VideoCapture", return_value=mock_cap), \
+         patch("subprocess.Popen", side_effect=fake_popen):
+        # Create dummy out to simulate successful output
+        dummy_out.write_bytes(b"rendered")
+        res = await service._inpaint_video_with_telea(
+            source_video=str(dummy_src),
+            regions=[{"x": 10, "y": 80, "w": 50, "h": 15, "label": "subtitle"}],
+            output_path=str(dummy_out),
+        )
+        assert res is True
+        assert "-loglevel" in captured_pipe_cmd
+        assert "error" in captured_pipe_cmd
+        # stderr must NOT be subprocess.PIPE to prevent deadlocks
+        import subprocess
+        assert captured_popen_kwargs.get("stderr") is not subprocess.PIPE
+
+
+
 
