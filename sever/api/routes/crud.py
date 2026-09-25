@@ -573,13 +573,15 @@ async def test_tier(request: dict) -> dict:
     provider_id = tier.get("provider_id")
     base_url = tier.get("base_url") or tier.get("baseUrl") or ""
     api_key = tier.get("api_key") or tier.get("apiKey") or ""
+    is_masked_key = bool(api_key and (set(api_key) == {"*"} or "sk-mask" in api_key.lower()))
 
-    if (not base_url or not api_key) and provider_id is not None:
+    if (not base_url or not api_key or is_masked_key) and provider_id is not None:
         try:
             db_provider = ProvidersDB.get(int(provider_id))
             if db_provider:
                 base_url = base_url or db_provider.get("base_url") or ""
-                api_key = api_key or db_provider.get("api_key") or ""
+                if not api_key or is_masked_key:
+                    api_key = db_provider.get("api_key") or ""
                 if not provider:
                     provider = db_provider.get("name") or db_provider.get("provider_type") or ""
         except (TypeError, ValueError):
@@ -866,10 +868,49 @@ async def connect_provider(provider_id: int) -> dict:
 
 @router.delete("/providers/{provider_id}")
 async def delete_provider(provider_id: int) -> dict:
-    """Delete a provider."""
+    """Delete a provider with cascade cleanup of voices and tier configurations."""
     provider = ProvidersDB.get(provider_id)
     if not provider:
         return _envelope(success=False, message="Provider not found")
+
+    # 1. Cascade delete remote voices associated with this provider
+    try:
+        with get_db() as conn:
+            conn.execute("DELETE FROM tts_voices WHERE provider = ?", (f"remote:{provider_id}",))
+            conn.commit()
+    except Exception as exc:
+        logger.warning("Failed to delete remote voices for provider %s: %s", provider_id, exc)
+
+    # 2. Cascade delete shared_tier_configs referencing this provider
+    try:
+        from sever.api.services.settings import activate_settings_payload
+
+        current_tiers = SettingsDB.get("shared_tier_configs") or []
+        provider_name = (provider.get("name") or "").strip().lower()
+        cleaned_tiers = [
+            tier for tier in current_tiers
+            if not (
+                tier.get("provider_id") == provider_id
+                or str(tier.get("provider_id")) == str(provider_id)
+                or str(tier.get("provider")) == str(provider_id)
+                or (provider_name and str(tier.get("provider_name", "")).strip().lower() == provider_name)
+            )
+        ]
+        if len(cleaned_tiers) != len(current_tiers):
+            activate_settings_payload(
+                {
+                    "shared_tier_configs": cleaned_tiers,
+                    "workers": {
+                        "SHARED_TIER_CONFIGS": cleaned_tiers,
+                        "METADATA_TIER_CONFIGS": cleaned_tiers,
+                        "TRANSLATE_TIER_CONFIGS": cleaned_tiers,
+                    },
+                },
+                actor="api",
+                reason=f"cascade delete provider {provider_id}",
+            )
+    except Exception as exc:
+        logger.warning("Failed to cascade delete shared_tier_configs for provider %s: %s", provider_id, exc)
 
     ProvidersDB.delete(provider_id)
     await invalidate_provider_cache()

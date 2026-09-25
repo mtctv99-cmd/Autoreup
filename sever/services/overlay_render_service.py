@@ -1453,83 +1453,85 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             try:
                 try:
-                    frame_idx = 0
-                    while cap.isOpened():
-                        ret, frame = cap.read()
-                        if not ret:
-                            break
+                    def _process_frames() -> int:
+                        idx = 0
+                        while cap.isOpened():
+                            ret, frame = cap.read()
+                            if not ret:
+                                break
 
-                        t_current = frame_idx / fps
+                            t_current = idx / fps
 
-                        # ── 1. Static polygon masks — ROI-crop inpaint ───────
-                        for s_time, e_time, mask_full, y0, y1, x0, x1 in static_rois:
-                            if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
-                                continue
-                            roi_f = frame[y0:y1, x0:x1]
-                            roi_m = mask_full[y0:y1, x0:x1]
-                            frame[y0:y1, x0:x1] = cv2.inpaint(roi_f, roi_m, 4, cv2.INPAINT_TELEA)
+                            # ── 1. Static polygon masks — ROI-crop inpaint ───────
+                            for s_time, e_time, mask_full, y0, y1, x0, x1 in static_rois:
+                                if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
+                                    continue
+                                roi_f = frame[y0:y1, x0:x1]
+                                roi_m = mask_full[y0:y1, x0:x1]
+                                frame[y0:y1, x0:x1] = cv2.inpaint(roi_f, roi_m, 4, cv2.INPAINT_TELEA)
 
-                        # ── 2. Dynamic subtitle regions — ROI-crop inpaint ───
-                        for sub in dynamic_subtitle_regions:
-                            s_time = sub["start_s"]
-                            e_time = sub["end_s"]
-                            if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
-                                continue
+                            # ── 2. Dynamic subtitle regions — ROI-crop inpaint ───
+                            for sub in dynamic_subtitle_regions:
+                                s_time = sub["start_s"]
+                                e_time = sub["end_s"]
+                                if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
+                                    continue
 
-                            sx, sy, sw, sh = sub["x"], sub["y"], sub["w"], sub["h"]
-                            roi = frame[sy:sy+sh, sx:sx+sw]
-                            if roi.size == 0:
-                                continue
+                                sx, sy, sw, sh = sub["x"], sub["y"], sub["w"], sub["h"]
+                                roi = frame[sy:sy+sh, sx:sx+sw]
+                                if roi.size == 0:
+                                    continue
 
-                            gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-                            # Threshold at 195 + dilate 9x9 to fully swallow text core and dark drop shadow/stroke
-                            _, bin_roi = cv2.threshold(gray_roi, 195, 255, cv2.THRESH_BINARY)
-                            dilated_roi = cv2.dilate(bin_roi, glyph_kernel, iterations=1)
+                                gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+                                roi_area = sw * sh
+                                # Contrast gate: skip completely uniform/clean frames without text glyphs
+                                if float(gray_roi.max()) - float(gray_roi.min()) >= 15:
+                                    # Otsu dynamic thresholding to adapt to both bright and dark text
+                                    _, bin_roi = cv2.threshold(gray_roi, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+                                    if np.count_nonzero(bin_roi) > 0.5 * roi_area:
+                                        bin_roi = cv2.bitwise_not(bin_roi)
+                                    dilated_roi = cv2.dilate(bin_roi, glyph_kernel, iterations=1)
 
-                            nonzero = np.count_nonzero(dilated_roi)
-                            roi_area = sw * sh
-                            # Density gate: skip empty frames (no text) but allow heavy subtitles (up to 85% of ROI)
-                            if 0.001 * roi_area <= nonzero <= 0.85 * roi_area:
-                                # ROI-crop inpaint: inpaint only the subtitle bounding box, ~200× faster
-                                frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, dilated_roi, 4, cv2.INPAINT_TELEA)
+                                    nonzero = np.count_nonzero(dilated_roi)
+                                    # Density gate: inpaint only valid text glyphs, avoid blowing out background
+                                    if 0.001 * roi_area <= nonzero <= 0.75 * roi_area:
+                                        frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, dilated_roi, 4, cv2.INPAINT_TELEA)
 
-                        # ── 3. Dynamic logo regions — ROI-crop inpaint ───────
-                        for logo in dynamic_logo_regions:
-                            s_time = logo["start_s"]
-                            e_time = logo["end_s"]
-                            if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
-                                continue
+                            # ── 3. Dynamic logo regions — ROI-crop inpaint ───────
+                            for logo in dynamic_logo_regions:
+                                s_time = logo["start_s"]
+                                e_time = logo["end_s"]
+                                if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
+                                    continue
 
-                            lx, ly, lw, lh = logo["x"], logo["y"], logo["w"], logo["h"]
-                            roi = frame[ly:ly+lh, lx:lx+lw]
-                            if roi.size == 0:
-                                continue
+                                lx, ly, lw, lh = logo["x"], logo["y"], logo["w"], logo["h"]
+                                roi = frame[ly:ly+lh, lx:lx+lw]
+                                if roi.size == 0:
+                                    continue
 
-                            gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-                            # Threshold at 180 + 7x7 dilation to swallow watermark text and icons cleanly
-                            _, bin_roi = cv2.threshold(gray_roi, 180, 255, cv2.THRESH_BINARY)
-                            dilated_roi = cv2.dilate(bin_roi, logo_kernel, iterations=1)
+                                gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+                                roi_area = lw * lh
+                                if float(gray_roi.max()) - float(gray_roi.min()) >= 15:
+                                    _, bin_roi = cv2.threshold(gray_roi, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+                                    if np.count_nonzero(bin_roi) > 0.5 * roi_area:
+                                        bin_roi = cv2.bitwise_not(bin_roi)
+                                    dilated_roi = cv2.dilate(bin_roi, logo_kernel, iterations=1)
 
-                            nonzero = np.count_nonzero(dilated_roi)
-                            roi_area = lw * lh
-                            if 0.001 * roi_area <= nonzero <= 0.85 * roi_area:
-                                frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, dilated_roi, 4, cv2.INPAINT_TELEA)
-                            else:
-                                # Fallback: full-rect inpaint for logos that failed density gate
-                                rect_mask = np.zeros((lh, lw), dtype=np.uint8)
-                                rect_mask[:] = 255
-                                frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, rect_mask, 4, cv2.INPAINT_TELEA)
+                                    nonzero = np.count_nonzero(dilated_roi)
+                                    if 0.001 * roi_area <= nonzero <= 0.75 * roi_area:
+                                        frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, dilated_roi, 4, cv2.INPAINT_TELEA)
 
-                        # Write frame to FFmpeg pipe
-                        try:
-                            ffmpeg_proc.stdin.write(frame.tobytes())  # type: ignore[union-attr]
-                        except (BrokenPipeError, IOError) as pipe_err:
-                            logger.warning("overlay_render: FFmpeg stdin pipe broken at frame %d: %s", frame_idx, pipe_err)
-                            break
+                            # Write frame to FFmpeg pipe
+                            try:
+                                ffmpeg_proc.stdin.write(frame.tobytes())  # type: ignore[union-attr]
+                            except (BrokenPipeError, IOError) as pipe_err:
+                                logger.warning("overlay_render: FFmpeg stdin pipe broken at frame %d: %s", idx, pipe_err)
+                                break
 
-                        frame_idx += 1
-                        if frame_idx % 25 == 0:
-                            await asyncio.sleep(0)
+                            idx += 1
+                        return idx
+
+                    await asyncio.to_thread(_process_frames)
                 finally:
                     cap.release()
                     if ffmpeg_proc.stdin:

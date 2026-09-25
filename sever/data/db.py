@@ -23,8 +23,8 @@ _DB_PATH = _PROJECT_ROOT / "data" / "sever.db"
 # profiles referencing BV074/BV075 keep working after the local TikTok TTS
 # engine removal. Re-point at new remote voices when the remote catalog changes.
 DEFAULT_TTS_VOICES = (
-    ("BV074_streaming", "Giọng nữ Việt Nam", "vi-VN", "female", "remote:160115"),
-    ("BV075_streaming", "Giọng nam Việt Nam", "vi-VN", "male", "remote:160115"),
+    ("BV074_streaming", "Giọng nữ Việt Nam", "vi-VN", "female", "remote:160119"),
+    ("BV075_streaming", "Giọng nam Việt Nam", "vi-VN", "male", "remote:160119"),
     # Local Piper voice (fast CPU inference). voice_id carries the piper: prefix
     # so PiperEngine can strip it to resolve models/{name}/{name}.onnx.
     ("piper:ngoc_huyen", "Ngọc Huyền (Piper Local)", "vi-VN", "female", "piper"),
@@ -244,10 +244,11 @@ class SettingsDB:
                     provider = ProvidersDB.get(int(provider_id))
                 except (TypeError, ValueError):
                     provider = None
-                if provider is not None:
-                    config["provider_name"] = provider.get("name")
-                    config["base_url"] = provider.get("base_url") or ""
-                    config["api_key"] = provider.get("api_key") or ""
+                if provider is None:
+                    continue
+                config["provider_name"] = provider.get("name")
+                config["base_url"] = provider.get("base_url") or ""
+                config["api_key"] = provider.get("api_key") or ""
             pname = config.get("provider_name") or config.get("provider") or f"p_{provider_id}"
             model = config.get("model") or "unknown"
             config["tier_key"] = f"{pname}:{model}:{idx}"

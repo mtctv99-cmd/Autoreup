@@ -340,8 +340,8 @@ function SettingsPage() {
       const result = await testTranslationTier({
         ...tier,
         provider: providerTypeToTestProvider(provider?.provider_type, tier.provider),
-        base_url: provider?.base_url ?? tier.base_url,
-        api_key: provider?.api_key ?? tier.api_key,
+        base_url: sanitizeMasked(provider?.base_url) ?? sanitizeMasked(tier.base_url),
+        api_key: sanitizeMasked(provider?.api_key) ?? sanitizeMasked(tier.api_key),
         model: isCopilotProvider(provider) ? "copilot" : tier.model,
       });
       setTierTests((prev) => ({

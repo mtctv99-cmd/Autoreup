@@ -101,7 +101,7 @@ class AISentinel:
                 },
                 {
                     "model": "gemini-3.8-flash",
-                    "base_url": "http://localhost:8081/v1",
+                    "base_url": "http://localhost:18080/v1",
                     "supports_vision": True,
                 },
             ]

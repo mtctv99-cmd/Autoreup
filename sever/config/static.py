@@ -641,8 +641,8 @@ def get_max_escalation_count() -> int:
         return 20
 
 
-_OMNI_TTS_DEFAULT_BASE_URL = "http://localhost:8090"
-_OMNI_TTS_DEFAULT_API_KEY = "omni-secret-key-123"
+_OMNI_TTS_DEFAULT_BASE_URL = "http://localhost:18080"
+_OMNI_TTS_DEFAULT_API_KEY = "sk-sp-unlimited-master-key"
 
 
 def get_omni_tts_base_url() -> str:

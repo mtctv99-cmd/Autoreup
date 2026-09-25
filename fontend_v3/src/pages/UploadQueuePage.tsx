@@ -44,6 +44,9 @@ interface EnrichedEntry extends QueueEntry {
   isDirectPublished: boolean;
   isUploading: boolean;
   isFailed: boolean;
+  isLocal: boolean;
+  isCloud: boolean;
+  isPublic: boolean;
 }
 
 type ViewMode = "date" | "series" | "flat";
@@ -196,18 +199,18 @@ function truncate(s: string, n: number): string {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
-/* Extract date key YYYY-MM-DD in Vietnam timezone */
-function getEntryDateKey(e: QueueEntry, mode: DateGroupingMode = "schedule"): string {
-  const raw = mode === "created" ? e.created_at : (e.scheduled_time || e.uploaded_at || e.created_at);
+/* Extract date key YYYY-MM-DD in Vietnam timezone (Default to created_at: when video done processing and entered queue) */
+function getEntryDateKey(e: QueueEntry, mode: DateGroupingMode = "created"): string {
+  const raw = mode === "schedule" ? (e.scheduled_time || e.uploaded_at || e.created_at) : e.created_at;
   return getVietnamCalendarDay(raw);
 }
 
-/* Parse dateKey into human-friendly Vietnamese label */
-function formatDateGroupDetails(dateKey: string, nowVN: string, mode: DateGroupingMode = "schedule") {
+/* Parse dateKey into human-friendly Vietnamese label for done processing date */
+function formatDateGroupDetails(dateKey: string, nowVN: string, mode: DateGroupingMode = "created") {
   if (dateKey === "no_date") {
     return {
-      displayDate: mode === "created" ? "Không có ngày vào hàng chờ" : "Chưa hẹn lịch ngày",
-      dayBadge: mode === "created" ? "Không rõ ngày" : "Chưa xếp lịch",
+      displayDate: "Không rõ ngày hoàn thành",
+      dayBadge: "Không rõ ngày",
       isToday: false,
       isTomorrow: false,
       isPast: false,
@@ -230,15 +233,13 @@ function formatDateGroupDetails(dateKey: string, nowVN: string, mode: DateGroupi
     const dayStr = `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
 
     let dayBadge = "";
-    if (isToday) dayBadge = mode === "created" ? "✨ Vào hôm nay" : "Hôm nay";
-    else if (isTomorrow) dayBadge = mode === "created" ? "Vào ngày mai" : "Ngày mai";
-    else if (diffDays === -1) dayBadge = mode === "created" ? "Vào hôm qua" : "Hôm qua";
-    else if (diffDays > 1 && diffDays <= 7) dayBadge = `${diffDays} ngày tới`;
-    else if (isPast) dayBadge = mode === "created" ? `${Math.abs(diffDays)} ngày trước` : "Đã qua";
+    if (isToday) dayBadge = "Hôm nay";
+    else if (diffDays === -1) dayBadge = "Hôm qua";
+    else if (isPast) dayBadge = `${Math.abs(diffDays)} ngày trước`;
+    else if (isTomorrow) dayBadge = "Ngày mai";
     else dayBadge = "Tương lai";
 
-    const prefix = mode === "created" ? "Ngày vào queue:" : "Lịch công chiếu:";
-    const displayDate = `${prefix} ${weekdayFmt}, ${dayStr}`;
+    const displayDate = `Hoàn thành: ${weekdayFmt}, ${dayStr}`;
     return { displayDate, dayBadge, isToday, isTomorrow, isPast, isFuture };
   } catch {
     return {
@@ -264,15 +265,21 @@ export function UploadQueuePage() {
   const [searchParams] = useSearchParams();
   const initialTab = searchParams.get("tab");
 
-  /* Filters */
-  const [activeTab, setActiveTab] = useState(
-    initialTab !== null ? (initialTab === "all" ? "" : initialTab) : "pending"
-  );
+  /* Filters: All (""), Local ("local"), Cloud ("cloud"), Public ("public") */
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    if (initialTab === "local" || initialTab === "pending") return "local";
+    if (initialTab === "cloud" || initialTab === "scheduled") return "cloud";
+    if (initialTab === "public" || initialTab === "published" || initialTab === "done") return "public";
+    return "";
+  });
 
   useEffect(() => {
     const tabParam = searchParams.get("tab");
     if (tabParam !== null) {
-      setActiveTab(tabParam === "all" ? "" : tabParam);
+      if (tabParam === "local" || tabParam === "pending") setActiveTab("local");
+      else if (tabParam === "cloud" || tabParam === "scheduled") setActiveTab("cloud");
+      else if (tabParam === "public" || tabParam === "published" || tabParam === "done") setActiveTab("public");
+      else setActiveTab("");
     }
   }, [searchParams]);
 
@@ -283,9 +290,9 @@ export function UploadQueuePage() {
   const [showFilters, setShowFilters] = useState(false);
   const [showMoreStatus, setShowMoreStatus] = useState(false);
 
-  /* View Mode: Date Schedule (default), Series Grouped, Flat List */
+  /* View Mode: Done Date (default), Series Grouped, Flat List */
   const [viewMode, setViewMode] = useState<ViewMode>("date");
-  const [dateGroupingMode, setDateGroupingMode] = useState<DateGroupingMode>("schedule");
+  const dateGroupingMode: DateGroupingMode = "created"; // created_at = processing done, entered upload queue.
   const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null);
   const [dateTimelineTab, setDateTimelineTab] = useState<"all" | "upcoming" | "history">("all");
   const [dateGroupsOpen, setDateGroupsOpen] = useState<Record<string, boolean>>({});
@@ -326,16 +333,29 @@ export function UploadQueuePage() {
       ]);
       const raw = (queueData as QueueEntry[]) ?? [];
       const todayVN = getTodayVietnamDateStr();
+      const nowMs = Date.now();
       setEntries(
         raw.map((e) => {
           const normStatus = normalizeForDisplay(e.queue_status ?? "unknown");
           const createdDay = getVietnamCalendarDay(e.created_at);
           const isCreatedToday = createdDay === todayVN;
-          const isScheduledCloud = normStatus === "done" && Boolean(
+          const schedTimeMs = e.scheduled_time ? new Date(e.scheduled_time).getTime() : 0;
+          const isSchedFuture = schedTimeMs > nowMs;
+
+          // Local: file on server local waiting to upload
+          const isLocal = normStatus === "pending" || normStatus === "uploading";
+
+          // Cloud: uploaded to platform (done), waiting for future broadcast schedule
+          const isCloud = normStatus === "done" && Boolean(
             e.scheduled_time || (e.upload_result && typeof e.upload_result === "object" && (e.upload_result as any).status === "scheduled")
-          );
+          ) && isSchedFuture;
+
+          // Public: uploaded (done) and either direct broadcast or scheduled time has passed
+          const isPublic = normStatus === "done" && !isCloud;
+
+          const isScheduledCloud = normStatus === "done" && isCloud;
           const isPendingServer = normStatus === "pending";
-          const isDirectPublished = normStatus === "done" && !isScheduledCloud;
+          const isDirectPublished = normStatus === "done" && !isCloud;
           const isUploading = normStatus === "uploading";
           const isFailed = normStatus === "failed";
 
@@ -348,6 +368,9 @@ export function UploadQueuePage() {
             isDirectPublished,
             isUploading,
             isFailed,
+            isLocal,
+            isCloud,
+            isPublic,
           };
         }),
       );
@@ -366,27 +389,14 @@ export function UploadQueuePage() {
   /* ── Local filter & derived data ── */
   const filteredEntries = useMemo(() => {
     let f = entries;
-    if (activeTab === "new_today") {
-      f = f.filter((e) => e.isCreatedToday);
-    } else if (activeTab === "scheduled") {
-      f = f.filter((e) => e.isScheduledCloud);
-    } else if (activeTab === "published") {
-      f = f.filter((e) => e.isDirectPublished);
-    } else if (activeTab) {
-      f = f.filter((e) => e.normalizedStatus === activeTab);
+    if (activeTab === "local") {
+      f = f.filter((e) => e.isLocal);
+    } else if (activeTab === "cloud") {
+      f = f.filter((e) => e.isCloud);
+    } else if (activeTab === "public") {
+      f = f.filter((e) => e.isPublic);
     }
 
-    if (search) {
-      const q = search.toLowerCase();
-      f = f.filter((e) =>
-        (e.title && e.title.toLowerCase().includes(q))
-        || (e.job_id && e.job_id.toLowerCase().includes(q))
-        || (e.source_url && e.source_url.toLowerCase().includes(q))
-        || (e.channel_name && e.channel_name.toLowerCase().includes(q))
-        || (e.series_key && e.series_key.toLowerCase().includes(q))
-        || (e.tags && e.tags.some((t) => t.toLowerCase().includes(q)))
-      );
-    }
     if (channelFilter) {
       f = f.filter((e) => (e.channel_name || e.channel_id) === channelFilter);
     }
@@ -402,7 +412,7 @@ export function UploadQueuePage() {
       const timeB = b.uploaded_at || b.uploading_started_at || b.failed_at || b.created_at || "";
       return timeB.localeCompare(timeA);
     });
-  }, [entries, activeTab, search, channelFilter, seriesFilter, viewMode, selectedDateFilter, dateGroupingMode]);
+  }, [entries, activeTab, channelFilter, seriesFilter, viewMode, selectedDateFilter, dateGroupingMode]);
 
   /* Preserve selected across filter changes */
   useEffect(() => {
@@ -421,31 +431,20 @@ export function UploadQueuePage() {
   }, [entries]);
 
   const summary = useMemo(() => {
-    let pending = 0;
-    let uploading = 0;
-    let done = 0;
+    let local = 0;
+    let cloud = 0;
+    let publicCount = 0;
     let failed = 0;
-    let cancelled = 0;
-    let newToday = 0;
-    let scheduled = 0;
-    let published = 0;
 
     for (const e of entries) {
-      const st = e.normalizedStatus;
-      if (st === "pending") pending++;
-      else if (st === "uploading") uploading++;
-      else if (st === "done") done++;
-      else if (st === "failed") failed++;
-      else if (st === "cancelled") cancelled++;
-
-      if (e.isCreatedToday) newToday++;
-      if (e.isScheduledCloud) scheduled++;
-      if (e.isDirectPublished) published++;
+      if (e.isLocal) local++;
+      if (e.isCloud) cloud++;
+      if (e.isPublic) publicCount++;
+      if (e.isFailed) failed++;
     }
 
     const totalAll = entries.length;
-    const pctDone = totalAll > 0 ? Math.round((done / totalAll) * 100) : 0;
-    return { totalAll, failed, uploading, done, pending, cancelled, newToday, scheduled, published, pctDone };
+    return { totalAll, local, cloud, publicCount, failed };
   }, [entries]);
 
   /* Find Next Up entries (earliest scheduled pending upload per channel) */
@@ -501,31 +500,21 @@ export function UploadQueuePage() {
   const dateGroups = useMemo(() => {
     const map = new Map<string, EnrichedEntry[]>();
 
-    // Note: compute across entries matching search & channel, but not selectedDateFilter
+    // Note: compute across entries matching channel & series, but not selectedDateFilter
     let baseList = entries;
-    if (activeTab === "new_today") {
-      baseList = baseList.filter((e) => e.isCreatedToday);
-    } else if (activeTab === "scheduled") {
-      baseList = baseList.filter((e) => e.isScheduledCloud);
-    } else if (activeTab === "published") {
-      baseList = baseList.filter((e) => e.isDirectPublished);
-    } else if (activeTab) {
-      baseList = baseList.filter((e) => e.normalizedStatus === activeTab);
+    if (activeTab === "local") {
+      baseList = baseList.filter((e) => e.isLocal);
+    } else if (activeTab === "cloud") {
+      baseList = baseList.filter((e) => e.isCloud);
+    } else if (activeTab === "public") {
+      baseList = baseList.filter((e) => e.isPublic);
     }
 
-    if (search) {
-      const q = search.toLowerCase();
-      baseList = baseList.filter((e) =>
-        (e.title && e.title.toLowerCase().includes(q))
-        || (e.job_id && e.job_id.toLowerCase().includes(q))
-        || (e.source_url && e.source_url.toLowerCase().includes(q))
-        || (e.channel_name && e.channel_name.toLowerCase().includes(q))
-        || (e.series_key && e.series_key.toLowerCase().includes(q))
-        || (e.tags && e.tags.some((t) => t.toLowerCase().includes(q)))
-      );
-    }
     if (channelFilter) {
       baseList = baseList.filter((e) => (e.channel_name || e.channel_id) === channelFilter);
+    }
+    if (seriesFilter) {
+      baseList = baseList.filter((e) => e.series_key === seriesFilter);
     }
 
     for (const e of baseList) {
@@ -599,30 +588,21 @@ export function UploadQueuePage() {
       });
     }
 
-    // Sort upcoming dates ASC (Today -> Tomorrow -> Next week)
-    const upcoming = result
-      .filter((g) => !g.isPast && g.dateKey !== "no_date")
-      .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
-
-    // Sort past dates DESC (Yesterday -> earlier)
-    const past = result
-      .filter((g) => g.isPast && g.dateKey !== "no_date")
+    // Show only today and previous done dates, newest first. Future dates are irrelevant here.
+    const history = result
+      .filter((g) => !g.isFuture && g.dateKey !== "no_date")
       .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
 
     const noDate = result.filter((g) => g.dateKey === "no_date");
 
-    const timelineDates = dateGroupingMode === "created"
-      ? result.filter((g) => g.dateKey !== "no_date").sort((a, b) => b.dateKey.localeCompare(a.dateKey))
-      : [...upcoming, ...past];
-
     return {
-      all: result,
-      upcoming,
-      past,
+      all: history,
+      upcoming: [],
+      past: history,
       noDate,
-      timelineDates,
+      timelineDates: history,
     };
-  }, [entries, activeTab, search, channelFilter, dateGroupingMode]);
+  }, [entries, activeTab, channelFilter, seriesFilter, dateGroupingMode]);
 
   /* Pagination */
   const totalPages = useMemo(() => Math.ceil(filteredEntries.length / pageSize), [filteredEntries.length, pageSize]);
@@ -1167,32 +1147,10 @@ export function UploadQueuePage() {
   function renderDateTimelineStrip() {
     return (
       <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface/60 px-2.5 py-1.5 backdrop-blur-xs">
-        {/* Mode Switcher: Scheduled vs Created */}
-        <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-surface-muted/60 p-0.5 text-[11px]">
-          <button
-            type="button"
-            onClick={() => setDateGroupingMode("schedule")}
-            className={`px-2 py-0.5 rounded-md font-bold transition-all text-xs cursor-pointer ${
-              dateGroupingMode === "schedule"
-                ? "bg-primary text-white shadow-xs"
-                : "text-content-muted hover:text-content"
-            }`}
-            title="Gom nhóm theo ngày hẹn công chiếu trên YouTube/TikTok/Facebook"
-          >
-            📅 Hẹn chiếu
-          </button>
-          <button
-            type="button"
-            onClick={() => setDateGroupingMode("created")}
-            className={`px-2 py-0.5 rounded-md font-bold transition-all text-xs cursor-pointer ${
-              dateGroupingMode === "created"
-                ? "bg-primary text-white shadow-xs"
-                : "text-content-muted hover:text-content"
-            }`}
-            title="Gom nhóm theo ngày render xong và được đưa vào hàng chờ upload"
-          >
-            📥 Vào queue
-          </button>
+        {/* Title */}
+        <div className="flex shrink-0 items-center gap-1.5 text-xs font-bold text-content-muted pl-1">
+          <CalendarIcon className="h-3.5 w-3.5 text-primary" />
+          <span className="text-[11px] font-semibold text-content-muted">Video done:</span>
         </div>
 
         {/* Clear filter indicator if active */}
@@ -1200,7 +1158,8 @@ export function UploadQueuePage() {
           <button
             type="button"
             onClick={() => setSelectedDateFilter(null)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary/10 border border-primary/25 px-2 py-0.5 text-[11px] font-bold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary/15 border border-primary/30 px-2 py-0.5 text-[11px] font-bold text-primary hover:bg-primary/25 transition-colors cursor-pointer"
+            title="Bỏ lọc ngày này"
           >
             {selectedDateFilter} <X className="h-3 w-3" />
           </button>
@@ -1231,28 +1190,17 @@ export function UploadQueuePage() {
                 }`}
               >
                 <span className="text-[11px] font-bold">
-                  {isToday ? (dateGroupingMode === "created" ? "Hôm nay" : "Hôm nay") : isTomorrow ? "Ngày mai" : (g.dayBadge || "Ngày")}
+                  {isToday ? "Hôm nay" : (g.dayBadge || "Ngày")}
                 </span>
                 <span className="text-[10px] text-content-subtle font-mono">
                   {g.dateKey === "no_date" ? "—" : `${g.dateKey.split("-")[2]}/${g.dateKey.split("-")[1]}`}
                 </span>
-                <div className="flex items-center gap-0.5 text-[10px] font-bold ml-0.5">
-                  {g.doneCount > 0 && (
-                    <span className="rounded bg-purple-500/20 px-1 text-purple-600 dark:text-purple-400" title={`${g.doneCount} video đã lên lịch`}>
-                      ☁️{g.doneCount}
-                    </span>
-                  )}
-                  {g.pendingCount > 0 && (
-                    <span className="rounded bg-amber-500/20 px-1 text-amber-600 dark:text-amber-400" title={`${g.pendingCount} video chờ tải`}>
-                      ⏳{g.pendingCount}
-                    </span>
-                  )}
-                  {g.failedCount > 0 && (
-                    <span className="rounded bg-rose-500/20 px-1 text-rose-600 dark:text-rose-400" title={`${g.failedCount} video lỗi`}>
-                      ⚠{g.failedCount}
-                    </span>
-                  )}
-                </div>
+                <span
+                  className="rounded bg-primary/15 px-1 text-[10px] font-bold text-primary"
+                  title={`${g.totalCount} video xử lý xong và được đưa vào Upload Queue`}
+                >
+                  ✓{g.totalCount}
+                </span>
               </button>
             );
           })}
@@ -1261,7 +1209,7 @@ export function UploadQueuePage() {
     );
   }
 
-  /* ── Date Schedule Grouped Table ── */
+  /* ── Processing-Done Date Grouped Table ── */
   function renderDateGroupedTable() {
     let targetGroups: DateGroupInfo[] = [];
 
@@ -1272,8 +1220,8 @@ export function UploadQueuePage() {
     } else if (dateTimelineTab === "history") {
       targetGroups = dateGroups.past;
     } else {
-      // Default "all": upcoming first (ASC), then past (DESC), then noDate
-      targetGroups = [...dateGroups.upcoming, ...dateGroups.past, ...dateGroups.noDate];
+      // Default: processing-done history, newest day first.
+      targetGroups = [...dateGroups.timelineDates, ...dateGroups.noDate];
     }
 
     if (targetGroups.length === 0) {
@@ -1307,9 +1255,9 @@ export function UploadQueuePage() {
               </tr>
             </thead>
 
-            {targetGroups.map((g) => {
-              // Default open for today and upcoming dates, collapsed for older past dates
-              const defaultOpen = g.isToday || g.isTomorrow || g.isFuture;
+            {targetGroups.map((g, groupIndex) => {
+              // Keep today and the newest available done-day open; older history stays compact.
+              const defaultOpen = g.isToday || groupIndex === 0;
               const isOpen = dateGroupsOpen[g.dateKey] !== undefined ? dateGroupsOpen[g.dateKey] : defaultOpen;
 
               return (
@@ -1460,9 +1408,9 @@ export function UploadQueuePage() {
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col h-full space-y-3 overflow-hidden">
 
       <div className="shrink-0 space-y-2">
-        {/* ── Unified Clean Toolbar (Single row ~44px) ── */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-surface/80 p-2 shadow-xs backdrop-blur">
-          {/* Left: Primary Status Filter Pills */}
+        {/* ── Unified Clean Toolbar (Single row ~38px) ── */}
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface/80 px-3 py-1.5 shadow-xs backdrop-blur">
+          {/* Left: 4 Filter Buttons (Tất cả, Local, Cloud, Đã public) */}
           <div className="flex items-center gap-1.5 flex-wrap">
             {/* Tất cả */}
             <button
@@ -1482,280 +1430,79 @@ export function UploadQueuePage() {
               </span>
             </button>
 
-            {/* Chờ tải */}
+            {/* Local */}
             <button
               type="button"
-              onClick={() => setActiveTab(activeTab === "pending" ? "" : "pending")}
+              onClick={() => setActiveTab(activeTab === "local" ? "" : "local")}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "pending"
+                activeTab === "local"
                   ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 shadow-xs"
                   : "border-border/80 bg-surface text-content-muted hover:border-amber-500/40 hover:text-content"
               }`}
+              title="File trên server local, chờ upload"
             >
-              ⏳ Chờ tải
+              💻 Local
               <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
-                activeTab === "pending" ? "bg-amber-500/20 text-amber-800 dark:text-amber-200" : "bg-surface-muted text-content-muted"
+                activeTab === "local" ? "bg-amber-500/20 text-amber-800 dark:text-amber-200" : "bg-surface-muted text-content-muted"
               }`}>
-                {summary.pending}
+                {summary.local}
               </span>
             </button>
 
-            {/* Đã lên lịch */}
+            {/* Cloud */}
             <button
               type="button"
-              onClick={() => setActiveTab(activeTab === "scheduled" ? "" : "scheduled")}
+              onClick={() => setActiveTab(activeTab === "cloud" ? "" : "cloud")}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "scheduled"
+                activeTab === "cloud"
                   ? "border-purple-500 bg-purple-500/15 text-purple-700 dark:text-purple-300 shadow-xs"
                   : "border-border/80 bg-surface text-content-muted hover:border-purple-500/40 hover:text-content"
               }`}
+              title="Đã upload lên kênh/platform, đang hẹn giờ chiếu"
             >
-              ☁️ Đã lên lịch
+              ☁️ Cloud
               <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
-                activeTab === "scheduled" ? "bg-purple-500/20 text-purple-800 dark:text-purple-200" : "bg-surface-muted text-content-muted"
+                activeTab === "cloud" ? "bg-purple-500/20 text-purple-800 dark:text-purple-200" : "bg-surface-muted text-content-muted"
               }`}>
-                {summary.scheduled}
+                {summary.cloud}
               </span>
             </button>
 
-            {/* Đã upload xong (Done) */}
+            {/* Đã public */}
             <button
               type="button"
-              onClick={() => setActiveTab(activeTab === "done" ? "" : "done")}
+              onClick={() => setActiveTab(activeTab === "public" ? "" : "public")}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "done"
+                activeTab === "public"
                   ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-xs"
                   : "border-border/80 bg-surface text-content-muted hover:border-emerald-500/40 hover:text-content"
               }`}
-              title="Xem tất cả video đã upload hoàn tất (Done)"
+              title="Đã phát sóng / công chiếu trên kênh"
             >
-              ✅ Đã Upload
+              ✅ Đã public
               <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
-                activeTab === "done" ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-200" : "bg-surface-muted text-content-muted"
+                activeTab === "public" ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-200" : "bg-surface-muted text-content-muted"
               }`}>
-                {summary.done}
+                {summary.publicCount}
               </span>
             </button>
 
-            {/* Lỗi cần xử lý */}
-            <button
-              type="button"
-              onClick={() => setActiveTab(activeTab === "failed" ? "" : "failed")}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "failed"
-                  ? "border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300 shadow-xs"
-                  : "border-border/80 bg-surface text-content-muted hover:border-rose-500/40 hover:text-content"
-              }`}
-            >
-              ❌ Lỗi
-              <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
-                activeTab === "failed" ? "bg-rose-500/20 text-rose-800 dark:text-rose-200" : "bg-surface-muted text-content-muted"
-              }`}>
-                {summary.failed}
-              </span>
-            </button>
-
-            {/* More Statuses Dropdown */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowMoreStatus(!showMoreStatus);
-                }}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                  ["new_today", "published", "uploading", "cancelled"].includes(activeTab)
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border/80 bg-surface text-content-muted hover:border-border-strong hover:text-content"
-                }`}
-              >
-                <span>
-                  {activeTab === "new_today" ? `✨ Mới (${summary.newToday})` :
-                   activeTab === "published" ? `✅ Đã phát (${summary.published})` :
-                   activeTab === "uploading" ? `🚀 Đang tải (${summary.uploading})` :
-                   activeTab === "cancelled" ? `Đã hủy (${summary.cancelled})` : "Khác"}
-                </span>
-                <CaretDown weight="bold" className="h-3 w-3" />
-              </button>
-
-              {showMoreStatus && (
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute left-0 top-full mt-1 z-30 w-44 rounded-xl border border-border bg-surface p-1 shadow-lg"
+            {/* Active Series Filter Chip */}
+            {seriesFilter && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+                <span>📁 {seriesFilter}</span>
+                <button
+                  type="button"
+                  onClick={() => setSeriesFilter(null)}
+                  className="hover:text-rose-500 cursor-pointer"
+                  title="Bỏ lọc series"
                 >
-                  <button
-                    type="button"
-                    onClick={() => { setActiveTab("new_today"); setShowMoreStatus(false); }}
-                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
-                      activeTab === "new_today" ? "bg-primary/15 text-primary font-bold" : "text-content hover:bg-surface-muted"
-                    }`}
-                  >
-                    <span>✨ Mới hôm nay</span>
-                    <span className="font-mono text-[10px] text-content-muted">{summary.newToday}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setActiveTab("published"); setShowMoreStatus(false); }}
-                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
-                      activeTab === "published" ? "bg-primary/15 text-primary font-bold" : "text-content hover:bg-surface-muted"
-                    }`}
-                  >
-                    <span>✅ Đã phát trực tiếp</span>
-                    <span className="font-mono text-[10px] text-content-muted">{summary.published}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setActiveTab("uploading"); setShowMoreStatus(false); }}
-                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
-                      activeTab === "uploading" ? "bg-primary/15 text-primary font-bold" : "text-content hover:bg-surface-muted"
-                    }`}
-                  >
-                    <span>🚀 Đang tải lên</span>
-                    <span className="font-mono text-[10px] text-content-muted">{summary.uploading}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setActiveTab("cancelled"); setShowMoreStatus(false); }}
-                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
-                      activeTab === "cancelled" ? "bg-primary/15 text-primary font-bold" : "text-content hover:bg-surface-muted"
-                    }`}
-                  >
-                    <span>Đã hủy</span>
-                    <span className="font-mono text-[10px] text-content-muted">{summary.cancelled}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Center: Search Box */}
-          <div className="relative min-w-[160px] max-w-xs flex-1">
-            <Search weight="bold" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-content-subtle" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm video, kênh, series..."
-              className="w-full rounded-lg border border-border bg-surface py-1 pl-8 pr-7 text-xs text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-content-subtle hover:text-content cursor-pointer"
-              >
-                <X className="h-3 w-3" />
-              </button>
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
             )}
           </div>
-
-          {/* Right: View Mode + Actions */}
-          <div className="flex items-center gap-1.5">
-            {/* View Mode Segment */}
-            <div className="flex items-center gap-0.5 rounded-lg border border-border bg-surface-muted/50 p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewMode("date")}
-                className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === "date" ? "bg-primary text-white shadow-xs" : "text-content-muted hover:text-content"
-                }`}
-                title="Xem theo Lịch ngày"
-              >
-                <CalendarIcon className="h-3 w-3" />
-                <span className="hidden sm:inline">Lịch</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("series")}
-                className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === "series" ? "bg-primary text-white shadow-xs" : "text-content-muted hover:text-content"
-                }`}
-                title="Gom nhóm theo Series"
-              >
-                <Folder weight="bold" className="h-3 w-3" />
-                <span className="hidden sm:inline">Series</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("flat")}
-                className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === "flat" ? "bg-primary text-white shadow-xs" : "text-content-muted hover:text-content"
-                }`}
-                title="Danh sách phẳng"
-              >
-                <Film weight="bold" className="h-3 w-3" />
-                <span className="hidden sm:inline">Phẳng</span>
-              </button>
-            </div>
-
-            {/* Filter Button */}
-            <Button
-              variant={showFilters ? "primary" : "secondary"}
-              size="sm"
-              onClick={() => setShowFilters(!showFilters)}
-              className="text-xs font-semibold relative !py-1 !px-2"
-              title="Mở bộ lọc nâng cao"
-            >
-              <Filter weight="bold" className="h-3 w-3" />
-              {(platformFilter || channelFilter || seriesFilter) && (
-                <span className="h-2 w-2 rounded-full bg-amber-500 absolute -top-0.5 -right-0.5" />
-              )}
-            </Button>
-
-            {/* Bulk Mode Button */}
-            <Button
-              variant={bulkMode ? "primary" : "secondary"}
-              size="sm"
-              onClick={() => {
-                setBulkMode(!bulkMode);
-                if (bulkMode) setSelected(new Set());
-              }}
-              className="text-xs font-semibold !py-1 !px-2"
-              title="Chọn nhiều video để thao tác hàng loạt"
-            >
-              <CheckSquare weight="bold" className="h-3 w-3" />
-            </Button>
-
-            {/* Refresh Button */}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={fetchAll}
-              disabled={loading}
-              className="text-xs font-semibold text-content-muted hover:text-content !py-1 !px-2"
-              title="Làm mới hàng đợi"
-            >
-              <RefreshCw weight="bold" className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
-            </Button>
-          </div>
         </div>
-
-        {/* ── Bulk Action Floating/Docked Bar ── */}
-        {selected.size > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-semibold text-primary shadow-sm"
-          >
-            <div className="flex items-center gap-2">
-              <span>Đã chọn <strong className="text-content font-bold">{selected.size}</strong> video</span>
-              <Button variant="ghost" size="sm" onClick={selectAll} className="text-[11px] !py-0.5">
-                Chọn tất cả ({filteredEntries.length})
-              </Button>
-              <Button variant="ghost" size="sm" onClick={clearSelection} className="text-[11px] !py-0.5 text-content-muted">
-                Bỏ chọn
-              </Button>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button variant="secondary" size="sm" onClick={bulkRetry} className="text-amber-600 font-bold text-xs">
-                <RefreshCw weight="bold" className="h-3.5 w-3.5" /> Thử lại lỗi
-              </Button>
-              <Button variant="danger" size="sm" onClick={() => setConfirmBulkDelete(true)} className="text-xs font-bold">
-                <Trash2 weight="bold" className="h-3.5 w-3.5" /> Xóa ({selected.size})
-              </Button>
-            </div>
-          </motion.div>
-        )}
 
         {/* ── Messages ── */}
         <AnimatePresence>
@@ -1780,44 +1527,6 @@ export function UploadQueuePage() {
           )}
         </AnimatePresence>
 
-        {/* ── Filters Panel ── */}
-        <AnimatePresence>
-          {showFilters && (
-            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-              <Card inset className="p-3 space-y-2 border-primary/20 bg-primary/5">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <div>
-                    <label className="mb-1 block text-[9px] font-bold uppercase tracking-wider text-content-muted">Target Platform</label>
-                    <select value={platformFilter} onChange={(e) => setPlatformFilter(e.target.value)}
-                      className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20">
-                      {PLATFORM_OPTIONS.map((o) => (<option key={o.value} value={o.value}>{o.label}</option>))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[9px] font-bold uppercase tracking-wider text-content-muted">Channel Filter</label>
-                    <select value={channelFilter ?? ""} onChange={(e) => setChannelFilter(e.target.value || null)}
-                      className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20">
-                      <option value="">All Channels</option>
-                      {channelOptions.map((o) => (<option key={o.value} value={o.value}>{truncate(o.label, 28)}</option>))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[9px] font-bold uppercase tracking-wider text-content-muted">Series Key</label>
-                    <input value={seriesFilter ?? ""} onChange={(e) => setSeriesFilter(e.target.value || null)}
-                      placeholder="Tìm theo series_key…" className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
-                  </div>
-                  <div className="flex items-end pb-1">
-                    <Button variant="secondary" size="sm" onClick={() => { setPlatformFilter(""); setChannelFilter(null); setSeriesFilter(null); }} className="text-xs font-semibold">
-                      Xóa bộ lọc
-                    </Button>
-                  </div>
-                </div>
-              </Card>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
         {/* ── Date Timeline Strip (Rendered when in Date View) ── */}
         {viewMode === "date" && renderDateTimelineStrip()}
       </div>
@@ -1826,22 +1535,24 @@ export function UploadQueuePage() {
       <div className="flex-1 min-h-0 overflow-auto rounded-xl">
         {filteredEntries.length === 0 ? (
           <EmptyState
-            icon={activeTab === "new_today" ? CheckCircle2 : UploadCloud}
+            icon={activeTab === "public" ? CheckCircle2 : UploadCloud}
             title={
-              activeTab === "new_today"
-                ? "Chưa có video mới vào hàng chờ hôm nay"
-                : activeTab === "scheduled"
-                  ? "Chưa có video nào đã upload lên lịch"
-                  : activeTab === "pending"
-                    ? "Hiện không có video chờ server upload"
+              activeTab === "local"
+                ? "Không có video nào đang chờ upload ở local"
+                : activeTab === "cloud"
+                  ? "Không có video nào đang hẹn giờ trên cloud"
+                  : activeTab === "public"
+                    ? "Chưa có video nào đã public"
                     : "Không tìm thấy video trong hàng đợi"
             }
             description={
-              activeTab === "new_today"
-                ? "Hôm nay chưa có video mới hoàn thành render vào hàng đợi. Bạn có thể xem các video đang chờ tải lên hoặc đã lên lịch."
-                : activeTab === "scheduled"
-                  ? "Chưa có video nào trong trạng thái hoàn tất upload hẹn giờ công chiếu."
-                  : "Hàng đợi đăng video hiện đang trống hoặc không có mục nào khớp bộ lọc."
+              activeTab === "local"
+                ? "Tất cả video đã được upload lên kênh hoặc chưa có video nào hoàn thành render."
+                : activeTab === "cloud"
+                  ? "Chưa có video nào đang trong trạng thái hẹn giờ công chiếu trong tương lai."
+                  : activeTab === "public"
+                    ? "Chưa có video nào hoàn tất công chiếu trên kênh."
+                    : "Hàng đợi đăng video hiện đang trống hoặc không có mục nào khớp bộ lọc."
             }
             action={
               <div className="flex items-center gap-2">

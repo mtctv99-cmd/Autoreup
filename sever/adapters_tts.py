@@ -48,6 +48,7 @@ class RemoteTTSEngine:
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers["X-API-Key"] = api_key
+            headers["Authorization"] = f"Bearer {api_key}"
 
         payload: dict[str, Any] = {
             "text": text,
@@ -60,7 +61,7 @@ class RemoteTTSEngine:
         while retry_count < max_retries:
             try:
                 async with httpx.AsyncClient(timeout=120.0) as client:
-                    # OmniVoice: POST /api/tts/generate returns job_id for polling
+                    # OmniVoice / Gateway: POST /api/tts/generate returns job_id for polling
                     resp = await client.post(
                         f"{base}/api/tts/generate", json=payload, headers=headers
                     )
@@ -84,23 +85,22 @@ class RemoteTTSEngine:
                         await asyncio.sleep(wait)
                         continue
 
-                    if resp.status_code != 200:
+                    if resp.status_code not in (200, 201, 202):
                         logger.error(f"remote_tts: job creation failed {resp.status_code}: {resp.text}")
                         return False
 
                     body = resp.json()
-                    job_id = body.get("job_id")
+                    job_id = body.get("job_id") or body.get("ID")
                     if not job_id:
                         logger.error(f"remote_tts: no job_id in response: {body}")
                         return False
 
-                    status_url = body.get("status_url") or f"/api/tts/jobs/{job_id}"
-                    audio_url = body.get("audio_url") or f"/api/tts/jobs/{job_id}/audio"
+                    status_url = body.get("status_url") or body.get("StatusURL") or f"/api/tts/jobs/{job_id}"
+                    audio_url = body.get("audio_url") or body.get("AudioURL") or f"/api/tts/jobs/{job_id}/audio"
 
                     from urllib.parse import urljoin
                     base_prefix = base.rstrip('/') + '/'
                     status_full_url = status_url if status_url.startswith(("http://", "https://")) else urljoin(base_prefix, status_url.lstrip('/'))
-                    audio_full_url = audio_url if audio_url.startswith(("http://", "https://")) else urljoin(base_prefix, audio_url.lstrip('/'))
 
                     # Poll for completion
                     for attempt in range(60):
@@ -112,9 +112,19 @@ class RemoteTTSEngine:
                             continue
 
                         task_data = status_resp.json()
-                        status = str(task_data.get("status", "")).upper()
+                        status = str(task_data.get("status") or task_data.get("Status") or "").upper()
 
-                        if status in ("SUCCESS", "COMPLETED", "DONE"):
+                        if status in ("SUCCESS", "COMPLETED", "DONE", "READY"):
+                            task_audio_url = task_data.get("audio_url") or task_data.get("AudioURL")
+                            if not task_audio_url and "ResultJSON" in task_data:
+                                try:
+                                    rjson = json.loads(task_data["ResultJSON"])
+                                    task_audio_url = rjson.get("audio_url")
+                                except Exception:
+                                    pass
+                            target_audio_url = task_audio_url or audio_url
+                            audio_full_url = target_audio_url if target_audio_url.startswith(("http://", "https://")) else urljoin(base_prefix, target_audio_url.lstrip('/'))
+
                             audio_resp = await client.get(
                                 audio_full_url, headers=headers
                             )
@@ -124,7 +134,7 @@ class RemoteTTSEngine:
                                 return True
                             return False
                         elif status in ("FAILED", "ERROR"):
-                            logger.error(f"remote_tts: job {job_id} failed: {task_data.get('error', 'unknown')}")
+                            logger.error(f"remote_tts: job {job_id} failed: {task_data.get('error') or task_data.get('Error') or 'unknown'}")
                             return False
 
                     logger.error(f"remote_tts: polling timeout for job {job_id}")
