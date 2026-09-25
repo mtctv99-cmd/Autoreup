@@ -36,27 +36,29 @@ def test_detect_hwaccel_auto_prefers_nvenc() -> None:
     assert config.pre_flags == ()
 
 
-def test_detect_hwaccel_auto_falls_back_to_qsv_then_vaapi() -> None:
-    def fake_run_qsv(cmd, capture_output=False, timeout=None):
+def test_detect_hwaccel_auto_falls_back_to_vaapi_then_qsv() -> None:
+    def fake_run_vaapi(cmd, capture_output=False, timeout=None):
         encoder = cmd[cmd.index("-c:v") + 1]
         return type("R", (), {"returncode": int(encoder == "h264_nvenc")})()
+
+    with patch.object(subprocess, "run", side_effect=fake_run_vaapi):
+        config = detect_hwaccel("ffmpeg", mode="auto")
+    assert config.encoder == "h264_vaapi"
+    assert config.use_gpu is True
+    assert config.pre_flags[0] == "-init_hw_device"
+    assert config.pre_flags[1].startswith("vaapi=hw:")
+
+    detect_hwaccel.cache_clear()
+
+    def fake_run_qsv(cmd, capture_output=False, timeout=None):
+        encoder = cmd[cmd.index("-c:v") + 1]
+        return type("R", (), {"returncode": int(encoder in ("h264_nvenc", "h264_vaapi"))})()
 
     with patch.object(subprocess, "run", side_effect=fake_run_qsv):
         config = detect_hwaccel("ffmpeg", mode="auto")
     assert config.encoder == "h264_qsv"
     assert config.use_gpu is True
     assert config.pre_flags[:2] == ("-init_hw_device", "qsv=hw")
-
-    detect_hwaccel.cache_clear()
-
-    def fake_run_vaapi(cmd, capture_output=False, timeout=None):
-        encoder = cmd[cmd.index("-c:v") + 1]
-        return type("R", (), {"returncode": int(encoder in ("h264_nvenc", "h264_qsv"))})()
-
-    with patch.object(subprocess, "run", side_effect=fake_run_vaapi):
-        config = detect_hwaccel("ffmpeg", mode="auto")
-    assert config.encoder == "h264_vaapi"
-    assert config.use_gpu is True
 
 
 def test_detect_hwaccel_nvenc_explicit_mode() -> None:

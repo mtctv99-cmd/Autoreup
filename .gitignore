@@ -50,6 +50,8 @@ tts/
 
 # Ad-hoc shell/stdout scratch files
 -
+*.jpg
+*.png
 
 # Local audit/debug notes and one-off maintenance probes
 AGENTS.md

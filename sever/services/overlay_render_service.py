@@ -1390,6 +1390,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if not static_region_masks and not dynamic_subtitle_regions and not dynamic_logo_regions:
                 cap.release()
                 return False
+            cap.release()
 
             # ── Pre-compute static-region ROI bounding boxes ─────────────
             # For each static mask, store (start_s, end_s, full_mask, y0, y1, x0, x1)
@@ -1405,150 +1406,162 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 x1 = min(width, int(xs.max()) + 1 + _PAD)
                 static_rois.append((s_time, e_time, m, y0, y1, x0, x1))
 
-            # ── Start FFmpeg pipe (single-pass: raw BGR24 → NVENC / libx264) ─
-            # Raw video pipes cannot use h264_vaapi without complex hwupload filters.
-            # Use h264_nvenc on RTX 3080 if available, otherwise fall back cleanly to libx264.
+            # ── Resolve encoder candidates with automatic CPU fallback ───
+            # Primary: NVENC dynamically assigned across RTX 3080 & RTX 3060 Ti.
+            # Secondary: libx264 ultrafast in case consumer driver NVENC session limit is reached.
             from sever.core.hwaccel import _encoder_available
+            encoders_to_try: list[tuple[str, list[str]]] = []
             if self._ffmpeg.use_gpu and "nvenc" in self._ffmpeg.encoder:
                 encoder = "h264_nvenc"
                 gpu_idx = self._ffmpeg.hwaccel.resolve_gpu_index()
                 enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=gpu_idx))
+                encoders_to_try.append((encoder, enc_flags))
             elif _encoder_available(self._ffmpeg.ffmpeg_path, "h264_nvenc"):
                 encoder = "h264_nvenc"
-                enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=0))
-            else:
-                encoder = "libx264"
-                enc_flags = ["-preset", "veryfast", "-crf", "18"]
-
-            pipe_cmd = [
-                self._ffmpeg.ffmpeg_path,
-                "-hide_banner",
-                "-loglevel", "error",
-                "-y",
-                "-f", "rawvideo",
-                "-pix_fmt", "bgr24",
-                "-s", f"{width}x{height}",
-                "-r", str(fps),
-                "-i", "pipe:0",
-                "-i", source_video,
-                "-map", "0:v",
-                "-map", "1:a?",
-                "-c:v", encoder,
-                *enc_flags,
-                "-c:a", "copy",
-                "-shortest",
-                "-pix_fmt", "yuv420p",
-                "-movflags", "+faststart",
-                output_path,
-            ]
+                gpu_idx = self._ffmpeg.hwaccel.resolve_gpu_index()
+                enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=gpu_idx))
+                encoders_to_try.append((encoder, enc_flags))
+            
+            # Always ensure libx264 ultrafast is available as fallback
+            encoders_to_try.append(("libx264", ["-preset", "ultrafast", "-crf", "18"]))
 
             import tempfile
-            stderr_file = tempfile.TemporaryFile()
-            ffmpeg_proc = _sp.Popen(
-                pipe_cmd,
-                stdin=_sp.PIPE,
-                stdout=_sp.DEVNULL,
-                stderr=stderr_file,
-            )
 
-            try:
+            for attempt_idx, (cur_encoder, cur_flags) in enumerate(encoders_to_try):
+                cap = cv2.VideoCapture(source_video)
+                if not cap.isOpened():
+                    return False
+
+                pipe_cmd = [
+                    self._ffmpeg.ffmpeg_path,
+                    "-hide_banner",
+                    "-loglevel", "error",
+                    "-y",
+                    "-f", "rawvideo",
+                    "-pix_fmt", "bgr24",
+                    "-s", f"{width}x{height}",
+                    "-r", str(fps),
+                    "-i", "pipe:0",
+                    "-i", source_video,
+                    "-map", "0:v",
+                    "-map", "1:a?",
+                    "-c:v", cur_encoder,
+                    *cur_flags,
+                    "-c:a", "copy",
+                    "-shortest",
+                    "-pix_fmt", "yuv420p",
+                    "-movflags", "+faststart",
+                    output_path,
+                ]
+
+                stderr_file = tempfile.TemporaryFile()
+                ffmpeg_proc = _sp.Popen(
+                    pipe_cmd,
+                    stdin=_sp.PIPE,
+                    stdout=_sp.DEVNULL,
+                    stderr=stderr_file,
+                )
+
                 try:
-                    def _process_frames() -> int:
-                        idx = 0
-                        while cap.isOpened():
-                            ret, frame = cap.read()
-                            if not ret:
-                                break
-
-                            t_current = idx / fps
-
-                            # ── 1. Static polygon masks — ROI-crop inpaint ───────
-                            for s_time, e_time, mask_full, y0, y1, x0, x1 in static_rois:
-                                if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
-                                    continue
-                                roi_f = frame[y0:y1, x0:x1]
-                                roi_m = mask_full[y0:y1, x0:x1]
-                                frame[y0:y1, x0:x1] = cv2.inpaint(roi_f, roi_m, 4, cv2.INPAINT_TELEA)
-
-                            # ── 2. Dynamic subtitle regions — ROI-crop inpaint ───
-                            for sub in dynamic_subtitle_regions:
-                                s_time = sub["start_s"]
-                                e_time = sub["end_s"]
-                                if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
-                                    continue
-
-                                sx, sy, sw, sh = sub["x"], sub["y"], sub["w"], sub["h"]
-                                roi = frame[sy:sy+sh, sx:sx+sw]
-                                if roi.size == 0:
-                                    continue
-
-                                gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-                                roi_area = sw * sh
-                                # Contrast gate: skip completely uniform/clean frames without text glyphs
-                                if float(gray_roi.max()) - float(gray_roi.min()) >= 15:
-                                    # Otsu dynamic thresholding to adapt to both bright and dark text
-                                    _, bin_roi = cv2.threshold(gray_roi, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-                                    if np.count_nonzero(bin_roi) > 0.5 * roi_area:
-                                        bin_roi = cv2.bitwise_not(bin_roi)
-                                    dilated_roi = cv2.dilate(bin_roi, glyph_kernel, iterations=1)
-
-                                    nonzero = np.count_nonzero(dilated_roi)
-                                    # Density gate: inpaint only valid text glyphs, avoid blowing out background
-                                    if 0.001 * roi_area <= nonzero <= 0.75 * roi_area:
-                                        frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, dilated_roi, 4, cv2.INPAINT_TELEA)
-
-                            # ── 3. Dynamic logo regions — ROI-crop inpaint ───────
-                            for logo in dynamic_logo_regions:
-                                s_time = logo["start_s"]
-                                e_time = logo["end_s"]
-                                if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
-                                    continue
-
-                                lx, ly, lw, lh = logo["x"], logo["y"], logo["w"], logo["h"]
-                                roi = frame[ly:ly+lh, lx:lx+lw]
-                                if roi.size == 0:
-                                    continue
-
-                                gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-                                roi_area = lw * lh
-                                if float(gray_roi.max()) - float(gray_roi.min()) >= 15:
-                                    _, bin_roi = cv2.threshold(gray_roi, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-                                    if np.count_nonzero(bin_roi) > 0.5 * roi_area:
-                                        bin_roi = cv2.bitwise_not(bin_roi)
-                                    dilated_roi = cv2.dilate(bin_roi, logo_kernel, iterations=1)
-
-                                    nonzero = np.count_nonzero(dilated_roi)
-                                    if 0.001 * roi_area <= nonzero <= 0.75 * roi_area:
-                                        frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, dilated_roi, 4, cv2.INPAINT_TELEA)
-
-                            # Write frame to FFmpeg pipe
-                            try:
-                                ffmpeg_proc.stdin.write(frame.tobytes())  # type: ignore[union-attr]
-                            except (BrokenPipeError, IOError) as pipe_err:
-                                logger.warning("overlay_render: FFmpeg stdin pipe broken at frame %d: %s", idx, pipe_err)
-                                break
-
-                            idx += 1
-                        return idx
-
-                    await asyncio.to_thread(_process_frames)
-                finally:
-                    cap.release()
-                    if ffmpeg_proc.stdin:
-                        try:
-                            ffmpeg_proc.stdin.close()
-                        except Exception:
-                            pass
                     try:
-                        ffmpeg_proc.wait(timeout=120)
-                    except Exception:
-                        ffmpeg_proc.kill()
-                        try:
-                            ffmpeg_proc.wait(timeout=5)
-                        except Exception:
-                            pass
+                        def _process_frames() -> int:
+                            idx = 0
+                            while cap.isOpened():
+                                ret, frame = cap.read()
+                                if not ret:
+                                    break
 
-                if ffmpeg_proc.returncode != 0:
+                                t_current = idx / fps
+
+                                # ── 1. Static polygon masks — ROI-crop inpaint ───────
+                                for s_time, e_time, mask_full, y0, y1, x0, x1 in static_rois:
+                                    if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
+                                        continue
+                                    roi_f = frame[y0:y1, x0:x1]
+                                    roi_m = mask_full[y0:y1, x0:x1]
+                                    frame[y0:y1, x0:x1] = cv2.inpaint(roi_f, roi_m, 4, cv2.INPAINT_TELEA)
+
+                                # ── 2. Dynamic subtitle regions — ROI-crop inpaint ───
+                                for sub in dynamic_subtitle_regions:
+                                    s_time = sub["start_s"]
+                                    e_time = sub["end_s"]
+                                    if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
+                                        continue
+
+                                    sx, sy, sw, sh = sub["x"], sub["y"], sub["w"], sub["h"]
+                                    roi = frame[sy:sy+sh, sx:sx+sw]
+                                    if roi.size == 0:
+                                        continue
+
+                                    gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+                                    roi_area = sw * sh
+                                    # Contrast gate: skip completely uniform/clean frames without text glyphs
+                                    if float(gray_roi.max()) - float(gray_roi.min()) >= 15:
+                                        # Otsu dynamic thresholding to adapt to both bright and dark text
+                                        _, bin_roi = cv2.threshold(gray_roi, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+                                        if np.count_nonzero(bin_roi) > 0.5 * roi_area:
+                                            bin_roi = cv2.bitwise_not(bin_roi)
+                                        dilated_roi = cv2.dilate(bin_roi, glyph_kernel, iterations=1)
+
+                                        nonzero = np.count_nonzero(dilated_roi)
+                                        # Density gate: inpaint only valid text glyphs, avoid blowing out background
+                                        if 0.001 * roi_area <= nonzero <= 0.75 * roi_area:
+                                            frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, dilated_roi, 4, cv2.INPAINT_TELEA)
+
+                                # ── 3. Dynamic logo regions — ROI-crop inpaint ───────
+                                for logo in dynamic_logo_regions:
+                                    s_time = logo["start_s"]
+                                    e_time = logo["end_s"]
+                                    if (s_time is not None and t_current < s_time) or (e_time is not None and t_current > e_time):
+                                        continue
+
+                                    lx, ly, lw, lh = logo["x"], logo["y"], logo["w"], logo["h"]
+                                    roi = frame[ly:ly+lh, lx:lx+lw]
+                                    if roi.size == 0:
+                                        continue
+
+                                    gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+                                    roi_area = lw * lh
+                                    if float(gray_roi.max()) - float(gray_roi.min()) >= 15:
+                                        _, bin_roi = cv2.threshold(gray_roi, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+                                        if np.count_nonzero(bin_roi) > 0.5 * roi_area:
+                                            bin_roi = cv2.bitwise_not(bin_roi)
+                                        dilated_roi = cv2.dilate(bin_roi, logo_kernel, iterations=1)
+
+                                        nonzero = np.count_nonzero(dilated_roi)
+                                        if 0.001 * roi_area <= nonzero <= 0.75 * roi_area:
+                                            frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, dilated_roi, 4, cv2.INPAINT_TELEA)
+
+                                # Write frame to FFmpeg pipe
+                                try:
+                                    ffmpeg_proc.stdin.write(frame.tobytes())  # type: ignore[union-attr]
+                                except (BrokenPipeError, IOError) as pipe_err:
+                                    logger.warning("overlay_render: FFmpeg stdin pipe broken at frame %d: %s", idx, pipe_err)
+                                    break
+
+                                idx += 1
+                            return idx
+
+                        await asyncio.to_thread(_process_frames)
+                    finally:
+                        cap.release()
+                        if ffmpeg_proc.stdin:
+                            try:
+                                ffmpeg_proc.stdin.close()
+                            except Exception:
+                                pass
+                        try:
+                            ffmpeg_proc.wait(timeout=120)
+                        except Exception:
+                            ffmpeg_proc.kill()
+                            try:
+                                ffmpeg_proc.wait(timeout=5)
+                            except Exception:
+                                pass
+
+                    if ffmpeg_proc.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
+                        return True
+
                     stderr_out = ""
                     try:
                         stderr_file.seek(0)
@@ -1556,15 +1569,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     except Exception:
                         pass
                     logger.warning(
-                        "overlay_render: _inpaint_video_with_telea FFmpeg pipe failed (rc=%d): %s",
-                        ffmpeg_proc.returncode, stderr_out,
+                        "overlay_render: _inpaint_video_with_telea FFmpeg pipe with %s failed (rc=%d): %s",
+                        cur_encoder, ffmpeg_proc.returncode, stderr_out,
                     )
-                    return False
-            finally:
-                try:
-                    stderr_file.close()
-                except Exception:
-                    pass
+                finally:
+                    try:
+                        stderr_file.close()
+                    except Exception:
+                        pass
 
             return os.path.exists(output_path) and os.path.getsize(output_path) > 0
         except Exception as exc:

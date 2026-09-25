@@ -73,14 +73,21 @@ def pick_best_nvenc_gpu(fallback: int = 0) -> int:
                         candidates.append((idx, mem_free, enc_util))
                     except ValueError:
                         continue
-            # Filter candidates: GPU 1 (RTX 3060 Ti) is strictly reserved for STT (FunASR)
-            render_candidates = [c for c in candidates if c[0] == 0]
+            # Allow both GPU 0 (RTX 3080) and GPU 1 (RTX 3060 Ti) to share NVENC load.
+            # GPU 1 runs STT CUDA inference, but its independent NVENC silicon is idle.
+            # Require at least 1500 MB free VRAM on GPU 1 so STT is never starved.
+            render_candidates = [
+                c for c in candidates
+                if c[0] == 0 or (c[0] == 1 and c[1] >= 1500.0)
+            ]
             if render_candidates:
-                render_candidates.sort(key=lambda c: (c[2], -c[1]))
+                # Primary sort: encoder utilization (with slight 15% bias to GPU 0).
+                # Secondary sort: free memory.
+                render_candidates.sort(key=lambda c: (c[2] if c[0] == 0 else c[2] + 15.0, -c[1]))
                 logger.debug("hwaccel: dynamic GPU pick render_candidates=%s -> selected=%d", render_candidates, render_candidates[0][0])
                 return render_candidates[0][0]
             elif candidates:
-                logger.debug("hwaccel: fallback to GPU 0 (RTX 3080) as GPU 1 is reserved for STT")
+                logger.debug("hwaccel: fallback to GPU 0 (RTX 3080)")
                 return 0
     except Exception as exc:
         logger.debug("hwaccel: dynamic GPU pick failed (%s); fallback to %d", exc, fallback)
