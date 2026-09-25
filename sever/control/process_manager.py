@@ -23,6 +23,32 @@ logger = logging.getLogger(__name__)
 
 _KILL_TIMEOUT = 5
 _MAX_TERMINATE_AGE = 15
+_DEFAULT_LOG_MAX_BYTES = 10 * 1024 * 1024  # 10 MB limit per worker log
+_DEFAULT_LOG_BACKUP_COUNT = 3
+
+
+def _rotate_worker_log_if_needed(
+    log_path: str,
+    max_bytes: int = _DEFAULT_LOG_MAX_BYTES,
+    backup_count: int = _DEFAULT_LOG_BACKUP_COUNT,
+) -> None:
+    """Rotate log file if it exceeds max_bytes to prevent unbounded disk growth."""
+    try:
+        if not os.path.exists(log_path) or os.path.getsize(log_path) < max_bytes:
+            return
+        for i in range(backup_count - 1, 0, -1):
+            sfn = f"{log_path}.{i}"
+            dfn = f"{log_path}.{i + 1}"
+            if os.path.exists(sfn):
+                if os.path.exists(dfn):
+                    os.remove(dfn)
+                os.rename(sfn, dfn)
+        dfn = f"{log_path}.1"
+        if os.path.exists(dfn):
+            os.remove(dfn)
+        os.rename(log_path, dfn)
+    except (OSError, PermissionError) as exc:
+        logger.warning("Failed to rotate worker log %s: %s", log_path, exc)
 
 
 def _is_terminal_mode() -> bool:
@@ -179,9 +205,16 @@ class ProcessWorkerManager:
         python_bin = self._resolve_python()
         cmd = [python_bin, "-m", "sever.runtime", "worker", worker_name]
 
-        # 1. Spawn the ACTUAL worker as a tracked background process
+        # 1. Spawn the ACTUAL worker as a tracked background process with log rotation
+        _rotate_worker_log_if_needed(log_path)
         log_file = open(log_path, "a")
-        worker_process = subprocess.Popen(cmd, stdout=log_file, stderr=log_file, env=env, preexec_fn=os.setsid)
+        worker_process = subprocess.Popen(
+            cmd,
+            stdout=log_file,
+            stderr=log_file,
+            env=env,
+            preexec_fn=getattr(os, "setsid", None),
+        )
 
         managed = ManagedProcess(
             worker_name=worker_name,
@@ -234,7 +267,7 @@ class ProcessWorkerManager:
             return
 
         try:
-            term_proc = subprocess.Popen(term_cmd, env=env, preexec_fn=os.setsid,
+            term_proc = subprocess.Popen(term_cmd, env=env, preexec_fn=getattr(os, "setsid", None),
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self._terminal_identifiers.add(title)
             self._terminal_processes.append(term_proc)
@@ -484,13 +517,14 @@ class ProcessWorkerManager:
             managed_list.remove(managed)
 
     def _reap_dead(self, worker_name: str) -> None:
-        try:
-            while True:
-                reaped_pid, _ = os.waitpid(-1, os.WNOHANG)
-                if reaped_pid == 0:
-                    break
-        except (ChildProcessError, OSError):
-            pass
+        if hasattr(os, "WNOHANG"):
+            try:
+                while True:
+                    reaped_pid, _ = os.waitpid(-1, os.WNOHANG)
+                    if reaped_pid == 0:
+                        break
+            except (ChildProcessError, OSError):
+                pass
 
         managed_list = self._workers.get(worker_name, [])
         still_alive = []

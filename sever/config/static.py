@@ -13,6 +13,16 @@ from types import SimpleNamespace
 
 from sever.core.exceptions import ConfigError
 
+try:
+    from dotenv import load_dotenv
+
+    _project_root = Path(__file__).resolve().parents[2]
+    for _candidate in (_project_root / ".env", Path.cwd() / ".env"):
+        if _candidate.is_file():
+            load_dotenv(_candidate, override=False)
+except ImportError:
+    pass
+
 logger = logging.getLogger(__name__)
 
 _TRUE_ENV_VALUES = {"true", "1", "yes", "on"}
@@ -554,10 +564,10 @@ def get_merge_timeout() -> int:
     return _get_positive_int_env("R2_MERGE_TIMEOUT", _DEFAULT_MERGE_TIMEOUT)
 
 
-def get_overlay_chunk_workers() -> int:
+def get_overlay_chunk_workers(default: int = 4) -> int:
     if os.getenv("SEVER_OVERLAY_CHUNK_WORKERS") is None:
-        return 7
-    raw = _get_positive_int_env("SEVER_OVERLAY_CHUNK_WORKERS", 7)
+        return default
+    raw = _get_positive_int_env("SEVER_OVERLAY_CHUNK_WORKERS", default)
     return max(1, min(raw, 8))
 
 
@@ -611,18 +621,18 @@ def ensure_tools_on_path() -> None:
         os.environ["PATH"] = f"{_tools_dir}:{_current}"
 
 
-def get_sever_api_key() -> str:
+def get_sever_api_key(default: str = "") -> str:
     """Read the required API key for request authentication.
 
-    Returns empty string when SEVER_API_KEY is not set (open access for dev).
+    Returns empty string (or fallback default) when SEVER_API_KEY is not set (open access for dev).
     Production deployments MUST set SEVER_API_KEY.
     """
     raw = os.getenv("SEVER_API_KEY")
     if raw is None:
-        return ""
-    value = raw.strip()
+        return default
+    value = raw.strip().strip("'\"")
     if not value:
-        return ""
+        return default
     return value
 
 

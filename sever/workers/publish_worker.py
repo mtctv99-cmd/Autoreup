@@ -74,48 +74,81 @@ class PublishWorker(StageWorkerBase):
 
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:
         if isinstance(error, PublishOrderBlocked):
-            job_id = item.get("job_id", "")
-            item_id = item.get("item_id", job_id)
-            await self._inflight.release(self.stage, item_id)
-            # Recovery-driven dependency wait: roll publish_state RUNNING → RETRY_SCHEDULED
-            # via CAS, persist the dependency target on the job hash, and let the
-            # recovery worker promote the job back into queue:publish once the
-            # earlier episode is uploaded. The worker no longer sleeps or
-            # re-enqueues itself — that ownership belongs to recovery.
-            # Defer CAS must target the language-suffixed publish field for
-            # non-vi items; the base field belongs to the vi/default lane.
-            cas_ok = await self._blackboard.set_stage_state(
-                job_id,
-                "publish",
-                StageState.RUNNING,
-                StageState.RETRY_SCHEDULED,
-                language=item.get("language") or "vi",
-            )
-            if not cas_ok:
-                logger.debug(
-                    "publish_worker: defer CAS missed for job %s — state diverged",
+            try:
+                job_id = item.get("job_id", "")
+                item_id = item.get("item_id", job_id)
+                try:
+                    await self._inflight.release(self.stage, item_id)
+                except Exception as exc:
+                    logger.debug("publish_worker: error releasing inflight for %s: %s", item_id, exc)
+
+                # Recovery-driven dependency wait: roll publish_state RUNNING → RETRY_SCHEDULED
+                # via CAS, persist the dependency target on the job hash, and let the
+                # recovery worker promote the job back into queue:publish once the
+                # earlier episode is uploaded. The worker no longer sleeps or
+                # re-enqueues itself — that ownership belongs to recovery.
+                # Defer CAS must target the language-suffixed publish field for
+                # non-vi items; the base field belongs to the vi/default lane.
+                cas_ok = False
+                try:
+                    cas_ok = await self._blackboard.set_stage_state(
+                        job_id,
+                        "publish",
+                        StageState.RUNNING,
+                        StageState.RETRY_SCHEDULED,
+                        language=item.get("language") or "vi",
+                    )
+                    if not cas_ok:
+                        cas_ok = await self._blackboard.set_stage_state(
+                            job_id,
+                            "publish",
+                            StageState.PENDING,
+                            StageState.RETRY_SCHEDULED,
+                            language=item.get("language") or "vi",
+                        )
+                except Exception as exc:
+                    logger.debug("publish_worker: set_stage_state failed for %s: %s", job_id, exc)
+
+                if not cas_ok:
+                    logger.debug(
+                        "publish_worker: defer CAS missed for job %s — state diverged",
+                        job_id,
+                    )
+                target_id = None
+                target_episode = None
+                try:
+                    target_id, target_episode = await self._resolve_block_target(item, error)
+                except Exception as exc:
+                    logger.debug("publish_worker: failed to resolve block target for %s: %s", job_id, exc)
+
+                now_iso = datetime.now(tz=timezone.utc).isoformat()
+                waiting_fields: dict[str, str] = {
+                    "error_code": type(error).__name__,
+                    "error_message": str(error)[:200],
+                    "waiting_for_dependency": "true",
+                    "waiting_for_reason": "series_order",
+                    "waiting_since": now_iso,
+                }
+                if target_id:
+                    waiting_fields["waiting_for_job_id"] = str(target_id)
+                if target_episode is not None:
+                    waiting_fields["waiting_for_episode"] = str(target_episode)
+                try:
+                    await self._blackboard.set_job_fields(job_id, waiting_fields)
+                except Exception as exc:
+                    logger.warning("publish_worker: failed to set waiting fields for job %s: %s", job_id, exc)
+
+                logger.info(
+                    "publish_worker: job %s waiting for dependency %s (episode=%s) — pending prior episode completion",
                     job_id,
+                    target_id or "<unknown>",
+                    target_episode if target_episode is not None else "?",
                 )
-            target_id, target_episode = await self._resolve_block_target(item, error)
-            now_iso = datetime.now(tz=timezone.utc).isoformat()
-            waiting_fields: dict[str, str] = {
-                "error_code": type(error).__name__,
-                "error_message": str(error)[:200],
-                "waiting_for_dependency": "true",
-                "waiting_for_reason": "series_order",
-                "waiting_since": now_iso,
-            }
-            if target_id:
-                waiting_fields["waiting_for_job_id"] = target_id
-            if target_episode is not None:
-                waiting_fields["waiting_for_episode"] = str(target_episode)
-            await self._blackboard.set_job_fields(job_id, waiting_fields)
-            logger.info(
-                "publish_worker: job %s waiting for dependency %s (episode=%s) — pending prior episode completion",
-                job_id,
-                target_id or "<unknown>",
-                target_episode if target_episode is not None else "?",
-            )
+            except Exception as exc:
+                logger.warning(
+                    "publish_worker: safe handle_controlled_error caught exception on PublishOrderBlocked for %s: %s",
+                    item.get("job_id", ""), exc,
+                )
             return
         await super().handle_controlled_error(item, error)
 
@@ -131,9 +164,9 @@ class PublishWorker(StageWorkerBase):
             return target_id, target_episode
         try:
             stage_input = await self.load_input(item)
+            return await self._find_unready_earlier_series_episode(stage_input)
         except Exception:  # pragma: no cover - defensive: caller already failed
             return None, None
-        return await self._find_unready_earlier_series_episode(stage_input)
 
     async def load_input(self, item: dict) -> PublishInput:
         job_id = item["job_id"]

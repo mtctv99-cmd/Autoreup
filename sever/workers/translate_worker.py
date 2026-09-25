@@ -84,63 +84,98 @@ class TranslateWorker(StageWorkerBase):
     async def _persist_segments(
         self, job_id: str, chunk_index: int, segments: List[Any],
         language: str = "vi",
+        emit_tts: bool = True,
     ) -> None:
         workflow_mode = await self._workflow_mode(job_id)
         translated_field = f"translated_{language}" if language != "vi" else "translated"
         tts_state_field = f"tts_state:{language}" if language != "vi" else "tts_state"
 
         for segment in segments:
-            trans_str = str(segment.translated or "")
+            idx = getattr(segment, "index", None)
+            if idx is None and isinstance(segment, dict):
+                idx = segment.get("index", 0)
+            idx = int(idx if idx is not None else 0)
+
+            text = getattr(segment, "text", None)
+            if text is None and isinstance(segment, dict):
+                text = segment.get("text", "")
+
+            trans = getattr(segment, "translated", None)
+            if trans is None and isinstance(segment, dict):
+                trans = segment.get("translated", "")
+            trans_str = str(trans or "").strip()
+
+            start = getattr(segment, "start", None)
+            if start is None and isinstance(segment, dict):
+                start = segment.get("start", 0.0)
+
+            end = getattr(segment, "end", None)
+            if end is None and isinstance(segment, dict):
+                end = segment.get("end", 0.0)
+
+            tier = getattr(segment, "tier_used", None) or getattr(segment, "tier", None)
+            if tier is None and isinstance(segment, dict):
+                tier = segment.get("tier_used") or segment.get("tier", "")
+
+            if not trans_str:
+                logger.warning(
+                    "translate_worker: skipping empty translation for seg %d:%d",
+                    chunk_index, idx,
+                )
+                continue
+
             if language != "zh" and TranslationValidator.CHINESE_PATTERN.search(trans_str):
                 logger.error(
                     "translate_worker: refusing to persist Chinese text to lang=%s for seg %d:%d (%r)",
-                    language, chunk_index, segment.index, trans_str,
+                    language, chunk_index, idx, trans_str,
                 )
                 continue
 
             existing = await self._blackboard.get_segment_fields(
-                job_id, chunk_index, segment.index,
+                job_id, chunk_index, idx,
             )
-            already_emitted = existing.get(tts_state_field) == StageState.PENDING.value
+            already_emitted = existing.get(tts_state_field) in (
+                StageState.PENDING.value, StageState.RUNNING.value, StageState.DONE.value,
+            )
 
             fields = {
-                "text": str(segment.text),
-                translated_field: str(segment.translated),
-                "start": str(segment.start),
-                "end": str(segment.end),
-                "tier": str(segment.tier_used or ""),
+                "text": str(text),
+                translated_field: trans_str,
+                "start": str(start),
+                "end": str(end),
+                "tier": str(tier or ""),
             }
             if language == "vi":
-                fields["translated"] = str(segment.translated)
+                fields["translated"] = trans_str
 
             if workflow_mode == "subtitle_only":
                 await self._blackboard.set_segment_fields(
-                    job_id, chunk_index, segment.index, fields,
+                    job_id, chunk_index, idx, fields,
                 )
-                logger.info("translate_worker: committed segment %d:%d to Redis (subtitle_only, lang=%s)", chunk_index, segment.index, language)
+                logger.info("translate_worker: committed segment %d:%d to Redis (subtitle_only, lang=%s)", chunk_index, idx, language)
                 continue
 
-            if not already_emitted:
+            if emit_tts and not already_emitted:
                 fields[tts_state_field] = StageState.PENDING.value
                 await self._blackboard.set_segment_fields(
-                    job_id, chunk_index, segment.index, fields,
+                    job_id, chunk_index, idx, fields,
                 )
-                logger.info("translate_worker: committed segment %d:%d to Redis (tts_state=%s for lang=%s)", chunk_index, segment.index, StageState.PENDING.value, language)
+                logger.info("translate_worker: committed segment %d:%d to Redis (tts_state=%s for lang=%s)", chunk_index, idx, StageState.PENDING.value, language)
                 
                 item = {
                     "job_id": job_id,
                     "chunk_index": chunk_index,
-                    "segment_index": segment.index,
-                    "item_id": f"{job_id}:chunk:{chunk_index}:segment:{segment.index}:{language}",
+                    "segment_index": idx,
+                    "item_id": f"{job_id}:chunk:{chunk_index}:segment:{idx}:{language}",
                     "language": language,
                 }
                 await self._blackboard.enqueue_stage_item("tts", item)
-                logger.info("translate_worker: domino emit segment %d:%d lang=%s", chunk_index, segment.index, language)
+                logger.info("translate_worker: domino emit segment %d:%d lang=%s", chunk_index, idx, language)
             else:
                 await self._blackboard.set_segment_fields(
-                    job_id, chunk_index, segment.index, fields,
+                    job_id, chunk_index, idx, fields,
                 )
-                logger.info("translate_worker: updated segment %d:%d in Redis (lang=%s)", chunk_index, segment.index, language)
+                logger.info("translate_worker: updated segment %d:%d in Redis (lang=%s)", chunk_index, idx, language)
 
     async def execute_stage(self, stage_input: TranslateInput) -> TranslateOutput:
         all_chunk_results = []
@@ -225,13 +260,19 @@ class TranslateWorker(StageWorkerBase):
 
                 current_lang = lang
                 async def on_partial(translated_segments: List[Any]):
+                    # Persist partial translation progress without emitting to queue:tts yet
                     await self._persist_segments(
-                        stage_input.job_id, ci, translated_segments, language=current_lang,
+                        stage_input.job_id, ci, translated_segments, language=current_lang, emit_tts=False,
                     )
 
                 result = await service.translate_batch(batch, on_partial_success=on_partial)
                 if not result.success:
                     raise RuntimeError(f"translation_failed for lang={lang}: {result.error}")
+
+                # Batch completed successfully and verified: safely emit completed segments to queue:tts
+                await self._persist_segments(
+                    stage_input.job_id, ci, result.segments, language=current_lang, emit_tts=True,
+                )
 
                 translated = [
                     {

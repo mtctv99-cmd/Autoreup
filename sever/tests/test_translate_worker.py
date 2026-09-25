@@ -507,6 +507,58 @@ async def test_translate_worker_fails_stage_when_translation_service_reports_fai
 
 
 @pytest.mark.asyncio
+async def test_translate_worker_on_partial_does_not_emit_tts_on_batch_failure() -> None:
+    enqueue_mock = AsyncMock()
+
+    class _PartialFailingService:
+        async def translate_batch(self, batch, on_partial_success=None):
+            if on_partial_success:
+                seg = TranslatedSegment(index=0, text="你好", translated="xin chào", start=0.0, end=1.0)
+                await on_partial_success([seg])
+            return type("Result", (), {"segments": [], "success": False, "error": "simulated_error"})()
+
+    class _Adapter:
+        async def get_translator(self):
+            return _PartialFailingService()
+
+        def to_translation_batch(self, segments, history, context):
+            from sever.services.translation_service import TranslationBatch, TranslationSegment
+            return TranslationBatch(
+                segments=[TranslationSegment(index=s.get("index", i), text=s.get("text", "")) for i, s in enumerate(segments)],
+                history=history,
+                context=context,
+            )
+
+    worker = TranslateWorker.__new__(TranslateWorker)
+    worker._adapter = _Adapter()
+    worker._blackboard = type(
+        "Blackboard",
+        (),
+        {
+            "get_job_fields": AsyncMock(return_value={}),
+            "get_chunk_fields": AsyncMock(return_value={}),
+            "set_chunk_fields": AsyncMock(),
+            "get_segment_fields": AsyncMock(return_value={}),
+            "set_segment_fields": AsyncMock(),
+            "enqueue_stage_item": enqueue_mock,
+            "redis_client": type("Redis", (), {"get": AsyncMock(return_value=None), "set": AsyncMock()})(),
+        },
+    )()
+
+    with pytest.raises(RuntimeError, match="translation_failed"):
+        await worker.execute_stage(
+            type(
+                "Input",
+                (),
+                {"job_id": "job-partial-fail", "chunks": [{"chunk_index": 0, "segments": [{"text": "你好"}]}], "context": None, "target_languages": ["vi"], "source_language": "zh"},
+            )()
+        )
+
+    # enqueue_stage_item("tts") must NOT be called on failed batch
+    enqueue_mock.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_translation_service_chat_payload_sets_max_tokens_and_system_role(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict = {}
 

@@ -95,6 +95,7 @@ class TestJobStatusTransitions:
             # From PENDING
             (JobStatus.PENDING, JobStatus.RUNNING),
             (JobStatus.PENDING, JobStatus.CANCELLED),
+            (JobStatus.PENDING, JobStatus.FAILED),
             # From RUNNING
             (JobStatus.RUNNING, JobStatus.WAITING_RETRY),
             (JobStatus.RUNNING, JobStatus.COMPLETED),
@@ -132,7 +133,6 @@ class TestJobStatusTransitions:
             (JobStatus.CANCELLED, JobStatus.RUNNING),
             # Invalid from PENDING
             (JobStatus.PENDING, JobStatus.COMPLETED),
-            (JobStatus.PENDING, JobStatus.FAILED),
             (JobStatus.PENDING, JobStatus.WAITING_RETRY),
             # Invalid from RUNNING
             (JobStatus.RUNNING, JobStatus.PENDING),

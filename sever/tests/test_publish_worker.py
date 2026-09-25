@@ -1021,3 +1021,18 @@ async def test_publish_worker_ignores_cancelled_or_completed_earlier_episode(tmp
     # Episode 1 should be pruned from ZSET
     members = await redis.zrangebyscore("series:series-1:episodes", "-inf", "+inf")
     assert b"episode-1" not in members and "episode-1" not in members
+
+
+@pytest.mark.asyncio
+async def test_publish_worker_handles_publish_order_blocked_safely_even_if_blackboard_fails() -> None:
+    """Safe exception handler prevents worker crash loop when inner operations fail."""
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    # Force set_stage_state to raise an unexpected error
+    worker._blackboard.set_stage_state = AsyncMock(side_effect=RuntimeError("Redis connection failure"))
+
+    # Must NOT raise any unhandled exception out of handle_controlled_error
+    await worker.handle_controlled_error(
+        {"job_id": "ep-fail", "item_id": "ep-fail"},
+        PublishOrderBlocked("dependency blocked"),
+    )

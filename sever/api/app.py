@@ -18,6 +18,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from sever.control.runtime import WorkerRuntimeManager
@@ -208,6 +209,8 @@ async def rate_limit_middleware(request: Request, call_next):
     Only applies to API paths (/api/, /ws/). Static assets and health checks are
     not counted so page loads (10+ asset requests) don't exhaust the budget.
     """
+    if request.method == "OPTIONS":
+        return await call_next(request)
     path = request.url.path
     for prefix in _SKIP_RATE_LIMIT_PREFIXES:
         if path.startswith(prefix):
@@ -314,6 +317,8 @@ async def api_key_auth_middleware(request: Request, call_next):
     Reads key from X-API-Key header or api_key query parameter.
     Returns 401 if both are absent, 403 if neither matches.
     """
+    if request.method == "OPTIONS":
+        return await call_next(request)
     configured_key = get_sever_api_key()
     path = request.url.path
     if configured_key and not any(path.startswith(skip) for skip in _SKIP_AUTH_PATHS):
@@ -333,6 +338,15 @@ async def api_key_auth_middleware(request: Request, call_next):
             )
     response = await call_next(request)
     return response
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # ---------------------------------------------------------------------------

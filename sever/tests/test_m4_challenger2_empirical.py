@@ -431,18 +431,17 @@ async def test_adversarial_cross_language_concurrency_no_inflight_interference()
 def test_adversarial_static_config_fuzzing_matrix() -> None:
     """Fuzz SEVER_OVERLAY_CHUNK_WORKERS with a large matrix of adversarial and boundary inputs.
 
-    Ground truth (sever/config/static.py:get_overlay_chunk_workers): default is 7
-    when unset or invalid, clamped to [1,8]. Invalid/blank/negative/float/non-int
-    falls back to 3.
+    Ground truth (sever/config/static.py:get_overlay_chunk_workers): default is 4
+    when unset or invalid, clamped to [1,8].
     """
     test_cases: list[tuple[str | None, int]] = [
-        (None, 7),                 # Unset -> default 7
-        ("", 7),                   # Blank -> default 7
-        ("   ", 7),                # Whitespace -> default 7
-        ("\t\n", 7),               # Control whitespace -> default 7
-        ("-1", 7),                 # Negative -> default 7
-        ("-9999", 7),              # Large negative -> default 7
-        ("0", 7),                  # Zero -> default 7
+        (None, 4),                 # Unset -> default 4
+        ("", 4),                   # Blank -> default 4
+        ("   ", 4),                # Whitespace -> default 4
+        ("\t\n", 4),               # Control whitespace -> default 4
+        ("-1", 4),                 # Negative -> default 4
+        ("-9999", 4),              # Large negative -> default 4
+        ("0", 4),                  # Zero -> default 4
         ("1", 1),                  # Min valid -> 1
         ("2", 2),                  # Normal -> 2
         ("3", 3),                  # Normal -> 3
@@ -453,13 +452,13 @@ def test_adversarial_static_config_fuzzing_matrix() -> None:
         ("16", 8),                 # 16 -> clamped to 8
         ("100", 8),                # 100 -> clamped to 8
         ("999999", 8),             # Huge -> clamped to 8
-        ("2.5", 7),                # Float string -> fallback 7
-        ("3.0", 7),                # Float string -> fallback 7
-        ("NaN", 7),                # Invalid -> fallback 7
-        ("inf", 7),                # Invalid -> fallback 7
-        ("four", 7),               # English string -> fallback 7
-        ("4 workers", 7),          # Mixed -> fallback 7
-        ("4; rm -rf /", 7),        # Injection attempt -> fallback 7
+        ("2.5", 4),                # Float string -> fallback 4
+        ("3.0", 4),                # Float string -> fallback 4
+        ("NaN", 4),                # Invalid -> fallback 4
+        ("inf", 4),                # Invalid -> fallback 4
+        ("four", 4),               # English string -> fallback 4
+        ("4 workers", 4),          # Mixed -> fallback 4
+        ("4; rm -rf /", 4),        # Injection attempt -> fallback 4
         (" 4 ", 4),                # Trimmed valid int -> 4
         (" 8 ", 8),                # Trimmed valid int -> 8
     ]

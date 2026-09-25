@@ -210,6 +210,17 @@ async def test_self_healing_prunes_terminal_jobs() -> None:
     await redis.sadd(pipeline_active_jobs_key(), "alive")
     await redis.hset(job_key("alive"), mapping={"status": "running"})
 
+    # Interrupted job
+    await redis.sadd(pipeline_active_jobs_key(), "interrupted-job")
+    await redis.hset(job_key("interrupted-job"), mapping={"status": "interrupted"})
+
+    # Timed out stale job (> timeout)
+    await redis.sadd(pipeline_active_jobs_key(), "stale-job")
+    await redis.hset(job_key("stale-job"), mapping={
+        "status": "running",
+        "updated_at": "2020-01-01T00:00:00+00:00",
+    })
+
     count = await worker._count_active_pipeline_jobs()
     assert count == 1
     members = await redis.smembers(pipeline_active_jobs_key())

@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 _LEGACY_BLOCKED_JOB_STATUSES = {"stopped", "error"}
 _SUPPORTED_DOWNLOAD_TYPES = frozenset({"", "video", "playlist", "short_film"})
 DEFAULT_MAX_ACTIVE_PIPELINE_JOBS: int = 10
+DEFAULT_JOB_TIMEOUT_SECONDS: int = 1800
 
 def _parse_job_status(raw_status: str) -> JobStatus | None:
     normalized = raw_status.strip().lower()
@@ -84,6 +85,25 @@ class JobInitWorker(StageWorkerBase):
             pass
         return get_max_active_pipeline_jobs()
 
+    async def _get_job_timeout_seconds(self) -> int:
+        try:
+            val = await self._blackboard.redis_client.get("sv2:pipeline:job_timeout")
+            if val:
+                return max(1, int(val.decode() if isinstance(val, bytes) else val))
+        except Exception:
+            pass
+        try:
+            val = await self._blackboard.redis_client.get("pipeline:job_timeout")
+            if val:
+                return max(1, int(val.decode() if isinstance(val, bytes) else val))
+        except Exception:
+            pass
+        raw = os.getenv("SEVER_PIPELINE_JOB_TIMEOUT", str(DEFAULT_JOB_TIMEOUT_SECONDS)).strip()
+        try:
+            return max(1, int(raw))
+        except (ValueError, TypeError):
+            return DEFAULT_JOB_TIMEOUT_SECONDS
+
     async def _count_active_pipeline_jobs(self) -> int:
         # ponytail: active job count uses Redis set with self-healing prune; upgrade to distributed semaphore if worker scales > 1
         members = await self._blackboard.redis_client.smembers(pipeline_active_jobs_key())
@@ -91,6 +111,7 @@ class JobInitWorker(StageWorkerBase):
             return 0
         active_count = 0
         now = datetime.now(tz=timezone.utc)
+        timeout_seconds = await self._get_job_timeout_seconds()
         for m in members:
             jid = m.decode() if isinstance(m, bytes) else str(m)
             job_fields = await self._blackboard.get_job_fields(jid)
@@ -98,10 +119,7 @@ class JobInitWorker(StageWorkerBase):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
             status = job_fields.get("status", "").strip().lower()
-            if status in (
-                "completed", "failed", "stopped", "cancelled",
-                "uploaded", "upload_failed", "ready_for_upload",
-            ):
+            if status not in ("running", "waiting_retry", "pending"):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
 
@@ -125,26 +143,26 @@ class JobInitWorker(StageWorkerBase):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
 
-            # Stale pipeline slot protection: if a job has been completely inactive
-            # (no update for > 4 hours and zero active inflight claims), release its
-            # slot so it does not permanently block new incoming jobs.
+            # Stale pipeline slot protection: if a job has been inactive beyond timeout
+            # and has zero active inflight claims, release its slot to avoid 10/10 capacity deadlock.
             updated_str = job_fields.get("updated_at") or job_fields.get("created_at")
             if updated_str:
                 try:
                     dt = datetime.fromisoformat(updated_str)
                     if dt.tzinfo is None:
                         dt = dt.replace(tzinfo=timezone.utc)
-                    if (now - dt).total_seconds() > 14400:  # 4 hours
+                    age = (now - dt).total_seconds()
+                    if age > timeout_seconds:
                         has_inflight = False
                         try:
                             inflight = await self._blackboard.redis_client.keys(f"inflight:*:{jid}*")
                             has_inflight = bool(inflight)
                         except Exception:
                             has_inflight = False
-                        if not has_inflight:
+                        if not has_inflight or age > timeout_seconds * 2:
                             logger.warning(
-                                "job_init: released stale pipeline slot for inactive job %s (idle since %s)",
-                                jid, updated_str,
+                                "job_init: released stale pipeline slot for inactive job %s (idle for %.0fs, timeout=%ds)",
+                                jid, age, timeout_seconds,
                             )
                             await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                             continue
