@@ -560,8 +560,8 @@ class DownloadAdapter:
         try:
             cmd = [
                 self._tool_command("ffprobe"), "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1",
+                "-show_entries", "stream=codec_type,duration:format=duration",
+                "-of", "json",
                 video_path,
             ]
             proc = await asyncio.create_subprocess_exec(
@@ -583,7 +583,24 @@ class DownloadAdapter:
                 raise RuntimeError(
                     f"ffprobe failed for {video_path}: {stderr.decode(errors='replace')[:300]}"
                 )
-            return float(stdout.decode().strip())
+            raw = stdout.decode().strip()
+            if raw.startswith("{"):
+                import json as _json
+                meta = _json.loads(raw)
+                streams = meta.get("streams", [])
+                video_streams = [s for s in streams if s.get("codec_type") == "video"]
+                audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
+                if not video_streams:
+                    raise RuntimeError(f"Downloaded video {video_path} has no video stream")
+                v_dur = float(video_streams[0].get("duration") or 0.0)
+                a_dur = float(audio_streams[0].get("duration") or 0.0) if audio_streams else 0.0
+                fmt_dur = float(meta.get("format", {}).get("duration") or 0.0)
+                if v_dur > 0 and a_dur > 0 and (a_dur - v_dur) > 15.0:
+                    raise RuntimeError(
+                        f"Downloaded video {video_path} stream truncated: video={v_dur:.1f}s vs audio={a_dur:.1f}s"
+                    )
+                return v_dur if v_dur > 0 else fmt_dur
+            return float(raw)
         except FileNotFoundError:
             return await self._get_video_duration_with_ffmpeg(video_path)
         except (asyncio.TimeoutError, ValueError) as exc:

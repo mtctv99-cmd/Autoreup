@@ -551,14 +551,14 @@ class DrissionPageNetworkStrategy(BaseDownloadStrategy):
             ffmpeg_exe = self.get_ffmpeg_path()
             cmd = [ffmpeg_exe, "-y"]
 
-            # Add headers
+            # Add headers and reconnection resilience
             headers_str = f"Referer: {video_url}\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0\r\n"
             if cookie_header:
                 headers_str += f"Cookie: {cookie_header}\r\n"
-            cmd.extend(["-headers", headers_str, "-i", best_video['url']])
+            cmd.extend(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-headers", headers_str, "-i", best_video['url']])
 
             if best_audio:
-                cmd.extend(["-headers", headers_str, "-i", best_audio['url']])
+                cmd.extend(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-headers", headers_str, "-i", best_audio['url']])
                 cmd.extend(["-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "copy", output_path])
             else:
                 cmd.extend(["-c", "copy", output_path])

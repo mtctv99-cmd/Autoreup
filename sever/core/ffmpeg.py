@@ -285,8 +285,10 @@ class FFmpegRunner:
         try:
             stdout, _ = await self._run_command(cmd, timeout=30)
             value = stdout.decode(errors="replace").strip()
-            width_str, height_str = value.split("x", 1)
-            return int(width_str), int(height_str)
+            if "x" in value:
+                width_str, height_str = value.split("x", 1)
+                return int(width_str), int(height_str)
+            return 0, 0
         except Exception as e:
             logger.warning("Failed to get dimensions for %s: %s", path, e)
             return 0, 0
