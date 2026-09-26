@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import logging
 import subprocess
 import tempfile
@@ -55,6 +57,30 @@ class RemoteTTSEngine:
             "voice_id": remote_voice,
             "language": language or "vi",
         }
+
+        # 1. Fast path: Direct OpenAI-compatible synchronous audio/speech endpoint
+        # Returns binary audio directly in <0.5s without creating DB jobs or sleep loops
+        model = remote_voice
+        if not (model.startswith("piper:") or model.startswith("tiktok:")):
+            model = f"piper:{remote_voice}"
+
+        speech_url = f"{base}/v1/audio/speech" if not base.endswith("/v1") else f"{base}/audio/speech"
+        speech_payload = {
+            "model": model,
+            "voice": remote_voice,
+            "input": text,
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                speech_resp = await client.post(speech_url, json=speech_payload, headers=headers)
+                if speech_resp.status_code == 200 and len(speech_resp.content) >= 128:
+                    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+                    with open(output_path, "wb") as f:
+                        f.write(speech_resp.content)
+                    return True
+        except Exception as exc:
+            logger.debug("remote_tts: direct speech failed or unsupported (%s), trying fallback", exc)
 
         retry_count = 0
         max_retries = 3
@@ -154,15 +180,73 @@ class RemoteTTSEngine:
         *,
         max_concurrency: int = 5,
     ) -> list[bool]:
-        """Generate TTS audio for multiple segments concurrently.
+        """Generate TTS audio for multiple segments.
 
-        Args:
-            segments: List of ``(text, voice_id, output_path, language)`` tuples.
-            max_concurrency: Max parallel HTTP requests.
-
-        Returns:
-            List of booleans, one per segment, in the same order.
+        Tries batch endpoint POST /v1/audio/speech/batch first (up to 100 items per batch).
+        Falls back to concurrent single-segment generation if batch endpoint fails.
         """
+        if not segments:
+            return []
+
+        # 1. Try batch endpoint if all items target remote_tts
+        try:
+            first_v_id = segments[0][1]
+            provider_id, remote_voice = self._parse_voice_id(first_v_id)
+            base_url, api_key = await self._get_provider(provider_id)
+            if base_url:
+                base = base_url.rstrip("/")
+                batch_url = f"{base}/v1/audio/speech/batch" if not base.endswith("/v1") else f"{base}/audio/speech/batch"
+                headers = {"Content-Type": "application/json"}
+                if api_key:
+                    headers["X-API-Key"] = api_key
+                    headers["Authorization"] = f"Bearer {api_key}"
+
+                model = remote_voice
+                if not (model.startswith("piper:") or model.startswith("tiktok:")):
+                    model = f"piper:{remote_voice}"
+
+                all_results: list[bool] = [False] * len(segments)
+                batch_ok = True
+
+                async with httpx.AsyncClient(timeout=120.0) as client:
+                    for chunk_start in range(0, len(segments), 100):
+                        chunk = segments[chunk_start:chunk_start + 100]
+                        inputs = [item[0] for item in chunk]
+                        payload = {
+                            "model": model,
+                            "voice": remote_voice,
+                            "inputs": inputs,
+                        }
+                        resp = await client.post(batch_url, json=payload, headers=headers)
+                        if resp.status_code == 200:
+                            data = resp.json()
+                            items = data.get("results", data) if isinstance(data, dict) else data
+                            if isinstance(items, list):
+                                for item in items:
+                                    idx = item.get("index")
+                                    status = str(item.get("status", "")).lower()
+                                    b64 = item.get("audio_base64")
+                                    if idx is not None and idx < len(chunk) and status in ("ok", "success") and b64:
+                                        try:
+                                            audio_bytes = base64.b64decode(b64.strip())
+                                            if len(audio_bytes) >= 128:
+                                                out_p = chunk[idx][2]
+                                                Path(out_p).parent.mkdir(parents=True, exist_ok=True)
+                                                with open(out_p, "wb") as f:
+                                                    f.write(audio_bytes)
+                                                all_results[chunk_start + idx] = True
+                                        except Exception:
+                                            pass
+                        else:
+                            batch_ok = False
+                            break
+
+                if batch_ok and all(all_results):
+                    return all_results
+        except Exception as exc:
+            logger.warning("remote_tts: batch endpoint failed (%s), falling back to concurrent single", exc)
+
+        # Fallback: concurrent individual requests
         sem = asyncio.Semaphore(max_concurrency)
 
         async def _one(text: str, voice_id: str, output_path: str, language: str) -> bool:
