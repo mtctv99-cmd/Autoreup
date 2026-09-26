@@ -334,3 +334,102 @@ async def test_check_and_heal_full_flow(tmp_path) -> None:
     assert diag.decision == SeriesDoctorDecision.RESUME
     # Verify cooldown was set
     assert await redis.exists("series:doctor:cooldown:job-blocker")
+
+
+@pytest.mark.asyncio
+async def test_diagnose_stale_in_queue_proceeds_to_resume(tmp_path) -> None:
+    """When a job item is in queue but has been inactive for > 15 minutes, do not return IN_QUEUE."""
+    from datetime import datetime, timedelta, timezone
+    redis = _FakeRedis()
+    bb = _bb(redis)
+    vid = tmp_path / "source.mp4"
+    vid.write_bytes(b"v" * 500_000)
+
+    stalled_at = (datetime.now(tz=timezone.utc) - timedelta(minutes=20)).isoformat()
+    await _make_job(redis, "job-stale", {
+        "status": "running",
+        "episode_number": "2",
+        "video_path": str(vid),
+        "translate_state": StageState.PENDING.value,
+        "updated_at": stalled_at,
+    })
+    # Put item in queue:translate
+    await redis.rpush("queue:translate", json.dumps({"job_id": "job-stale"}))
+
+    diag = await diagnose_series_blocker(bb, redis, "job-stale", "s-key-1")
+    # Because inactive > 900s, stale queue is ignored -> resumes instead of IN_QUEUE
+    assert diag.decision == SeriesDoctorDecision.RESUME
+
+
+@pytest.mark.asyncio
+async def test_safe_floor_stage_fallback_for_chunk_stages(tmp_path, monkeypatch) -> None:
+    """When choose_artifact_resume_target returns a chunk/segment stage, fallback to audio_chunk."""
+    from sever.core.stage_readiness import ResumeTarget
+    import sever.recovery.series_doctor as sd
+
+    redis = _FakeRedis()
+    bb = _bb(redis)
+    vid = tmp_path / "source.mp4"
+    vid.write_bytes(b"v" * 500_000)
+
+    await _make_job(redis, "job-chunk-test", {
+        "status": "running",
+        "episode_number": "2",
+        "video_path": str(vid),
+        "tts_state": StageState.FAILED.value,
+    })
+
+    monkeypatch.setattr(
+        sd,
+        "choose_artifact_resume_target",
+        AsyncMock(return_value=ResumeTarget(stage="tts", scope="segment", reason="test")),
+    )
+
+    diag = await diagnose_series_blocker(bb, redis, "job-chunk-test", "s-key-1")
+    assert diag.decision == SeriesDoctorDecision.RESUME
+    # Fallback to safe floor
+    assert diag.target_stage == "audio_chunk"
+
+
+@pytest.mark.asyncio
+async def test_recovery_worker_reconcile_series_stalls(monkeypatch) -> None:
+    """RecoveryWorker._reconcile_series_stalls heals unready upstream episode when downstream is done."""
+    from sever.recovery.recovery_worker import RecoveryWorker
+    import sever.recovery.series_doctor as sd
+
+    redis = _FakeRedis()
+    bb = _bb(redis)
+    emitter = MagicMock()
+    worker = RecoveryWorker(redis=redis, blackboard=bb, event_emitter=emitter)
+
+    series_key = "series-rw-test"
+    zkey = series_episodes_key(series_key)
+    await redis.zadd(zkey, {"ep1-job": 1.0, "ep2-job": 2.0})
+
+    # ep2 is done
+    await _make_job(redis, "ep2-job", {
+        "series_key": series_key,
+        "episode_number": "2",
+        "final_concat_state": "done",
+    })
+    # ep1 is incomplete
+    await _make_job(redis, "ep1-job", {
+        "series_key": series_key,
+        "episode_number": "1",
+        "status": "running",
+        "publish_state": "pending",
+    })
+
+    worker._active_jobs = {"ep2-job", "ep1-job"}
+
+    doctor_mock = AsyncMock()
+    monkeypatch.setattr(sd, "check_and_heal_series_dependency", doctor_mock)
+
+    await worker._reconcile_series_stalls()
+
+    doctor_mock.assert_awaited_once()
+    call_args = doctor_mock.call_args
+    assert call_args[0][2] == "ep1-job"
+    assert call_args[0][3] == series_key
+    assert call_args[1].get("waiting_job_id") == "ep2-job"
+

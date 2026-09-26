@@ -248,6 +248,11 @@ class RecoveryWorker(WorkerRuntimeBase):
                     cycle_counts["cleanup_stale_queue"],
                     cycle_counts["errors"],
                 )
+
+                try:
+                    await self._reconcile_series_stalls()
+                except Exception as exc:
+                    logger.warning("RecoveryWorker: reconcile series stalls failed: %s", exc)
             except Exception as exc:  # noqa: BLE001
                 logger.error(
                     "RecoveryWorker: scan cycle error -- %s", exc, exc_info=True
@@ -272,6 +277,36 @@ class RecoveryWorker(WorkerRuntimeBase):
             counters["terminal_failure"] += 1
         elif decision_type == ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE:
             counters["cleanup_stale_queue"] += 1
+
+    async def _reconcile_series_stalls(self) -> None:
+        """Scan active series indexes for finished downstream episodes blocked by dead upstream episodes."""
+        from sever.recovery.series_doctor import check_and_heal_series_dependency, _has_active_inflight
+        from sever.core.keys import series_episodes_key
+        active_jobs = getattr(self, "_active_jobs", None) or set()
+        checked_series: set[str] = set()
+        for jid in list(active_jobs)[:50]:
+            jf = await self._blackboard.get_job_fields(jid)
+            skey = jf.get("series_key") or jf.get("source_id")
+            if not skey or skey in checked_series:
+                continue
+            ep_raw = jf.get("episode_number")
+            if not ep_raw or jf.get("final_concat_state") != "done":
+                continue
+            checked_series.add(skey)
+            try:
+                ep_num = int(ep_raw)
+            except ValueError:
+                continue
+            zkey = series_episodes_key(skey)
+            earlier = await self._redis.zrangebyscore(zkey, "-inf", ep_num - 1)
+            for raw_b in earlier:
+                bid = raw_b.decode() if isinstance(raw_b, bytes) else str(raw_b)
+                bj = await self._blackboard.get_job_fields(bid)
+                if bj.get("status") in ("uploaded", "completed", "done") or bj.get("publish_state") == "done":
+                    continue
+                has_inf, _ = await _has_active_inflight(self._redis, bid)
+                if not has_inf:
+                    await check_and_heal_series_dependency(self._blackboard, self._redis, bid, skey, waiting_job_id=jid)
 
     # ------------------------------------------------------------------
     # Blackboard scanning

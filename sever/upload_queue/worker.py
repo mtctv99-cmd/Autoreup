@@ -405,7 +405,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
         if not self._base.exists():
             return []
         entry_dirs = []
-        for status in ("uploading", "pending", "failed"):
+        for status in ("uploading", "pending", "failed", "done"):
             for entry_dir in self._base.glob(f"*/{status}/*"):
                 if entry_dir.is_dir() and (entry_dir / "manifest.json").is_file():
                     entry_dirs.append(entry_dir)
@@ -478,9 +478,24 @@ class UploadQueueWorker(WorkerRuntimeBase):
         return count
 
     def _is_due(self, manifest: dict[str, Any], now_utc: datetime | None = None) -> bool:
-        if manifest.get("upload_immediately") is True:
-            return True
         now = now_utc or datetime.now(tz=timezone.utc)
+        if manifest.get("upload_immediately") is True:
+            try:
+                retry_count = int(manifest.get("upload_retry_count", 0) or 0)
+            except (TypeError, ValueError):
+                retry_count = 0
+            if retry_count <= 0:
+                return True
+            scheduled_time = manifest.get("scheduled_time")
+            if not scheduled_time:
+                return True
+            try:
+                due_at = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
+                if due_at.tzinfo is None:
+                    due_at = due_at.replace(tzinfo=timezone.utc)
+                return now >= due_at
+            except ValueError:
+                return True
         scheduled_time = manifest.get("scheduled_time")
         if not scheduled_time:
             return True
@@ -767,10 +782,24 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         # If the job is active in pipeline (pending/running), do NOT prune it.
                         # It is still processing upstream stages and will produce a manifest later.
                         if status in ("pending", "running", JobStatus.PENDING.value, JobStatus.RUNNING.value):
-                            # Check if the downstream episode has missed its schedule window due to this job
                             now_utc = datetime.now(tz=timezone.utc)
+                            from sever.recovery.series_doctor import check_and_heal_series_dependency, _has_active_inflight
+                            has_inflight, inflight_stage = await _has_active_inflight(self._redis, job_id)
+
+                            updated_str = job_data.get("updated_at") or job_data.get("created_at")
+                            is_inactive = False
+                            if updated_str:
+                                try:
+                                    up_dt = datetime.fromisoformat(str(updated_str).replace("Z", "+00:00"))
+                                    if up_dt.tzinfo is None:
+                                        up_dt = up_dt.replace(tzinfo=timezone.utc)
+                                    if (now_utc - up_dt).total_seconds() > 900:  # > 15 phut
+                                        is_inactive = True
+                                except Exception:
+                                    pass
+
                             scheduled_time_str = manifest.get("scheduled_time")
-                            is_stalled = False
+                            is_schedule_stalled = False
                             if scheduled_time_str:
                                 try:
                                     sched_dt = datetime.fromisoformat(str(scheduled_time_str).replace("Z", "+00:00"))
@@ -778,19 +807,29 @@ class UploadQueueWorker(WorkerRuntimeBase):
                                         sched_dt = sched_dt.replace(tzinfo=timezone.utc)
                                     # If current time is past scheduled time + 2 hours (or missed window)
                                     if now_utc - sched_dt > timedelta(hours=2):
-                                        is_stalled = True
+                                        is_schedule_stalled = True
                                 except Exception:
                                     pass
 
+                            # 80% Rule: khong co worker lease inflight va (inactive > 15p hoac tre schedule)
+                            is_stalled = (not has_inflight and is_inactive) or is_schedule_stalled
+
                             if is_stalled:
                                 logger.warning(
-                                    "upload_queue: earlier episode stalled across schedule window — chan=%s series=%s ep=%s job=%s status=%s. Flagging for recovery.",
+                                    "upload_queue: earlier episode stalled — chan=%s series=%s ep=%s job=%s status=%s. Invoking Series Doctor.",
                                     channel_id, series_key, job_data.get("episode_number", "?"), job_id, status
                                 )
                                 await self._blackboard.set_job_fields(job_id, {
                                     "series_stall_detected": now_utc.isoformat(),
                                     "series_blocking_downstream": str(manifest.get("job_id") or ""),
                                 })
+                                try:
+                                    await check_and_heal_series_dependency(
+                                        self._blackboard, self._redis, job_id, series_key,
+                                        waiting_job_id=str(manifest.get("job_id") or "")
+                                    )
+                                except Exception as exc:
+                                    logger.warning("upload_queue: Series Doctor call failed for %s: %s", job_id, exc)
 
                             logger.warning(
                                 "upload_queue: earlier episode active in pipeline — chan=%s series=%s ep=%s job=%s status=%s. BLOCKING.",
@@ -1110,7 +1149,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             try:
                 current_entry_dir = str(Path(str(video_path or "")).parent.resolve()) if video_path else ""
                 for status in ("pending", "uploading"):
-                    for p in self.base_dir.glob(f"*/{status}/*/manifest.json"):
+                    for p in self._base.glob(f"*/{status}/*/manifest.json"):
                         try:
                             if current_entry_dir and str(p.parent.resolve()) == current_entry_dir:
                                 continue

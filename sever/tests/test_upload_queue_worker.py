@@ -2338,3 +2338,127 @@ async def test_is_due_enforces_daily_quota_and_passed_slots(tmp_path: Path) -> N
     # Immediate upload still bypasses quota
     manifest["upload_immediately"] = True
     assert worker._is_due(manifest, now_utc=t_1815) is True
+
+
+@pytest.mark.asyncio
+async def test_cleanup_after_upload_uses_self_base(tmp_path: Path) -> None:
+    """_cleanup_after_upload uses self._base without AttributeError and protects shared source_video_path."""
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+    assert hasattr(worker, "_base")
+    assert not hasattr(worker, "base_dir")
+
+    # Shared source video
+    source_video = tmp_path / "shared_source.mp4"
+    source_video.write_bytes(b"shared data")
+
+    # Channel 1: still pending
+    ch1_dir = base / "ch1" / "pending" / "entry1"
+    ch1_dir.mkdir(parents=True)
+    ch1_video = ch1_dir / "ch1_vid.mp4"
+    ch1_video.write_bytes(b"ch1")
+    ch1_manifest = {
+        "job_id": "job-multi-chan",
+        "channel_id": "ch1",
+        "video_path": str(ch1_video),
+        "source_video_path": str(source_video),
+        "keep_job_output_artifacts": False,
+    }
+    (ch1_dir / "manifest.json").write_text(json.dumps(ch1_manifest), encoding="utf-8")
+
+    # Channel 2: upload done, cleaning up
+    ch2_dir = base / "ch2" / "done" / "entry2"
+    ch2_dir.mkdir(parents=True)
+    ch2_video = ch2_dir / "ch2_vid.mp4"
+    ch2_video.write_bytes(b"ch2")
+    ch2_manifest = {
+        "job_id": "job-multi-chan",
+        "channel_id": "ch2",
+        "video_path": str(ch2_video),
+        "source_video_path": str(source_video),
+        "keep_job_output_artifacts": False,
+    }
+    (ch2_dir / "manifest.json").write_text(json.dumps(ch2_manifest), encoding="utf-8")
+
+    worker._cleanup_after_upload(ch2_manifest)
+    # Channel 2 specific video unlinked
+    assert not ch2_video.exists()
+    # Shared source video preserved because Channel 1 is pending!
+    assert source_video.exists()
+
+
+def test_upload_immediately_respects_retry_count(tmp_path: Path) -> None:
+    """upload_immediately respects exponential backoff delay when retry_count > 0."""
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+
+    future_time = (datetime.now(tz=timezone.utc) + timedelta(minutes=10)).isoformat()
+    manifest_retry = {
+        "upload_immediately": True,
+        "upload_retry_count": 1,
+        "scheduled_time": future_time,
+    }
+    assert worker._is_due(manifest_retry) is False
+
+    past_time = (datetime.now(tz=timezone.utc) - timedelta(minutes=10)).isoformat()
+    manifest_retry_past = {
+        "upload_immediately": True,
+        "upload_retry_count": 1,
+        "scheduled_time": past_time,
+    }
+    assert worker._is_due(manifest_retry_past) is True
+
+    manifest_fresh = {
+        "upload_immediately": True,
+        "upload_retry_count": 0,
+        "scheduled_time": future_time,
+    }
+    assert worker._is_due(manifest_fresh) is True
+
+
+@pytest.mark.asyncio
+async def test_earlier_stalled_job_invokes_series_doctor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """When earlier episode is stalled with no inflight, Series Doctor is invoked and downstream remains blocked."""
+    from unittest.mock import AsyncMock
+    from sever.core.keys import series_episodes_key, job_key
+    from sever.core.enums import JobStatus
+    import sever.recovery.series_doctor as sd
+
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+
+    series_key = "series-test-stall"
+    zkey = series_episodes_key(series_key)
+    await redis.zadd(zkey, {"job-ep1": 1.0, "job-ep2": 2.0})
+
+    stalled_time = (datetime.now(tz=timezone.utc) - timedelta(minutes=20)).isoformat()
+    await redis.hset(job_key("job-ep1"), mapping={
+        "status": JobStatus.RUNNING.value,
+        "episode_number": "1",
+        "series_key": series_key,
+        "channel_id": "ch1",
+        "updated_at": stalled_time,
+    })
+
+    doctor_mock = AsyncMock()
+    monkeypatch.setattr(sd, "check_and_heal_series_dependency", doctor_mock)
+
+    manifest_ep2 = {
+        "job_id": "job-ep2",
+        "channel_id": "ch1",
+        "series_key": series_key,
+        "episode_number": 2,
+        "content_type": "series",
+    }
+
+    is_blocked = await worker._has_unready_earlier_manifest(manifest_ep2, [])
+    assert is_blocked is True
+    doctor_mock.assert_awaited_once()
+    call_args = doctor_mock.call_args
+    assert call_args[0][2] == "job-ep1"
+    assert call_args[0][3] == series_key
+    assert call_args[1].get("waiting_job_id") == "job-ep2"
+

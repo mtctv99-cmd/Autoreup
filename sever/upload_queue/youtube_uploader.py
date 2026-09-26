@@ -961,11 +961,19 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                     trigger_ele = self.page.ele("css:#datepicker-trigger")
                     cur_text = (trigger_ele.text if trigger_ele else "").strip()
 
-                    # Exact check: verify whether trigger already matches target day and year
+                    # Exact check: verify whether trigger already matches target day, month, and year
                     day_pattern = rf"\b0?{day}\b"
                     has_day = bool(re.search(day_pattern, cur_text))
                     has_year = str(year) in cur_text
-                    already_matches = has_day and has_year
+                    cur_lower = cur_text.lower()
+                    en_months = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+                    en_month = en_months[month - 1] if 1 <= month <= 12 else ""
+                    has_month = (
+                        bool(re.search(rf"(?:thg|tháng)\s*0?{month}\b", cur_lower))
+                        or (bool(en_month) and en_month in cur_lower)
+                        or bool(re.search(rf"[/\-. ]0?{month}[/\-. ]", cur_lower))
+                    )
+                    already_matches = has_day and has_month and has_year
 
                     if already_matches:
                         self.logger.info("YouTube schedule: trigger already displays target date: '%s'", cur_text)

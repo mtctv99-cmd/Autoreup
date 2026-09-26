@@ -25,7 +25,9 @@ import redis.asyncio as aioredis
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import (
+    CHUNK_STAGES,
     PIPELINE_STAGES,
+    SEGMENT_STAGES,
 )
 from sever.core.enums import (
     JobStatus,
@@ -49,6 +51,7 @@ logger = logging.getLogger(__name__)
 _DOCTOR_COOLDOWN_SECONDS = 60
 _MAX_DOCTOR_HEAL_ATTEMPTS = 5
 _MIN_VALID_VIDEO_SIZE_BYTES = 100 * 1024  # 100 KB minimum for a valid video file
+_MAX_STALL_INACTIVE_SECONDS = 900  # 15 phut khong progress -> 80% treo
 
 
 class SeriesDoctorDecision(str, Enum):
@@ -320,10 +323,24 @@ async def diagnose_series_blocker(
             break
 
     # If ANY non-done stage item is already sitting in Redis queue, don't double-enqueue
+    from datetime import datetime, timezone
+    now_utc = datetime.now(tz=timezone.utc)
+    updated_str = job.get("updated_at") or job.get("created_at")
+    is_stale_in_queue = False
+    if updated_str:
+        try:
+            up_dt = datetime.fromisoformat(str(updated_str).replace("Z", "+00:00"))
+            if up_dt.tzinfo is None:
+                up_dt = up_dt.replace(tzinfo=timezone.utc)
+            if (now_utc - up_dt).total_seconds() > _MAX_STALL_INACTIVE_SECONDS:
+                is_stale_in_queue = True
+        except Exception:
+            pass
+
     for st in PIPELINE_STAGES:
         st_val = job.get(f"{st}_state")
         if st_val != StageState.DONE.value:
-            if await _is_job_in_queue(redis, st, blocker_job_id):
+            if not is_stale_in_queue and await _is_job_in_queue(redis, st, blocker_job_id):
                 return SeriesBlockerDiagnosis(
                     blocker_job_id=blocker_job_id,
                     series_key=series_key,
@@ -350,6 +367,9 @@ async def diagnose_series_blocker(
     except Exception as exc:
         logger.debug("choose_artifact_resume_target fallback for %s: %s", blocker_job_id, exc)
         target_stage = stuck_stage
+
+    if target_stage in CHUNK_STAGES or target_stage in SEGMENT_STAGES:
+        target_stage = "audio_chunk"
 
     return SeriesBlockerDiagnosis(
         blocker_job_id=blocker_job_id,
@@ -396,6 +416,12 @@ async def heal_series_blocker(
 
         if decision == SeriesDoctorDecision.RESUME:
             target_stage = diagnosis.target_stage or "audio_chunk"
+            if target_stage in CHUNK_STAGES or target_stage in SEGMENT_STAGES:
+                target_stage = "audio_chunk"
+            from sever.recovery.candidate_builder import remove_queue_item
+            for st in PIPELINE_STAGES:
+                await remove_queue_item(redis, st, blocker_job_id)
+
             logger.info(
                 "[SERIES DOCTOR] Resuming blocker job=%s (series=%s ep=%s) at stage=%s. Reason: %s",
                 blocker_job_id, series_key, diagnosis.episode_number, target_stage, diagnosis.reason,
@@ -500,6 +526,10 @@ async def heal_series_blocker(
                     "series_blocking_downstream",
                 ),
             )
+
+            from sever.recovery.candidate_builder import remove_queue_item
+            for st in PIPELINE_STAGES:
+                await remove_queue_item(redis, st, blocker_job_id)
 
             # Enqueue to download stage
             payload = build_queue_payload_for_stage("download", job_id=blocker_job_id)

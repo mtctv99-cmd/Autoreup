@@ -668,6 +668,11 @@ class CandidateBuilder:
                         break
             if detected_stage:
                 stage = detected_stage
+            elif fields.get("series_stall_detected"):
+                for candidate_stage in stages:
+                    if fields.get(f"{candidate_stage}_state") != StageState.DONE.value:
+                        stage = candidate_stage
+                        break
 
         is_job = chunk_index is None and segment_index is None
         is_chunk = chunk_index is not None and segment_index is None
