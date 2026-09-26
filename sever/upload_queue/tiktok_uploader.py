@@ -351,6 +351,11 @@ class TikTokManifestUploader(BaseAgentUploader):
                         self.logger.warning("Cookie restore from %s failed: %s", bak.name, exc)
             if not restored:
                 self.logger.warning("TikTok: no valid cookie backup found for %s", self.profile_path.name)
+            if not _is_cookie_db_valid(cookie_db, "tiktok"):
+                # Guard: không launch browser khi đã chắc chắn mất login — tránh
+                # ghi đè cookie DB rỗng, tránh chiếm profile và gây lỗi giả.
+                # Upload worker sẽ đánh dấu manifest upload_failed và retry sau.
+                raise RuntimeError(f"TikTok account is logged out (no valid session in Cookies or backups): {self.profile_path.name}")
 
         options = ChromiumOptions(read_file=False)
         options.set_user_data_path(str(self.profile_path))
