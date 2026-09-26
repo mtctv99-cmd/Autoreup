@@ -18,6 +18,13 @@ logger = logging.getLogger(__name__)
 
 from pathlib import Path
 
+def _resolve_tts_model(remote_voice: str) -> str:
+    if remote_voice.startswith("tiktok:") or remote_voice.startswith("piper:"):
+        return remote_voice
+    if remote_voice in ("BV074_streaming", "BV075_streaming", "vi_male") or "bv07" in remote_voice.lower() or "tiktok" in remote_voice.lower():
+        return f"tiktok:{remote_voice}"
+    return f"piper:{remote_voice}"
+
 class RemoteTTSEngine:
     """Connect to any OpenAI-compatible TTS server via URL + API key.
 
@@ -60,9 +67,7 @@ class RemoteTTSEngine:
 
         # 1. Fast path: Direct OpenAI-compatible synchronous audio/speech endpoint
         # Returns binary audio directly in <0.5s without creating DB jobs or sleep loops
-        model = remote_voice
-        if not (model.startswith("piper:") or model.startswith("tiktok:")):
-            model = f"piper:{remote_voice}"
+        model = _resolve_tts_model(remote_voice)
 
         speech_url = f"{base}/v1/audio/speech" if not base.endswith("/v1") else f"{base}/audio/speech"
         speech_payload = {
@@ -201,9 +206,7 @@ class RemoteTTSEngine:
                     headers["X-API-Key"] = api_key
                     headers["Authorization"] = f"Bearer {api_key}"
 
-                model = remote_voice
-                if not (model.startswith("piper:") or model.startswith("tiktok:")):
-                    model = f"piper:{remote_voice}"
+                model = _resolve_tts_model(remote_voice)
 
                 all_results: list[bool] = [False] * len(segments)
                 batch_ok = True
