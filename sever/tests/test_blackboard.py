@@ -230,12 +230,17 @@ class _FakeRedis:
         self._purge_if_expired(key)
         return len(self._lists.get(key, []))
 
-    async def lpop(self, key: str):
+    async def lpop(self, key: str, count: int | None = None):
         self._purge_if_expired(key)
         values = self._lists.get(key, [])
         if not values:
-            return None
-        return values.pop(0).encode()
+            return [] if count is not None else None
+        if count is None:
+            return values.pop(0).encode()
+        popped = []
+        for _ in range(min(count, len(values))):
+            popped.append(values.pop(0).encode())
+        return popped
 
     async def sadd(self, key: str, *values: str) -> int:
         self._purge_if_expired(key)

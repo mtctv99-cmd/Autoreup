@@ -20,8 +20,8 @@ def test_tts_voices_are_seeded_when_database_is_empty(tmp_path, monkeypatch):
     providers = {voice["voice_id"]: voice["provider"] for voice in voices}
     names = {voice["voice_id"]: voice["name"] for voice in voices}
     genders = {voice["voice_id"]: voice["gender"] for voice in voices}
-    assert providers["BV074_streaming"] == "remote:160115"
-    assert providers["BV075_streaming"] == "remote:160115"
+    assert providers["BV074_streaming"] == "remote:160119"
+    assert providers["BV075_streaming"] == "remote:160119"
     assert names["BV074_streaming"] == "Giọng nữ Việt Nam"
     assert genders["BV074_streaming"] == "female"
     assert names["BV075_streaming"] == "Giọng nam Việt Nam"

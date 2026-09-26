@@ -505,3 +505,87 @@ async def test_tts_worker_load_input_drops_chinese_for_non_zh_languages() -> Non
     assert inp.text == ""
 
 
+@pytest.mark.asyncio
+async def test_tts_worker_drain_batch_items(tmp_path: Path) -> None:
+    from sever.core.queue_consumer import QueueConsumerBase, _canonical_queue_item
+
+    redis = _FakeRedis()
+    consumer = QueueConsumerBase(redis)
+    worker = _worker(redis)
+    worker._queue_consumer = consumer
+
+    # Enqueue 5 items
+    for i in range(5):
+        await redis.rpush(
+            "queue:tts",
+            json.dumps({"job_id": "j1", "chunk_index": 0, "segment_index": i, "language": "vi"}),
+        )
+
+    first = await consumer.dequeue("queue:tts")
+    assert first is not None
+
+    batch = await worker._drain_batch_items(first, max_batch=25)
+    assert len(batch) == 5
+    assert [b["segment_index"] for b in batch] == [0, 1, 2, 3, 4]
+
+    # Queue should now be empty
+    assert await redis.llen("queue:tts") == 0
+
+
+@pytest.mark.asyncio
+async def test_tts_worker_process_batch_end_to_end(tmp_path: Path) -> None:
+    from unittest.mock import AsyncMock
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+
+    worker._inflight = AsyncMock()
+    worker._inflight.claim = AsyncMock(return_value=True)
+    worker._inflight.release = AsyncMock(return_value=True)
+    worker._inflight.renew = AsyncMock(return_value=True)
+    worker._inflight_ttl = 60
+    worker.worker_id = "test-worker-1"
+
+    worker._metrics = AsyncMock()
+    worker._mark_stage_running = AsyncMock(return_value=True)
+    worker._mark_stage_done = AsyncMock(return_value=True)
+    worker._job_is_terminal = AsyncMock(return_value=False)
+    worker._clear_queue_state = AsyncMock()
+    worker._clear_error_fields = AsyncMock()
+    worker._emit_event = AsyncMock()
+    worker.emit_next = AsyncMock()
+
+    # Setup job fields
+    await redis.hset(job_key("j1"), mapping={"output_dir": str(tmp_path), "total_chunks": "1", "profile_id": "0"})
+    await redis.hset(segment_key("j1", 0, 0), mapping={"translated": "Xin chao"})
+    await redis.hset(segment_key("j1", 0, 1), mapping={"translated": "Tam biet"})
+
+    # Setup adapter with generate_batch
+    batch_called_with = []
+
+    async def fake_generate_batch(*, items):
+        batch_called_with.extend(items)
+        for _, _, _, out_p, _ in items:
+            Path(out_p).parent.mkdir(parents=True, exist_ok=True)
+            Path(out_p).write_bytes(b"fake-audio-bytes-for-qc")
+        return [True] * len(items)
+
+    worker._adapter.generate_batch = fake_generate_batch
+
+    items = [
+        {"job_id": "j1", "chunk_index": 0, "segment_index": 0, "item_id": "j1:c0:s0", "language": "vi"},
+        {"job_id": "j1", "chunk_index": 0, "segment_index": 1, "item_id": "j1:c0:s1", "language": "vi"},
+    ]
+
+    await worker._process_batch(items)
+
+    assert len(batch_called_with) == 2
+    assert batch_called_with[0][0] == "Xin chao"
+    assert batch_called_with[1][0] == "Tam biet"
+
+    assert worker._mark_stage_done.call_count == 2
+    assert worker.emit_next.call_count == 2
+    assert worker._inflight.release.call_count == 2
+
+
+

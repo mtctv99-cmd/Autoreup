@@ -10,7 +10,9 @@ import json
 import logging
 import re
 import shutil
+import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +20,9 @@ from sever.adapters_tts import TTSAdapter
 from sever.config.runtime_settings import get_engine_for_voice, get_runtime_settings
 from sever.config.static import resolve_ffmpeg_path, resolve_ffprobe_path
 from sever.core.audio_native import write_silent_mp3
+from sever.core.contracts import validate_queue_item
 from sever.core.enums import StageState
+from sever.core.queue_consumer import _canonical_queue_item, _queue_stage_name
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.data.db import TTSVoicesDB
@@ -553,3 +557,315 @@ class TTSWorker(StageWorkerBase):
                 "language": lang,
             },
         )
+
+    # ------------------------------------------------------------------
+    # Batch Processing Support
+    # ------------------------------------------------------------------
+
+    async def _drain_batch_items(self, first_item: dict, max_batch: int = 25) -> list[dict]:
+        """Drain up to (max_batch - 1) additional items from the queue."""
+        items = [first_item]
+        if max_batch <= 1:
+            return items
+        source_queue = first_item.get("_source_queue") or self.queue_name
+        if not source_queue:
+            return items
+        redis = (
+            getattr(self._queue_consumer, "_redis", None)
+            or getattr(self._blackboard, "redis_client", None)
+            or self._redis
+        )
+        if redis is None:
+            return items
+        try:
+            needed = max_batch - 1
+            raw_list = await redis.lpop(source_queue, needed)
+            if raw_list:
+                if isinstance(raw_list, (str, bytes)):
+                    raw_list = [raw_list]
+                stage = _queue_stage_name(source_queue) or self.stage
+                for raw in raw_list:
+                    text = raw.decode() if isinstance(raw, bytes) else raw
+                    try:
+                        payload = json.loads(text)
+                        if isinstance(payload, dict):
+                            payload["_source_queue"] = source_queue
+                            items.append(_canonical_queue_item(stage, payload))
+                    except Exception:
+                        continue
+        except Exception as exc:
+            logger.debug("tts_worker: error batch-draining from %s: %s", source_queue, exc)
+        return items
+
+    async def _renew_batch_inflight_until_done(self, item_ids: list[str]) -> None:
+        interval = max(self._inflight_ttl // 3, 5)
+        while True:
+            await asyncio.sleep(interval)
+            for it_id in item_ids:
+                try:
+                    await self._inflight.renew(self.stage, it_id, self._inflight_ttl)
+                except Exception:
+                    pass
+
+    async def _complete_single_item(
+        self,
+        item: dict,
+        output: TTSOutput,
+        start_ts: float,
+    ) -> None:
+        item_id = item.get("item_id", "unknown")
+        job_id = item.get("job_id", "unknown")
+
+        await self.persist_done(output)
+        await self._mark_stage_done(item)
+        try:
+            await self.emit_next(output)
+        except Exception:
+            logger.exception("downstream emit failed after completion: stage=%s item_id=%s", self.stage, item_id)
+        await self._clear_error_fields(item)
+
+        duration_ms = (time.monotonic() - start_ts) * 1000
+        await self._metrics.record_stage_duration(self.stage, duration_ms)
+        await self._metrics.record_stage_success(self.stage)
+        await self._metrics.record_stage_latency(self.stage, duration_ms)
+
+        await self._inflight.release(self.stage, item_id)
+        await self._emit_event(event_type="stage_done", item=item)
+        logger.info(
+            "item done: stage=%s item_id=%s job_id=%s duration_ms=%.1f",
+            self.stage, item_id, job_id, duration_ms,
+        )
+
+    async def _process_item(self, item: dict) -> None:
+        """Process item with batch draining support.
+
+        If additional items are present in the queue, drains up to 25 items
+        and executes batch synthesis via TTSAdapter.generate_batch.
+        If only 1 item is available, delegates to standard single-item pipeline.
+        """
+        batch = await self._drain_batch_items(item, max_batch=25)
+        if len(batch) <= 1:
+            await super()._process_item(item)
+            return
+
+        await self._process_batch(batch)
+
+    async def _process_batch(self, items: list[dict]) -> None:
+        claimed_items: list[dict] = []
+        for it in items:
+            it_id = it.get("item_id", "unknown")
+            job_id = it.get("job_id", "unknown")
+            claimed_at = datetime.now(tz=timezone.utc).isoformat()
+            claimed = await self._inflight.claim(
+                stage=self.stage,
+                item_id=it_id,
+                worker_id=self.worker_id,
+                ttl=self._inflight_ttl,
+                payload={
+                    "job_id": job_id,
+                    "chunk_index": str(it.get("chunk_index", "")),
+                    "segment_index": str(it.get("segment_index", "")),
+                    "claimed_at": claimed_at,
+                    "heartbeat_at": claimed_at,
+                },
+            )
+            if claimed:
+                claimed_items.append(it)
+            else:
+                logger.warning(
+                    "inflight claim rejected — dropping duplicate queue item: stage=%s item_id=%s worker=%s",
+                    self.stage, it_id, self.worker_id,
+                )
+
+        if not claimed_items:
+            return
+
+        start_ts = time.monotonic()
+        await self._heartbeat.mark_busy(
+            stage=self.stage,
+            queue=self.queue_name,
+            item=claimed_items[0],
+            claimed_at=datetime.now(tz=timezone.utc).isoformat(),
+        )
+
+        claimed_ids = [it.get("item_id", "unknown") for it in claimed_items]
+        renewal_task = asyncio.create_task(self._renew_batch_inflight_until_done(claimed_ids))
+        finished_item_ids: set[str] = set()
+
+        try:
+            valid_items: list[tuple[dict, TTSInput]] = []
+            for it in claimed_items:
+                it_id = it.get("item_id", "unknown")
+                job_id = it.get("job_id", "unknown")
+                try:
+                    validate_queue_item(self.stage, it)
+                except Exception:
+                    await self._inflight.release(self.stage, it_id)
+                    finished_item_ids.add(it_id)
+                    continue
+
+                if await self._job_is_terminal(job_id):
+                    await self._inflight.release(self.stage, it_id)
+                    finished_item_ids.add(it_id)
+                    continue
+
+                if not await self._mark_stage_running(it):
+                    await self._inflight.release(self.stage, it_id)
+                    finished_item_ids.add(it_id)
+                    continue
+
+                await self._clear_queue_state(it)
+
+                try:
+                    stage_input = await self.load_input(it)
+                    await self.validate_preconditions(stage_input)
+                    valid_items.append((it, stage_input))
+                except Exception as exc:
+                    finished_item_ids.add(it_id)
+                    await self.handle_controlled_error(it, exc)
+
+            if not valid_items:
+                return
+
+            synthesis_items: list[tuple[dict, TTSInput]] = []
+            for it, inp in valid_items:
+                if not inp.text.strip() or self._is_effect_text(inp.text):
+                    logger.info(
+                        "tts_worker: empty/effect text for segment %d:%d, generating silence",
+                        inp.chunk_index, inp.segment_index,
+                    )
+                    await self._generate_silent_audio(inp.output_path)
+                    out = TTSOutput(
+                        job_id=inp.job_id,
+                        chunk_index=inp.chunk_index,
+                        segment_index=inp.segment_index,
+                        audio_path=inp.output_path,
+                        audio_check_mode="silent_empty_text",
+                        tts_duration_ms=500.0,
+                        language=inp.language,
+                    )
+                    it_id = it.get("item_id", "unknown")
+                    finished_item_ids.add(it_id)
+                    await self._complete_single_item(it, out, start_ts)
+                else:
+                    synthesis_items.append((it, inp))
+
+            if not synthesis_items:
+                return
+
+            # Batch synthesis via TTSAdapter
+            batch_tuples = [
+                (inp.text, inp.voice_id, inp.engine, inp.output_path, inp.language)
+                for _, inp in synthesis_items
+            ]
+
+            results: list[bool] = []
+            if hasattr(self._adapter, "generate_batch"):
+                try:
+                    results = await self._adapter.generate_batch(items=batch_tuples)
+                except Exception as exc:
+                    logger.warning("tts_worker: adapter.generate_batch error (%s), falling back", exc)
+                    results = []
+
+            if len(results) != len(synthesis_items):
+                results = []
+                for _, inp in synthesis_items:
+                    try:
+                        ok = await self._adapter.generate_audio(
+                            text=inp.text,
+                            voice_id=inp.voice_id,
+                            engine=inp.engine,
+                            output_path=inp.output_path,
+                            language=inp.language,
+                        )
+                        results.append(bool(ok))
+                    except Exception:
+                        results.append(False)
+
+            from sever.config.static import get_allow_tts_silent_fallback
+            allow_silent = get_allow_tts_silent_fallback()
+
+            for (it, inp), success in zip(synthesis_items, results):
+                it_id = it.get("item_id", "unknown")
+                finished_item_ids.add(it_id)
+                if not success:
+                    if allow_silent:
+                        logger.warning(
+                            "tts_worker: TTS failed for lang=%s seg=%d — generating silent fallback",
+                            inp.language, inp.segment_index,
+                        )
+                        await self._generate_silent_audio(inp.output_path)
+                        out = TTSOutput(
+                            job_id=inp.job_id,
+                            chunk_index=inp.chunk_index,
+                            segment_index=inp.segment_index,
+                            audio_path=inp.output_path,
+                            audio_check_mode="silent_fallback",
+                            trimmed=False,
+                            tts_duration_ms=500.0,
+                            language=inp.language,
+                        )
+                        await self._complete_single_item(it, out, start_ts)
+                    else:
+                        await self.handle_controlled_error(
+                            it, RuntimeError(f"TTS generation failed for segment {inp.segment_index}")
+                        )
+                    continue
+
+                try:
+                    audio_check_mode = "validated"
+                    trimmed = False
+                    valid, reason = await self._audio_qc_service.validate_audio(inp.output_path)
+                    if not valid:
+                        raise RuntimeError(f"TTS audio validation failed: {reason}")
+
+                    start_silence, end_silence = await self._audio_qc_service.detect_silence(inp.output_path)
+                    if start_silence + end_silence > 0.15:
+                        trimmed_path = inp.output_path.replace(".mp3", "_trimmed.mp3")
+                        trim_success = await self._audio_qc_service.trim_silence(
+                            inp.output_path,
+                            trimmed_path,
+                            start_silence,
+                            end_silence,
+                        )
+                        if trim_success and Path(trimmed_path).exists():
+                            shutil.move(trimmed_path, inp.output_path)
+                            valid, reason = await self._audio_qc_service.validate_audio(inp.output_path)
+                            if not valid:
+                                raise RuntimeError(f"TTS audio validation failed after trim: {reason}")
+                            audio_check_mode = "trim_silence"
+                            trimmed = True
+
+                    await self._apply_audio_speed(inp.output_path, speed=1.05)
+                    duration_ms = await self._measure_audio_duration_ms(inp.output_path, text=inp.text)
+
+                    out = TTSOutput(
+                        job_id=inp.job_id,
+                        chunk_index=inp.chunk_index,
+                        segment_index=inp.segment_index,
+                        audio_path=inp.output_path,
+                        audio_check_mode=audio_check_mode,
+                        trimmed=trimmed,
+                        tts_duration_ms=duration_ms,
+                        language=inp.language,
+                    )
+                    await self._complete_single_item(it, out, start_ts)
+                except Exception as qc_exc:
+                    await self.handle_controlled_error(it, qc_exc)
+
+        except Exception as batch_exc:
+            logger.exception("tts_worker: unhandled exception in _process_batch: %s", batch_exc)
+            for it in claimed_items:
+                it_id = it.get("item_id", "unknown")
+                if it_id not in finished_item_ids:
+                    try:
+                        await self.handle_controlled_error(it, batch_exc)
+                    except Exception:
+                        await self._inflight.release(self.stage, it_id)
+        finally:
+            renewal_task.cancel()
+            try:
+                await renewal_task
+            except asyncio.CancelledError:
+                pass
+            await self._heartbeat.mark_idle(processed=True)

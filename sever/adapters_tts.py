@@ -187,78 +187,97 @@ class RemoteTTSEngine:
     ) -> list[bool]:
         """Generate TTS audio for multiple segments.
 
-        Tries batch endpoint POST /v1/audio/speech/batch first (up to 100 items per batch).
-        Falls back to concurrent single-segment generation if batch endpoint fails.
+        Tries batch endpoint POST /v1/audio/speech/batch first (in chunks of up to 25 items).
+        Falls back to concurrent single-segment generation for any failed items.
         """
         if not segments:
             return []
 
-        # 1. Try batch endpoint if all items target remote_tts
+        all_results: list[bool] = [False] * len(segments)
+
+        # 1. Try batch endpoint if items target remote_tts
         try:
-            first_v_id = segments[0][1]
-            provider_id, remote_voice = self._parse_voice_id(first_v_id)
-            base_url, api_key = await self._get_provider(provider_id)
-            if base_url:
-                base = base_url.rstrip("/")
-                batch_url = f"{base}/v1/audio/speech/batch" if not base.endswith("/v1") else f"{base}/audio/speech/batch"
-                headers = {"Content-Type": "application/json"}
-                if api_key:
-                    headers["X-API-Key"] = api_key
-                    headers["Authorization"] = f"Bearer {api_key}"
+            # Group segments by provider and voice
+            voice_groups: dict[tuple[int, str], list[tuple[int, tuple[str, str, str, str]]]] = {}
+            for idx, seg in enumerate(segments):
+                v_id = seg[1]
+                pid, r_voice = self._parse_voice_id(v_id)
+                voice_groups.setdefault((pid, r_voice), []).append((idx, seg))
 
-                model = _resolve_tts_model(remote_voice)
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                for (provider_id, remote_voice), group_items in voice_groups.items():
+                    base_url, api_key = await self._get_provider(provider_id)
+                    if not base_url:
+                        continue
+                    base = base_url.rstrip("/")
+                    batch_url = f"{base}/v1/audio/speech/batch" if not base.endswith("/v1") else f"{base}/audio/speech/batch"
+                    headers = {"Content-Type": "application/json"}
+                    if api_key:
+                        headers["X-API-Key"] = api_key
+                        headers["Authorization"] = f"Bearer {api_key}"
 
-                all_results: list[bool] = [False] * len(segments)
-                batch_ok = True
+                    model = _resolve_tts_model(remote_voice)
 
-                async with httpx.AsyncClient(timeout=120.0) as client:
-                    for chunk_start in range(0, len(segments), 100):
-                        chunk = segments[chunk_start:chunk_start + 100]
-                        inputs = [item[0] for item in chunk]
+                    # Sub-batch in chunks of 25 to respect gateway MaxBatchSize (46)
+                    for chunk_start in range(0, len(group_items), 25):
+                        sub_chunk = group_items[chunk_start:chunk_start + 25]
+                        inputs = [item[1][0] for item in sub_chunk]
                         payload = {
                             "model": model,
                             "voice": remote_voice,
                             "inputs": inputs,
                         }
-                        resp = await client.post(batch_url, json=payload, headers=headers)
-                        if resp.status_code == 200:
-                            data = resp.json()
-                            items = data.get("results", data) if isinstance(data, dict) else data
-                            if isinstance(items, list):
-                                for item in items:
-                                    idx = item.get("index")
-                                    status = str(item.get("status", "")).lower()
-                                    b64 = item.get("audio_base64")
-                                    if idx is not None and idx < len(chunk) and status in ("ok", "success") and b64:
-                                        try:
-                                            audio_bytes = base64.b64decode(b64.strip())
-                                            if len(audio_bytes) >= 128:
-                                                out_p = chunk[idx][2]
-                                                Path(out_p).parent.mkdir(parents=True, exist_ok=True)
-                                                with open(out_p, "wb") as f:
-                                                    f.write(audio_bytes)
-                                                all_results[chunk_start + idx] = True
-                                        except Exception:
-                                            pass
-                        else:
-                            batch_ok = False
-                            break
+                        try:
+                            resp = await client.post(batch_url, json=payload, headers=headers)
+                            if resp.status_code == 200:
+                                data = resp.json()
+                                items_out = data.get("results", data) if isinstance(data, dict) else data
+                                if isinstance(items_out, list):
+                                    for item_res in items_out:
+                                        idx_in_sub = item_res.get("index")
+                                        status = str(item_res.get("status", "")).lower()
+                                        b64 = item_res.get("audio_base64")
+                                        if (
+                                            idx_in_sub is not None
+                                            and idx_in_sub < len(sub_chunk)
+                                            and status in ("ok", "success")
+                                            and b64
+                                        ):
+                                            try:
+                                                audio_bytes = base64.b64decode(b64.strip())
+                                                if len(audio_bytes) >= 128:
+                                                    orig_idx, orig_seg = sub_chunk[idx_in_sub]
+                                                    out_p = orig_seg[2]
+                                                    Path(out_p).parent.mkdir(parents=True, exist_ok=True)
+                                                    with open(out_p, "wb") as f:
+                                                        f.write(audio_bytes)
+                                                    all_results[orig_idx] = True
+                                            except Exception:
+                                                pass
+                        except Exception as exc:
+                            logger.warning("remote_tts: batch request error for %s: %s", remote_voice, exc)
 
-                if batch_ok and all(all_results):
-                    return all_results
+            if all(all_results):
+                return all_results
         except Exception as exc:
             logger.warning("remote_tts: batch endpoint failed (%s), falling back to concurrent single", exc)
 
-        # Fallback: concurrent individual requests
+        # Fallback for remaining ungenerated items: concurrent individual requests
+        remaining_indices = [i for i, ok in enumerate(all_results) if not ok]
+        if not remaining_indices:
+            return all_results
+
         sem = asyncio.Semaphore(max_concurrency)
 
-        async def _one(text: str, voice_id: str, output_path: str, language: str) -> bool:
+        async def _one(idx: int) -> None:
+            text, v_id, path, lang = segments[idx]
             async with sem:
-                return await self.generate(text, voice_id, output_path, language=language)
+                ok = await self.generate(text, v_id, path, language=lang)
+                all_results[idx] = ok
 
-        tasks = [_one(text, v_id, path, lang) for text, v_id, path, lang in segments]
-        raw = await asyncio.gather(*tasks, return_exceptions=True)
-        return [r if isinstance(r, bool) else False for r in raw]
+        tasks = [_one(i) for i in remaining_indices]
+        await asyncio.gather(*tasks, return_exceptions=True)
+        return all_results
 
     def _parse_voice_id(self, voice_id: str) -> tuple[int, str]:
         """Extract provider_id and remote voice name from ``remote:{provider_id}:{voice_name}``."""
@@ -413,13 +432,15 @@ class TTSAdapter:
         remote_segments: list[tuple[str, str, str, str]] = []  # (text, voice_id, output_path, language)
         remote_indices: list[int] = []
 
-        for idx, (text, voice_id, engine, output_path) in enumerate(items):
+        for idx, item in enumerate(items):
+            text, voice_id, engine, output_path = item[0], item[1], item[2], item[3]
+            lang = item[4] if len(item) > 4 else "vi"
             if engine == "remote_tts":
-                remote_segments.append((text, voice_id, output_path, ""))
+                remote_segments.append((text, voice_id, output_path, lang))
                 remote_indices.append(idx)
             else:
                 ok = await self.generate_audio(
-                    text=text, voice_id=voice_id, engine=engine, output_path=output_path,
+                    text=text, voice_id=voice_id, engine=engine, output_path=output_path, language=lang,
                 )
                 results.append((idx, ok))
 
