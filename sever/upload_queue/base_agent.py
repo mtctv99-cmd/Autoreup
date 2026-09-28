@@ -44,6 +44,217 @@ PLATFORM_LIMITS: dict[str, dict[str, int]] = {
     },
 }
 
+_SINGLETON_FILES = ("SingletonLock", "SingletonCookie", "SingletonSocket")
+_WAL_SIDE_FILES = ("Cookies-wal", "Cookies-shm", "Cookies-journal")
+
+
+def _redis_reservation_held(redis_client: Any, profile_id: str) -> str:
+    """Best-effort read of ``sv2:profiles:browser:{id}:reserved_by``.
+
+    Returns owner string (ours or someone else's) or "" when unknown/free.
+    Accepts sync redis client, async fake (skipped), or None.
+    """
+    if redis_client is None or not profile_id:
+        return ""
+    try:
+        val = redis_client.get(f"sv2:profiles:browser:{profile_id}:reserved_by")
+    except Exception:
+        return ""
+    if val is None:
+        return ""
+    return val.decode("utf-8") if isinstance(val, bytes) else str(val)
+
+
+def _singleton_lock_pid(profile_path: Path) -> int | None:
+    """Parse the owning PID out of a Chromium ``SingletonLock`` symlink.
+
+    Linux Chromium creates ``SingletonLock`` as a symlink to
+    ``<hostname>-<pid>`` (prod example: ``reup-633061``). Returns None when
+    the lock is missing, is a regular file (Windows), or the target does not
+    end with ``-<digits>``.
+    """
+    import os
+
+    lock = profile_path / "SingletonLock"
+    try:
+        if not lock.is_symlink():
+            return None
+        target = os.readlink(str(lock))
+        tail = str(target).rsplit("-", 1)[-1].strip()
+        return int(tail) if tail.isdigit() else None
+    except Exception:
+        return None
+
+
+def _pid_alive(pid: int) -> bool:
+    """True when *pid* is a live (non-zombie) process.
+
+    Zombies are treated as dead: a defunct chrome whose parent never reaps
+    (prod trace showed PID 85103 defunct for days) must not keep a profile
+    bricked — ``psutil.pid_exists`` alone would still report True for it.
+    """
+    try:
+        import psutil
+
+        proc = psutil.Process(pid)
+        if not proc.is_running():
+            return False
+        try:
+            return proc.status() != psutil.STATUS_ZOMBIE
+        except Exception:
+            return True
+    except Exception:
+        return False
+
+
+def _profile_browser_locked(profile_path: Path) -> bool:
+    """True only when a LIVE browser owns this profile dir.
+
+    Liveness signals (in order):
+      1. the profile's deterministic devtools port is listening;
+      2. the ``SingletonLock`` symlink names a PID that is alive and not a
+         zombie.
+
+    A ``Singleton*`` file whose PID is dead/unparseable is a stale leftover
+    from a crash/SIGKILL — NOT locked; callers clean it up like the old code
+    did instead of bricking the profile forever behind a busy-raise.
+    """
+    try:
+        from sever.services.browser_profile_sessions import _profile_browser_in_use
+        if _profile_browser_in_use(profile_path.name):
+            return True
+    except Exception:
+        pass
+    pid = _singleton_lock_pid(profile_path)
+    return pid is not None and _pid_alive(pid)
+
+
+def prepare_browser_profile_dir(
+    profile_path: Path,
+    log: Any,
+    *,
+    redis_client: Any = None,
+    owner_hint: str = "",
+) -> None:
+    """Clean a browser profile dir so an uploader can launch Chrome on it.
+
+    Guards, in order:
+      1. Reservation: when ``sv2:profiles:browser:{id}:reserved_by`` is held
+         AND *owner_hint* provably differs from the holder's job id, raise
+         busy — never kill processes or delete Singleton*/WAL files under
+         another job's/controller's/user's live browser. When *owner_hint*
+         is empty the holder cannot be proven foreign, so the reservation is
+         only logged and liveness checks decide — this keeps the check safe
+         for callers that are not wired to Redis yet.
+      2. Liveness: raise busy only when the devtools port is listening or
+         the SingletonLock PID is alive. Stale lock files (dead/unparseable
+         PID — crashed Chrome) fall through to the cleanup below, exactly
+         like the old self-healing behaviour.
+    """
+    import os
+
+    profile_id = profile_path.name
+    holder = _redis_reservation_held(redis_client, profile_id)
+    if holder and owner_hint:
+        ours = holder.split(":", 1)[0] == owner_hint.split(":", 1)[0]
+        if not ours:
+            raise RuntimeError(f"Browser profile busy (reserved by {holder}): {profile_id}")
+    elif holder:
+        log.warning(
+            "prepare_browser_profile_dir: %s reserved by %s but caller has no owner_hint — "
+            "reservation not enforced, relying on liveness checks",
+            profile_id, holder,
+        )
+    if _profile_browser_locked(profile_path):
+        raise RuntimeError(f"Browser profile busy (live browser on {profile_id})")
+
+    # Only reached when profile is free: terminate leftover chrome procs on it.
+    try:
+        import psutil
+        import time as _time
+
+        profile_str = str(profile_path.resolve())
+        for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+            try:
+                cmdline = " ".join(proc.info.get('cmdline') or [])
+                if "chrome" in (proc.info.get('name') or '').lower() and (profile_str in cmdline or str(profile_path) in cmdline):
+                    proc.kill()
+            except Exception:
+                pass
+        _time.sleep(0.5)
+    except Exception:
+        pass
+
+    for name in _SINGLETON_FILES:
+        target = profile_path / name
+        if target.exists() or target.is_symlink():
+            try:
+                os.remove(target)
+            except Exception:
+                pass
+
+
+def cleanup_browser_profile_locks(profile_path: Path) -> None:
+    """Remove Singleton* only when no live browser holds the profile."""
+    if _profile_browser_locked(profile_path):
+        return
+    import os
+
+    for name in _SINGLETON_FILES:
+        target = profile_path / name
+        if target.exists() or target.is_symlink():
+            try:
+                os.remove(target)
+            except Exception:
+                pass
+
+
+def restore_cookies_if_invalid(
+    profile_path: Path,
+    platform: str,
+    log: Any,
+    *,
+    require_valid_backup: bool = True,
+) -> None:
+    """Restore Cookies DB from backup only when safe (no WAL write in flight).
+
+    Skips deletion of WAL side files when the live browser holds the profile;
+    raises logged-out error when neither active nor backup DB is valid.
+    """
+    import os
+    import shutil
+
+    from sever.services.browser_profile_sessions import _is_cookie_db_valid
+
+    cookie_db = profile_path / "Default" / "Cookies"
+    backups = [
+        profile_path / "Default" / "Cookies.last_valid.bak",
+        profile_path / "Default" / "Cookies.Cookies.bak",
+    ]
+    if _is_cookie_db_valid(cookie_db, platform):
+        return
+    if _profile_browser_locked(profile_path):
+        log.warning("%s: cookies invalid but browser live on %s — keep WAL, report busy", platform, profile_path.name)
+        raise RuntimeError(f"Browser profile busy (live browser on {profile_path.name})")
+    for bak in backups:
+        if _is_cookie_db_valid(bak, platform):
+            try:
+                shutil.copy2(bak, cookie_db)
+                for extra in [cookie_db.parent / name for name in _WAL_SIDE_FILES]:
+                    if extra.exists():
+                        try:
+                            os.remove(extra)
+                        except Exception:
+                            pass
+                log.info("Auto-restored %s session cookies from %s for %s", platform, bak.name, profile_path.name)
+                return
+            except Exception as exc:
+                log.warning("Cookie restore from %s failed: %s", bak.name, exc)
+    if require_valid_backup:
+        log.warning("%s: no valid cookie backup found for %s", platform, profile_path.name)
+        if not _is_cookie_db_valid(cookie_db, platform):
+            raise RuntimeError(f"{platform} account is logged out (no valid session in Cookies or backups): {profile_path.name}")
+
 
 class BaseAgentUploader:
     """Base framework for step-by-step upload verification, pre-checks,

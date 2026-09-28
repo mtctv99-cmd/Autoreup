@@ -21,6 +21,11 @@ from sever.services.browser_profile_sessions import (
 
 logger = logging.getLogger(__name__)
 
+# TTL for the reservation key set by _handle_reserve. Mirrors
+# UploadQueueWorker.PROFILE_RESERVATION_TTL_SECONDS (30 min): a crashed
+# controller must not brick a profile with an immortal lock.
+BROWSER_RESERVATION_TTL_SECONDS = 30 * 60
+
 
 class BrowserProfileProcessManager:
     def __init__(self) -> None:
@@ -70,6 +75,7 @@ class BrowserProfileProcessManager:
                 f"--user-data-dir={profile_path}",
                 f"--remote-debugging-port={devtools_port}",
                 "--remote-allow-origins=*",
+                "--disable-dev-shm-usage",
                 "--disable-features=LockProfileCookieDatabase",
                 "--password-store=basic",
                 "--no-first-run",
@@ -90,7 +96,11 @@ class BrowserProfileProcessManager:
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+                sigkill = getattr(signal, "SIGKILL", 9)
+                try:
+                    os.killpg(os.getpgid(process.pid), sigkill)
+                except (AttributeError, OSError):
+                    process.kill()
         return True
 
     def close_all(self) -> None:
@@ -177,12 +187,30 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         elif action == "reserve":
             await self._handle_reserve(command, profile_id)
         elif action == "release":
-            await self._handle_release(profile_id)
+            await self._handle_release(profile_id, command)
         elif action == "close":
             await self._handle_close(profile_id)
 
     async def _handle_open(self, command: dict[str, Any], profile_id: str) -> None:
         key = browser_profile_key(profile_id)
+        # Reservation check: never open a second Chrome on the same
+        # user-data-dir — the uploader holds ``sv2:profiles:browser:{id}:reserved_by``
+        # (and/or browser_reserved_by) while an upload runs. Report busy instead.
+        state = await self.redis.hgetall(key)
+        reserved_by = self._decode(state.get(b"browser_reserved_by", "")) if state else ""
+        reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
+        reserved_token = await self._redis_value(reservation_key)
+        if reserved_by or reserved_token:
+            await self.redis.hset(
+                key,
+                mapping={
+                    "browser_state": "busy",
+                    "browser_reserve_error": f"profile busy (reserved by {reserved_by or reserved_token})",
+                    "browser_command_id": str(command.get("command_id") or ""),
+                    "browser_last_seen_at": str(time.time()),
+                },
+            )
+            return
         now = str(time.time())
         await self.redis.hset(
             key,
@@ -238,9 +266,11 @@ class BrowserControllerWorker(WorkerRuntimeBase):
 
     async def _handle_reserve(self, command: dict[str, Any], profile_id: str) -> None:
         key = browser_profile_key(profile_id)
+        reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
         state = await self.redis.hgetall(key)
         reserved_by = self._decode(state.get(b"browser_reserved_by", "")) if state else ""
-        if reserved_by:
+        reserved_token = await self._redis_value(reservation_key)
+        if reserved_by or reserved_token:
             await self.redis.hset(
                 key,
                 mapping={
@@ -250,11 +280,26 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             )
             return
         now = str(time.time())
+        res_by = str(command.get("reserved_by") or "")
+        setter = getattr(self.redis, "set", None)
+        if setter is not None:
+            try:
+                # TTL mirrors UploadQueueWorker.PROFILE_RESERVATION_TTL_SECONDS:
+                # without it a crashed controller bricks the profile forever.
+                await setter(reservation_key, res_by, ex=BROWSER_RESERVATION_TTL_SECONDS)
+            except TypeError:
+                # Fakes without `ex` support still get the key (no TTL).
+                try:
+                    await setter(reservation_key, res_by)
+                except Exception:
+                    pass
+            except Exception:
+                pass
         await self.redis.hset(
             key,
             mapping={
                 "browser_state": "reserved",
-                "browser_reserved_by": str(command.get("reserved_by") or ""),
+                "browser_reserved_by": res_by,
                 "browser_reserved_at": now,
                 "browser_last_seen_at": now,
                 "browser_managed_by": self.worker_id,
@@ -263,7 +308,31 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             },
         )
 
-    async def _handle_release(self, profile_id: str) -> None:
+    async def _handle_release(self, profile_id: str, command: dict[str, Any] | None = None) -> None:
+        reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
+        current = await self._redis_value(reservation_key)
+        if current:
+            # Ownership check: only clear the key when the requester provably
+            # owns it (job-id prefix of the token vs command.reserved_by).
+            # The browser_reserved_by hash field is a mirror, not a
+            # credential — anyone sending release without the right
+            # reserved_by must not be able to drop another job's lock. A
+            # refused key is left alone; it carries a TTL and self-expires.
+            requester = str((command or {}).get("reserved_by") or "")
+            owned = bool(requester) and current.split(":", 1)[0] == requester.split(":", 1)[0]
+            if not owned:
+                logger.warning(
+                    "browser_controller: release for %s refused — reservation held by %s (requester=%r)",
+                    profile_id, current, requester or "<none>",
+                )
+                current = ""
+        if current:
+            deleter = getattr(self.redis, "delete", None)
+            if deleter is not None:
+                try:
+                    await deleter(reservation_key)
+                except Exception:
+                    pass
         await self.redis.hset(
             browser_profile_key(profile_id),
             mapping={
@@ -280,20 +349,35 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             close_profile(profile_id)
 
         # Automatically back up valid session cookies upon browser close
+        # Guard: never overwrite / backup while a hot SQLite journal
+        # (Cookies-wal OR Cookies-journal) means a writer may be mid-write.
         try:
             import sqlite3, shutil
+            from sever.services.browser_profile_sessions import cookies_wal_active
             profile_dir = Path("data/browser_profiles") / profile_id
             cookie_db = profile_dir / "Default" / "Cookies"
             backup_db = profile_dir / "Default" / "Cookies.last_valid.bak"
             if cookie_db.exists():
-                conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
-                row = conn.execute(
-                    "SELECT 1 FROM cookies WHERE (host_key LIKE '%youtube%' AND name = 'LOGIN_INFO') OR (host_key LIKE '%google%' AND name IN ('SID', 'SAPISID')) OR (host_key LIKE '%tiktok%' AND name = 'sessionid') OR (host_key LIKE '%facebook%' AND name = 'c_user') LIMIT 1"
-                ).fetchone()
-                conn.close()
-                if row:
-                    shutil.copy2(cookie_db, backup_db)
-                    logger.info("browser_controller: auto-backed up valid session cookies for %s", profile_id)
+                can_backup = True
+                if cookies_wal_active(profile_dir):
+                    try:
+                        conn = sqlite3.connect(str(cookie_db), timeout=2.0)
+                        conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+                        conn.close()
+                        # Hot rollback journals are replayed on the rw open
+                        # above; re-check before trusting the copy.
+                        can_backup = not cookies_wal_active(profile_dir)
+                    except Exception:
+                        can_backup = False
+                if can_backup:
+                    conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
+                    row = conn.execute(
+                        "SELECT 1 FROM cookies WHERE (host_key LIKE '%youtube%' AND name = 'LOGIN_INFO') OR (host_key LIKE '%google%' AND name IN ('SID', 'SAPISID')) OR (host_key LIKE '%tiktok%' AND name = 'sessionid') OR (host_key LIKE '%facebook%' AND name = 'c_user') LIMIT 1"
+                    ).fetchone()
+                    conn.close()
+                    if row:
+                        shutil.copy2(cookie_db, backup_db)
+                        logger.info("browser_controller: auto-backed up valid session cookies for %s", profile_id)
         except Exception as bkp_exc:
             logger.debug("browser_controller: cookie backup on close skipped: %s", bkp_exc)
 
@@ -383,3 +467,14 @@ class BrowserControllerWorker(WorkerRuntimeBase):
 
     def _decode(self, value: Any) -> str:
         return value.decode() if isinstance(value, bytes) else str(value)
+
+    async def _redis_value(self, key: str) -> str:
+        """Best-effort raw-value read supporting real redis + fakes w/o get."""
+        getter = getattr(self.redis, "get", None)
+        if getter is None:
+            return ""
+        try:
+            value = await getter(key)
+        except Exception:
+            return ""
+        return self._decode(value or "")

@@ -32,33 +32,17 @@ logger = logging.getLogger(__name__)
 
 
 def clean_series_base_title(title: str | None) -> str:
-    """Normalize series title by stripping episode numbers/suffixes.
-
-    The bare-number rule only fires when the number looks like an episode
-    index: a separator followed by a short number run (1-3 digits, including
-    zero-padded forms like '02'). Meaningful numbers that belong to the title
-    itself ('Blade Runner 2049', 'Apollo 13') must survive — a wrong strip
-    here gets cached as the series title forever.
-    """
+    """Normalize series title while preserving episode numbers and preventing over-truncation."""
     if not title:
         return ""
     t = title.strip()
-    # 1. Chinese episode markers '第2集'
-    t = re.sub(r"第\s*\d+\s*[集话頁页].*$", "", t)
-    # 2. Bracketed episode patterns like '(Tập 2)', '[Tập 02]', '(Ep 2)', '[02]'
-    t = re.sub(r"\s*[\(\[\{](?:Tập|Tap|Ep|Episode|Phần|Part|P)?\s*\d+[\s\w]*[\)\]\}]$", "", t, flags=re.IGNORECASE)
-    # 3. Trailing episode patterns with an explicit keyword:
-    #    ' - Tập 2', ' : Tập 02', ' | Ep 2', ' P2', ' Part 1', ' - Phần 2'
-    t = re.sub(r"[\s\-_|:–—~•]+(?:Tập|Tap|Ep|Episode|Phần|Part|P)\s*\d+[\s\w\-_|:–—~•]*$", "", t, flags=re.IGNORECASE)
-    # 4. Trailing bare numbers ONLY when they are unambiguous episode
-    #    indices: single digits ('Tên phim 2') or zero-padded runs
-    #    (' - 02'). Two-digit numbers like '13'/'45' are kept — they may be
-    #    meaningful title words (Apollo 13) and real episode markers almost
-    #    always carry a keyword (Tập/Ep/Part), handled by rule 3.
-    t = re.sub(r"[\s\-_|:–—~•]+\d$", "", t)
-    t = re.sub(r"[\s\-_|:–—~•]+0\d{1,2}$", "", t)
-    # Clean trailing punctuation and whitespace
-    t = re.sub(r"[\s\-_|:–—~•]+$", "", t).strip()
+    # Normalize multiple whitespaces
+    t = re.sub(r"\s+", " ", t)
+    # Strip leading and trailing separators/punctuation, but keep episode numbers intact
+    t = re.sub(r"^[\s\-_|:–—~•]+|[\s\-_|:–—~•]+$", "", t).strip()
+    # Guard against truncating down to a few characters (< 5)
+    if len(t) < 5 and len(title.strip()) >= 5:
+        return title.strip()
     return t or title.strip()
 
 

@@ -226,7 +226,8 @@ class BilibiliSourceService:
                     new_count = 0
                     for pg in pages:
                         p_num = pg.get("page", len(all_videos) + 1)
-                        identity = f"{bvid}?p={p_num}" if len(pages) > 1 else bvid
+                        # Chuẩn hoá identity: bare BVID và dạng ?p=1 trỏ cùng bare BVID
+                        identity = f"{bvid}?p={p_num}" if (len(pages) > 1 and p_num > 1) else bvid
                         if identity in seen_bvids:
                             continue
                         seen_bvids.add(identity)
@@ -286,7 +287,7 @@ class BilibiliSourceService:
                                 "title": part_title,
                                 "url": f"https://www.bilibili.com/video/{bvid}?p={p_num}",
                                 "episode": p_num,
-                                "identity": f"{bvid}?p={p_num}" if len(data) > 1 else bvid,
+                                "identity": f"{bvid}?p={p_num}" if (len(data) > 1 and p_num > 1) else bvid,
                                 "duration": dur,
                             })
                 if videos:
@@ -322,7 +323,10 @@ class BilibiliSourceService:
         try:
             raw_videos = await asyncio.to_thread(self.scraper.get_playlist_videos, url)
             for v in raw_videos:
-                if "identity" not in v:
+                ident = v.get("identity") or v.get("bvid")
+                if ident:
+                    v["identity"] = re.sub(r"\?p=1$", "", str(ident))
+                else:
                     v["identity"] = v.get("bvid")
             return raw_videos
         except Exception as exc:

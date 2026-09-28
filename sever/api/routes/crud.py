@@ -1111,6 +1111,26 @@ async def open_browser_profile(
         if isinstance(parent, dict):
             session_profile = flatten_browser_profile(parent)
 
+    # Reservation check: refuse to enqueue an open when an upload job holds
+    # sv2:profiles:browser:{id}:reserved_by — the controller would otherwise
+    # either double-open the user-data-dir or report busy after the fact.
+    try:
+        redis = getattr(router, "redis", None)
+        if redis is None:
+            from sever.api.app import get_redis
+
+            redis = await get_redis()
+        reservation_token = await redis.get(f"{browser_profile_key(profile_id)}:reserved_by")
+        if reservation_token:
+            owner = reservation_token.decode() if isinstance(reservation_token, bytes) else str(reservation_token)
+            return _envelope(
+                success=False,
+                message=f"Profile is busy — reserved by upload job '{owner}'. Try again when the upload finishes.",
+                data={"profile_id": profile_id, "reserved_by": owner},
+            )
+    except Exception as exc:
+        logger.warning("open_browser_profile: reservation check failed for %s: %s", profile_id, exc)
+
     profile_path = session_profile.get("profile_path") or session_profile.get("path") or _default_browser_profile_path(str(session_profile.get("id") or profile_id))
     devtools_port = int(session_profile.get("devtools_port") or browser_profile_devtools_port(str(session_profile.get("id") or profile_id)))
     profile["profile_path"] = profile_path
@@ -1917,17 +1937,26 @@ async def upload_now_queue(
         if not manifest_path.exists():
             raise FileNotFoundError(f"Manifest not found: {manifest_path}")
 
-        # Lock the manifest to prevent TOCTOU with the upload worker
-        import fcntl
-        fd = os.open(str(manifest_path), os.O_RDONLY)
+        # Lock the manifest to prevent TOCTOU with the upload worker.
+        # fcntl is POSIX-only — degrade to an unlocked read/modify/write on
+        # Windows instead of crashing with ImportError.
+        locked = False
+        fd = None
         try:
+            import fcntl  # type: ignore  # POSIX only
+            fd = os.open(str(manifest_path), os.O_RDONLY)
             fcntl.flock(fd, fcntl.LOCK_EX)
+            locked = True
+        except ImportError:
+            logger.warning("upload-now: fcntl unavailable on this platform — proceeding without manifest lock (Windows)")
+        try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             manifest["upload_immediately"] = True
             manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-            os.close(fd)
+            if locked and fd is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
 
         entry = move_upload_queue_entry(channel, job, "pending")
     except (FileExistsError, ValueError) as exc:

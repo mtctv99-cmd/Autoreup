@@ -201,6 +201,62 @@ def test_has_session_auto_restores_from_backup_when_active_db_missing_session(tm
     assert row is not None
 
 
+def test_has_session_does_not_overwrite_cookies_when_wal_active(tmp_path: Path) -> None:
+    """Regression: a non-empty Cookies-wal means a live Chromium may be
+    mid-write — restoring/overwriting the active Cookies DB in that state
+    corrupts the session database. The helper must not touch the DB and must
+    still report the on-disk state truthfully."""
+    from sever.services.browser_profile_sessions import cookies_wal_active
+
+    profile = tmp_path / "tt-wal"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (
+                ".tiktok.com",
+                "ttwid",
+                "",
+                b"v11" + b"\x00" * 32,
+                _chrome_expiry_microseconds(60 * 60 * 24 * 30),
+            ),
+        ],
+    )
+    backup_db = profile / "Default" / "Cookies.last_valid.bak"
+    backup_src = tmp_path / "tt-wal-src"
+    _build_chrome_cookies_db(
+        backup_src,
+        rows=[
+            (
+                ".tiktok.com",
+                "sessionid",
+                "",
+                b"v11" + b"\x00" * 80,
+                _chrome_expiry_microseconds(60 * 60 * 24 * 30),
+            ),
+        ],
+    )
+    import shutil
+    shutil.copy2(backup_src / "Default" / "Cookies", backup_db)
+    # Simulate a live writer: non-empty WAL side file
+    (profile / "Default" / "Cookies-wal").write_bytes(b"\x00" * 32)
+
+    assert cookies_wal_active(str(profile)) is True
+    # No session in active DB, but WAL active — must NOT restore from backup.
+    assert tiktok_browser_profile_has_session(str(profile)) is False
+    conn = sqlite3.connect(f"file:{profile / 'Default' / 'Cookies'}?mode=ro", uri=True)
+    row = conn.execute("SELECT name FROM cookies WHERE name = 'sessionid'").fetchone()
+    conn.close()
+    assert row is None  # untouched by backup restore
+
+
+def test_cookies_wal_active_false_when_no_wal(tmp_path: Path) -> None:
+    from sever.services.browser_profile_sessions import cookies_wal_active
+
+    profile = tmp_path / "tt-nowal"
+    _build_chrome_cookies_db(profile, rows=[(".tiktok.com", "sessionid", "x", b"", _chrome_expiry_microseconds(60))])
+    assert cookies_wal_active(str(profile)) is False
+
+
 def test_flatten_browser_profile_tags_and_notes():
     from sever.api.services.profiles import flatten_browser_profile, upload_target_from_browser_profile
 
@@ -233,3 +289,25 @@ def test_flatten_browser_profile_tags_and_notes():
     assert flat2["notes"] == ""
 
 
+
+
+def test_cookies_wal_active_detects_hot_rollback_journal(tmp_path: Path) -> None:
+    """Regression (P1): prod Chrome 150 uses a rollback journal
+    (Cookies-journal), not WAL — a WAL-only check never fired there, so
+    backups were still copied over a hot DB. Both side files must count."""
+    from sever.services.browser_profile_sessions import cookies_wal_active
+
+    profile = tmp_path / "tt-journal"
+    default_dir = profile / "Default"
+    default_dir.mkdir(parents=True)
+    _build_chrome_cookies_db(profile, rows=[(".tiktok.com", "sessionid", "x", b"", _chrome_expiry_microseconds(60))])
+
+    assert cookies_wal_active(str(profile)) is False  # neither side file present
+
+    # Prod-trace shape: NON-ZERO Cookies-journal, no Cookies-wal at all
+    (default_dir / "Cookies-journal").write_bytes(b"\x00" * 12824)
+    assert cookies_wal_active(str(profile)) is True
+
+    # Zero-length journal is quiesced — not hot
+    (default_dir / "Cookies-journal").write_bytes(b"")
+    assert cookies_wal_active(str(profile)) is False

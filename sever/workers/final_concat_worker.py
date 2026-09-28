@@ -210,10 +210,12 @@ class FinalConcatWorker(StageWorkerBase):
             if Path(output_path).exists():
                 return output_path
             lang = stage_input.language
+            excluded = await self._excluded_episodes(stage_input.series_key)
             episode_paths = [
                 ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", "")
                 for ep in episodes
-                if ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", "")
+                if int(ep["_episode_number"]) not in excluded
+                and (ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", ""))
             ]
             success = await self._ffmpeg.concat_videos(episode_paths, output_path, reencode=False)
             if not success:
@@ -240,6 +242,21 @@ class FinalConcatWorker(StageWorkerBase):
             episodes.append(job_data | {"_episode_number": str(episode_number)})
         return sorted(episodes, key=lambda episode: int(episode["_episode_number"]))
 
+    async def _excluded_episodes(self, series_key: str) -> set[int]:
+        def _query() -> str:
+            with get_db() as conn:
+                row = conn.execute(
+                    "SELECT excluded_episodes FROM short_film_sources WHERE id = ?",
+                    (series_key,),
+                ).fetchone()
+                return row["excluded_episodes"] if row else "[]"
+        try:
+            raw = await asyncio.to_thread(_query)
+            excluded = json.loads(raw or "[]")
+        except Exception:
+            return set()
+        return {int(x) for x in excluded if str(x).isdigit()}
+
     async def _short_film_series_ready(self, series_key: str, episodes: list[dict[str, str]], language: str = "vi") -> bool:
         if not episodes:
             return False
@@ -252,16 +269,25 @@ class FinalConcatWorker(StageWorkerBase):
         # Strict: k dc thiếu tập nào — failed/cancelled means missing tập,
         # must wait for recovery to requeue that episode instead of ghép thiếu.
         field = f"final_video_path:{language}" if language != "vi" else "final_video_path"
+        excluded = await self._excluded_episodes(series_key)
         for episode in episodes:
+            try:
+                if int(episode["_episode_number"]) in excluded:
+                    continue
+            except (KeyError, TypeError, ValueError):
+                return False
             if episode.get("status") in ("failed", "cancelled"):
                 return False
             if not episode.get(field) or not Path(episode[field]).exists():
                 return False
         # Contiguous 1..N check — watcher could have discovered N episodes but
         # only M < N jobs created; episodes list has gap → not ready.
+        # Excluded episodes (ads filtered by watcher) don't count as gaps.
         try:
-            nums = sorted(int(ep["_episode_number"]) for ep in episodes)
-            if nums != list(range(1, max(nums) + 1)):
+            nums = sorted(int(ep["_episode_number"]) for ep in episodes if int(ep["_episode_number"]) not in excluded)
+            if not nums:
+                return False
+            if nums != [n for n in range(1, max(nums) + 1) if n not in excluded]:
                 return False
         except Exception:
             return False
@@ -322,7 +348,8 @@ class FinalConcatWorker(StageWorkerBase):
         )
 
     def _final_filename(self, job_data: dict[str, str], language: str = "vi") -> str:
-        title = job_data.get("translated_title") or job_data.get("title") or "final"
+        title_field = f"translated_title:{language}" if language != "vi" else "translated_title"
+        title = job_data.get(title_field) or job_data.get("translated_title") or job_data.get("title") or "final"
         safe_title = re.sub(r'[<>:"/\\|?*]', " ", title)
         safe_title = re.sub(r"\s+", " ", safe_title).strip().rstrip(".")[:80]
         lang_suffix = f"_{language}" if language != "vi" else ""

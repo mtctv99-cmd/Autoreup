@@ -93,6 +93,16 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
     backup_db = Path(profile_path) / "Default" / "Cookies.last_valid.bak"
     legacy_bak = Path(profile_path) / "Default" / "Cookies.Cookies.bak"
 
+    if cookies_wal_active(profile_path):
+        # A live browser may be mid-write on the cookie DB — never copy over
+        # or restore under it; the DevTools check above already confirmed the
+        # session when a live browser exists.
+        logger.info(
+            "browser_profile_sessions: Cookies-wal active for %s — skipping on-disk restore/backup",
+            profile_path,
+        )
+        return _is_cookie_db_valid(cookie_db, "tiktok")
+
     if _is_cookie_db_valid(cookie_db, "tiktok"):
         if backup_db.parent.exists():
             try:
@@ -356,6 +366,29 @@ def _profile_browser_in_use(profile_id: str) -> bool:
         return False
 
 
+def cookies_wal_active(profile_path: str | Path) -> bool:
+    """True when a live Chromium may still hold the Cookies DB open.
+
+    Checks BOTH SQLite journal modes:
+      - non-empty ``Cookies-wal`` (WAL mode, writer mid-checkpoint);
+      - non-empty ``Cookies-journal`` (rollback journal, hot transaction —
+        this is what Chrome writes when the profile is NOT in WAL mode; a
+        WAL-only check never fires there).
+
+    Copying or overwriting ``Cookies`` in either state produces a
+    corrupt/inconsistent backup.
+    """
+    default_dir = Path(profile_path) / "Default"
+    for name in ("Cookies-wal", "Cookies-journal"):
+        side = default_dir / name
+        try:
+            if side.exists() and side.stat().st_size > 0:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 async def refresh_profile_session(platform: str, profile_id: str, profile_path: str | None = None) -> bool:
     """Proactively ping platform studio in headless mode to renew session tokens
     and create automatic backup of the working cookie database.
@@ -436,12 +469,27 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                     is_valid = "login" not in curr and "checkpoint" not in curr and "business.facebook.com" in curr
 
                 if is_valid and _is_cookie_db_valid(cookie_db, platform):
-                    shutil.copy2(cookie_db, backup_db)
-                    logger.info("refresh_profile_session: successfully refreshed and backed up cookies for %s (%s)", profile_id, platform)
+                    if cookies_wal_active(pdir_path):
+                        # Our own headless browser may still be mid-checkpoint;
+                        # copying now would snapshot a torn DB. Skip — the next
+                        # refresh cycle (12h) will back up a quiesced DB.
+                        logger.info(
+                            "refresh_profile_session: Cookies-wal active for %s (%s) — skip backup this cycle",
+                            profile_id, platform,
+                        )
+                    else:
+                        shutil.copy2(cookie_db, backup_db)
+                        logger.info("refresh_profile_session: successfully refreshed and backed up cookies for %s (%s)", profile_id, platform)
                 else:
                     logger.warning("refresh_profile_session: profile %s (%s) requires login (url=%s)", profile_id, platform, curr)
                     # Safe rollback: ONLY overwrite if backup has valid auth cookies
-                    if _is_cookie_db_valid(backup_db, platform):
+                    # AND no live browser/WAL is writing the active DB.
+                    if cookies_wal_active(pdir_path):
+                        logger.info(
+                            "refresh_profile_session: Cookies-wal active for %s — skip failed-refresh rollback",
+                            profile_id,
+                        )
+                    elif _is_cookie_db_valid(backup_db, platform):
                         try:
                             shutil.copy2(backup_db, cookie_db)
                             logger.info("refresh_profile_session: rolled back %s from valid backup after failed refresh", cookie_db)
@@ -459,18 +507,23 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                 await context.close()
     except Exception as exc:
         logger.warning("refresh_profile_session failed for %s (%s): %s", profile_id, platform, exc)
-        if _is_cookie_db_valid(backup_db, platform):
-            try:
-                shutil.copy2(backup_db, cookie_db)
-                logger.info("refresh_profile_session: rolled back %s from valid backup after exception", cookie_db)
-            except Exception:
-                pass
-        elif _is_cookie_db_valid(legacy_bak, platform):
-            try:
-                shutil.copy2(legacy_bak, cookie_db)
-                logger.info("refresh_profile_session: recovered %s from legacy backup after exception", cookie_db)
-            except Exception:
-                pass
+        # Rollback copies a backup over the active Cookies DB — only safe when
+        # no live browser (and no non-empty WAL) is attached to the profile.
+        if not cookies_wal_active(pdir_path):
+            if _is_cookie_db_valid(backup_db, platform):
+                try:
+                    shutil.copy2(backup_db, cookie_db)
+                    logger.info("refresh_profile_session: rolled back %s from valid backup after exception", cookie_db)
+                except Exception:
+                    pass
+            elif _is_cookie_db_valid(legacy_bak, platform):
+                try:
+                    shutil.copy2(legacy_bak, cookie_db)
+                    logger.info("refresh_profile_session: recovered %s from legacy backup after exception", cookie_db)
+                except Exception:
+                    pass
+        else:
+            logger.info("refresh_profile_session: Cookies-wal active for %s — skip rollback", profile_id)
         return False
 
 

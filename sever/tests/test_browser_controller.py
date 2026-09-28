@@ -82,6 +82,7 @@ def test_process_manager_launches_browser_with_profile_and_devtools(monkeypatch:
                 f"--user-data-dir={tmp_path / 'tt-main'}",
                 "--remote-debugging-port=45745",
                 "--remote-allow-origins=*",
+                "--disable-dev-shm-usage",
                 "--disable-features=LockProfileCookieDatabase",
                 "--password-store=basic",
                 "--no-first-run",
@@ -91,6 +92,27 @@ def test_process_manager_launches_browser_with_profile_and_devtools(monkeypatch:
             "kwargs": {"start_new_session": True},
         }
     ]
+
+
+def test_process_manager_launches_browser_with_dev_shm_disabled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Regression: on /dev/shm-exhausted hosts Chrome headed died at startup.
+
+    The controller must pass --disable-dev-shm-usage (as the headless
+    playwright path in browser_profile_sessions already does).
+    """
+    from sever.browser_controller.worker import BrowserProfileProcessManager
+
+    launches: list[dict] = []
+    monkeypatch.setattr("sever.browser_controller.worker.shutil.which", lambda name: "/usr/bin/chromium" if name == "chromium" else None)
+    monkeypatch.setattr("sever.browser_controller.worker.subprocess.Popen", lambda args, **kwargs: launches.append({"args": args, "kwargs": kwargs}) or FakeProcess(pid=1))
+
+    profile_path = tmp_path / "tt-shm"
+    (profile_path / "Default").mkdir(parents=True)
+    manager = BrowserProfileProcessManager()
+    manager._browser_profiles_root = lambda: tmp_path.resolve()
+    manager.open_profile("tt-shm", str(profile_path), "about:blank", 45747)
+
+    assert "--disable-dev-shm-usage" in launches[0]["args"]
 
 
 def test_process_manager_refuses_missing_profile_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -278,6 +300,123 @@ async def test_browser_controller_rejects_duplicate_reserve(tmp_path: Path) -> N
     assert state[b"browser_state"] == b"reserved"
     assert state[b"browser_reserved_by"] == b"upload-job-1"
     assert state[b"browser_reserve_error"] == b"profile busy"
+
+
+@pytest.mark.asyncio
+async def test_browser_controller_open_rejects_when_uploader_holds_reservation_key(tmp_path: Path) -> None:
+    """_handle_open must refuse to launch when the upload lane holds
+    ``sv2:profiles:browser:{id}:reserved_by`` — two Chromes on one
+    user-data-dir corrupt the cookie DB."""
+    from sever.browser_controller.worker import BrowserControllerWorker
+
+    redis = _FakeRedis()
+    opened: list[str] = []
+
+    class Manager:
+        def open_profile(self, profile_id, profile_path, open_url, devtools_port):
+            opened.append(profile_id)
+            return FakeProcess(pid=4321)
+
+        def close_all(self):
+            pass
+
+        def tracked_profiles(self):
+            return []
+
+    worker = BrowserControllerWorker(redis=redis, manager=Manager(), worker_id="browser_controller-test")
+    await redis.set(f"{browser_profile_key('tt-main')}:reserved_by", "job-1:abcd1234", nx=False)
+
+    await worker.handle_command(
+        {
+            "command_id": "cmd-1",
+            "action": "open",
+            "profile_id": "tt-main",
+            "platform": "tiktok",
+            "profile_path": str(tmp_path / "tt-main"),
+            "open_url": "https://www.tiktok.com/upload",
+            "devtools_port": 45745,
+        }
+    )
+
+    assert opened == []  # nothing launched
+    state = await redis.hgetall(browser_profile_key("tt-main"))
+    assert state[b"browser_state"] == b"busy"
+    assert b"job-1:abcd1234" in state[b"browser_reserve_error"]
+
+
+@pytest.mark.asyncio
+async def test_browser_controller_open_rejects_when_hash_reports_reserved(tmp_path: Path) -> None:
+    from sever.browser_controller.worker import BrowserControllerWorker
+
+    redis = _FakeRedis()
+    opened: list[str] = []
+
+    class Manager:
+        def open_profile(self, profile_id, profile_path, open_url, devtools_port):
+            opened.append(profile_id)
+            return FakeProcess(pid=4321)
+
+        def close_all(self):
+            pass
+
+        def tracked_profiles(self):
+            return []
+
+    worker = BrowserControllerWorker(redis=redis, manager=Manager(), worker_id="browser_controller-test")
+    await redis.hset(browser_profile_key("tt-main"), mapping={"browser_reserved_by": "other-job", "browser_state": "reserved"})
+
+    await worker.handle_command(
+        {
+            "command_id": "cmd-2",
+            "action": "open",
+            "profile_id": "tt-main",
+            "platform": "tiktok",
+            "profile_path": str(tmp_path / "tt-main"),
+            "open_url": "https://www.tiktok.com/upload",
+            "devtools_port": 45745,
+        }
+    )
+
+    assert opened == []
+    state = await redis.hgetall(browser_profile_key("tt-main"))
+    assert state[b"browser_state"] == b"busy"
+
+
+@pytest.mark.asyncio
+async def test_browser_controller_open_proceeds_when_profile_free(tmp_path: Path) -> None:
+    from sever.browser_controller.worker import BrowserControllerWorker
+
+    redis = _FakeRedis()
+    opened: list[str] = []
+
+    class Manager:
+        def open_profile(self, profile_id, profile_path, open_url, devtools_port):
+            opened.append(profile_id)
+            return FakeProcess(pid=4321)
+
+        def close_all(self):
+            pass
+
+        def tracked_profiles(self):
+            return []
+
+    worker = BrowserControllerWorker(redis=redis, manager=Manager(), worker_id="browser_controller-test")
+
+    await worker.handle_command(
+        {
+            "command_id": "cmd-3",
+            "action": "open",
+            "profile_id": "tt-main",
+            "platform": "tiktok",
+            "profile_path": str(tmp_path / "tt-main"),
+            "open_url": "https://www.tiktok.com/upload",
+            "devtools_port": 45745,
+        }
+    )
+
+    assert opened == ["tt-main"]
+    state = await redis.hgetall(browser_profile_key("tt-main"))
+    assert state[b"browser_state"] == b"running"
 
 
 @pytest.mark.asyncio
@@ -510,3 +649,54 @@ async def test_browser_open_route_enqueues_controller_command(monkeypatch: pytes
     assert queued[0]["open_url"] == "https://www.tiktok.com/upload"
     assert queued[0]["tts_profile_id"] == 42
     assert queued[0]["requested_by"] == "api"
+
+
+@pytest.mark.asyncio
+async def test_browser_controller_reserve_sets_ttl_on_reservation_key(tmp_path: Path) -> None:
+    """P2: the reservation key must carry a TTL — a crashed controller must
+    not brick a profile with an immortal lock."""
+    from sever.browser_controller.worker import BrowserControllerWorker
+
+    redis = _FakeRedis()
+
+    class Manager:
+        def close_all(self):
+            pass
+
+        def tracked_profiles(self):
+            return []
+
+    worker = BrowserControllerWorker(redis=redis, manager=Manager(), worker_id="bc-test")
+    await worker.handle_command({"action": "reserve", "profile_id": "fb-main", "reserved_by": "upload-job-1", "profile_path": str(tmp_path / "fb-main")})
+
+    reservation_key = f"{browser_profile_key('fb-main')}:reserved_by"
+    assert await redis.get(reservation_key) == b"upload-job-1"
+    assert await redis.ttl(reservation_key) > 0, "reservation key must have a TTL"
+
+
+@pytest.mark.asyncio
+async def test_browser_controller_release_refuses_foreign_reservation(tmp_path: Path) -> None:
+    """P2: release must not delete a reservation key owned by another job."""
+    from sever.browser_controller.worker import BrowserControllerWorker
+
+    redis = _FakeRedis()
+
+    class Manager:
+        def close_all(self):
+            pass
+
+        def tracked_profiles(self):
+            return []
+
+    worker = BrowserControllerWorker(redis=redis, manager=Manager(), worker_id="bc-test")
+    reservation_key = f"{browser_profile_key('fb-main')}:reserved_by"
+    await redis.set(reservation_key, "upload-job-9:feedc0de", nx=False)
+    await redis.hset(browser_profile_key("fb-main"), mapping={"browser_reserved_by": "upload-job-9"})
+
+    # Wrong owner asks for release — key must survive
+    await worker.handle_command({"action": "release", "profile_id": "fb-main", "reserved_by": "upload-job-1"})
+    assert await redis.get(reservation_key) == b"upload-job-9:feedc0de"
+
+    # Right owner releases — key cleared
+    await worker.handle_command({"action": "release", "profile_id": "fb-main", "reserved_by": "upload-job-9"})
+    assert await redis.get(reservation_key) is None

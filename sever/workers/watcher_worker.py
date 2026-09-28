@@ -74,6 +74,19 @@ def watcher_video_item_job_id(item: dict[str, Any]) -> str | None:
     return str(job_id) if job_id else None
 
 
+def parse_excluded_episodes(raw: Any) -> set[int]:
+    """Parse excluded_episodes DB field thành set số tập.
+
+    Cùng semantics với FinalConcatWorker._excluded_episodes: chỉ nhận giá
+    trị int/digit-string, bỏ qua giá trị lỗi, lỗi JSON → set rỗng.
+    """
+    try:
+        excluded = json.loads(raw or "[]")
+    except Exception:
+        return set()
+    return {int(x) for x in excluded if str(x).isdigit()}
+
+
 class WatcherWorker(WorkerRuntimeBase):
     def __init__(self, redis: aioredis.Redis) -> None:
         super().__init__()
@@ -658,11 +671,8 @@ class WatcherWorker(WorkerRuntimeBase):
             item = decode_watcher_video_item(raw)
             tracked.update(watcher_video_item_ids(item))
         # Filter quảng cáo / tập lẻ không phải series theo excluded_episodes
-        try:
-            excluded = json.loads(source.get("excluded_episodes") or "[]")
-        except Exception:
-            excluded = []
-        excluded_set = {int(x) for x in excluded if str(x).isdigit()}
+        # (cùng parser với FinalConcatWorker._excluded_episodes)
+        excluded_set = parse_excluded_episodes(source.get("excluded_episodes"))
         # Also auto-skip quảng cáo title chứa "评论区置顶" / "免费看全集" nếu không có config rõ
         new_count = 0
         for order_index, video in enumerate(sorted(videos, key=lambda v: v.get("episode", 999999))):

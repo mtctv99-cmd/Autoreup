@@ -115,6 +115,10 @@ class AudioChunkService:
                 for language in target_languages
                 if language != "vi"
             })
+            fields.update({
+                f"translate_state:{language}": StageState.PENDING.value
+                for language in target_languages
+            })
             await self._blackboard.set_chunk_fields(job_id, i, fields)
         
         logger.info("audio_chunk_service: job_id=%s persisted %d chunks", job_id, num_chunks)

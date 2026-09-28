@@ -8,7 +8,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-import psutil
 from DrissionPage import ChromiumOptions, ChromiumPage
 
 from sever.config.static import get_browser_headless_mode, get_upload_agent_enabled
@@ -37,12 +36,19 @@ TIKTOK_ACCOUNT_ALIASES: dict[str, list[str]] = {
 class TikTokManifestUploader(BaseAgentUploader):
     upload_url = "https://www.tiktok.com/tiktokstudio/upload"
 
-    def __init__(self, profile_path: str, log: logging.Logger | None = None, job_id: str | None = None) -> None:
+    def __init__(
+        self,
+        profile_path: str,
+        log: logging.Logger | None = None,
+        job_id: str | None = None,
+        redis_client: Any = None,
+    ) -> None:
         super().__init__(
             platform="tiktok",
             profile_path=profile_path,
             log=log or logger,
             job_id=job_id,
+            redis_client=redis_client,
         )
         self.page: ChromiumPage | None = None
 
@@ -298,64 +304,22 @@ class TikTokManifestUploader(BaseAgentUploader):
             raise RuntimeError("TikTok post button could not be clicked or confirmed")
 
     def _open_page(self) -> None:
-        import os, shutil
-        from sever.services.browser_profile_sessions import _is_cookie_db_valid
+        from sever.upload_queue.base_agent import (
+            prepare_browser_profile_dir,
+            restore_cookies_if_invalid,
+        )
         if not self.profile_path.is_dir():
             raise FileNotFoundError(f"Browser profile path not found: {self.profile_path}")
         if not (self.profile_path / "Default").is_dir():
             raise FileNotFoundError(f"Browser profile Default directory not found: {self.profile_path}")
 
-        # 1. Terminate leftover Chrome processes locking this profile directory
-        try:
-            profile_str = str(self.profile_path.resolve())
-            for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
-                try:
-                    cmdline = " ".join(proc.info.get('cmdline') or [])
-                    if "chrome" in (proc.info.get('name') or '').lower() and (profile_str in cmdline or str(self.profile_path) in cmdline):
-                        proc.kill()
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
-                    pass
-            time.sleep(0.5)
-        except Exception:
-            pass
-
-        # 2. Clean up any stale Singleton locks
-        for f in ["SingletonLock", "SingletonCookie", "SingletonSocket"]:
-            lp = self.profile_path / f
-            if lp.exists() or lp.is_symlink():
-                try:
-                    os.remove(lp)
-                except Exception:
-                    pass
-
-        # 3. Auto-restore valid session cookies from backup if active Cookies lost session
-        cookie_db = self.profile_path / "Default" / "Cookies"
-        backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
-        legacy_bak = self.profile_path / "Default" / "Cookies.Cookies.bak"
-        if not _is_cookie_db_valid(cookie_db, "tiktok"):
-            restored = False
-            for bak in [backup_db, legacy_bak]:
-                if _is_cookie_db_valid(bak, "tiktok"):
-                    try:
-                        shutil.copy2(bak, cookie_db)
-                        for extra in [cookie_db.parent / "Cookies-wal", cookie_db.parent / "Cookies-shm", cookie_db.parent / "Cookies-journal"]:
-                            if extra.exists():
-                                try:
-                                    os.remove(extra)
-                                except Exception:
-                                    pass
-                        self.logger.info("Auto-restored TikTok session cookies from %s for %s", bak.name, self.profile_path.name)
-                        restored = True
-                        break
-                    except Exception as exc:
-                        self.logger.warning("Cookie restore from %s failed: %s", bak.name, exc)
-            if not restored:
-                self.logger.warning("TikTok: no valid cookie backup found for %s", self.profile_path.name)
-            if not _is_cookie_db_valid(cookie_db, "tiktok"):
-                # Guard: không launch browser khi đã chắc chắn mất login — tránh
-                # ghi đè cookie DB rỗng, tránh chiếm profile và gây lỗi giả.
-                # Upload worker sẽ đánh dấu manifest upload_failed và retry sau.
-                raise RuntimeError(f"TikTok account is logged out (no valid session in Cookies or backups): {self.profile_path.name}")
+        prepare_browser_profile_dir(
+            self.profile_path,
+            self.logger,
+            redis_client=self.redis_client,
+            owner_hint=self.job_id,
+        )
+        restore_cookies_if_invalid(self.profile_path, "tiktok", self.logger)
 
         options = ChromiumOptions(read_file=False)
         options.set_user_data_path(str(self.profile_path))
@@ -374,12 +338,13 @@ class TikTokManifestUploader(BaseAgentUploader):
         self.page = ChromiumPage(options)
 
     def _close_page(self) -> None:
-        import os, shutil
-        from sever.services.browser_profile_sessions import _is_cookie_db_valid
+        from sever.upload_queue.base_agent import cleanup_browser_profile_locks
         if self.page is None:
             return
         # Auto-save valid session cookies before closing
         try:
+            import shutil
+            from sever.services.browser_profile_sessions import _is_cookie_db_valid
             cookie_db = self.profile_path / "Default" / "Cookies"
             backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
             if _is_cookie_db_valid(cookie_db, "tiktok"):
@@ -393,13 +358,7 @@ class TikTokManifestUploader(BaseAgentUploader):
             self.logger.debug("TikTok browser cleanup failed: %s", exc)
         finally:
             self.page = None
-            for f in ["SingletonLock", "SingletonCookie", "SingletonSocket"]:
-                lp = self.profile_path / f
-                if lp.exists() or lp.is_symlink():
-                    try:
-                        os.remove(lp)
-                    except Exception:
-                        pass
+            cleanup_browser_profile_locks(self.profile_path)
 
     def _ensure_upload_page(self) -> bool:
         assert self.page is not None

@@ -1638,6 +1638,7 @@ def test_browser_process_manager_allows_devtools_origin(
             f"--user-data-dir={profile_path}",
             f"--remote-debugging-port={port}",
             "--remote-allow-origins=*",
+            "--disable-dev-shm-usage",
             "--disable-features=LockProfileCookieDatabase",
             "--password-store=basic",
             "--no-first-run",

@@ -122,6 +122,22 @@ async def default_upload_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     kwargs: dict[str, Any] = {}
     if job_id:
         kwargs["job_id"] = job_id
+        if platform in ("tiktok", "youtube"):
+            # Wire a sync redis client so the uploader's profile preparation
+            # honours sv2:profiles:browser:{id}:reserved_by (owner = this
+            # job). Built lazily per upload; a failure leaves it unwired and
+            # the uploader falls back to liveness-only guards.
+            try:
+                import redis as _sync_redis
+                from sever.config.static import get_redis_url
+
+                kwargs["redis_client"] = _sync_redis.Redis.from_url(
+                    get_redis_url(), socket_connect_timeout=2, socket_timeout=2
+                )
+            except Exception:
+                logger.debug(
+                    "upload_queue: sync redis client unavailable — reservation check not wired for %s", job_id
+                )
     if platform == "facebook":
         parent_id = _resolve_facebook_parent_id(manifest)
         if parent_id:
@@ -1130,31 +1146,38 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 except OSError as exc:
                     logger.debug("upload cleanup skipped %s: %s", path, exc)
 
-        # Remove video file in done folder after successful upload to free space
+        # Remove video file in done folder after successful upload to free space.
+        # Giữ video_path trong output_dir: chỉ xóa file video nếu nó nằm trong upload_queue (done/)
         video_path = manifest.get("video_path")
         if video_path and not manifest.get("keep_job_output_artifacts", False):
             vp = Path(str(video_path))
-            if vp.exists() and vp.is_file():
+            try:
+                is_inside_queue = vp.resolve().is_relative_to(self._base.resolve())
+            except Exception:
+                is_inside_queue = False
+            if is_inside_queue and vp.exists() and vp.is_file():
                 try:
                     vp.unlink()
-                    logger.info("upload cleanup: removed video %s after upload", vp)
+                    logger.info("upload cleanup: removed queue video %s after upload", vp)
                 except OSError as exc:
-                    logger.debug("upload cleanup: failed to remove video %s: %s", vp, exc)
+                    logger.debug("upload cleanup: failed to remove queue video %s: %s", vp, exc)
 
-        # Check whether other upload channels are still pending for this job
+        # Check whether other upload channels are still pending/uploading/retrying for this job
         job_id = str(manifest.get("job_id") or "")
         keep_artifacts = bool(manifest.get("keep_job_output_artifacts", False))
         if not keep_artifacts and job_id:
             has_other_pending = False
             try:
                 current_entry_dir = str(Path(str(video_path or "")).parent.resolve()) if video_path else ""
-                for status in ("pending", "uploading"):
+                for status in ("pending", "uploading", "failed"):
                     for p in self._base.glob(f"*/{status}/*/manifest.json"):
                         try:
                             if current_entry_dir and str(p.parent.resolve()) == current_entry_dir:
                                 continue
                             m = json.loads(p.read_text(encoding="utf-8"))
                             if str(m.get("job_id") or "") == job_id:
+                                if status == "failed" and str(m.get("retry_exhausted") or "").lower() == "true":
+                                    continue
                                 has_other_pending = True
                                 break
                         except Exception:
@@ -1207,6 +1230,35 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return
         try:
             job_fields = await self._blackboard.get_job_fields(job_id)
+            if str(job_fields.get("keep_job_output_artifacts", "")).lower() in ("1", "true", "yes"):
+                return
+            upload_state = str(job_fields.get("upload_state") or "").lower()
+            status = str(job_fields.get("status") or "").lower()
+            # Giữ video trong output_dir cho đến khi uploader báo hoàn thành (done/uploaded)
+            if upload_state not in ("done", "uploaded") and status not in ("uploaded", "completed"):
+                logger.info("upload cleanup: job %s not completed/uploaded yet (state=%s, status=%s), preserving output_dir", job_id, upload_state, status)
+                return
+
+            # Không dọn sớm nếu còn manifest khác đang pending/uploading/retrying
+            has_other_active = False
+            if self._base.exists():
+                for st in ("pending", "uploading", "failed"):
+                    for p in self._base.glob(f"*/{st}/*/manifest.json"):
+                        try:
+                            m = json.loads(p.read_text(encoding="utf-8"))
+                            if str(m.get("job_id") or "") == job_id:
+                                if st == "failed" and str(m.get("retry_exhausted") or "").lower() == "true":
+                                    continue
+                                has_other_active = True
+                                break
+                        except Exception:
+                            continue
+                    if has_other_active:
+                        break
+            if has_other_active:
+                logger.info("upload cleanup: job %s has active uploads remaining, preserving output_dir", job_id)
+                return
+
             output_dir = job_fields.get("output_dir", "")
             final_video = job_fields.get("final_video_path", "")
             if final_video and Path(final_video).exists():

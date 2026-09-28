@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -125,11 +126,18 @@ class OverlayChunkWorker(StageWorkerBase):
             abs_end_ms = min(max(0.0, raw_e), chunk_duration_ms)
 
             if not tts_path or tts_duration_ms <= 0:
-                logger.debug(
-                    "overlay_chunk: skipping segment %d chunk %d (no TTS audio for lang=%s)",
-                    segment_index, chunk_index, language,
+                trans_text = str(segment_data.get(translated_field) or segment_data.get("translated") or "").strip()
+                if not trans_text:
+                    raise ValueError(
+                        f"Thiếu bản dịch: segment {segment_index} chunk {chunk_index} lang={language}"
+                    )
+                if language != "zh" and re.search(r"[\u4e00-\u9fff]", trans_text):
+                    raise ValueError(
+                        f"Còn chữ Hán: segment {segment_index} chunk {chunk_index} lang={language} ({trans_text[:50]})"
+                    )
+                raise ValueError(
+                    f"Thiếu voice: segment {segment_index} chunk {chunk_index} lang={language} thiếu TTS audio hợp lệ"
                 )
-                continue
 
             segments.append(
                 {

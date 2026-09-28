@@ -382,6 +382,13 @@ class JobInitWorker(StageWorkerBase):
             await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
             return
 
+        try:
+            target_languages = json.loads(job_fields.get("target_languages") or '["vi"]')
+        except (TypeError, ValueError):
+            target_languages = ["vi"]
+        if not target_languages:
+            target_languages = ["vi"]
+
         # 1. Video đã hoàn tất render -> publish hoặc mark completed
         final_video = job_fields.get("final_video_path", "")
         fc_done = job_fields.get("final_concat_state") == StageState.DONE.value
@@ -458,11 +465,12 @@ class JobInitWorker(StageWorkerBase):
                 return
 
             await self._blackboard.set_job_fields(job_id, {"translate_state": StageState.RETRY_SCHEDULED.value})
-            await self._queue_consumer.enqueue("queue:translate", {
-                "job_id": job_id,
-                "item_id": job_id,
-                "language": "vi",
-            })
+            for language in target_languages:
+                await self._queue_consumer.enqueue("queue:translate", {
+                    "job_id": job_id,
+                    "item_id": job_id,
+                    "language": language,
+                })
             logger.info("job_init smart_routing: job %s all STT done -> queue:translate", job_id)
             return
 
@@ -479,11 +487,12 @@ class JobInitWorker(StageWorkerBase):
 
         if all_overlay_done:
             await self._blackboard.set_job_fields(job_id, {"final_concat_state": StageState.RETRY_SCHEDULED.value})
-            await self._queue_consumer.enqueue("queue:final_concat", {
-                "job_id": job_id,
-                "item_id": job_id,
-                "language": "vi",
-            })
+            for language in target_languages:
+                await self._queue_consumer.enqueue("queue:final_concat", {
+                    "job_id": job_id,
+                    "item_id": job_id,
+                    "language": language,
+                })
             logger.info("job_init smart_routing: job %s all overlay chunks done -> queue:final_concat", job_id)
             return
 
@@ -501,23 +510,25 @@ class JobInitWorker(StageWorkerBase):
                     break
             if tts_ready and total_segs > 0:
                 await self._blackboard.set_chunk_fields(job_id, ci, {"overlay_chunk_state": StageState.RETRY_SCHEDULED.value})
-                await self._queue_consumer.enqueue("queue:overlay_chunk", {
-                    "job_id": job_id,
-                    "chunk_index": ci,
-                    "item_id": f"job:{job_id}:chunk:{ci}",
-                    "language": "vi",
-                })
+                for language in target_languages:
+                    await self._queue_consumer.enqueue("queue:overlay_chunk", {
+                        "job_id": job_id,
+                        "chunk_index": ci,
+                        "item_id": f"job:{job_id}:chunk:{ci}",
+                        "language": language,
+                    })
                 pushed_direct_overlay += 1
             else:
                 chunks_needing_tts.append(ci)
 
         if chunks_needing_tts:
             await self._blackboard.set_job_fields(job_id, {"translate_state": StageState.RETRY_SCHEDULED.value})
-            await self._queue_consumer.enqueue("queue:translate", {
-                "job_id": job_id,
-                "item_id": job_id,
-                "language": "vi",
-            })
+            for language in target_languages:
+                await self._queue_consumer.enqueue("queue:translate", {
+                    "job_id": job_id,
+                    "item_id": job_id,
+                    "language": language,
+                })
             logger.info(
                 "job_init smart_routing: job %s pushed to queue:translate to re-emit TTS for %d chunks (direct overlay: %d)",
                 job_id, len(chunks_needing_tts), pushed_direct_overlay,

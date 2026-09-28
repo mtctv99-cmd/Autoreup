@@ -582,10 +582,6 @@ class PublishWorker(StageWorkerBase):
             # until full_series is ready; their publish_state reaches DONE without queued_for_upload.
             if job_data.get("publish_state") == StageState.DONE.value and job_data.get("content_type") == "short_film":
                 continue
-            # If earlier episode is pending or not done with final_concat, do not block downstream finished episode
-            fcs = str(job_data.get("final_concat_state") or "").lower()
-            if status == "pending" and fcs != StageState.DONE.value:
-                continue
             ep = self._parse_episode_number(job_data.get("episode_number"))
             return job_id, ep
         return None, None
