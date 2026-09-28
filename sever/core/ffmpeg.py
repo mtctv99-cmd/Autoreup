@@ -434,8 +434,6 @@ class FFmpegRunner:
         pre_flags, filter_v, encoder = self._hw_encode_options()
         preset = normalize_preset(encoder, "veryfast")
         cmd = [self.ffmpeg_path, "-hide_banner", "-y"]
-        if self.use_gpu and "nvenc" in self.encoder:
-            cmd.extend(["-hwaccel", "cuda"])
         cmd.extend(pre_flags)
         cmd.extend(["-ss", f"{start_s:.3f}", "-i", input_path, "-t", f"{duration_s:.3f}"])
         if filter_v:
@@ -456,8 +454,6 @@ class FFmpegRunner:
         """Convert variable frame rate to constant frame rate."""
         pre_flags, filter_v, encoder = self._hw_encode_options()
         cmd = [self.ffmpeg_path, "-y"]
-        if self.use_gpu and "nvenc" in self.encoder:
-            cmd.extend(["-hwaccel", "cuda"])
         cmd.extend(pre_flags)
         cmd.extend(["-i", input_path, "-vsync", "cfr", "-r", str(fps)])
         if filter_v:
@@ -505,8 +501,6 @@ class FFmpegRunner:
         if reencode:
             pre_flags, video_out_filter, encoder = self._hw_encode_options("[v]")
             cmd = [self.ffmpeg_path, "-y"]
-            if self.use_gpu and "nvenc" in self.encoder:
-                cmd.extend(["-hwaccel", "cuda"])
             cmd.extend(pre_flags)
 
             for path in paths:
