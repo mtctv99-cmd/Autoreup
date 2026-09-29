@@ -349,6 +349,11 @@ class TikTokManifestUploader(BaseAgentUploader):
             backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
             if _is_cookie_db_valid(cookie_db, "tiktok"):
                 shutil.copy2(cookie_db, backup_db)
+                try:
+                    import os
+                    os.utime(backup_db, None)
+                except OSError:
+                    pass
                 self.logger.info("Auto-saved fresh TikTok session cookies to backup for %s", self.profile_path.name)
         except Exception:
             pass
@@ -433,9 +438,20 @@ class TikTokManifestUploader(BaseAgentUploader):
         time.sleep(5)
         return True
 
-    def _wait_until_post_ready(self, timeout_seconds: int = 20 * 60) -> bool:
+    def _wait_until_post_ready(self, timeout_seconds: int = 40 * 60) -> bool:
+        # ponytail: 40min < observer stuck threshold (>=60min,
+        # observer_worker.compute_stuck_timeout) so stuck jobs alert before
+        # reaping; shrink wait here only if observer baseline shrinks too.
         start = time.time()
+        poll = 0
         while time.time() - start < timeout_seconds:
+            poll += 1
+            elapsed = time.time() - start
+            if poll == 1 or poll % 20 == 0:  # ~every 60s at 3s sleep, not every poll
+                self.logger.info(
+                    "tiktok_uploader: wait_processing poll #%d (elapsed=%.0fs/%.0fs)",
+                    poll, elapsed, timeout_seconds,
+                )
             self._dismiss_all_popups()
             target = self._target()
             post_button = self._post_button()

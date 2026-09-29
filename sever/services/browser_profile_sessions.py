@@ -107,9 +107,37 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
         if backup_db.parent.exists():
             try:
                 shutil.copy2(cookie_db, backup_db)
+                try:
+                    import os
+                    os.utime(backup_db, None)
+                except OSError:
+                    pass
             except Exception:
                 pass
         return True
+
+    def _is_backup_too_old(bak: Path) -> bool:
+        if not bak.exists():
+            logger.debug("tiktok_browser_profile_has_session: backup %s not found", bak)
+            return False
+        try:
+            st = bak.stat()
+            # On Windows/Linux, max(st_mtime, st_ctime) avoids false-stale when
+            # shutil.copy2 preserved source mtime upon copy.
+            effective_time = max(st.st_mtime, getattr(st, "st_ctime", 0.0))
+            age = time.time() - effective_time
+            if age > 604800:
+                logger.warning(
+                    "tiktok_browser_profile_has_session: backup cookie too old, treating as logged-out (%s, age=%.0fs)",
+                    bak, age,
+                )
+                return True
+        except OSError as exc:
+            logger.warning("tiktok_browser_profile_has_session: cannot stat backup %s: %s", bak, exc)
+        return False
+
+    if _is_backup_too_old(backup_db):
+        return False
 
     if _is_cookie_db_valid(backup_db, "tiktok"):
         try:
@@ -118,6 +146,9 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
             return True
         except Exception as exc:
             logger.warning("tiktok_browser_profile_has_session: failed to restore backup %s: %s", backup_db, exc)
+
+    if _is_backup_too_old(legacy_bak):
+        return False
 
     if _is_cookie_db_valid(legacy_bak, "tiktok"):
         try:
@@ -128,6 +159,7 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
         except Exception as exc:
             logger.warning("tiktok_browser_profile_has_session: failed to restore legacy backup %s: %s", legacy_bak, exc)
 
+    logger.debug("tiktok_browser_profile_has_session: no valid session in Cookies or backups for %s", profile_path)
     return False
 
 
