@@ -1,0 +1,1342 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/services/admin_config.py",
+   "type": "file",
+   "name": "admin_config.py",
+   "filePath": "sever/services/admin_config.py",
+   "summary": "Service cầu nối cấu hình quản trị, đồng bộ SQLite từ cài đặt đang hoạt động. Định nghĩa chính: AdminConfigService, browser_profile_key, backfill_sqlite_from_active_settings. Keep Redis projection in sync — otherwise rename 3 lần vẫn thấy tên cũ ở worker/browser_controller vì chúng đọc sv2:profiles:browser:*. Fire-and-forget when called from sync contex",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/services/admin_config.py:browser_profile_key",
+   "type": "function",
+   "name": "browser_profile_key",
+   "filePath": "sever/services/admin_config.py",
+   "lineRange": [
+    17,
+    18
+   ],
+   "summary": "Hàm browser profile key (profile_id) trong admin_config.py, tham gia service cầu nối cấu hình quản trị, đồng bộ sqlite từ cài đặt đang hoạt động.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/admin_config.py:backfill_sqlite_from_active_settings",
+   "type": "function",
+   "name": "backfill_sqlite_from_active_settings",
+   "filePath": "sever/services/admin_config.py",
+   "lineRange": [
+    98,
+    102
+   ],
+   "summary": "Hàm backfill sqlite from active settings (snapshot) trong admin_config.py, tham gia service cầu nối cấu hình quản trị, đồng bộ sqlite từ cài đặt đang hoạt động.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/services/admin_config.py:AdminConfigService",
+   "type": "class",
+   "name": "AdminConfigService",
+   "filePath": "sever/services/admin_config.py",
+   "lineRange": [
+    21,
+    95
+   ],
+   "summary": "Lớp AdminConfigService trong admin_config.py với 9 phương thức (__init__, get_setting, set_setting, list_browser_profiles, get_browser_profile_record), phục vụ service cầu nối cấu hình quản trị, đồng bộ sqlite từ cài đặt đang hoạt động.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "file:sever/services/upload_schedule.py",
+   "type": "file",
+   "name": "upload_schedule.py",
+   "filePath": "sever/services/upload_schedule.py",
+   "summary": "Lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh. Định nghĩa chính: calculate_daily_quota, default_upload_schedule, normalize_upload_schedule, schedule_from_config, apply_default_schedule, _schedule_timezone.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/services/upload_schedule.py:calculate_daily_quota",
+   "type": "function",
+   "name": "calculate_daily_quota",
+   "filePath": "sever/services/upload_schedule.py",
+   "lineRange": [
+    28,
+    56
+   ],
+   "summary": "Hàm calculate daily quota (schedule, platform) trong upload_schedule.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/services/upload_schedule.py:default_upload_schedule",
+   "type": "function",
+   "name": "default_upload_schedule",
+   "filePath": "sever/services/upload_schedule.py",
+   "lineRange": [
+    59,
+    60
+   ],
+   "summary": "Hàm default upload schedule trong upload_schedule.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/upload_schedule.py:normalize_upload_schedule",
+   "type": "function",
+   "name": "normalize_upload_schedule",
+   "filePath": "sever/services/upload_schedule.py",
+   "lineRange": [
+    63,
+    80
+   ],
+   "summary": "Hàm normalize upload schedule (value) trong upload_schedule.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/upload_schedule.py:schedule_from_config",
+   "type": "function",
+   "name": "schedule_from_config",
+   "filePath": "sever/services/upload_schedule.py",
+   "lineRange": [
+    83,
+    86
+   ],
+   "summary": "Hàm schedule from config (config) trong upload_schedule.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/upload_schedule.py:apply_default_schedule",
+   "type": "function",
+   "name": "apply_default_schedule",
+   "filePath": "sever/services/upload_schedule.py",
+   "lineRange": [
+    89,
+    94
+   ],
+   "summary": "Hàm apply default schedule (config) trong upload_schedule.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/upload_schedule.py:_schedule_timezone",
+   "type": "function",
+   "name": "_schedule_timezone",
+   "filePath": "sever/services/upload_schedule.py",
+   "lineRange": [
+    97,
+    102
+   ],
+   "summary": "Hàm  schedule timezone (schedule) trong upload_schedule.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/upload_schedule.py:_slot_times",
+   "type": "function",
+   "name": "_slot_times",
+   "filePath": "sever/services/upload_schedule.py",
+   "lineRange": [
+    105,
+    113
+   ],
+   "summary": "Hàm  slot times (schedule) trong upload_schedule.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/upload_schedule.py:_allowed_weekdays",
+   "type": "function",
+   "name": "_allowed_weekdays",
+   "filePath": "sever/services/upload_schedule.py",
+   "lineRange": [
+    116,
+    127
+   ],
+   "summary": "Hàm  allowed weekdays (schedule) trong upload_schedule.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/upload_schedule.py:next_slot_after",
+   "type": "function",
+   "name": "next_slot_after",
+   "filePath": "sever/services/upload_schedule.py",
+   "lineRange": [
+    130,
+    158
+   ],
+   "summary": "Hàm next slot after (schedule, after, search_days) trong upload_schedule.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "file:sever/tests/test_browser_profile_sessions.py",
+   "type": "file",
+   "name": "test_browser_profile_sessions.py",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "summary": "Quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context. Định nghĩa chính: _chrome_expiry_microseconds, _build_chrome_cookies_db, test_has_session_returns_true_when_v11_encrypted_sessionid_is_present, test_has_session_returns_false_when_sessionid_is_missing, test_has_session_returns_false_when_sessionid_is_expired, test_has_session_returns_false_when_cookies_db_missing. Tests for browser_profile_sessions: TikTok session presence checks. Regression: on Linux Chrome ≥80 with KDE/portal secret",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "trinh-duyet",
+    "cau-hinh"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:_chrome_expiry_microseconds",
+   "type": "function",
+   "name": "_chrome_expiry_microseconds",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    30,
+    31
+   ],
+   "summary": "Hàm  chrome expiry microseconds (seconds_from_now) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:_build_chrome_cookies_db",
+   "type": "function",
+   "name": "_build_chrome_cookies_db",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    34,
+    67
+   ],
+   "summary": "Hàm  build chrome cookies db (profile_path, rows) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "database"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_true_when_v11_encrypted_sessionid_is_present",
+   "type": "function",
+   "name": "test_has_session_returns_true_when_v11_encrypted_sessionid_is_present",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    70,
+    91
+   ],
+   "summary": "Hàm test has session returns true when v11 encrypted sessionid is present (tmp_path) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_false_when_sessionid_is_missing",
+   "type": "function",
+   "name": "test_has_session_returns_false_when_sessionid_is_missing",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    94,
+    109
+   ],
+   "summary": "Hàm test has session returns false when sessionid is missing (tmp_path) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_false_when_sessionid_is_expired",
+   "type": "function",
+   "name": "test_has_session_returns_false_when_sessionid_is_expired",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    112,
+    133
+   ],
+   "summary": "Hàm test has session returns false when sessionid is expired (tmp_path) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_false_when_cookies_db_missing",
+   "type": "function",
+   "name": "test_has_session_returns_false_when_cookies_db_missing",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    136,
+    140
+   ],
+   "summary": "Hàm test has session returns false when cookies db missing (tmp_path) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "database"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:test_read_tiktok_session_returns_plain_value_when_set",
+   "type": "function",
+   "name": "test_read_tiktok_session_returns_plain_value_when_set",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    143,
+    159
+   ],
+   "summary": "Hàm test read tiktok session returns plain value when set (tmp_path) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_auto_restores_from_backup_when_active_db_missing_session",
+   "type": "function",
+   "name": "test_has_session_auto_restores_from_backup_when_active_db_missing_session",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    162,
+    201
+   ],
+   "summary": "Hàm test has session auto restores from backup when active db missing session (tmp_path) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "database"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_does_not_overwrite_cookies_when_wal_active",
+   "type": "function",
+   "name": "test_has_session_does_not_overwrite_cookies_when_wal_active",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    204,
+    249
+   ],
+   "summary": "Hàm test has session does not overwrite cookies when wal active (tmp_path) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:test_cookies_wal_active_false_when_no_wal",
+   "type": "function",
+   "name": "test_cookies_wal_active_false_when_no_wal",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    252,
+    257
+   ],
+   "summary": "Hàm test cookies wal active false when no wal (tmp_path) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:test_flatten_browser_profile_tags_and_notes",
+   "type": "function",
+   "name": "test_flatten_browser_profile_tags_and_notes",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    260,
+    289
+   ],
+   "summary": "Hàm test flatten browser profile tags and notes trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_browser_profile_sessions.py:test_cookies_wal_active_detects_hot_rollback_journal",
+   "type": "function",
+   "name": "test_cookies_wal_active_detects_hot_rollback_journal",
+   "filePath": "sever/tests/test_browser_profile_sessions.py",
+   "lineRange": [
+    294,
+    313
+   ],
+   "summary": "Hàm test cookies wal active detects hot rollback journal (tmp_path) trong test_browser_profile_sessions.py, tham gia quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/tests/test_tts_service.py",
+   "type": "file",
+   "name": "test_tts_service.py",
+   "filePath": "sever/tests/test_tts_service.py",
+   "summary": "Service TTS: chọn engine/giọng nói và tổng hợp âm thanh cho segment. Định nghĩa chính: test_tts_service_rejects_legacy_tiktok_engine_with_operator_error, test_tts_service_rejects_unknown_engine_without_fallback, test_tts_adapter_passes_redis_to_tts_service, test_piper_engine_generate_success, test_piper_engine_generate_returns_false_on_missing_model, test_tts_service_routes_piper_engine_to_piper_generator.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts",
+    "giong-noi"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_tts_service.py:test_tts_service_rejects_legacy_tiktok_engine_with_operator_error",
+   "type": "function",
+   "name": "test_tts_service_rejects_legacy_tiktok_engine_with_operator_error",
+   "filePath": "sever/tests/test_tts_service.py",
+   "lineRange": [
+    7,
+    20
+   ],
+   "summary": "Hàm test tts service rejects legacy tiktok engine with operator error (monkeypatch, tmp_path) trong test_tts_service.py, tham gia service tts: chọn engine/giọng nói và tổng hợp âm thanh cho segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_service.py:test_tts_service_rejects_unknown_engine_without_fallback",
+   "type": "function",
+   "name": "test_tts_service_rejects_unknown_engine_without_fallback",
+   "filePath": "sever/tests/test_tts_service.py",
+   "lineRange": [
+    24,
+    35
+   ],
+   "summary": "Hàm test tts service rejects unknown engine without fallback trong test_tts_service.py, tham gia service tts: chọn engine/giọng nói và tổng hợp âm thanh cho segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_service.py:test_tts_adapter_passes_redis_to_tts_service",
+   "type": "function",
+   "name": "test_tts_adapter_passes_redis_to_tts_service",
+   "filePath": "sever/tests/test_tts_service.py",
+   "lineRange": [
+    38,
+    58
+   ],
+   "summary": "Hàm test tts adapter passes redis to tts service (monkeypatch) trong test_tts_service.py, tham gia service tts: chọn engine/giọng nói và tổng hợp âm thanh cho segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_service.py:test_piper_engine_generate_success",
+   "type": "function",
+   "name": "test_piper_engine_generate_success",
+   "filePath": "sever/tests/test_tts_service.py",
+   "lineRange": [
+    62,
+    78
+   ],
+   "summary": "Hàm test piper engine generate success (tmp_path) trong test_tts_service.py, tham gia service tts: chọn engine/giọng nói và tổng hợp âm thanh cho segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_service.py:test_piper_engine_generate_returns_false_on_missing_model",
+   "type": "function",
+   "name": "test_piper_engine_generate_returns_false_on_missing_model",
+   "filePath": "sever/tests/test_tts_service.py",
+   "lineRange": [
+    82,
+    88
+   ],
+   "summary": "Hàm test piper engine generate returns false on missing model (tmp_path) trong test_tts_service.py, tham gia service tts: chọn engine/giọng nói và tổng hợp âm thanh cho segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_service.py:test_tts_service_routes_piper_engine_to_piper_generator",
+   "type": "function",
+   "name": "test_tts_service_routes_piper_engine_to_piper_generator",
+   "filePath": "sever/tests/test_tts_service.py",
+   "lineRange": [
+    92,
+    105
+   ],
+   "summary": "Hàm test tts service routes piper engine to piper generator (tmp_path) trong test_tts_service.py, tham gia service tts: chọn engine/giọng nói và tổng hợp âm thanh cho segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_service.py:test_tts_worker_constructs_default_adapter_with_redis",
+   "type": "function",
+   "name": "test_tts_worker_constructs_default_adapter_with_redis",
+   "filePath": "sever/tests/test_tts_service.py",
+   "lineRange": [
+    109,
+    128
+   ],
+   "summary": "Hàm test tts worker constructs default adapter with redis trong test_tts_service.py, tham gia service tts: chọn engine/giọng nói và tổng hợp âm thanh cho segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/workers/watcher_worker.py",
+   "type": "file",
+   "name": "watcher_worker.py",
+   "filePath": "sever/workers/watcher_worker.py",
+   "summary": "Worker watcher chạy nền: quét nguồn Bilibili và sinh job pipeline. Định nghĩa chính: WatcherWorker, decode_watcher_video_item, encode_watcher_video_item, watcher_video_item_ids, watcher_video_item_job_id, parse_excluded_episodes. WatcherWorker V2 — Monitor Bilibili sources và điều phối jobs. Sạch, Chuẩn, Không Legacy. - Quét nguồn (Playlist/Series/ShortFilm) và tìm BVID mới. - Quản lý hàng chờ nhỏ giọt (Dri",
+   "tags": [
+    "worker",
+    "tac-vu-nen",
+    "giam-sat",
+    "watcher"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/workers/watcher_worker.py:decode_watcher_video_item",
+   "type": "function",
+   "name": "decode_watcher_video_item",
+   "filePath": "sever/workers/watcher_worker.py",
+   "lineRange": [
+    44,
+    52
+   ],
+   "summary": "Hàm decode watcher video item (raw_item) trong watcher_worker.py, tham gia worker watcher chạy nền: quét nguồn bilibili và sinh job pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/workers/watcher_worker.py:encode_watcher_video_item",
+   "type": "function",
+   "name": "encode_watcher_video_item",
+   "filePath": "sever/workers/watcher_worker.py",
+   "lineRange": [
+    55,
+    56
+   ],
+   "summary": "Hàm encode watcher video item (item) trong watcher_worker.py, tham gia worker watcher chạy nền: quét nguồn bilibili và sinh job pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/workers/watcher_worker.py:watcher_video_item_ids",
+   "type": "function",
+   "name": "watcher_video_item_ids",
+   "filePath": "sever/workers/watcher_worker.py",
+   "lineRange": [
+    59,
+    69
+   ],
+   "summary": "Hàm watcher video item ids (item) trong watcher_worker.py, tham gia worker watcher chạy nền: quét nguồn bilibili và sinh job pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/workers/watcher_worker.py:watcher_video_item_job_id",
+   "type": "function",
+   "name": "watcher_video_item_job_id",
+   "filePath": "sever/workers/watcher_worker.py",
+   "lineRange": [
+    72,
+    74
+   ],
+   "summary": "Hàm watcher video item job id (item) trong watcher_worker.py, tham gia worker watcher chạy nền: quét nguồn bilibili và sinh job pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/workers/watcher_worker.py:parse_excluded_episodes",
+   "type": "function",
+   "name": "parse_excluded_episodes",
+   "filePath": "sever/workers/watcher_worker.py",
+   "lineRange": [
+    77,
+    87
+   ],
+   "summary": "Hàm parse excluded episodes (raw) trong watcher_worker.py, tham gia worker watcher chạy nền: quét nguồn bilibili và sinh job pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/workers/watcher_worker.py:WatcherWorker",
+   "type": "class",
+   "name": "WatcherWorker",
+   "filePath": "sever/workers/watcher_worker.py",
+   "lineRange": [
+    90,
+    804
+   ],
+   "summary": "Lớp WatcherWorker trong watcher_worker.py với 31 phương thức (__init__, string_command_handlers, json_command_handlers, _create_job_from_command, run), phục vụ worker watcher chạy nền: quét nguồn bilibili và sinh job pipeline.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen",
+    "dieu-phoi"
+   ],
+   "complexity": "complex"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/services/admin_config.py",
+   "target": "function:sever/services/admin_config.py:browser_profile_key",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/admin_config.py",
+   "target": "function:sever/services/admin_config.py:browser_profile_key",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/admin_config.py",
+   "target": "function:sever/services/admin_config.py:backfill_sqlite_from_active_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/admin_config.py",
+   "target": "function:sever/services/admin_config.py:backfill_sqlite_from_active_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/admin_config.py",
+   "target": "class:sever/services/admin_config.py:AdminConfigService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/admin_config.py",
+   "target": "class:sever/services/admin_config.py:AdminConfigService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:calculate_daily_quota",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:calculate_daily_quota",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:default_upload_schedule",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:default_upload_schedule",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:normalize_upload_schedule",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:normalize_upload_schedule",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:schedule_from_config",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:schedule_from_config",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:apply_default_schedule",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:apply_default_schedule",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:_schedule_timezone",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:_schedule_timezone",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:_slot_times",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:_slot_times",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:_allowed_weekdays",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:_allowed_weekdays",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:next_slot_after",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/upload_schedule.py",
+   "target": "function:sever/services/upload_schedule.py:next_slot_after",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:_chrome_expiry_microseconds",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:_chrome_expiry_microseconds",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:_build_chrome_cookies_db",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:_build_chrome_cookies_db",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_true_when_v11_encrypted_sessionid_is_present",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_true_when_v11_encrypted_sessionid_is_present",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_false_when_sessionid_is_missing",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_false_when_sessionid_is_missing",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_false_when_sessionid_is_expired",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_false_when_sessionid_is_expired",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_false_when_cookies_db_missing",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_returns_false_when_cookies_db_missing",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_read_tiktok_session_returns_plain_value_when_set",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_read_tiktok_session_returns_plain_value_when_set",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_auto_restores_from_backup_when_active_db_missing_session",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_auto_restores_from_backup_when_active_db_missing_session",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_does_not_overwrite_cookies_when_wal_active",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_has_session_does_not_overwrite_cookies_when_wal_active",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_cookies_wal_active_false_when_no_wal",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_cookies_wal_active_false_when_no_wal",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_flatten_browser_profile_tags_and_notes",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_flatten_browser_profile_tags_and_notes",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_cookies_wal_active_detects_hot_rollback_journal",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "function:sever/tests/test_browser_profile_sessions.py:test_cookies_wal_active_detects_hot_rollback_journal",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_tts_service_rejects_legacy_tiktok_engine_with_operator_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_tts_service_rejects_legacy_tiktok_engine_with_operator_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_tts_service_rejects_unknown_engine_without_fallback",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_tts_service_rejects_unknown_engine_without_fallback",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_tts_adapter_passes_redis_to_tts_service",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_tts_adapter_passes_redis_to_tts_service",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_piper_engine_generate_success",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_piper_engine_generate_success",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_piper_engine_generate_returns_false_on_missing_model",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_piper_engine_generate_returns_false_on_missing_model",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_tts_service_routes_piper_engine_to_piper_generator",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_tts_service_routes_piper_engine_to_piper_generator",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_tts_worker_constructs_default_adapter_with_redis",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "function:sever/tests/test_tts_service.py:test_tts_worker_constructs_default_adapter_with_redis",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "function:sever/workers/watcher_worker.py:decode_watcher_video_item",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "function:sever/workers/watcher_worker.py:decode_watcher_video_item",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "function:sever/workers/watcher_worker.py:encode_watcher_video_item",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "function:sever/workers/watcher_worker.py:encode_watcher_video_item",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "function:sever/workers/watcher_worker.py:watcher_video_item_ids",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "function:sever/workers/watcher_worker.py:watcher_video_item_ids",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "function:sever/workers/watcher_worker.py:watcher_video_item_job_id",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "function:sever/workers/watcher_worker.py:watcher_video_item_job_id",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "function:sever/workers/watcher_worker.py:parse_excluded_episodes",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "function:sever/workers/watcher_worker.py:parse_excluded_episodes",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "class:sever/workers/watcher_worker.py:WatcherWorker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "class:sever/workers/watcher_worker.py:WatcherWorker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/admin_config.py",
+   "target": "file:sever/api/services/profiles.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/admin_config.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/admin_config.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/admin_config.py",
+   "target": "file:sever/services/upload_schedule.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "file:sever/services/browser_profile_sessions.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "file:sever/services/tts_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "file:sever/core/blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "file:sever/core/contracts.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "file:sever/core/watcher_state.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "file:sever/core/worker_runtime.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "file:sever/services/bilibili_source_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/watcher_worker.py",
+   "target": "file:sever/workers/watcher_command_handler.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_browser_profile_sessions.py",
+   "target": "file:sever/services/browser_profile_sessions.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_tts_service.py",
+   "target": "file:sever/services/tts_service.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  }
+ ]
+}

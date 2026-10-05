@@ -1,0 +1,1561 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/core/audio_native.py",
+      "type": "file",
+      "name": "audio_native.py",
+      "filePath": "sever/core/audio_native.py",
+      "summary": "Tiện ích audio native dùng PyAV/numpy: đo thời lượng, giải mã, ghi WAV và MP3 im lặng.",
+      "tags": [
+        "utility",
+        "audio",
+        "decoding"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/audio_native.py:av_audio_duration",
+      "type": "function",
+      "name": "av_audio_duration",
+      "filePath": "sever/core/audio_native.py",
+      "lineRange": [
+        16,
+        22
+      ],
+      "summary": "Hàm av_audio_duration thực hiện một bước xử lý chính của module audio_native.py.",
+      "tags": [
+        "audio",
+        "utility",
+        "decoding"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/audio_native.py:decode_audio",
+      "type": "function",
+      "name": "decode_audio",
+      "filePath": "sever/core/audio_native.py",
+      "lineRange": [
+        25,
+        54
+      ],
+      "summary": "Hàm decode_audio thực hiện một bước xử lý chính của module audio_native.py.",
+      "tags": [
+        "audio",
+        "utility",
+        "decoding"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/audio_native.py:write_wav",
+      "type": "function",
+      "name": "write_wav",
+      "filePath": "sever/core/audio_native.py",
+      "lineRange": [
+        57,
+        65
+      ],
+      "summary": "Hàm write_wav thực hiện một bước xử lý chính của module audio_native.py.",
+      "tags": [
+        "audio",
+        "utility",
+        "decoding"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/audio_native.py:write_silent_mp3",
+      "type": "function",
+      "name": "write_silent_mp3",
+      "filePath": "sever/core/audio_native.py",
+      "lineRange": [
+        68,
+        91
+      ],
+      "summary": "Hàm write_silent_mp3 thực hiện một bước xử lý chính của module audio_native.py.",
+      "tags": [
+        "audio",
+        "utility",
+        "decoding"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/core/exceptions.py",
+      "type": "file",
+      "name": "exceptions.py",
+      "filePath": "sever/core/exceptions.py",
+      "summary": "Định nghĩa hệ thống ngoại lệ phân cấp cho pipeline (FFmpeg, job, stage, cấu hình, hàng đợi).",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:SeverError",
+      "type": "class",
+      "name": "SeverError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        1,
+        3
+      ],
+      "summary": "Lớp SeverError trong exceptions.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:ProfileError",
+      "type": "class",
+      "name": "ProfileError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        5,
+        7
+      ],
+      "summary": "Lớp ProfileError trong exceptions.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:BilibiliProfileExpiredError",
+      "type": "class",
+      "name": "BilibiliProfileExpiredError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        9,
+        13
+      ],
+      "summary": "Lớp BilibiliProfileExpiredError trong exceptions.py với 1 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:FFmpegError",
+      "type": "class",
+      "name": "FFmpegError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        15,
+        17
+      ],
+      "summary": "Lớp FFmpegError trong exceptions.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:FFmpegTimeoutError",
+      "type": "class",
+      "name": "FFmpegTimeoutError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        19,
+        21
+      ],
+      "summary": "Lớp FFmpegTimeoutError trong exceptions.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:JobNotFoundError",
+      "type": "class",
+      "name": "JobNotFoundError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        24,
+        28
+      ],
+      "summary": "Lớp JobNotFoundError trong exceptions.py với 1 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:StageNotFoundError",
+      "type": "class",
+      "name": "StageNotFoundError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        31,
+        36
+      ],
+      "summary": "Lớp StageNotFoundError trong exceptions.py với 1 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:InvalidTransitionError",
+      "type": "class",
+      "name": "InvalidTransitionError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        39,
+        41
+      ],
+      "summary": "Lớp InvalidTransitionError trong exceptions.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:ConfigError",
+      "type": "class",
+      "name": "ConfigError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        44,
+        46
+      ],
+      "summary": "Lớp ConfigError trong exceptions.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:QueueError",
+      "type": "class",
+      "name": "QueueError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        49,
+        51
+      ],
+      "summary": "Lớp QueueError trong exceptions.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/exceptions.py:ResourceExhaustedError",
+      "type": "class",
+      "name": "ResourceExhaustedError",
+      "filePath": "sever/core/exceptions.py",
+      "lineRange": [
+        54,
+        56
+      ],
+      "summary": "Lớp ResourceExhaustedError trong exceptions.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/services/audio_chunk_service.py",
+      "type": "file",
+      "name": "audio_chunk_service.py",
+      "filePath": "sever/services/audio_chunk_service.py",
+      "summary": "Dịch vụ chia audio/video thành chunk theo điểm im lặng, giải quyết nguồn audio và lưu chunk.",
+      "tags": [
+        "service",
+        "audio",
+        "chunking"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/services/audio_chunk_service.py:AudioChunkService",
+      "type": "class",
+      "name": "AudioChunkService",
+      "filePath": "sever/services/audio_chunk_service.py",
+      "lineRange": [
+        25,
+        294
+      ],
+      "summary": "Lớp dịch vụ chia audio/video thành các chunk theo điểm im lặng và lưu trữ chunk.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/services/qc_service.py",
+      "type": "file",
+      "name": "qc_service.py",
+      "filePath": "sever/services/qc_service.py",
+      "summary": "Dịch vụ kiểm soát chất lượng audio: xác thực file, phát hiện và cắt khoảng im lặng.",
+      "tags": [
+        "service",
+        "quality-control",
+        "audio"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/services/qc_service.py:QCService",
+      "type": "class",
+      "name": "QCService",
+      "filePath": "sever/services/qc_service.py",
+      "lineRange": [
+        20,
+        140
+      ],
+      "summary": "Lớp kiểm tra chất lượng audio, xác thực file và xử lý khoảng im lặng.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/tests/test_ai_upload_sentinel.py",
+      "type": "file",
+      "name": "test_ai_upload_sentinel.py",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "summary": "Kiểm thử AI sentinel và vòng đời tự phục hồi của base agent, cổng AI các uploader.",
+      "tags": [
+        "test",
+        "upload",
+        "ai-sentinel"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_channel_verification_matching",
+      "type": "function",
+      "name": "test_ai_sentinel_channel_verification_matching",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        20,
+        31
+      ],
+      "summary": "Hàm kiểm thử test_ai_sentinel_channel_verification_matching xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_channel_verification_mismatch",
+      "type": "function",
+      "name": "test_ai_sentinel_channel_verification_mismatch",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        35,
+        45
+      ],
+      "summary": "Hàm kiểm thử test_ai_sentinel_channel_verification_mismatch xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_obstacle_detection_and_healing",
+      "type": "function",
+      "name": "test_ai_sentinel_obstacle_detection_and_healing",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        49,
+        62
+      ],
+      "summary": "Hàm kiểm thử test_ai_sentinel_obstacle_detection_and_healing xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_final_verification_published",
+      "type": "function",
+      "name": "test_ai_sentinel_final_verification_published",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        66,
+        78
+      ],
+      "summary": "Hàm kiểm thử test_ai_sentinel_final_verification_published xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_final_verification_scheduled",
+      "type": "function",
+      "name": "test_ai_sentinel_final_verification_scheduled",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        82,
+        93
+      ],
+      "summary": "Hàm kiểm thử test_ai_sentinel_final_verification_scheduled xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_base_agent_self_healing_lifecycle",
+      "type": "function",
+      "name": "test_base_agent_self_healing_lifecycle",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        96,
+        143
+      ],
+      "summary": "Hàm kiểm thử test_base_agent_self_healing_lifecycle xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_youtube_uploader_ai_gates_integration",
+      "type": "function",
+      "name": "test_youtube_uploader_ai_gates_integration",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        146,
+        192
+      ],
+      "summary": "Hàm kiểm thử test_youtube_uploader_ai_gates_integration xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_colab_tier_injection",
+      "type": "function",
+      "name": "test_ai_sentinel_colab_tier_injection",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        196,
+        204
+      ],
+      "summary": "Hàm kiểm thử test_ai_sentinel_colab_tier_injection xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_quota_exceeded_detection",
+      "type": "function",
+      "name": "test_ai_sentinel_quota_exceeded_detection",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        208,
+        221
+      ],
+      "summary": "Hàm kiểm thử test_ai_sentinel_quota_exceeded_detection xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_copyright_diagnosis_safe",
+      "type": "function",
+      "name": "test_ai_sentinel_copyright_diagnosis_safe",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        225,
+        235
+      ],
+      "summary": "Hàm kiểm thử test_ai_sentinel_copyright_diagnosis_safe xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_copyright_diagnosis_blocked",
+      "type": "function",
+      "name": "test_ai_sentinel_copyright_diagnosis_blocked",
+      "filePath": "sever/tests/test_ai_upload_sentinel.py",
+      "lineRange": [
+        239,
+        249
+      ],
+      "summary": "Hàm kiểm thử test_ai_sentinel_copyright_diagnosis_blocked xác minh một hành vi cụ thể của pipeline trong test_ai_upload_sentinel.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_audio_native.py",
+      "type": "file",
+      "name": "test_audio_native.py",
+      "filePath": "sever/tests/test_audio_native.py",
+      "summary": "Kiểm thử roundtrip audio native, QC audio và logic chia chunk theo im lặng.",
+      "tags": [
+        "test",
+        "audio",
+        "quality-control"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_audio_native.py:_make_wav",
+      "type": "function",
+      "name": "_make_wav",
+      "filePath": "sever/tests/test_audio_native.py",
+      "lineRange": [
+        15,
+        21
+      ],
+      "summary": "Hàm nội bộ _make_wav hỗ trợ xử lý chi tiết bên trong test_audio_native.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_native.py:test_audio_native_roundtrip",
+      "type": "function",
+      "name": "test_audio_native_roundtrip",
+      "filePath": "sever/tests/test_audio_native.py",
+      "lineRange": [
+        24,
+        32
+      ],
+      "summary": "Hàm kiểm thử test_audio_native_roundtrip xác minh một hành vi cụ thể của pipeline trong test_audio_native.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_native.py:test_write_silent_mp3_roundtrip",
+      "type": "function",
+      "name": "test_write_silent_mp3_roundtrip",
+      "filePath": "sever/tests/test_audio_native.py",
+      "lineRange": [
+        35,
+        43
+      ],
+      "summary": "Hàm kiểm thử test_write_silent_mp3_roundtrip xác minh một hành vi cụ thể của pipeline trong test_audio_native.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_accepts_valid_wav",
+      "type": "function",
+      "name": "test_qc_validate_audio_accepts_valid_wav",
+      "filePath": "sever/tests/test_audio_native.py",
+      "lineRange": [
+        47,
+        53
+      ],
+      "summary": "Hàm kiểm thử test_qc_validate_audio_accepts_valid_wav xác minh một hành vi cụ thể của pipeline trong test_audio_native.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_reports_corrupt_file",
+      "type": "function",
+      "name": "test_qc_validate_audio_reports_corrupt_file",
+      "filePath": "sever/tests/test_audio_native.py",
+      "lineRange": [
+        57,
+        63
+      ],
+      "summary": "Hàm kiểm thử test_qc_validate_audio_reports_corrupt_file xác minh một hành vi cụ thể của pipeline trong test_audio_native.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_rejects_too_short",
+      "type": "function",
+      "name": "test_qc_validate_audio_rejects_too_short",
+      "filePath": "sever/tests/test_audio_native.py",
+      "lineRange": [
+        67,
+        73
+      ],
+      "summary": "Hàm kiểm thử test_qc_validate_audio_rejects_too_short xác minh một hành vi cụ thể của pipeline trong test_audio_native.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_native.py:test_qc_detect_silence_finds_edge_silence",
+      "type": "function",
+      "name": "test_qc_detect_silence_finds_edge_silence",
+      "filePath": "sever/tests/test_audio_native.py",
+      "lineRange": [
+        77,
+        84
+      ],
+      "summary": "Hàm kiểm thử test_qc_detect_silence_finds_edge_silence xác minh một hành vi cụ thể của pipeline trong test_audio_native.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_native.py:test_audio_chunk_detects_silence_between_tone_segments",
+      "type": "function",
+      "name": "test_audio_chunk_detects_silence_between_tone_segments",
+      "filePath": "sever/tests/test_audio_native.py",
+      "lineRange": [
+        87,
+        100
+      ],
+      "summary": "Hàm kiểm thử test_audio_chunk_detects_silence_between_tone_segments xác minh một hành vi cụ thể của pipeline trong test_audio_native.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_audio_native.py:test_audio_chunk_splits_wav_at_split_points",
+      "type": "function",
+      "name": "test_audio_chunk_splits_wav_at_split_points",
+      "filePath": "sever/tests/test_audio_native.py",
+      "lineRange": [
+        103,
+        114
+      ],
+      "summary": "Hàm kiểm thử test_audio_chunk_splits_wav_at_split_points xác minh một hành vi cụ thể của pipeline trong test_audio_native.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_scratch_dir.py",
+      "type": "file",
+      "name": "test_scratch_dir.py",
+      "filePath": "sever/tests/test_scratch_dir.py",
+      "summary": "Kiểm thử thư mục scratch: override env, fallback và dọn entry cũ.",
+      "tags": [
+        "test",
+        "configuration",
+        "storage"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_scratch_dir.py:test_get_scratch_dir_honors_env_override",
+      "type": "function",
+      "name": "test_get_scratch_dir_honors_env_override",
+      "filePath": "sever/tests/test_scratch_dir.py",
+      "lineRange": [
+        10,
+        12
+      ],
+      "summary": "Hàm kiểm thử test_get_scratch_dir_honors_env_override xác minh một hành vi cụ thể của pipeline trong test_scratch_dir.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_scratch_dir.py:test_get_scratch_dir_falls_back_when_nothing_usable",
+      "type": "function",
+      "name": "test_get_scratch_dir_falls_back_when_nothing_usable",
+      "filePath": "sever/tests/test_scratch_dir.py",
+      "lineRange": [
+        15,
+        19
+      ],
+      "summary": "Hàm kiểm thử test_get_scratch_dir_falls_back_when_nothing_usable xác minh một hành vi cụ thể của pipeline trong test_scratch_dir.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_scratch_dir.py:test_ensure_scratch_dir_removes_only_stale_entries",
+      "type": "function",
+      "name": "test_ensure_scratch_dir_removes_only_stale_entries",
+      "filePath": "sever/tests/test_scratch_dir.py",
+      "lineRange": [
+        22,
+        36
+      ],
+      "summary": "Hàm kiểm thử test_ensure_scratch_dir_removes_only_stale_entries xác minh một hành vi cụ thể của pipeline trong test_scratch_dir.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/core/audio_native.py",
+      "target": "function:sever/core/audio_native.py:av_audio_duration",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/audio_native.py",
+      "target": "function:sever/core/audio_native.py:av_audio_duration",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/audio_native.py",
+      "target": "function:sever/core/audio_native.py:decode_audio",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/audio_native.py",
+      "target": "function:sever/core/audio_native.py:decode_audio",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/audio_native.py",
+      "target": "function:sever/core/audio_native.py:write_wav",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/audio_native.py",
+      "target": "function:sever/core/audio_native.py:write_wav",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/audio_native.py",
+      "target": "function:sever/core/audio_native.py:write_silent_mp3",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/audio_native.py",
+      "target": "function:sever/core/audio_native.py:write_silent_mp3",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/audio_native.py",
+      "target": "file:sever/tests/test_audio_native.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:SeverError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ProfileError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ProfileError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:BilibiliProfileExpiredError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:BilibiliProfileExpiredError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:FFmpegError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:FFmpegError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:FFmpegTimeoutError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:FFmpegTimeoutError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:JobNotFoundError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:JobNotFoundError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:StageNotFoundError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:StageNotFoundError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:InvalidTransitionError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:InvalidTransitionError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ConfigError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ConfigError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:QueueError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:QueueError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ResourceExhaustedError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/exceptions.py",
+      "target": "class:sever/core/exceptions.py:ResourceExhaustedError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/audio_chunk_service.py",
+      "target": "class:sever/services/audio_chunk_service.py:AudioChunkService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/audio_chunk_service.py",
+      "target": "class:sever/services/audio_chunk_service.py:AudioChunkService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/audio_chunk_service.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/audio_chunk_service.py",
+      "target": "file:sever/core/audio_native.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/audio_chunk_service.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/audio_chunk_service.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/audio_chunk_service.py",
+      "target": "file:sever/tests/test_audio_native.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/qc_service.py",
+      "target": "class:sever/services/qc_service.py:QCService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/qc_service.py",
+      "target": "class:sever/services/qc_service.py:QCService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/qc_service.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/qc_service.py",
+      "target": "file:sever/core/audio_native.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/qc_service.py",
+      "target": "file:sever/tests/test_audio_native.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_channel_verification_matching",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_channel_verification_mismatch",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_obstacle_detection_and_healing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_final_verification_published",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_final_verification_scheduled",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_base_agent_self_healing_lifecycle",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_youtube_uploader_ai_gates_integration",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_colab_tier_injection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_quota_exceeded_detection",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_copyright_diagnosis_safe",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_copyright_diagnosis_blocked",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "file:sever/upload_queue/ai_sentinel.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "file:sever/upload_queue/base_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "file:sever/upload_queue/facebook_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "file:sever/upload_queue/tiktok_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_ai_upload_sentinel.py",
+      "target": "file:sever/upload_queue/youtube_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_channel_verification_matching",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_channel_verification_mismatch",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_obstacle_detection_and_healing",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_final_verification_published",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_final_verification_scheduled",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_base_agent_self_healing_lifecycle",
+      "target": "class:sever/upload_queue/base_agent.py:BaseAgentUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_youtube_uploader_ai_gates_integration",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_colab_tier_injection",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_quota_exceeded_detection",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_copyright_diagnosis_safe",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_ai_upload_sentinel.py:test_ai_sentinel_copyright_diagnosis_blocked",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "function:sever/tests/test_audio_native.py:_make_wav",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "function:sever/tests/test_audio_native.py:test_audio_native_roundtrip",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "function:sever/tests/test_audio_native.py:test_write_silent_mp3_roundtrip",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_accepts_valid_wav",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_reports_corrupt_file",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_rejects_too_short",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "function:sever/tests/test_audio_native.py:test_qc_detect_silence_finds_edge_silence",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "function:sever/tests/test_audio_native.py:test_audio_chunk_detects_silence_between_tone_segments",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "function:sever/tests/test_audio_native.py:test_audio_chunk_splits_wav_at_split_points",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "file:sever/core/audio_native.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "file:sever/services/audio_chunk_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_audio_native.py",
+      "target": "file:sever/services/qc_service.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:_make_wav",
+      "target": "function:sever/core/audio_native.py:write_wav",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_audio_native_roundtrip",
+      "target": "function:sever/tests/test_audio_native.py:_make_wav",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_audio_native_roundtrip",
+      "target": "function:sever/core/audio_native.py:decode_audio",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_audio_native_roundtrip",
+      "target": "function:sever/core/audio_native.py:av_audio_duration",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_write_silent_mp3_roundtrip",
+      "target": "function:sever/core/audio_native.py:write_silent_mp3",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_write_silent_mp3_roundtrip",
+      "target": "function:sever/core/audio_native.py:av_audio_duration",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_write_silent_mp3_roundtrip",
+      "target": "function:sever/core/audio_native.py:decode_audio",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_accepts_valid_wav",
+      "target": "function:sever/tests/test_audio_native.py:_make_wav",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_accepts_valid_wav",
+      "target": "class:sever/services/qc_service.py:QCService",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_reports_corrupt_file",
+      "target": "class:sever/services/qc_service.py:QCService",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_rejects_too_short",
+      "target": "function:sever/tests/test_audio_native.py:_make_wav",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_qc_validate_audio_rejects_too_short",
+      "target": "class:sever/services/qc_service.py:QCService",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_qc_detect_silence_finds_edge_silence",
+      "target": "function:sever/tests/test_audio_native.py:_make_wav",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_qc_detect_silence_finds_edge_silence",
+      "target": "class:sever/services/qc_service.py:QCService",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_audio_chunk_detects_silence_between_tone_segments",
+      "target": "function:sever/core/audio_native.py:write_wav",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_audio_chunk_detects_silence_between_tone_segments",
+      "target": "function:sever/core/audio_native.py:decode_audio",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_audio_chunk_detects_silence_between_tone_segments",
+      "target": "class:sever/services/audio_chunk_service.py:AudioChunkService",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_audio_chunk_splits_wav_at_split_points",
+      "target": "function:sever/tests/test_audio_native.py:_make_wav",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_audio_chunk_splits_wav_at_split_points",
+      "target": "function:sever/core/audio_native.py:decode_audio",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_audio_chunk_splits_wav_at_split_points",
+      "target": "class:sever/services/audio_chunk_service.py:AudioChunkService",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_audio_native.py:test_audio_chunk_splits_wav_at_split_points",
+      "target": "function:sever/core/audio_native.py:av_audio_duration",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_scratch_dir.py",
+      "target": "function:sever/tests/test_scratch_dir.py:test_get_scratch_dir_honors_env_override",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_scratch_dir.py",
+      "target": "function:sever/tests/test_scratch_dir.py:test_get_scratch_dir_falls_back_when_nothing_usable",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_scratch_dir.py",
+      "target": "function:sever/tests/test_scratch_dir.py:test_ensure_scratch_dir_removes_only_stale_entries",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_scratch_dir.py",
+      "target": "file:sever/config/__init__.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_scratch_dir.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/tests/test_scratch_dir.py:test_get_scratch_dir_honors_env_override",
+      "target": "function:sever/config/static.py:get_scratch_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_scratch_dir.py:test_get_scratch_dir_falls_back_when_nothing_usable",
+      "target": "function:sever/config/static.py:get_scratch_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_scratch_dir.py:test_ensure_scratch_dir_removes_only_stale_entries",
+      "target": "function:sever/config/static.py:get_scratch_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_scratch_dir.py:test_ensure_scratch_dir_removes_only_stale_entries",
+      "target": "function:sever/config/static.py:ensure_scratch_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    }
+  ]
+}

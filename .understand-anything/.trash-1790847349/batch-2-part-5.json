@@ -1,0 +1,719 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/services/bilibili_source_service.py",
+   "type": "file",
+   "name": "bilibili_source_service.py",
+   "filePath": "sever/services/bilibili_source_service.py",
+   "summary": "Service nguồn Bilibili: theo dõi uploader/playlist và phát hiện video mới. Định nghĩa chính: BilibiliRateLimiter, BilibiliSourceService.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "class:sever/services/bilibili_source_service.py:BilibiliRateLimiter",
+   "type": "class",
+   "name": "BilibiliRateLimiter",
+   "filePath": "sever/services/bilibili_source_service.py",
+   "lineRange": [
+    15,
+    41
+   ],
+   "summary": "Lớp BilibiliRateLimiter trong bilibili_source_service.py với 4 phương thức (__init__, acquire, release, wait_on_429), phục vụ service nguồn bilibili: theo dõi uploader/playlist và phát hiện video mới.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/services/bilibili_source_service.py:BilibiliSourceService",
+   "type": "class",
+   "name": "BilibiliSourceService",
+   "filePath": "sever/services/bilibili_source_service.py",
+   "lineRange": [
+    44,
+    346
+   ],
+   "summary": "Lớp BilibiliSourceService trong bilibili_source_service.py với 8 phương thức (__init__, sanitize_bilibili_url, resolve_source_context, get_videos_from_html, get_multi_part_videos), phục vụ service nguồn bilibili: theo dõi uploader/playlist và phát hiện video mới.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "file:sever/tests/test_api_jobs_service.py",
+   "type": "file",
+   "name": "test_api_jobs_service.py",
+   "filePath": "sever/tests/test_api_jobs_service.py",
+   "summary": "Kiểm thử service job: tạo job, phân trang và trạng thái pipeline. Định nghĩa chính: test_build_create_job_fields_sets_video_url_alias, test_create_job_payload_enqueues_job_init, test_create_job_payload_preserves_pipeline_config_fields, test_create_job_payload_deduplicates_concurrent_active_source_url.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cong-viec"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_api_jobs_service.py:test_build_create_job_fields_sets_video_url_alias",
+   "type": "function",
+   "name": "test_build_create_job_fields_sets_video_url_alias",
+   "filePath": "sever/tests/test_api_jobs_service.py",
+   "lineRange": [
+    11,
+    19
+   ],
+   "summary": "Hàm test build create job fields sets video url alias trong test_api_jobs_service.py, tham gia kiểm thử service job: tạo job, phân trang và trạng thái pipeline.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_api_jobs_service.py:test_create_job_payload_enqueues_job_init",
+   "type": "function",
+   "name": "test_create_job_payload_enqueues_job_init",
+   "filePath": "sever/tests/test_api_jobs_service.py",
+   "lineRange": [
+    23,
+    35
+   ],
+   "summary": "Hàm test create job payload enqueues job init trong test_api_jobs_service.py, tham gia kiểm thử service job: tạo job, phân trang và trạng thái pipeline.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_api_jobs_service.py:test_create_job_payload_preserves_pipeline_config_fields",
+   "type": "function",
+   "name": "test_create_job_payload_preserves_pipeline_config_fields",
+   "filePath": "sever/tests/test_api_jobs_service.py",
+   "lineRange": [
+    39,
+    60
+   ],
+   "summary": "Hàm test create job payload preserves pipeline config fields trong test_api_jobs_service.py, tham gia kiểm thử service job: tạo job, phân trang và trạng thái pipeline.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_api_jobs_service.py:test_create_job_payload_deduplicates_concurrent_active_source_url",
+   "type": "function",
+   "name": "test_create_job_payload_deduplicates_concurrent_active_source_url",
+   "filePath": "sever/tests/test_api_jobs_service.py",
+   "lineRange": [
+    64,
+    73
+   ],
+   "summary": "Hàm test create job payload deduplicates concurrent active source url trong test_api_jobs_service.py, tham gia kiểm thử service job: tạo job, phân trang và trạng thái pipeline.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/tests/test_metrics_and_workers.py",
+   "type": "file",
+   "name": "test_metrics_and_workers.py",
+   "filePath": "sever/tests/test_metrics_and_workers.py",
+   "summary": "Kiểm thử endpoint metrics và quản lý worker. Định nghĩa chính: test_metrics_reports_queue_depth_and_worker_health, test_metrics_handles_invalid_heartbeat_timestamp, test_stt_worker_emits_translate.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "giam-sat",
+    "quan-trac"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_metrics_and_workers.py:test_metrics_reports_queue_depth_and_worker_health",
+   "type": "function",
+   "name": "test_metrics_reports_queue_depth_and_worker_health",
+   "filePath": "sever/tests/test_metrics_and_workers.py",
+   "lineRange": [
+    14,
+    41
+   ],
+   "summary": "Hàm test metrics reports queue depth and worker health trong test_metrics_and_workers.py, tham gia kiểm thử endpoint metrics và quản lý worker.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_metrics_and_workers.py:test_metrics_handles_invalid_heartbeat_timestamp",
+   "type": "function",
+   "name": "test_metrics_handles_invalid_heartbeat_timestamp",
+   "filePath": "sever/tests/test_metrics_and_workers.py",
+   "lineRange": [
+    45,
+    56
+   ],
+   "summary": "Hàm test metrics handles invalid heartbeat timestamp trong test_metrics_and_workers.py, tham gia kiểm thử endpoint metrics và quản lý worker.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "quan-trac",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_metrics_and_workers.py:test_stt_worker_emits_translate",
+   "type": "function",
+   "name": "test_stt_worker_emits_translate",
+   "filePath": "sever/tests/test_metrics_and_workers.py",
+   "lineRange": [
+    61,
+    84
+   ],
+   "summary": "Hàm test stt worker emits translate trong test_metrics_and_workers.py, tham gia kiểm thử endpoint metrics và quản lý worker.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/tests/test_upload_schedule_debug.py",
+   "type": "file",
+   "name": "test_upload_schedule_debug.py",
+   "filePath": "sever/tests/test_upload_schedule_debug.py",
+   "summary": "Lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh. Định nghĩa chính: fake_redis, isolated_queue, test_schedule_slot_calculation_and_exhaustion, test_series_episode_strictly_increasing_slots, test_worker_is_due_logic, test_series_ordering_blocks_later_episodes. Phân tích, debug và test độc lập luồng Upload Lên Lịch (Scheduled Upload) Không tương tác với production (dùng tmp_path, _FakeRedis, Mock Uploader).",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/tests/test_upload_schedule_debug.py:fake_redis",
+   "type": "function",
+   "name": "fake_redis",
+   "filePath": "sever/tests/test_upload_schedule_debug.py",
+   "lineRange": [
+    24,
+    25
+   ],
+   "summary": "Hàm fake redis trong test_upload_schedule_debug.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_upload_schedule_debug.py:isolated_queue",
+   "type": "function",
+   "name": "isolated_queue",
+   "filePath": "sever/tests/test_upload_schedule_debug.py",
+   "lineRange": [
+    29,
+    34
+   ],
+   "summary": "Hàm isolated queue (tmp_path) trong test_upload_schedule_debug.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_upload_schedule_debug.py:test_schedule_slot_calculation_and_exhaustion",
+   "type": "function",
+   "name": "test_schedule_slot_calculation_and_exhaustion",
+   "filePath": "sever/tests/test_upload_schedule_debug.py",
+   "lineRange": [
+    37,
+    85
+   ],
+   "summary": "Hàm test schedule slot calculation and exhaustion (isolated_queue) trong test_upload_schedule_debug.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_upload_schedule_debug.py:test_series_episode_strictly_increasing_slots",
+   "type": "function",
+   "name": "test_series_episode_strictly_increasing_slots",
+   "filePath": "sever/tests/test_upload_schedule_debug.py",
+   "lineRange": [
+    88,
+    122
+   ],
+   "summary": "Hàm test series episode strictly increasing slots (isolated_queue) trong test_upload_schedule_debug.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_upload_schedule_debug.py:test_worker_is_due_logic",
+   "type": "function",
+   "name": "test_worker_is_due_logic",
+   "filePath": "sever/tests/test_upload_schedule_debug.py",
+   "lineRange": [
+    126,
+    169
+   ],
+   "summary": "Hàm test worker is due logic (isolated_queue, fake_redis) trong test_upload_schedule_debug.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_upload_schedule_debug.py:test_series_ordering_blocks_later_episodes",
+   "type": "function",
+   "name": "test_series_ordering_blocks_later_episodes",
+   "filePath": "sever/tests/test_upload_schedule_debug.py",
+   "lineRange": [
+    173,
+    211
+   ],
+   "summary": "Hàm test series ordering blocks later episodes (isolated_queue, fake_redis) trong test_upload_schedule_debug.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_upload_schedule_debug.py:test_failed_scheduled_job_defers_to_next_slot",
+   "type": "function",
+   "name": "test_failed_scheduled_job_defers_to_next_slot",
+   "filePath": "sever/tests/test_upload_schedule_debug.py",
+   "lineRange": [
+    214,
+    258
+   ],
+   "summary": "Hàm test failed scheduled job defers to next slot (isolated_queue, fake_redis) trong test_upload_schedule_debug.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_upload_schedule_debug.py:test_process_once_lifecycle_with_mock_uploader",
+   "type": "function",
+   "name": "test_process_once_lifecycle_with_mock_uploader",
+   "filePath": "sever/tests/test_upload_schedule_debug.py",
+   "lineRange": [
+    262,
+    329
+   ],
+   "summary": "Hàm test process once lifecycle with mock uploader (isolated_queue, fake_redis) trong test_upload_schedule_debug.py, tham gia lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/services/bilibili_source_service.py",
+   "target": "class:sever/services/bilibili_source_service.py:BilibiliRateLimiter",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/bilibili_source_service.py",
+   "target": "class:sever/services/bilibili_source_service.py:BilibiliRateLimiter",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/bilibili_source_service.py",
+   "target": "class:sever/services/bilibili_source_service.py:BilibiliSourceService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/bilibili_source_service.py",
+   "target": "class:sever/services/bilibili_source_service.py:BilibiliSourceService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "function:sever/tests/test_api_jobs_service.py:test_build_create_job_fields_sets_video_url_alias",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "function:sever/tests/test_api_jobs_service.py:test_build_create_job_fields_sets_video_url_alias",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "function:sever/tests/test_api_jobs_service.py:test_create_job_payload_enqueues_job_init",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "function:sever/tests/test_api_jobs_service.py:test_create_job_payload_enqueues_job_init",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "function:sever/tests/test_api_jobs_service.py:test_create_job_payload_preserves_pipeline_config_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "function:sever/tests/test_api_jobs_service.py:test_create_job_payload_preserves_pipeline_config_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "function:sever/tests/test_api_jobs_service.py:test_create_job_payload_deduplicates_concurrent_active_source_url",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "function:sever/tests/test_api_jobs_service.py:test_create_job_payload_deduplicates_concurrent_active_source_url",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "function:sever/tests/test_metrics_and_workers.py:test_metrics_reports_queue_depth_and_worker_health",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "function:sever/tests/test_metrics_and_workers.py:test_metrics_reports_queue_depth_and_worker_health",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "function:sever/tests/test_metrics_and_workers.py:test_metrics_handles_invalid_heartbeat_timestamp",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "function:sever/tests/test_metrics_and_workers.py:test_metrics_handles_invalid_heartbeat_timestamp",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "function:sever/tests/test_metrics_and_workers.py:test_stt_worker_emits_translate",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "function:sever/tests/test_metrics_and_workers.py:test_stt_worker_emits_translate",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:fake_redis",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:fake_redis",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:isolated_queue",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:isolated_queue",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_schedule_slot_calculation_and_exhaustion",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_schedule_slot_calculation_and_exhaustion",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_series_episode_strictly_increasing_slots",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_series_episode_strictly_increasing_slots",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_worker_is_due_logic",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_worker_is_due_logic",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_series_ordering_blocks_later_episodes",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_series_ordering_blocks_later_episodes",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_failed_scheduled_job_defers_to_next_slot",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_failed_scheduled_job_defers_to_next_slot",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_process_once_lifecycle_with_mock_uploader",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "function:sever/tests/test_upload_schedule_debug.py:test_process_once_lifecycle_with_mock_uploader",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/bilibili_source_service.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/bilibili_source_service.py",
+   "target": "file:sever/services/bilibili_scraper_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/bilibili_source_service.py",
+   "target": "file:sever/services/bilibili_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "file:sever/api/services/jobs.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "file:sever/tests/test_blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "file:sever/api/routes/metrics.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "file:sever/tests/test_blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "file:sever/workers/stt_worker.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "file:sever/services/publish_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "file:sever/services/upload_schedule.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "file:sever/tests/test_blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "file:sever/upload_queue/worker.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_api_jobs_service.py",
+   "target": "file:sever/api/services/jobs.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "file:sever/api/routes/metrics.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_metrics_and_workers.py",
+   "target": "file:sever/workers/stt_worker.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "file:sever/services/publish_service.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "file:sever/services/upload_schedule.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_upload_schedule_debug.py",
+   "target": "file:sever/upload_queue/worker.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  }
+ ]
+}

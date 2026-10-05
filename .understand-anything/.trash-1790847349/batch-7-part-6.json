@@ -1,0 +1,1663 @@
+{
+  "nodes": [
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_default_youtube_upload_uses_manifest_uploader",
+      "type": "function",
+      "name": "test_default_youtube_upload_uses_manifest_uploader",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        103,
+        136
+      ],
+      "summary": "Hàm kiểm thử test_default_youtube_upload_uses_manifest_uploader xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_default_facebook_upload_uses_manifest_uploader",
+      "type": "function",
+      "name": "test_default_facebook_upload_uses_manifest_uploader",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        140,
+        181
+      ],
+      "summary": "Hàm kiểm thử test_default_facebook_upload_uses_manifest_uploader xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_default_upload_rejects_missing_tiktok_browser_profile_path",
+      "type": "function",
+      "name": "test_default_upload_rejects_missing_tiktok_browser_profile_path",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        184,
+        200
+      ],
+      "summary": "Hàm kiểm thử test_default_upload_rejects_missing_tiktok_browser_profile_path xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_does_not_treat_missing_post_button_as_success",
+      "type": "function",
+      "name": "test_tiktok_uploader_does_not_treat_missing_post_button_as_success",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        203,
+        214
+      ],
+      "summary": "Hàm kiểm thử test_tiktok_uploader_does_not_treat_missing_post_button_as_success xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_uploader_requires_page_target",
+      "type": "function",
+      "name": "test_facebook_uploader_requires_page_target",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        217,
+        225
+      ],
+      "summary": "Hàm kiểm thử test_facebook_uploader_requires_page_target xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_uploader_publishes_video_to_page",
+      "type": "function",
+      "name": "test_facebook_uploader_publishes_video_to_page",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        228,
+        267
+      ],
+      "summary": "Hàm kiểm thử test_facebook_uploader_publishes_video_to_page xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_page_names_match",
+      "type": "function",
+      "name": "test_facebook_page_names_match",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        270,
+        277
+      ],
+      "summary": "Hàm kiểm thử test_facebook_page_names_match xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_manifest_metadata_includes_page_name",
+      "type": "function",
+      "name": "test_manifest_metadata_includes_page_name",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        280,
+        292
+      ],
+      "summary": "Hàm kiểm thử test_manifest_metadata_includes_page_name xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_uploader_aborts_on_page_mismatch",
+      "type": "function",
+      "name": "test_facebook_uploader_aborts_on_page_mismatch",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        295,
+        326
+      ],
+      "summary": "Hàm kiểm thử test_facebook_uploader_aborts_on_page_mismatch xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_session_check_uses_browser_context_cookies_when_page_cookie_is_empty",
+      "type": "function",
+      "name": "test_facebook_session_check_uses_browser_context_cookies_when_page_cookie_is_empty",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        419,
+        423
+      ],
+      "summary": "Hàm kiểm thử test_facebook_session_check_uses_browser_context_cookies_when_page_cookie_is_empty xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_session_check_rejects_missing_c_user_cookie",
+      "type": "function",
+      "name": "test_facebook_session_check_rejects_missing_c_user_cookie",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        426,
+        430
+      ],
+      "summary": "Hàm kiểm thử test_facebook_session_check_rejects_missing_c_user_cookie xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_accepts_large_video_via_file_input_without_devtools",
+      "type": "function",
+      "name": "test_facebook_upload_file_accepts_large_video_via_file_input_without_devtools",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        432,
+        444
+      ],
+      "summary": "Hàm kiểm thử test_facebook_upload_file_accepts_large_video_via_file_input_without_devtools xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_cdp_file_chooser_for_large_cdp_video",
+      "type": "function",
+      "name": "test_facebook_upload_file_uses_cdp_file_chooser_for_large_cdp_video",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        447,
+        463
+      ],
+      "summary": "Hàm kiểm thử test_facebook_upload_file_uses_cdp_file_chooser_for_large_cdp_video xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_selenium_upload_clicks_button_before_polling_file_inputs",
+      "type": "function",
+      "name": "test_facebook_selenium_upload_clicks_button_before_polling_file_inputs",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        466,
+        529
+      ],
+      "summary": "Hàm kiểm thử test_facebook_selenium_upload_clicks_button_before_polling_file_inputs xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_hidden_video_input",
+      "type": "function",
+      "name": "test_facebook_upload_file_uses_hidden_video_input",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        533,
+        545
+      ],
+      "summary": "Hàm kiểm thử test_facebook_upload_file_uses_hidden_video_input xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_falls_back_to_file_chooser_when_input_missing",
+      "type": "function",
+      "name": "test_facebook_upload_file_falls_back_to_file_chooser_when_input_missing",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        548,
+        560
+      ],
+      "summary": "Hàm kiểm thử test_facebook_upload_file_falls_back_to_file_chooser_when_input_missing xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_limit",
+      "type": "function",
+      "name": "test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_limit",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        563,
+        577
+      ],
+      "summary": "Hàm kiểm thử test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_limit xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_reraises_non_size_file_chooser_errors",
+      "type": "function",
+      "name": "test_facebook_upload_file_reraises_non_size_file_chooser_errors",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        580,
+        592
+      ],
+      "summary": "Hàm kiểm thử test_facebook_upload_file_reraises_non_size_file_chooser_errors xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_disconnect_does_not_close_cdp_browser_when_disconnect_method_missing",
+      "type": "function",
+      "name": "test_facebook_disconnect_does_not_close_cdp_browser_when_disconnect_method_missing",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        604,
+        612
+      ],
+      "summary": "Hàm kiểm thử test_facebook_disconnect_does_not_close_cdp_browser_when_disconnect_method_missing xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_url_uses_business_suite_asset_id",
+      "type": "function",
+      "name": "test_facebook_upload_url_uses_business_suite_asset_id",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        614,
+        620
+      ],
+      "summary": "Hàm kiểm thử test_facebook_upload_url_uses_business_suite_asset_id xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_limits_concurrency",
+      "type": "function",
+      "name": "test_upload_queue_worker_limits_concurrency",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        624,
+        661
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_limits_concurrency xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_wait_publish_success_clicks_done_on_processing_dialog",
+      "type": "function",
+      "name": "test_facebook_wait_publish_success_clicks_done_on_processing_dialog",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        665,
+        698
+      ],
+      "summary": "Hàm kiểm thử test_facebook_wait_publish_success_clicks_done_on_processing_dialog xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_facebook_video_already_uploaded_dedup",
+      "type": "function",
+      "name": "test_facebook_video_already_uploaded_dedup",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        701,
+        727
+      ],
+      "summary": "Hàm kiểm thử test_facebook_video_already_uploaded_dedup xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_closes_browser_after_success",
+      "type": "function",
+      "name": "test_tiktok_uploader_closes_browser_after_success",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        731,
+        746
+      ],
+      "summary": "Hàm kiểm thử test_tiktok_uploader_closes_browser_after_success xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_closes_browser_after_failure",
+      "type": "function",
+      "name": "test_tiktok_uploader_closes_browser_after_failure",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        749,
+        760
+      ],
+      "summary": "Hàm kiểm thử test_tiktok_uploader_closes_browser_after_failure xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_accepts_native_alert_after_post_click",
+      "type": "function",
+      "name": "test_tiktok_uploader_accepts_native_alert_after_post_click",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        763,
+        797
+      ],
+      "summary": "Hàm kiểm thử test_tiktok_uploader_accepts_native_alert_after_post_click xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_clicks_review_continue_dialog_button",
+      "type": "function",
+      "name": "test_tiktok_uploader_clicks_review_continue_dialog_button",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        800,
+        825
+      ],
+      "summary": "Hàm kiểm thử test_tiktok_uploader_clicks_review_continue_dialog_button xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_publish_confirmation_does_not_reuse_existing_video_url",
+      "type": "function",
+      "name": "test_youtube_publish_confirmation_does_not_reuse_existing_video_url",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        828,
+        837
+      ],
+      "summary": "Hàm kiểm thử test_youtube_publish_confirmation_does_not_reuse_existing_video_url xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_share_dialog_url_returns_dialog_link",
+      "type": "function",
+      "name": "test_youtube_share_dialog_url_returns_dialog_link",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        840,
+        850
+      ],
+      "summary": "Hàm kiểm thử test_youtube_share_dialog_url_returns_dialog_link xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_visibility_js_returns_false_when_radio_is_not_checked",
+      "type": "function",
+      "name": "test_youtube_visibility_js_returns_false_when_radio_is_not_checked",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        853,
+        861
+      ],
+      "summary": "Hàm kiểm thử test_youtube_visibility_js_returns_false_when_radio_is_not_checked xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_success_waits_while_upload_dialog_is_open",
+      "type": "function",
+      "name": "test_youtube_upload_success_waits_while_upload_dialog_is_open",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        864,
+        891
+      ],
+      "summary": "Hàm kiểm thử test_youtube_upload_success_waits_while_upload_dialog_is_open xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_checking_state_is_not_terminal_failure",
+      "type": "function",
+      "name": "test_youtube_upload_checking_state_is_not_terminal_failure",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        894,
+        912
+      ],
+      "summary": "Hàm kiểm thử test_youtube_upload_checking_state_is_not_terminal_failure xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_videos_page_url_returns_first_video_link",
+      "type": "function",
+      "name": "test_youtube_videos_page_url_returns_first_video_link",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        915,
+        930
+      ],
+      "summary": "Hàm kiểm thử test_youtube_videos_page_url_returns_first_video_link xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_videos_page_wait_polls_until_url_appears",
+      "type": "function",
+      "name": "test_youtube_videos_page_wait_polls_until_url_appears",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        933,
+        939
+      ],
+      "summary": "Hàm kiểm thử test_youtube_videos_page_wait_polls_until_url_appears xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_success_ignores_visible_url_while_draft_is_present",
+      "type": "function",
+      "name": "test_youtube_upload_success_ignores_visible_url_while_draft_is_present",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        942,
+        967
+      ],
+      "summary": "Hàm kiểm thử test_youtube_upload_success_ignores_visible_url_while_draft_is_present xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_uploader_fails_when_publish_cannot_be_confirmed",
+      "type": "function",
+      "name": "test_youtube_uploader_fails_when_publish_cannot_be_confirmed",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        970,
+        991
+      ],
+      "summary": "Hàm kiểm thử test_youtube_uploader_fails_when_publish_cannot_be_confirmed xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_uploader_closes_browser_after_confirmed_success",
+      "type": "function",
+      "name": "test_youtube_uploader_closes_browser_after_confirmed_success",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        994,
+        1015
+      ],
+      "summary": "Hàm kiểm thử test_youtube_uploader_closes_browser_after_confirmed_success xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_uploader_fails_when_required_title_is_not_filled",
+      "type": "function",
+      "name": "test_youtube_uploader_fails_when_required_title_is_not_filled",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1018,
+        1035
+      ],
+      "summary": "Hàm kiểm thử test_youtube_uploader_fails_when_required_title_is_not_filled xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_uploader_dismisses_already_granted_popup_before_filling_title",
+      "type": "function",
+      "name": "test_youtube_uploader_dismisses_already_granted_popup_before_filling_title",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1038,
+        1104
+      ],
+      "summary": "Hàm kiểm thử test_youtube_uploader_dismisses_already_granted_popup_before_filling_title xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "function",
+      "name": "_write_manifest",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1107,
+        1122
+      ],
+      "summary": "Hàm nội bộ _write_manifest hỗ trợ xử lý chi tiết bên trong test_upload_queue_worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_entry_video_path_ignores_upload_result_json",
+      "type": "function",
+      "name": "test_entry_video_path_ignores_upload_result_json",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1126,
+        1136
+      ],
+      "summary": "Hàm kiểm thử test_entry_video_path_ignores_upload_result_json xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_entry_video_path_returns_none_when_only_json_files_exist",
+      "type": "function",
+      "name": "test_entry_video_path_returns_none_when_only_json_files_exist",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1139,
+        1147
+      ],
+      "summary": "Hàm kiểm thử test_entry_video_path_returns_none_when_only_json_files_exist xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_parse_episode_number_handles_floats_and_integers",
+      "type": "function",
+      "name": "test_parse_episode_number_handles_floats_and_integers",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1150,
+        1157
+      ],
+      "summary": "Hàm kiểm thử test_parse_episode_number_handles_floats_and_integers xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_processes_due_manifests_sequentially",
+      "type": "function",
+      "name": "test_upload_queue_worker_processes_due_manifests_sequentially",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1160,
+        1188
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_processes_due_manifests_sequentially xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_reserves_and_closes_browser_profile_after_upload",
+      "type": "function",
+      "name": "test_upload_queue_worker_reserves_and_closes_browser_profile_after_upload",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1192,
+        1222
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_reserves_and_closes_browser_profile_after_upload xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_reuses_facebook_parent_browser_before_upload",
+      "type": "function",
+      "name": "test_upload_queue_worker_reuses_facebook_parent_browser_before_upload",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1226,
+        1260
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_reuses_facebook_parent_browser_before_upload xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_browser_open_command_preserves_platform",
+      "type": "function",
+      "name": "test_upload_queue_browser_open_command_preserves_platform",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1264,
+        1281
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_browser_open_command_preserves_platform xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_browser_open_replaces_stale_fb_browser",
+      "type": "function",
+      "name": "test_upload_queue_browser_open_replaces_stale_fb_browser",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1285,
+        1309
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_browser_open_replaces_stale_fb_browser xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_refreshes_reservation_during_upload",
+      "type": "function",
+      "name": "test_upload_queue_worker_refreshes_reservation_during_upload",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1313,
+        1344
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_refreshes_reservation_during_upload xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_facebook_login_failure_to_failed",
+      "type": "function",
+      "name": "test_upload_queue_worker_moves_facebook_login_failure_to_failed",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1348,
+        1371
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_moves_facebook_login_failure_to_failed xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_closes_browser_profile_after_upload_failure",
+      "type": "function",
+      "name": "test_upload_queue_worker_closes_browser_profile_after_upload_failure",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1375,
+        1395
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_closes_browser_profile_after_upload_failure xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_skips_upload_when_browser_profile_is_busy",
+      "type": "function",
+      "name": "test_upload_queue_worker_skips_upload_when_browser_profile_is_busy",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1399,
+        1438
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_skips_upload_when_browser_profile_is_busy xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_requeues_stale_uploading_entry_with_retry_count",
+      "type": "function",
+      "name": "test_upload_queue_worker_requeues_stale_uploading_entry_with_retry_count",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1442,
+        1470
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_requeues_stale_uploading_entry_with_retry_count xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_renames_on_move_conflict",
+      "type": "function",
+      "name": "test_recover_failed_entry_renames_on_move_conflict",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1474,
+        1517
+      ],
+      "summary": "Hàm kiểm thử test_recover_failed_entry_renames_on_move_conflict xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_prunes_stale_uploading_ghost_from_zset",
+      "type": "function",
+      "name": "test_upload_queue_worker_prunes_stale_uploading_ghost_from_zset",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1521,
+        1558
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_prunes_stale_uploading_ghost_from_zset xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_blocks_on_fresh_uploading_zset_entry",
+      "type": "function",
+      "name": "test_upload_queue_worker_blocks_on_fresh_uploading_zset_entry",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1562,
+        1595
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_blocks_on_fresh_uploading_zset_entry xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_due_manifest_to_done",
+      "type": "function",
+      "name": "test_upload_queue_worker_moves_due_manifest_to_done",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1599,
+        1633
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_moves_due_manifest_to_done xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_failed_manifest_to_failed",
+      "type": "function",
+      "name": "test_upload_queue_worker_moves_failed_manifest_to_failed",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1637,
+        1665
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_moves_failed_manifest_to_failed xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_skips_manifest_scheduled_in_future",
+      "type": "function",
+      "name": "test_upload_queue_worker_skips_manifest_scheduled_in_future",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1669,
+        1690
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_skips_manifest_scheduled_in_future xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_waits_for_earlier_series_manifest",
+      "type": "function",
+      "name": "test_upload_queue_worker_waits_for_earlier_series_manifest",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1694,
+        1724
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_waits_for_earlier_series_manifest xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": [
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_default_youtube_upload_uses_manifest_uploader",
+      "target": "function:sever/upload_queue/worker.py:default_upload_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_default_facebook_upload_uses_manifest_uploader",
+      "target": "function:sever/upload_queue/worker.py:default_upload_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_default_upload_rejects_missing_tiktok_browser_profile_path",
+      "target": "function:sever/upload_queue/worker.py:default_upload_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_does_not_treat_missing_post_button_as_success",
+      "target": "class:sever/upload_queue/tiktok_uploader.py:TikTokManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_uploader_requires_page_target",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_uploader_publishes_video_to_page",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_page_names_match",
+      "target": "function:sever/upload_queue/facebook_uploader.py:_fb_page_names_match",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_manifest_metadata_includes_page_name",
+      "target": "function:sever/upload_queue/worker.py:_manifest_metadata",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_uploader_aborts_on_page_mismatch",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_session_check_uses_browser_context_cookies_when_page_cookie_is_empty",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_session_check_uses_browser_context_cookies_when_page_cookie_is_empty",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookSessionPage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_session_check_rejects_missing_c_user_cookie",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_session_check_rejects_missing_c_user_cookie",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookSessionPage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_accepts_large_video_via_file_input_without_devtools",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookButton",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_accepts_large_video_via_file_input_without_devtools",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileInput",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_accepts_large_video_via_file_input_without_devtools",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_accepts_large_video_via_file_input_without_devtools",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookUploadPage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_cdp_file_chooser_for_large_cdp_video",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookButton",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_cdp_file_chooser_for_large_cdp_video",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileInput",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_cdp_file_chooser_for_large_cdp_video",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_cdp_file_chooser_for_large_cdp_video",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookUploadPage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_selenium_upload_clicks_button_before_polling_file_inputs",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_hidden_video_input",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookButton",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_hidden_video_input",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileInput",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_hidden_video_input",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_hidden_video_input",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookUploadPage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_falls_back_to_file_chooser_when_input_missing",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookButton",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_falls_back_to_file_chooser_when_input_missing",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookUploadPage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_falls_back_to_file_chooser_when_input_missing",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_limit",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookButton",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_limit",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookUploadPage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_limit",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_reraises_non_size_file_chooser_errors",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookButton",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_reraises_non_size_file_chooser_errors",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookUploadPage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_file_reraises_non_size_file_chooser_errors",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_disconnect_does_not_close_cdp_browser_when_disconnect_method_missing",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_disconnect_does_not_close_cdp_browser_when_disconnect_method_missing",
+      "target": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookBrowser",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_upload_url_uses_business_suite_asset_id",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_wait_publish_success_clicks_done_on_processing_dialog",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_facebook_video_already_uploaded_dedup",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_closes_browser_after_success",
+      "target": "class:sever/upload_queue/tiktok_uploader.py:TikTokManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_closes_browser_after_failure",
+      "target": "class:sever/upload_queue/tiktok_uploader.py:TikTokManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_accepts_native_alert_after_post_click",
+      "target": "class:sever/upload_queue/tiktok_uploader.py:TikTokManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_tiktok_uploader_clicks_review_continue_dialog_button",
+      "target": "class:sever/upload_queue/tiktok_uploader.py:TikTokManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_publish_confirmation_does_not_reuse_existing_video_url",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_share_dialog_url_returns_dialog_link",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_visibility_js_returns_false_when_radio_is_not_checked",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_success_waits_while_upload_dialog_is_open",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_checking_state_is_not_terminal_failure",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_videos_page_url_returns_first_video_link",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_videos_page_wait_polls_until_url_appears",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_success_ignores_visible_url_while_draft_is_present",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_uploader_fails_when_publish_cannot_be_confirmed",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_uploader_closes_browser_after_confirmed_success",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_uploader_fails_when_required_title_is_not_filled",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_uploader_dismisses_already_granted_popup_before_filling_title",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_entry_video_path_ignores_upload_result_json",
+      "target": "function:sever/upload_queue/worker.py:_entry_video_path",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_entry_video_path_returns_none_when_only_json_files_exist",
+      "target": "function:sever/upload_queue/worker.py:_entry_video_path",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_parse_episode_number_handles_floats_and_integers",
+      "target": "function:sever/upload_queue/worker.py:_parse_episode_number",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_processes_due_manifests_sequentially",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_processes_due_manifests_sequentially",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_reserves_and_closes_browser_profile_after_upload",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_reserves_and_closes_browser_profile_after_upload",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_reuses_facebook_parent_browser_before_upload",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_reuses_facebook_parent_browser_before_upload",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_browser_open_command_preserves_platform",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_browser_open_replaces_stale_fb_browser",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_refreshes_reservation_during_upload",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_refreshes_reservation_during_upload",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_facebook_login_failure_to_failed",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_facebook_login_failure_to_failed",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_closes_browser_profile_after_upload_failure",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_closes_browser_profile_after_upload_failure",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_skips_upload_when_browser_profile_is_busy",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_skips_upload_when_browser_profile_is_busy",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_requeues_stale_uploading_entry_with_retry_count",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_requeues_stale_uploading_entry_with_retry_count",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_renames_on_move_conflict",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_renames_on_move_conflict",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_prunes_stale_uploading_ghost_from_zset",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_prunes_stale_uploading_ghost_from_zset",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_blocks_on_fresh_uploading_zset_entry",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_blocks_on_fresh_uploading_zset_entry",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_due_manifest_to_done",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_due_manifest_to_done",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_failed_manifest_to_failed",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_moves_failed_manifest_to_failed",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_skips_manifest_scheduled_in_future",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_skips_manifest_scheduled_in_future",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_waits_for_earlier_series_manifest",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_waits_for_earlier_series_manifest",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    }
+  ]
+}

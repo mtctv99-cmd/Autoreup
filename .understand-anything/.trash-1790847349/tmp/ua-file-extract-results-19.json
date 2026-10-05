@@ -1,0 +1,138 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 4,
+  "filesSkipped": [],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 4,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 4
+    }
+  },
+  "results": [
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer Control 2 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/briefing.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 33,
+      "nonEmptyLines": 26,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:17:27Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 20
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 24
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 29
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 32
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/original_request.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 12,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:17:27Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 5,
+      "nonEmptyLines": 4,
+      "sections": [
+        {
+          "heading": "Progress Heartbeat",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    }
+  ]
+}

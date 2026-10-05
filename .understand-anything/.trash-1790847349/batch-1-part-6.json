@@ -1,0 +1,2656 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/api/routes/external_upload.py",
+   "type": "file",
+   "name": "external_upload.py",
+   "filePath": "sever/api/routes/external_upload.py",
+   "summary": "Endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload. Định nghĩa chính: _is_channel_session_ready, list_external_channels, create_external_upload, get_external_upload_status, retry_external_upload, cancel_external_upload.",
+   "tags": [
+    "api-handler",
+    "dinh-tuyen",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/routes/external_upload.py:_is_channel_session_ready",
+   "type": "function",
+   "name": "_is_channel_session_ready",
+   "filePath": "sever/api/routes/external_upload.py",
+   "lineRange": [
+    36,
+    63
+   ],
+   "summary": "Hàm  is channel session ready (target) trong external_upload.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/external_upload.py:list_external_channels",
+   "type": "function",
+   "name": "list_external_channels",
+   "filePath": "sever/api/routes/external_upload.py",
+   "lineRange": [
+    67,
+    99
+   ],
+   "summary": "Hàm list external channels trong external_upload.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/external_upload.py:create_external_upload",
+   "type": "function",
+   "name": "create_external_upload",
+   "filePath": "sever/api/routes/external_upload.py",
+   "lineRange": [
+    103,
+    237
+   ],
+   "summary": "Hàm create external upload (channel_id, title, description, caption, tags) trong external_upload.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/routes/external_upload.py:get_external_upload_status",
+   "type": "function",
+   "name": "get_external_upload_status",
+   "filePath": "sever/api/routes/external_upload.py",
+   "lineRange": [
+    241,
+    271
+   ],
+   "summary": "Hàm get external upload status (task_id) trong external_upload.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/external_upload.py:retry_external_upload",
+   "type": "function",
+   "name": "retry_external_upload",
+   "filePath": "sever/api/routes/external_upload.py",
+   "lineRange": [
+    275,
+    290
+   ],
+   "summary": "Hàm retry external upload (task_id) trong external_upload.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/external_upload.py:cancel_external_upload",
+   "type": "function",
+   "name": "cancel_external_upload",
+   "filePath": "sever/api/routes/external_upload.py",
+   "lineRange": [
+    294,
+    309
+   ],
+   "summary": "Hàm cancel external upload (task_id) trong external_upload.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/jobs.py",
+   "type": "file",
+   "name": "jobs.py",
+   "filePath": "sever/api/services/jobs.py",
+   "summary": "Service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline. Định nghĩa chính: decode_hash, is_job_root_key, build_create_job_fields, build_job_summary_payload, job_summary_from_payload, job_summary_response_from_payload.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "cong-viec"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:decode_hash",
+   "type": "function",
+   "name": "decode_hash",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    32,
+    36
+   ],
+   "summary": "Hàm decode hash (raw) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:is_job_root_key",
+   "type": "function",
+   "name": "is_job_root_key",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    39,
+    40
+   ],
+   "summary": "Hàm is job root key (key) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_create_job_fields",
+   "type": "function",
+   "name": "build_create_job_fields",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    43,
+    88
+   ],
+   "summary": "Hàm build create job fields (source_url, title, now, download_type, render_profile_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_job_summary_payload",
+   "type": "function",
+   "name": "build_job_summary_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    91,
+    97
+   ],
+   "summary": "Hàm build job summary payload (job_id, status, created_at, title) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:job_summary_from_payload",
+   "type": "function",
+   "name": "job_summary_from_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    104,
+    105
+   ],
+   "summary": "Hàm job summary from payload (payload) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:job_summary_response_from_payload",
+   "type": "function",
+   "name": "job_summary_response_from_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    108,
+    109
+   ],
+   "summary": "Hàm job summary response from payload (payload, response_model) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:legacy_job_response_from_payload",
+   "type": "function",
+   "name": "legacy_job_response_from_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    112,
+    113
+   ],
+   "summary": "Hàm legacy job response from payload (payload, response_model) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:job_list_from_payload",
+   "type": "function",
+   "name": "job_list_from_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    116,
+    117
+   ],
+   "summary": "Hàm job list from payload (payload) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:job_list_response_from_payload",
+   "type": "function",
+   "name": "job_list_response_from_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    120,
+    121
+   ],
+   "summary": "Hàm job list response from payload (payload, response_model) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:job_detail_from_payload",
+   "type": "function",
+   "name": "job_detail_from_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    124,
+    125
+   ],
+   "summary": "Hàm job detail from payload (payload) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:job_detail_response_from_payload",
+   "type": "function",
+   "name": "job_detail_response_from_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    128,
+    129
+   ],
+   "summary": "Hàm job detail response from payload (payload, response_model) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:audit_record_from_payload",
+   "type": "function",
+   "name": "audit_record_from_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    132,
+    133
+   ],
+   "summary": "Hàm audit record from payload (payload) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:job_audit_records_from_payload",
+   "type": "function",
+   "name": "job_audit_records_from_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    136,
+    137
+   ],
+   "summary": "Hàm job audit records from payload (payloads) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:job_audit_response_from_payloads",
+   "type": "function",
+   "name": "job_audit_response_from_payloads",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    140,
+    141
+   ],
+   "summary": "Hàm job audit response from payloads (payloads, response_model) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:_json_list",
+   "type": "function",
+   "name": "_json_list",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    144,
+    149
+   ],
+   "summary": "Hàm  json list (raw) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_pipeline_meta",
+   "type": "function",
+   "name": "build_pipeline_meta",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    152,
+    167
+   ],
+   "summary": "Hàm build pipeline meta (data) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:_rollup_states",
+   "type": "function",
+   "name": "_rollup_states",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    180,
+    194
+   ],
+   "summary": "Hàm  rollup states (states) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:hydrate_scoped_stage_rollups",
+   "type": "function",
+   "name": "hydrate_scoped_stage_rollups",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    197,
+    281
+   ],
+   "summary": "Hàm hydrate scoped stage rollups (redis, job_id, data) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_job_detail_payload",
+   "type": "function",
+   "name": "build_job_detail_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    284,
+    322
+   ],
+   "summary": "Hàm build job detail payload (job_id, data) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:normalize_status_filters",
+   "type": "function",
+   "name": "normalize_status_filters",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    325,
+    328
+   ],
+   "summary": "Hàm normalize status filters (status_values) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:normalize_pagination_limit",
+   "type": "function",
+   "name": "normalize_pagination_limit",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    331,
+    334
+   ],
+   "summary": "Hàm normalize pagination limit (limit) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:normalize_pagination_offset",
+   "type": "function",
+   "name": "normalize_pagination_offset",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    337,
+    340
+   ],
+   "summary": "Hàm normalize pagination offset (offset) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_status_filter",
+   "type": "function",
+   "name": "build_status_filter",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    343,
+    344
+   ],
+   "summary": "Hàm build status filter (status_values) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:list_job_summary_payloads",
+   "type": "function",
+   "name": "list_job_summary_payloads",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    347,
+    367
+   ],
+   "summary": "Hàm list job summary payloads (keys_and_hashes, status_filter) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:paginate_job_summary_payloads",
+   "type": "function",
+   "name": "paginate_job_summary_payloads",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    370,
+    382
+   ],
+   "summary": "Hàm paginate job summary payloads (payloads, offset, limit) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:_resolve_target_languages",
+   "type": "function",
+   "name": "_resolve_target_languages",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    385,
+    396
+   ],
+   "summary": "Hàm  resolve target languages (redis, target_channels) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:_resolve_voice_for_channels",
+   "type": "function",
+   "name": "_resolve_voice_for_channels",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    399,
+    410
+   ],
+   "summary": "Hàm  resolve voice for channels (redis, target_channels) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:_resolve_render_config_for_channels",
+   "type": "function",
+   "name": "_resolve_render_config_for_channels",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    413,
+    428
+   ],
+   "summary": "Hàm  resolve render config for channels (redis, target_channels) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:create_job_payload",
+   "type": "function",
+   "name": "create_job_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    431,
+    507
+   ],
+   "summary": "Hàm create job payload (redis, source_url, title, download_type, render_profile_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:create_legacy_job_payload",
+   "type": "function",
+   "name": "create_legacy_job_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    510,
+    520
+   ],
+   "summary": "Hàm create legacy job payload (redis, source_url, title) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_job_list_payload",
+   "type": "function",
+   "name": "build_job_list_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    523,
+    576
+   ],
+   "summary": "Hàm build job list payload (redis, status, limit, offset) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:read_job_detail_payload",
+   "type": "function",
+   "name": "read_job_detail_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    579,
+    584
+   ],
+   "summary": "Hàm read job detail payload (redis, job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:read_job_detail_payload_or_error",
+   "type": "function",
+   "name": "read_job_detail_payload_or_error",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    587,
+    591
+   ],
+   "summary": "Hàm read job detail payload or error (redis, job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:cancel_job_or_error",
+   "type": "function",
+   "name": "cancel_job_or_error",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    594,
+    600
+   ],
+   "summary": "Hàm cancel job or error (redis, job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_legacy_job_detail_payload",
+   "type": "function",
+   "name": "build_legacy_job_detail_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    603,
+    614
+   ],
+   "summary": "Hàm build legacy job detail payload (payload) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:read_legacy_job_detail_payload",
+   "type": "function",
+   "name": "read_legacy_job_detail_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    617,
+    618
+   ],
+   "summary": "Hàm read legacy job detail payload (redis, job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:legacy_job_detail_response_from_payload",
+   "type": "function",
+   "name": "legacy_job_detail_response_from_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    621,
+    622
+   ],
+   "summary": "Hàm legacy job detail response from payload (payload, response_model) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_job_list_response_payload",
+   "type": "function",
+   "name": "build_job_list_response_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    625,
+    631
+   ],
+   "summary": "Hàm build job list response payload (payload) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_job_detail_response_payload",
+   "type": "function",
+   "name": "build_job_detail_response_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    634,
+    635
+   ],
+   "summary": "Hàm build job detail response payload (payload) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_audit_response_payload",
+   "type": "function",
+   "name": "build_audit_response_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    638,
+    639
+   ],
+   "summary": "Hàm build audit response payload (payloads) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:read_job_audit_response_payloads",
+   "type": "function",
+   "name": "read_job_audit_response_payloads",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    642,
+    650
+   ],
+   "summary": "Hàm read job audit response payloads (redis, job_id, on_parse_error) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_missing_job_detail",
+   "type": "function",
+   "name": "build_missing_job_detail",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    653,
+    654
+   ],
+   "summary": "Hàm build missing job detail (job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_missing_job_error",
+   "type": "function",
+   "name": "build_missing_job_error",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    657,
+    658
+   ],
+   "summary": "Hàm build missing job error (job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_audit_record_payload",
+   "type": "function",
+   "name": "build_audit_record_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    661,
+    672
+   ],
+   "summary": "Hàm build audit record payload (record) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:read_job_audit_payloads",
+   "type": "function",
+   "name": "read_job_audit_payloads",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    675,
+    691
+   ],
+   "summary": "Hàm read job audit payloads (redis, job_id, on_parse_error) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:build_legacy_audit_record_payload",
+   "type": "function",
+   "name": "build_legacy_audit_record_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    694,
+    695
+   ],
+   "summary": "Hàm build legacy audit record payload (payload) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:read_legacy_job_audit_payloads",
+   "type": "function",
+   "name": "read_legacy_job_audit_payloads",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    698,
+    707
+   ],
+   "summary": "Hàm read legacy job audit payloads (redis, job_id, on_parse_error) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:legacy_job_audit_response_from_payloads",
+   "type": "function",
+   "name": "legacy_job_audit_response_from_payloads",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    710,
+    711
+   ],
+   "summary": "Hàm legacy job audit response from payloads (payloads, response_model) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:update_job_payload",
+   "type": "function",
+   "name": "update_job_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    714,
+    755
+   ],
+   "summary": "Hàm update job payload (redis, job_id, updates) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:delete_job_payload",
+   "type": "function",
+   "name": "delete_job_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    758,
+    765
+   ],
+   "summary": "Hàm delete job payload (redis, job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:_decode_text",
+   "type": "function",
+   "name": "_decode_text",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    768,
+    769
+   ],
+   "summary": "Hàm  decode text (value) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:_scan_keys",
+   "type": "function",
+   "name": "_scan_keys",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    772,
+    780
+   ],
+   "summary": "Hàm  scan keys (redis, pattern) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:_queue_item_belongs_to_job",
+   "type": "function",
+   "name": "_queue_item_belongs_to_job",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    783,
+    788
+   ],
+   "summary": "Hàm  queue item belongs to job (item, job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:_inspect_queue_payloads",
+   "type": "function",
+   "name": "_inspect_queue_payloads",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    791,
+    798
+   ],
+   "summary": "Hàm  inspect queue payloads (redis, job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:_remove_queue_payloads",
+   "type": "function",
+   "name": "_remove_queue_payloads",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    801,
+    810
+   ],
+   "summary": "Hàm  remove queue payloads (redis, job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:inspect_orphan_job_payload",
+   "type": "function",
+   "name": "inspect_orphan_job_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    813,
+    836
+   ],
+   "summary": "Hàm inspect orphan job payload (redis, job_id) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/jobs.py:prune_orphan_job_payload",
+   "type": "function",
+   "name": "prune_orphan_job_payload",
+   "filePath": "sever/api/services/jobs.py",
+   "lineRange": [
+    839,
+    861
+   ],
+   "summary": "Hàm prune orphan job payload (redis, job_id, dry_run) trong jobs.py, tham gia service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/browser_controller/worker.py",
+   "type": "file",
+   "name": "worker.py",
+   "filePath": "sever/browser_controller/worker.py",
+   "summary": "Worker điều khiển trình duyệt, thực thi lệnh mở URL, quét và đồng bộ phiên. Định nghĩa chính: BrowserProfileProcessManager, BrowserControllerWorker. TTL for the reservation key set by _handle_reserve. Mirrors UploadQueueWorker.PROFILE_RESERVATION_TTL_SECONDS (30 min): a crashed controller must not brick a profile with an immort",
+   "tags": [
+    "trinh-duyet",
+    "backend",
+    "python"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "class:sever/browser_controller/worker.py:BrowserProfileProcessManager",
+   "type": "class",
+   "name": "BrowserProfileProcessManager",
+   "filePath": "sever/browser_controller/worker.py",
+   "lineRange": [
+    30,
+    111
+   ],
+   "summary": "Lớp BrowserProfileProcessManager trong worker.py với 5 phương thức (__init__, open_profile, close_profile, close_all, tracked_profiles), phục vụ worker điều khiển trình duyệt, thực thi lệnh mở url, quét và đồng bộ phiên.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/browser_controller/worker.py:BrowserControllerWorker",
+   "type": "class",
+   "name": "BrowserControllerWorker",
+   "filePath": "sever/browser_controller/worker.py",
+   "lineRange": [
+    114,
+    480
+   ],
+   "summary": "Lớp BrowserControllerWorker trong worker.py với 14 phương thức (__init__, run, _periodic_session_refresh_loop, stop, handle_command), phục vụ worker điều khiển trình duyệt, thực thi lệnh mở url, quét và đồng bộ phiên.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "file:sever/data/db.py",
+   "type": "file",
+   "name": "db.py",
+   "filePath": "sever/data/db.py",
+   "summary": "Lớp truy cập SQLite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát. Định nghĩa chính: SettingsDB, ProvidersDB, BrowserProfilesDB, TTSVoicesDB, BilibiliAccountDB, TikTokAccountDB. SQLite database module for sever application data. Tables: settings, providers, browser_profiles, tts_voices, bilibili_cookies, playlists",
+   "tags": [
+    "database",
+    "sqlite",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/data/db.py:_init_db_schema",
+   "type": "function",
+   "name": "_init_db_schema",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    134,
+    162
+   ],
+   "summary": "Hàm  init db schema trong db.py, tham gia lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "database",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/data/db.py:_get_connection",
+   "type": "function",
+   "name": "_get_connection",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    165,
+    172
+   ],
+   "summary": "Hàm  get connection trong db.py, tham gia lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/data/db.py:_seed_default_tts_voices",
+   "type": "function",
+   "name": "_seed_default_tts_voices",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    175,
+    187
+   ],
+   "summary": "Hàm  seed default tts voices (conn) trong db.py, tham gia lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "database",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/data/db.py:_close_connection",
+   "type": "function",
+   "name": "_close_connection",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    190,
+    192
+   ],
+   "summary": "Hàm  close connection trong db.py, tham gia lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/data/db.py:get_db",
+   "type": "function",
+   "name": "get_db",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    196,
+    201
+   ],
+   "summary": "Hàm get db trong db.py, tham gia lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "database"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/data/db.py:now_iso",
+   "type": "function",
+   "name": "now_iso",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    204,
+    205
+   ],
+   "summary": "Hàm now iso trong db.py, tham gia lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/data/db.py:json_dumps",
+   "type": "function",
+   "name": "json_dumps",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    208,
+    209
+   ],
+   "summary": "Hàm json dumps (value) trong db.py, tham gia lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/data/db.py:json_loads",
+   "type": "function",
+   "name": "json_loads",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    212,
+    218
+   ],
+   "summary": "Hàm json loads (value) trong db.py, tham gia lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/data/db.py:SettingsDB",
+   "type": "class",
+   "name": "SettingsDB",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    221,
+    279
+   ],
+   "summary": "Lớp SettingsDB trong db.py với 5 phương thức (get, hydrated_shared_tier_configs, get_all, set, delete), phục vụ lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "database",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/data/db.py:ProvidersDB",
+   "type": "class",
+   "name": "ProvidersDB",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    282,
+    394
+   ],
+   "summary": "Lớp ProvidersDB trong db.py với 6 phương thức (list, get, create, get_by_name_base_url, update), phục vụ lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "database"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/data/db.py:BrowserProfilesDB",
+   "type": "class",
+   "name": "BrowserProfilesDB",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    397,
+    497
+   ],
+   "summary": "Lớp BrowserProfilesDB trong db.py với 6 phương thức (list, get, create, upsert, update), phục vụ lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "database",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/data/db.py:TTSVoicesDB",
+   "type": "class",
+   "name": "TTSVoicesDB",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    500,
+    557
+   ],
+   "summary": "Lớp TTSVoicesDB trong db.py với 3 phương thức (list, create, delete), phục vụ lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "database",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/data/db.py:BilibiliAccountDB",
+   "type": "class",
+   "name": "BilibiliAccountDB",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    560,
+    636
+   ],
+   "summary": "Lớp BilibiliAccountDB trong db.py với 6 phương thức (get, list, add, update_status, update_data), phục vụ lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "database",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/data/db.py:TikTokAccountDB",
+   "type": "class",
+   "name": "TikTokAccountDB",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    639,
+    709
+   ],
+   "summary": "Lớp TikTokAccountDB trong db.py với 6 phương thức (get, list, add, update_status, update_data), phục vụ lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "database"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/data/db.py:PlaylistsDB",
+   "type": "class",
+   "name": "PlaylistsDB",
+   "filePath": "sever/data/db.py",
+   "lineRange": [
+    712,
+    881
+   ],
+   "summary": "Lớp PlaylistsDB trong db.py với 10 phương thức (list, get, create, update, delete), phục vụ lớp truy cập sqlite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "database"
+   ],
+   "complexity": "moderate"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:_is_channel_session_ready",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:_is_channel_session_ready",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:list_external_channels",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:list_external_channels",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:create_external_upload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:create_external_upload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:get_external_upload_status",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:get_external_upload_status",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:retry_external_upload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:retry_external_upload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:cancel_external_upload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "function:sever/api/routes/external_upload.py:cancel_external_upload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:decode_hash",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:decode_hash",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:is_job_root_key",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:is_job_root_key",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_create_job_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_create_job_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_job_summary_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_job_summary_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_summary_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_summary_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_summary_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_summary_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:legacy_job_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:legacy_job_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_list_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_list_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_list_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_list_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_detail_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_detail_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_detail_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_detail_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:audit_record_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:audit_record_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_audit_records_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_audit_records_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_audit_response_from_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:job_audit_response_from_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_json_list",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_json_list",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_pipeline_meta",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_pipeline_meta",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_rollup_states",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_rollup_states",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:hydrate_scoped_stage_rollups",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:hydrate_scoped_stage_rollups",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_job_detail_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_job_detail_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:normalize_status_filters",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:normalize_status_filters",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:normalize_pagination_limit",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:normalize_pagination_limit",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:normalize_pagination_offset",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:normalize_pagination_offset",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_status_filter",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_status_filter",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:list_job_summary_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:list_job_summary_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:paginate_job_summary_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:paginate_job_summary_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_resolve_target_languages",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_resolve_target_languages",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_resolve_voice_for_channels",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_resolve_voice_for_channels",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_resolve_render_config_for_channels",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_resolve_render_config_for_channels",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:create_job_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:create_job_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:create_legacy_job_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:create_legacy_job_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_job_list_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_job_list_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_job_detail_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_job_detail_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_job_detail_payload_or_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_job_detail_payload_or_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:cancel_job_or_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:cancel_job_or_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_legacy_job_detail_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_legacy_job_detail_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_legacy_job_detail_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_legacy_job_detail_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:legacy_job_detail_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:legacy_job_detail_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_job_list_response_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_job_list_response_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_job_detail_response_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_job_detail_response_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_audit_response_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_audit_response_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_job_audit_response_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_job_audit_response_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_missing_job_detail",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_missing_job_detail",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_missing_job_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_missing_job_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_audit_record_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_audit_record_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_job_audit_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_job_audit_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_legacy_audit_record_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:build_legacy_audit_record_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_legacy_job_audit_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:read_legacy_job_audit_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:legacy_job_audit_response_from_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:legacy_job_audit_response_from_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:update_job_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:update_job_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:delete_job_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:delete_job_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_decode_text",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_decode_text",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_scan_keys",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_scan_keys",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_queue_item_belongs_to_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_queue_item_belongs_to_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_inspect_queue_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_inspect_queue_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_remove_queue_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:_remove_queue_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:inspect_orphan_job_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:inspect_orphan_job_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:prune_orphan_job_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "function:sever/api/services/jobs.py:prune_orphan_job_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/browser_controller/worker.py",
+   "target": "class:sever/browser_controller/worker.py:BrowserProfileProcessManager",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/browser_controller/worker.py",
+   "target": "class:sever/browser_controller/worker.py:BrowserProfileProcessManager",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/browser_controller/worker.py",
+   "target": "class:sever/browser_controller/worker.py:BrowserControllerWorker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/browser_controller/worker.py",
+   "target": "class:sever/browser_controller/worker.py:BrowserControllerWorker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:_init_db_schema",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:_init_db_schema",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:_get_connection",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:_get_connection",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:_seed_default_tts_voices",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:_seed_default_tts_voices",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:_close_connection",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:_close_connection",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:get_db",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:get_db",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:now_iso",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:now_iso",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:json_dumps",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:json_dumps",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:json_loads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "function:sever/data/db.py:json_loads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:SettingsDB",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:SettingsDB",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:ProvidersDB",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:ProvidersDB",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:BrowserProfilesDB",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:BrowserProfilesDB",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:TTSVoicesDB",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:TTSVoicesDB",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:BilibiliAccountDB",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:BilibiliAccountDB",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:TikTokAccountDB",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:TikTokAccountDB",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:PlaylistsDB",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/data/db.py",
+   "target": "class:sever/data/db.py:PlaylistsDB",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "file:sever/api/services/upload_queue.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "file:sever/services/browser_profile_sessions.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "file:sever/services/publish_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/external_upload.py",
+   "target": "file:sever/workers/publish_bridge.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "file:sever/core/blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "file:sever/core/contracts.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "file:sever/core/enums.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "file:sever/core/events.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/jobs.py",
+   "target": "file:sever/workers/publish_bridge.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/browser_controller/worker.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/browser_controller/worker.py",
+   "target": "file:sever/core/worker_runtime.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/browser_controller/worker.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/browser_controller/worker.py",
+   "target": "file:sever/services/browser_profile_sessions.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  }
+ ]
+}

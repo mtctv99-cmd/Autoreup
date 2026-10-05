@@ -1,0 +1,131 @@
+[
+  {
+    "order": 1,
+    "title": "Tổng quan kiến trúc hệ thống",
+    "description": "Khởi đầu với tài liệu kiến trúc tổng thể, mô tả toàn bộ luồng tự động hóa media và pipeline xử lý job của sever_v2.",
+    "nodeIds": [
+      "document:ARCHITECTURE.md",
+      "document:CLAUDE.md",
+      "document:DEPENDENCY_MAP.md"
+    ]
+  },
+  {
+    "order": 2,
+    "title": "Điểm khởi động Backend (FastAPI Entrypoint)",
+    "description": "Khởi tạo ứng dụng FastAPI, cấu hình CORS, lifespan quản lý vòng đời tài nguyên, nạp router và tích hợp middleware.",
+    "nodeIds": [
+      "file:sever/api/app.py",
+      "file:sever/runtime.py"
+    ]
+  },
+  {
+    "order": 3,
+    "title": "Điểm khởi động Frontend (React Vite)",
+    "description": "Cấu hình build Vite, điểm mount ứng dụng React và cấu hình định tuyến trang chính trong fontend_v3.",
+    "nodeIds": [
+      "file:fontend_v3/src/main.tsx",
+      "file:fontend_v3/src/App.tsx",
+      "file:fontend_v3/vite.config.ts"
+    ]
+  },
+  {
+    "order": 4,
+    "title": "Nền tảng Core: Blackboard & Hợp đồng dữ liệu",
+    "description": "Trọng tâm kiến trúc dữ liệu dùng chung (Blackboard), cơ chế Compare-And-Swap (CAS), các hợp đồng dữ liệu và máy trạng thái.",
+    "nodeIds": [
+      "file:sever/core/blackboard.py",
+      "file:sever/core/contracts.py",
+      "file:sever/core/stage_worker_base.py",
+      "file:sever/core/stage_readiness.py"
+    ]
+  },
+  {
+    "order": 5,
+    "title": "Pipeline Workers: Chuỗi xử lý video tuần tự",
+    "description": "Các worker độc lập chạy ngầm: tải media Bilibili, bóc tách audio, nhận dạng giọng nói STT, dịch thuật và tổng hợp giọng nói TTS.",
+    "nodeIds": [
+      "file:sever/workers/download_worker.py",
+      "file:sever/workers/job_init_worker.py",
+      "file:sever/workers/stt_worker.py",
+      "file:sever/workers/translate_worker.py",
+      "file:sever/workers/tts_worker.py"
+    ]
+  },
+  {
+    "order": 6,
+    "title": "Render hoàn thiện: Overlay & Concat Video",
+    "description": "Render phụ đề song ngữ, watermark hình ảnh và ghép nối thành phẩm video đa nền tảng chất lượng cao.",
+    "nodeIds": [
+      "file:sever/workers/overlay_chunk_worker.py",
+      "file:sever/workers/final_concat_worker.py",
+      "file:sever/services/overlay_render_service.py"
+    ]
+  },
+  {
+    "order": 7,
+    "title": "Tầng API & Dịch vụ điều khiển",
+    "description": "Các endpoint RESTful quản lý vòng đời job, cấu hình hệ thống động, theo dõi tiến độ và xử lý danh sách upload.",
+    "nodeIds": [
+      "file:sever/api/routes/jobs.py",
+      "file:sever/api/routes/api.py",
+      "file:sever/api/services/jobs.py",
+      "file:sever/api/services/settings.py"
+    ]
+  },
+  {
+    "order": 8,
+    "title": "Hàng đợi Đăng tải đa nền tảng (Upload Queue)",
+    "description": "Hệ thống quản lý hàng đợi đăng tải video lên YouTube, TikTok, Facebook tự động và tác tử giám sát AI Sentinel.",
+    "nodeIds": [
+      "file:sever/upload_queue/worker.py",
+      "file:sever/upload_queue/ai_sentinel.py",
+      "file:sever/upload_queue/youtube_uploader.py",
+      "file:sever/upload_queue/tiktok_uploader.py",
+      "file:sever/upload_queue/facebook_uploader.py"
+    ]
+  },
+  {
+    "order": 9,
+    "title": "Giao diện Quản trị & Giám sát (Frontend Pages)",
+    "description": "Các màn hình chính hiển thị dashboard giám sát thời gian thực, quản lý job, cấu hình tham số và nhật ký thực thi.",
+    "nodeIds": [
+      "file:fontend_v3/src/pages/Dashboard/MonitorPage.tsx",
+      "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "file:fontend_v3/src/pages/Settings/SettingsPage.tsx"
+    ]
+  },
+  {
+    "order": 10,
+    "title": "Control Plane & Điều phối tiến trình",
+    "description": "Bộ quản lý tiến trình ProcessManager, Worker Factory, Registry và Reconciler đảm bảo worker luôn hoạt động đúng trạng thái mong muốn.",
+    "nodeIds": [
+      "file:sever/control/process_manager.py",
+      "file:sever/control/factory.py",
+      "file:sever/control/registry.py",
+      "file:sever/control/reconciler.py"
+    ]
+  },
+  {
+    "order": 11,
+    "title": "Khả năng Phục hồi sự cố & Tự chẩn đoán (Recovery)",
+    "description": "Cơ chế chụp snapshot trạng thái, phân loại lỗi, Series Doctor và thực thi tự động phục hồi pipeline khi gặp sự cố ngoài dự kiến.",
+    "nodeIds": [
+      "file:sever/recovery/recovery_worker.py",
+      "file:sever/recovery/classifier.py",
+      "file:sever/recovery/series_doctor.py",
+      "file:sever/recovery/recovery_executor.py"
+    ]
+  },
+  {
+    "order": 12,
+    "title": "Hạ tầng Container & Thiết lập môi trường",
+    "description": "Tập hợp các script khởi chạy hệ thống, file Docker Compose orchestrate các container backend/frontend/Redis và cấu hình runtime.",
+    "nodeIds": [
+      "service:docker-compose.yml",
+      "file:run.sh",
+      "file:dev_workers_terminal.sh",
+      "file:sever/config/runtime_settings.py"
+    ]
+  }
+]

@@ -1,0 +1,1003 @@
+{
+  "nodes": [
+    {
+      "id": "function:sever/config/static.py:get_data_dir",
+      "type": "function",
+      "name": "get_data_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        189,
+        190
+      ],
+      "summary": "Hàm get_data_dir đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_cookies_dir",
+      "type": "function",
+      "name": "get_cookies_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        193,
+        194
+      ],
+      "summary": "Hàm get_cookies_dir đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:is_disk_healthy",
+      "type": "function",
+      "name": "is_disk_healthy",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        202,
+        244
+      ],
+      "summary": "Hàm is_disk_healthy thực hiện một bước xử lý chính của module static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/config/static.py:get_default_fallback_output_dir",
+      "type": "function",
+      "name": "get_default_fallback_output_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        247,
+        251
+      ],
+      "summary": "Hàm get_default_fallback_output_dir đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_output_dir",
+      "type": "function",
+      "name": "get_output_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        254,
+        276
+      ],
+      "summary": "Hàm get_output_dir đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/config/static.py:get_spillover_dir",
+      "type": "function",
+      "name": "get_spillover_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        279,
+        297
+      ],
+      "summary": "Hàm get_spillover_dir đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_disk_spillover_threshold",
+      "type": "function",
+      "name": "get_disk_spillover_threshold",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        300,
+        310
+      ],
+      "summary": "Hàm get_disk_spillover_threshold đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:is_disk_full",
+      "type": "function",
+      "name": "is_disk_full",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        313,
+        323
+      ],
+      "summary": "Hàm is_disk_full thực hiện một bước xử lý chính của module static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:allocate_job_output_dir",
+      "type": "function",
+      "name": "allocate_job_output_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        326,
+        400
+      ],
+      "summary": "Hàm allocate_job_output_dir thực hiện một bước xử lý chính của module static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/config/static.py:remove_job_output_dir",
+      "type": "function",
+      "name": "remove_job_output_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        403,
+        415
+      ],
+      "summary": "Hàm remove_job_output_dir thực hiện một bước xử lý chính của module static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_series_dir",
+      "type": "function",
+      "name": "get_series_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        418,
+        430
+      ],
+      "summary": "Hàm get_series_dir đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_max_concurrent_uploads",
+      "type": "function",
+      "name": "get_max_concurrent_uploads",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        433,
+        440
+      ],
+      "summary": "Hàm get_max_concurrent_uploads đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_max_active_pipeline_jobs",
+      "type": "function",
+      "name": "get_max_active_pipeline_jobs",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        443,
+        449
+      ],
+      "summary": "Hàm get_max_active_pipeline_jobs đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_models_dir",
+      "type": "function",
+      "name": "get_models_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        452,
+        453
+      ],
+      "summary": "Hàm get_models_dir đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_tools_dir",
+      "type": "function",
+      "name": "get_tools_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        456,
+        457
+      ],
+      "summary": "Hàm get_tools_dir đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_hwaccel_mode",
+      "type": "function",
+      "name": "get_hwaccel_mode",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        459,
+        465
+      ],
+      "summary": "Hàm get_hwaccel_mode đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_render_gpu",
+      "type": "function",
+      "name": "get_render_gpu",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        468,
+        471
+      ],
+      "summary": "Hàm get_render_gpu đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:_scratch_usable",
+      "type": "function",
+      "name": "_scratch_usable",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        478,
+        485
+      ],
+      "summary": "Hàm nội bộ _scratch_usable hỗ trợ xử lý chi tiết bên trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_scratch_dir",
+      "type": "function",
+      "name": "get_scratch_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        488,
+        506
+      ],
+      "summary": "Hàm get_scratch_dir đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:ensure_scratch_dir",
+      "type": "function",
+      "name": "ensure_scratch_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        509,
+        522
+      ],
+      "summary": "Hàm ensure_scratch_dir thực hiện một bước xử lý chính của module static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:use_docker_browsers",
+      "type": "function",
+      "name": "use_docker_browsers",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        525,
+        526
+      ],
+      "summary": "Hàm use_docker_browsers thực hiện một bước xử lý chính của module static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_bilibili_profile_name",
+      "type": "function",
+      "name": "get_bilibili_profile_name",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        529,
+        530
+      ],
+      "summary": "Hàm get_bilibili_profile_name đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_browser_headless_mode",
+      "type": "function",
+      "name": "get_browser_headless_mode",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        533,
+        534
+      ],
+      "summary": "Hàm get_browser_headless_mode đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_youtube_headless_mode",
+      "type": "function",
+      "name": "get_youtube_headless_mode",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        537,
+        538
+      ],
+      "summary": "Hàm get_youtube_headless_mode đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_upload_agent_enabled",
+      "type": "function",
+      "name": "get_upload_agent_enabled",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        541,
+        542
+      ],
+      "summary": "Hàm get_upload_agent_enabled đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_stt_device",
+      "type": "function",
+      "name": "get_stt_device",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        545,
+        549
+      ],
+      "summary": "Hàm get_stt_device đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_render_timeout",
+      "type": "function",
+      "name": "get_render_timeout",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        552,
+        553
+      ],
+      "summary": "Hàm get_render_timeout đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_runtime_log_level",
+      "type": "function",
+      "name": "get_runtime_log_level",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        556,
+        560
+      ],
+      "summary": "Hàm get_runtime_log_level đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_merge_timeout",
+      "type": "function",
+      "name": "get_merge_timeout",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        563,
+        564
+      ],
+      "summary": "Hàm get_merge_timeout đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_overlay_chunk_workers",
+      "type": "function",
+      "name": "get_overlay_chunk_workers",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        567,
+        571
+      ],
+      "summary": "Hàm get_overlay_chunk_workers đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_worker_signal_handlers_raw",
+      "type": "function",
+      "name": "get_worker_signal_handlers_raw",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        576,
+        578
+      ],
+      "summary": "Hàm get_worker_signal_handlers_raw đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:worker_should_install_signal_handlers",
+      "type": "function",
+      "name": "worker_should_install_signal_handlers",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        581,
+        583
+      ],
+      "summary": "Hàm worker_should_install_signal_handlers thực hiện một bước xử lý chính của module static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_thumbnail_font_path",
+      "type": "function",
+      "name": "get_thumbnail_font_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        588,
+        589
+      ],
+      "summary": "Hàm get_thumbnail_font_path đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_sever_ffmpeg_path",
+      "type": "function",
+      "name": "get_sever_ffmpeg_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        592,
+        593
+      ],
+      "summary": "Hàm get_sever_ffmpeg_path đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:resolve_ffmpeg_path",
+      "type": "function",
+      "name": "resolve_ffmpeg_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        596,
+        603
+      ],
+      "summary": "Hàm resolve_ffmpeg_path đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:resolve_ffprobe_path",
+      "type": "function",
+      "name": "resolve_ffprobe_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        606,
+        613
+      ],
+      "summary": "Hàm resolve_ffprobe_path đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:ensure_tools_on_path",
+      "type": "function",
+      "name": "ensure_tools_on_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        616,
+        621
+      ],
+      "summary": "Hàm ensure_tools_on_path thực hiện một bước xử lý chính của module static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_sever_api_key",
+      "type": "function",
+      "name": "get_sever_api_key",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        624,
+        636
+      ],
+      "summary": "Hàm get_sever_api_key đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_allow_tts_silent_fallback",
+      "type": "function",
+      "name": "get_allow_tts_silent_fallback",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        639,
+        642
+      ],
+      "summary": "Hàm get_allow_tts_silent_fallback đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_max_escalation_count",
+      "type": "function",
+      "name": "get_max_escalation_count",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        645,
+        651
+      ],
+      "summary": "Hàm get_max_escalation_count đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_omni_tts_base_url",
+      "type": "function",
+      "name": "get_omni_tts_base_url",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        658,
+        660
+      ],
+      "summary": "Hàm get_omni_tts_base_url đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_omni_tts_api_key",
+      "type": "function",
+      "name": "get_omni_tts_api_key",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        663,
+        669
+      ],
+      "summary": "Hàm get_omni_tts_api_key đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_piper_voices_dir",
+      "type": "function",
+      "name": "get_piper_voices_dir",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        675,
+        680
+      ],
+      "summary": "Hàm get_piper_voices_dir đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "function:sever/config/static.py:get_data_dir",
+      "target": "function:sever/config/static.py:get_project_root",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_cookies_dir",
+      "target": "function:sever/config/static.py:get_data_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_default_fallback_output_dir",
+      "target": "function:sever/config/static.py:get_project_root",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_output_dir",
+      "target": "function:sever/config/static.py:is_disk_healthy",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_output_dir",
+      "target": "function:sever/config/static.py:get_default_fallback_output_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_spillover_dir",
+      "target": "function:sever/config/static.py:is_disk_healthy",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_spillover_dir",
+      "target": "function:sever/config/static.py:get_output_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_spillover_dir",
+      "target": "function:sever/config/static.py:get_default_fallback_output_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:is_disk_full",
+      "target": "function:sever/config/static.py:get_output_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:is_disk_full",
+      "target": "function:sever/config/static.py:get_disk_spillover_threshold",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:allocate_job_output_dir",
+      "target": "function:sever/config/static.py:get_output_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:allocate_job_output_dir",
+      "target": "function:sever/config/static.py:get_spillover_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:allocate_job_output_dir",
+      "target": "function:sever/config/static.py:get_default_fallback_output_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:allocate_job_output_dir",
+      "target": "function:sever/config/static.py:is_disk_healthy",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:allocate_job_output_dir",
+      "target": "function:sever/config/static.py:is_disk_full",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:allocate_job_output_dir",
+      "target": "function:sever/config/static.py:get_disk_spillover_threshold",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_series_dir",
+      "target": "function:sever/config/static.py:get_output_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_models_dir",
+      "target": "function:sever/config/static.py:get_data_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_tools_dir",
+      "target": "function:sever/config/static.py:get_data_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_scratch_dir",
+      "target": "function:sever/config/static.py:_scratch_usable",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:ensure_scratch_dir",
+      "target": "function:sever/config/static.py:get_scratch_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:use_docker_browsers",
+      "target": "function:sever/config/static.py:get_bool_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_bilibili_profile_name",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_browser_headless_mode",
+      "target": "function:sever/config/static.py:get_bool_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_youtube_headless_mode",
+      "target": "function:sever/config/static.py:get_bool_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_upload_agent_enabled",
+      "target": "function:sever/config/static.py:get_bool_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_render_timeout",
+      "target": "function:sever/config/static.py:_get_positive_int_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_runtime_log_level",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_merge_timeout",
+      "target": "function:sever/config/static.py:_get_positive_int_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_overlay_chunk_workers",
+      "target": "function:sever/config/static.py:_get_positive_int_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:worker_should_install_signal_handlers",
+      "target": "function:sever/config/static.py:get_bool_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_thumbnail_font_path",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_sever_ffmpeg_path",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:resolve_ffmpeg_path",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:resolve_ffmpeg_path",
+      "target": "function:sever/config/static.py:get_data_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:resolve_ffprobe_path",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:resolve_ffprobe_path",
+      "target": "function:sever/config/static.py:get_data_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:ensure_tools_on_path",
+      "target": "function:sever/config/static.py:resolve_ffprobe_path",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    }
+  ]
+}

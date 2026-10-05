@@ -1,0 +1,3108 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/api/routes/api.py",
+   "type": "file",
+   "name": "api.py",
+   "filePath": "sever/api/routes/api.py",
+   "summary": "Router API tổng hợp, gom endpoint quản trị pipeline và điều phối worker. Định nghĩa chính: CreateJobRequest, JobSummary, JobDetail, JobList, AuditRecord, RetryRequest.",
+   "tags": [
+    "api-handler",
+    "dinh-tuyen",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:_get_redis",
+   "type": "function",
+   "name": "_get_redis",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    95,
+    98
+   ],
+   "summary": "Hàm  get redis trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:_get_runtime_manager",
+   "type": "function",
+   "name": "_get_runtime_manager",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    101,
+    104
+   ],
+   "summary": "Hàm  get runtime manager trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:_validate_source_url",
+   "type": "function",
+   "name": "_validate_source_url",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    300,
+    319
+   ],
+   "summary": "Hàm  validate source url (url) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:_normalize_runtime_manager",
+   "type": "function",
+   "name": "_normalize_runtime_manager",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    322,
+    325
+   ],
+   "summary": "Hàm  normalize runtime manager (runtime_manager) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:_now_iso",
+   "type": "function",
+   "name": "_now_iso",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    328,
+    329
+   ],
+   "summary": "Hàm  now iso trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:health",
+   "type": "function",
+   "name": "health",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    333,
+    334
+   ],
+   "summary": "Hàm health trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:create_job",
+   "type": "function",
+   "name": "create_job",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    340,
+    402
+   ],
+   "summary": "Hàm create job (body, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:list_jobs",
+   "type": "function",
+   "name": "list_jobs",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    406,
+    418
+   ],
+   "summary": "Hàm list jobs (status, limit, offset, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_job",
+   "type": "function",
+   "name": "get_job",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    422,
+    427
+   ],
+   "summary": "Hàm get job (job_id, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_job_audit",
+   "type": "function",
+   "name": "get_job_audit",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    431,
+    442
+   ],
+   "summary": "Hàm get job audit (job_id, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:retry_job",
+   "type": "function",
+   "name": "retry_job",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    446,
+    461
+   ],
+   "summary": "Hàm retry job (job_id, body, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:cancel_job",
+   "type": "function",
+   "name": "cancel_job",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    465,
+    469
+   ],
+   "summary": "Hàm cancel job (job_id, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:delete_job",
+   "type": "function",
+   "name": "delete_job",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    473,
+    477
+   ],
+   "summary": "Hàm delete job (job_id, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:prune_orphan_job",
+   "type": "function",
+   "name": "prune_orphan_job",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    481,
+    486
+   ],
+   "summary": "Hàm prune orphan job (job_id, dry_run, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:update_job",
+   "type": "function",
+   "name": "update_job",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    490,
+    496
+   ],
+   "summary": "Hàm update job (job_id, body, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:list_workers",
+   "type": "function",
+   "name": "list_workers",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    502,
+    507
+   ],
+   "summary": "Hàm list workers (redis, runtime_manager) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_worker",
+   "type": "function",
+   "name": "get_worker",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    511,
+    517
+   ],
+   "summary": "Hàm get worker (worker_name, redis, runtime_manager) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:start_worker",
+   "type": "function",
+   "name": "start_worker",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    521,
+    531
+   ],
+   "summary": "Hàm start worker (worker_name, redis, runtime_manager) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:stop_worker",
+   "type": "function",
+   "name": "stop_worker",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    535,
+    545
+   ],
+   "summary": "Hàm stop worker (worker_name, redis, runtime_manager) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:scale_worker",
+   "type": "function",
+   "name": "scale_worker",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    549,
+    561
+   ],
+   "summary": "Hàm scale worker (worker_name, body, redis, runtime_manager) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_metrics",
+   "type": "function",
+   "name": "get_metrics",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    567,
+    571
+   ],
+   "summary": "Hàm get metrics (redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_queue_metrics",
+   "type": "function",
+   "name": "get_queue_metrics",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    575,
+    579
+   ],
+   "summary": "Hàm get queue metrics (redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_worker_metrics",
+   "type": "function",
+   "name": "get_worker_metrics",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    583,
+    587
+   ],
+   "summary": "Hàm get worker metrics (redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_settings",
+   "type": "function",
+   "name": "get_settings",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    593,
+    595
+   ],
+   "summary": "Hàm get settings trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_settings_schema",
+   "type": "function",
+   "name": "get_settings_schema",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    599,
+    601
+   ],
+   "summary": "Hàm get settings schema trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:validate_settings",
+   "type": "function",
+   "name": "validate_settings",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    605,
+    611
+   ],
+   "summary": "Hàm validate settings (body) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:activate_settings",
+   "type": "function",
+   "name": "activate_settings",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    615,
+    622
+   ],
+   "summary": "Hàm activate settings (body) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_settings_history",
+   "type": "function",
+   "name": "get_settings_history",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    626,
+    629
+   ],
+   "summary": "Hàm get settings history (limit) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:rollback_settings",
+   "type": "function",
+   "name": "rollback_settings",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    633,
+    636
+   ],
+   "summary": "Hàm rollback settings (body) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_system_status",
+   "type": "function",
+   "name": "get_system_status",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    642,
+    645
+   ],
+   "summary": "Hàm get system status (redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_system_capabilities",
+   "type": "function",
+   "name": "get_system_capabilities",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    649,
+    651
+   ],
+   "summary": "Hàm get system capabilities trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:control_system",
+   "type": "function",
+   "name": "control_system",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    655,
+    665
+   ],
+   "summary": "Hàm control system (action, redis, runtime_manager) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:tts_preview",
+   "type": "function",
+   "name": "tts_preview",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    667,
+    673
+   ],
+   "summary": "Hàm tts preview (body, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_playlists",
+   "type": "function",
+   "name": "get_playlists",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    684,
+    690
+   ],
+   "summary": "Hàm get playlists (redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_playlist_videos",
+   "type": "function",
+   "name": "get_playlist_videos",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    694,
+    702
+   ],
+   "summary": "Hàm get playlist videos (playlist_id, limit, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:create_playlist",
+   "type": "function",
+   "name": "create_playlist",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    706,
+    736
+   ],
+   "summary": "Hàm create playlist (request, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:delete_playlist",
+   "type": "function",
+   "name": "delete_playlist",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    740,
+    749
+   ],
+   "summary": "Hàm delete playlist (playlist_id, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:update_playlist",
+   "type": "function",
+   "name": "update_playlist",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    753,
+    763
+   ],
+   "summary": "Hàm update playlist (playlist_id, body, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:rescan_playlist",
+   "type": "function",
+   "name": "rescan_playlist",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    767,
+    774
+   ],
+   "summary": "Hàm rescan playlist (playlist_id, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:update_playlist_video_config",
+   "type": "function",
+   "name": "update_playlist_video_config",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    778,
+    789
+   ],
+   "summary": "Hàm update playlist video config (playlist_id, video_id, body, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:reorder_playlist_videos",
+   "type": "function",
+   "name": "reorder_playlist_videos",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    793,
+    801
+   ],
+   "summary": "Hàm reorder playlist videos (playlist_id, body, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:remove_video_from_playlist",
+   "type": "function",
+   "name": "remove_video_from_playlist",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    805,
+    813
+   ],
+   "summary": "Hàm remove video from playlist (playlist_id, video_id, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:activate_reup_job",
+   "type": "function",
+   "name": "activate_reup_job",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    817,
+    837
+   ],
+   "summary": "Hàm activate reup job (playlist_id, video_id, body, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:send_watcher_command",
+   "type": "function",
+   "name": "send_watcher_command",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    841,
+    848
+   ],
+   "summary": "Hàm send watcher command (request, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_browser_profiles",
+   "type": "function",
+   "name": "get_browser_profiles",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    858,
+    867
+   ],
+   "summary": "Hàm get browser profiles (type, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_languages",
+   "type": "function",
+   "name": "get_languages",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    871,
+    872
+   ],
+   "summary": "Hàm get languages trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_voices",
+   "type": "function",
+   "name": "get_voices",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    875,
+    887
+   ],
+   "summary": "Hàm get voices (engine, language, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:create_voice",
+   "type": "function",
+   "name": "create_voice",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    891,
+    902
+   ],
+   "summary": "Hàm create voice (name, audio, text, engine, language) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:delete_voice",
+   "type": "function",
+   "name": "delete_voice",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    906,
+    912
+   ],
+   "summary": "Hàm delete voice (voice_id, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:test_voice",
+   "type": "function",
+   "name": "test_voice",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    923,
+    947
+   ],
+   "summary": "Hàm test voice (body, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_system_logs",
+   "type": "function",
+   "name": "get_system_logs",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    955,
+    962
+   ],
+   "summary": "Hàm get system logs (limit, offset, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:get_job_artifacts",
+   "type": "function",
+   "name": "get_job_artifacts",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    970,
+    976
+   ],
+   "summary": "Hàm get job artifacts (job_id) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/api.py:download_artifact",
+   "type": "function",
+   "name": "download_artifact",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    980,
+    1004
+   ],
+   "summary": "Hàm download artifact (job_id, path, redis) trong api.py, tham gia router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:CreateJobRequest",
+   "type": "class",
+   "name": "CreateJobRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    107,
+    116
+   ],
+   "summary": "Lớp CreateJobRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:JobSummary",
+   "type": "class",
+   "name": "JobSummary",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    119,
+    123
+   ],
+   "summary": "Lớp JobSummary trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:JobDetail",
+   "type": "class",
+   "name": "JobDetail",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    126,
+    137
+   ],
+   "summary": "Lớp JobDetail trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:JobList",
+   "type": "class",
+   "name": "JobList",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    140,
+    144
+   ],
+   "summary": "Lớp JobList trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:AuditRecord",
+   "type": "class",
+   "name": "AuditRecord",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    147,
+    156
+   ],
+   "summary": "Lớp AuditRecord trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:RetryRequest",
+   "type": "class",
+   "name": "RetryRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    159,
+    164
+   ],
+   "summary": "Lớp RetryRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:WorkerInstance",
+   "type": "class",
+   "name": "WorkerInstance",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    167,
+    172
+   ],
+   "summary": "Lớp WorkerInstance trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:WorkerTypeSummary",
+   "type": "class",
+   "name": "WorkerTypeSummary",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    175,
+    181
+   ],
+   "summary": "Lớp WorkerTypeSummary trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:WorkersList",
+   "type": "class",
+   "name": "WorkersList",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    184,
+    185
+   ],
+   "summary": "Lớp WorkersList trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:WorkerDetail",
+   "type": "class",
+   "name": "WorkerDetail",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    188,
+    194
+   ],
+   "summary": "Lớp WorkerDetail trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:WorkerScaleRequest",
+   "type": "class",
+   "name": "WorkerScaleRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    197,
+    198
+   ],
+   "summary": "Lớp WorkerScaleRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:StageMetrics",
+   "type": "class",
+   "name": "StageMetrics",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    201,
+    204
+   ],
+   "summary": "Lớp StageMetrics trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:WorkerHealth",
+   "type": "class",
+   "name": "WorkerHealth",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    207,
+    212
+   ],
+   "summary": "Lớp WorkerHealth trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:MetricsSnapshot",
+   "type": "class",
+   "name": "MetricsSnapshot",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    215,
+    217
+   ],
+   "summary": "Lớp MetricsSnapshot trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:QueueMetricsSnapshot",
+   "type": "class",
+   "name": "QueueMetricsSnapshot",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    220,
+    221
+   ],
+   "summary": "Lớp QueueMetricsSnapshot trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:WorkerMetricsSnapshot",
+   "type": "class",
+   "name": "WorkerMetricsSnapshot",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    224,
+    225
+   ],
+   "summary": "Lớp WorkerMetricsSnapshot trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:SystemStatus",
+   "type": "class",
+   "name": "SystemStatus",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    228,
+    232
+   ],
+   "summary": "Lớp SystemStatus trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:SystemControlResponse",
+   "type": "class",
+   "name": "SystemControlResponse",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    235,
+    238
+   ],
+   "summary": "Lớp SystemControlResponse trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:SettingsPayload",
+   "type": "class",
+   "name": "SettingsPayload",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    241,
+    243
+   ],
+   "summary": "Lớp SettingsPayload trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:SettingsPayloadRequest",
+   "type": "class",
+   "name": "SettingsPayloadRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    246,
+    247
+   ],
+   "summary": "Lớp SettingsPayloadRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:ActivateSettingsRequest",
+   "type": "class",
+   "name": "ActivateSettingsRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    250,
+    253
+   ],
+   "summary": "Lớp ActivateSettingsRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:RollbackSettingsRequest",
+   "type": "class",
+   "name": "RollbackSettingsRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    256,
+    262
+   ],
+   "summary": "Lớp RollbackSettingsRequest trong api.py với 1 phương thức (effective_version_id), phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:JobUpdateRequest",
+   "type": "class",
+   "name": "JobUpdateRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    265,
+    269
+   ],
+   "summary": "Lớp JobUpdateRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:TTSPreviewRequest",
+   "type": "class",
+   "name": "TTSPreviewRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    272,
+    274
+   ],
+   "summary": "Lớp TTSPreviewRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:PlaylistUpdateRequest",
+   "type": "class",
+   "name": "PlaylistUpdateRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    277,
+    282
+   ],
+   "summary": "Lớp PlaylistUpdateRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:PlaylistVideoConfigUpdateRequest",
+   "type": "class",
+   "name": "PlaylistVideoConfigUpdateRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    285,
+    289
+   ],
+   "summary": "Lớp PlaylistVideoConfigUpdateRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:PlaylistReorderRequest",
+   "type": "class",
+   "name": "PlaylistReorderRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    292,
+    293
+   ],
+   "summary": "Lớp PlaylistReorderRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:PlaylistReupRequest",
+   "type": "class",
+   "name": "PlaylistReupRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    296,
+    297
+   ],
+   "summary": "Lớp PlaylistReupRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/api.py:VoiceTestRequest",
+   "type": "class",
+   "name": "VoiceTestRequest",
+   "filePath": "sever/api/routes/api.py",
+   "lineRange": [
+    915,
+    919
+   ],
+   "summary": "Lớp VoiceTestRequest trong api.py với 0 phương thức, phục vụ router api tổng hợp, gom endpoint quản trị pipeline và điều phối worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/actions.py",
+   "type": "file",
+   "name": "actions.py",
+   "filePath": "sever/api/services/actions.py",
+   "summary": "Service thực thi hành động điều khiển worker và pipeline qua reconciler. Định nghĩa chính: enqueue_manual_retry, _reactivate_dependent_series_jobs, _clear_recovery_terminal_fields, manual_retry_response_from_payload, cancel_job, reconcile_worker_action. If stage or item_id is missing, auto-detect the failed stage Search pipeline stages for failed state Fallback to recovery_terminal_stage or download",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/services/actions.py:enqueue_manual_retry",
+   "type": "function",
+   "name": "enqueue_manual_retry",
+   "filePath": "sever/api/services/actions.py",
+   "lineRange": [
+    20,
+    136
+   ],
+   "summary": "Hàm enqueue manual retry (redis, job_id, stage, item_id, chunk_index) trong actions.py, tham gia service thực thi hành động điều khiển worker và pipeline qua reconciler.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/services/actions.py:_reactivate_dependent_series_jobs",
+   "type": "function",
+   "name": "_reactivate_dependent_series_jobs",
+   "filePath": "sever/api/services/actions.py",
+   "lineRange": [
+    139,
+    161
+   ],
+   "summary": "Hàm  reactivate dependent series jobs (blackboard, parent_job_id) trong actions.py, tham gia service thực thi hành động điều khiển worker và pipeline qua reconciler.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/actions.py:_clear_recovery_terminal_fields",
+   "type": "function",
+   "name": "_clear_recovery_terminal_fields",
+   "filePath": "sever/api/services/actions.py",
+   "lineRange": [
+    164,
+    182
+   ],
+   "summary": "Hàm  clear recovery terminal fields (blackboard, job_id, chunk_index, segment_index) trong actions.py, tham gia service thực thi hành động điều khiển worker và pipeline qua reconciler.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/actions.py:manual_retry_response_from_payload",
+   "type": "function",
+   "name": "manual_retry_response_from_payload",
+   "filePath": "sever/api/services/actions.py",
+   "lineRange": [
+    185,
+    186
+   ],
+   "summary": "Hàm manual retry response from payload (payload, response_model) trong actions.py, tham gia service thực thi hành động điều khiển worker và pipeline qua reconciler.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/actions.py:cancel_job",
+   "type": "function",
+   "name": "cancel_job",
+   "filePath": "sever/api/services/actions.py",
+   "lineRange": [
+    189,
+    221
+   ],
+   "summary": "Hàm cancel job (redis, job_id) trong actions.py, tham gia service thực thi hành động điều khiển worker và pipeline qua reconciler.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/actions.py:reconcile_worker_action",
+   "type": "function",
+   "name": "reconcile_worker_action",
+   "filePath": "sever/api/services/actions.py",
+   "lineRange": [
+    224,
+    238
+   ],
+   "summary": "Hàm reconcile worker action (redis, worker_name, desired_state, desired_scale, runtime_manager) trong actions.py, tham gia service thực thi hành động điều khiển worker và pipeline qua reconciler.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/actions.py:reconcile_system_action",
+   "type": "function",
+   "name": "reconcile_system_action",
+   "filePath": "sever/api/services/actions.py",
+   "lineRange": [
+    241,
+    262
+   ],
+   "summary": "Hàm reconcile system action (redis, action, runtime_manager) trong actions.py, tham gia service thực thi hành động điều khiển worker và pipeline qua reconciler.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/watcher.py",
+   "type": "file",
+   "name": "watcher.py",
+   "filePath": "sever/api/services/watcher.py",
+   "summary": "Lớp tương thích watcher, ủy thác sang service watcher chính.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "giam-sat",
+    "watcher"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/control/runtime.py",
+   "type": "file",
+   "name": "runtime.py",
+   "filePath": "sever/control/runtime.py",
+   "summary": "Trình quản lý runtime trung tâm, giữ blackboard và điều phối vòng đời. Định nghĩa chính: ManagedWorker, WorkerRuntimeManager.",
+   "tags": [
+    "dieu-phoi",
+    "runtime",
+    "entry-point",
+    "khoi-dong"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/control/runtime.py:ManagedWorker",
+   "type": "class",
+   "name": "ManagedWorker",
+   "filePath": "sever/control/runtime.py",
+   "lineRange": [
+    19,
+    23
+   ],
+   "summary": "Lớp ManagedWorker trong runtime.py với 0 phương thức, phục vụ trình quản lý runtime trung tâm, giữ blackboard và điều phối vòng đời.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/control/runtime.py:WorkerRuntimeManager",
+   "type": "class",
+   "name": "WorkerRuntimeManager",
+   "filePath": "sever/control/runtime.py",
+   "lineRange": [
+    26,
+    70
+   ],
+   "summary": "Lớp WorkerRuntimeManager trong runtime.py với 9 phương thức (__init__, _to_managed_worker, list_managed, start_worker, stop_one), phục vụ trình quản lý runtime trung tâm, giữ blackboard và điều phối vòng đời.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:_get_redis",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:_get_redis",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:_get_runtime_manager",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:_get_runtime_manager",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:_validate_source_url",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:_validate_source_url",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:_normalize_runtime_manager",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:_normalize_runtime_manager",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:_now_iso",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:_now_iso",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:health",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:health",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:create_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:create_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:list_jobs",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:list_jobs",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_job_audit",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_job_audit",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:retry_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:retry_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:cancel_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:cancel_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:delete_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:delete_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:prune_orphan_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:prune_orphan_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:update_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:update_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:list_workers",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:list_workers",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_worker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_worker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:start_worker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:start_worker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:stop_worker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:stop_worker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:scale_worker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:scale_worker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_metrics",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_metrics",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_queue_metrics",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_queue_metrics",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_worker_metrics",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_worker_metrics",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_settings_schema",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_settings_schema",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:validate_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:validate_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:activate_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:activate_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_settings_history",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_settings_history",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:rollback_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:rollback_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_system_status",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_system_status",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_system_capabilities",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_system_capabilities",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:control_system",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:control_system",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:tts_preview",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:tts_preview",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_playlists",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_playlists",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_playlist_videos",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_playlist_videos",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:create_playlist",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:create_playlist",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:delete_playlist",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:delete_playlist",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:update_playlist",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:update_playlist",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:rescan_playlist",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:rescan_playlist",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:update_playlist_video_config",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:update_playlist_video_config",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:reorder_playlist_videos",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:reorder_playlist_videos",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:remove_video_from_playlist",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:remove_video_from_playlist",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:activate_reup_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:activate_reup_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:send_watcher_command",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:send_watcher_command",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_browser_profiles",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_browser_profiles",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_languages",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_languages",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_voices",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_voices",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:create_voice",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:create_voice",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:delete_voice",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:delete_voice",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:test_voice",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:test_voice",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_system_logs",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_system_logs",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_job_artifacts",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:get_job_artifacts",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:download_artifact",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "function:sever/api/routes/api.py:download_artifact",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:CreateJobRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:CreateJobRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:JobSummary",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:JobSummary",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:JobDetail",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:JobDetail",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:JobList",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:JobList",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:AuditRecord",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:AuditRecord",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:RetryRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:RetryRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerInstance",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerInstance",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerTypeSummary",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerTypeSummary",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkersList",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkersList",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerDetail",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerDetail",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerScaleRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerScaleRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:StageMetrics",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:StageMetrics",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerHealth",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerHealth",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:MetricsSnapshot",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:MetricsSnapshot",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:QueueMetricsSnapshot",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:QueueMetricsSnapshot",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerMetricsSnapshot",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:WorkerMetricsSnapshot",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:SystemStatus",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:SystemStatus",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:SystemControlResponse",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:SystemControlResponse",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:SettingsPayload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:SettingsPayload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:SettingsPayloadRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:SettingsPayloadRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:ActivateSettingsRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:ActivateSettingsRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:RollbackSettingsRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:RollbackSettingsRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:JobUpdateRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:JobUpdateRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:TTSPreviewRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:TTSPreviewRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:PlaylistUpdateRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:PlaylistUpdateRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:PlaylistVideoConfigUpdateRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:PlaylistVideoConfigUpdateRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:PlaylistReorderRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:PlaylistReorderRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:PlaylistReupRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:PlaylistReupRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:VoiceTestRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "class:sever/api/routes/api.py:VoiceTestRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:enqueue_manual_retry",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:enqueue_manual_retry",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:_reactivate_dependent_series_jobs",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:_reactivate_dependent_series_jobs",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:_clear_recovery_terminal_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:_clear_recovery_terminal_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:manual_retry_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:manual_retry_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:cancel_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:cancel_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:reconcile_worker_action",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:reconcile_worker_action",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:reconcile_system_action",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "function:sever/api/services/actions.py:reconcile_system_action",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/runtime.py",
+   "target": "class:sever/control/runtime.py:ManagedWorker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/runtime.py",
+   "target": "class:sever/control/runtime.py:ManagedWorker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/runtime.py",
+   "target": "class:sever/control/runtime.py:WorkerRuntimeManager",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/runtime.py",
+   "target": "class:sever/control/runtime.py:WorkerRuntimeManager",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/adapters_tts.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/routes/short_films.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/schemas.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/services/actions.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/services/artifacts.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/services/jobs.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/services/logs.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/services/metrics.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/services/profiles.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/services/settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/services/system.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/services/watcher.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/api/services/workers.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/control/runtime.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/services/translation_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/services/tts_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/api.py",
+   "target": "file:sever/telemetry/client.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "file:sever/api/services/system.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "file:sever/control/reconciler.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "file:sever/control/registry.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "file:sever/control/runtime.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "file:sever/core/blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "file:sever/core/contracts.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "file:sever/core/enums.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "file:sever/core/events.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/actions.py",
+   "target": "file:sever/core/stage_readiness.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/watcher.py",
+   "target": "file:sever/services/watcher.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/control/runtime.py",
+   "target": "file:sever/control/process_manager.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  }
+ ]
+}

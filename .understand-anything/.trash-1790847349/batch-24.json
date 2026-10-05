@@ -1,0 +1,102 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_1/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_1/BRIEFING.md",
+      "summary": "Tài liệu briefing chỉ đạo nhiệm vụ cho explorer agent 1 thực hiện rà soát các worker xử lý hàng đợi, adapter và runtime của hệ thống.",
+      "tags": [
+        "documentation",
+        "task-briefing",
+        "agent",
+        "workers"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu nhiệm vụ ban đầu yêu cầu đánh giá toàn diện mã nguồn sever/workers/, sever/adapters_*.py và sever/runtime.py cho explorer 1.",
+      "tags": [
+        "documentation",
+        "requirements",
+        "agent",
+        "task-prompt"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_1/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_1/README.md",
+      "summary": "Tài liệu mô tả không gian làm việc của Explorer Workers 1 phục vụ Milestone 4 đánh giá các worker và adapter.",
+      "tags": [
+        "documentation",
+        "workspace",
+        "overview"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_1/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_1/handoff.md",
+      "summary": "Báo cáo bàn giao phân tích chuyên sâu các lỗi logic, race condition và nợ kỹ thuật trong các worker và adapter của pipeline.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "bug-report",
+        "workers"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_1/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_1/progress.md",
+      "summary": "Bản ghi tiến độ khảo sát các worker, adapter và biên soạn báo cáo handoff của explorer agent 1.",
+      "tags": [
+        "documentation",
+        "progress-tracking",
+        "agent"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_1/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_1/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_1/BRIEFING.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_1/progress.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_1/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_1/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_1/BRIEFING.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

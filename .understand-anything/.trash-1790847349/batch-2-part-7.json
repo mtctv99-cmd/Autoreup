@@ -1,0 +1,1342 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/services/facebook_playwright.py",
+   "type": "file",
+   "name": "facebook_playwright.py",
+   "filePath": "sever/services/facebook_playwright.py",
+   "summary": "Tự động hóa Facebook bằng Playwright: quét trang và kiểm tra phiên. Định nghĩa chính: _normalize_fb_url, _scan_mbasic, _scan_desktop, scan_facebook_pages_with_playwright. Facebook page scanning via Playwright. Drives a real Chromium session against the profile directory (the same browser the uploader later uses) and auto-navigates the two canonical ",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/services/facebook_playwright.py:_normalize_fb_url",
+   "type": "function",
+   "name": "_normalize_fb_url",
+   "filePath": "sever/services/facebook_playwright.py",
+   "lineRange": [
+    23,
+    43
+   ],
+   "summary": "Hàm  normalize fb url (href) trong facebook_playwright.py, tham gia tự động hóa facebook bằng playwright: quét trang và kiểm tra phiên.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/facebook_playwright.py:_scan_mbasic",
+   "type": "function",
+   "name": "_scan_mbasic",
+   "filePath": "sever/services/facebook_playwright.py",
+   "lineRange": [
+    46,
+    63
+   ],
+   "summary": "Hàm  scan mbasic (page) trong facebook_playwright.py, tham gia tự động hóa facebook bằng playwright: quét trang và kiểm tra phiên.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/facebook_playwright.py:_scan_desktop",
+   "type": "function",
+   "name": "_scan_desktop",
+   "filePath": "sever/services/facebook_playwright.py",
+   "lineRange": [
+    66,
+    85
+   ],
+   "summary": "Hàm  scan desktop (page) trong facebook_playwright.py, tham gia tự động hóa facebook bằng playwright: quét trang và kiểm tra phiên.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/facebook_playwright.py:scan_facebook_pages_with_playwright",
+   "type": "function",
+   "name": "scan_facebook_pages_with_playwright",
+   "filePath": "sever/services/facebook_playwright.py",
+   "lineRange": [
+    88,
+    140
+   ],
+   "summary": "Hàm scan facebook pages with playwright (profile_path, headless, executable_path) trong facebook_playwright.py, tham gia tự động hóa facebook bằng playwright: quét trang và kiểm tra phiên.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "file:sever/tests/test_bilibili_qr_login.py",
+   "type": "file",
+   "name": "test_bilibili_qr_login.py",
+   "filePath": "sever/tests/test_bilibili_qr_login.py",
+   "summary": "Kiểm thử luồng đăng nhập Bilibili bằng mã QR. Định nghĩa chính: test_bilibili_status_returns_profiles, test_bilibili_qr_generate_and_poll, test_bilibili_poll_qr_success_saves_account.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_qr_login.py:test_bilibili_status_returns_profiles",
+   "type": "function",
+   "name": "test_bilibili_status_returns_profiles",
+   "filePath": "sever/tests/test_bilibili_qr_login.py",
+   "lineRange": [
+    11,
+    21
+   ],
+   "summary": "Hàm test bilibili status returns profiles trong test_bilibili_qr_login.py, tham gia kiểm thử luồng đăng nhập bilibili bằng mã qr.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_qr_login.py:test_bilibili_qr_generate_and_poll",
+   "type": "function",
+   "name": "test_bilibili_qr_generate_and_poll",
+   "filePath": "sever/tests/test_bilibili_qr_login.py",
+   "lineRange": [
+    25,
+    49
+   ],
+   "summary": "Hàm test bilibili qr generate and poll trong test_bilibili_qr_login.py, tham gia kiểm thử luồng đăng nhập bilibili bằng mã qr.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tu-dong-hoa-trinh-duyet",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_qr_login.py:test_bilibili_poll_qr_success_saves_account",
+   "type": "function",
+   "name": "test_bilibili_poll_qr_success_saves_account",
+   "filePath": "sever/tests/test_bilibili_qr_login.py",
+   "lineRange": [
+    53,
+    70
+   ],
+   "summary": "Hàm test bilibili poll qr success saves account (tmp_path) trong test_bilibili_qr_login.py, tham gia kiểm thử luồng đăng nhập bilibili bằng mã qr.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tu-dong-hoa-trinh-duyet",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/tests/test_runtime_entrypoint.py",
+   "type": "file",
+   "name": "test_runtime_entrypoint.py",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "summary": "Kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp. Định nghĩa chính: _RecordingRuntimeManager, test_supervisor_loop_rejects_invalid_interval, test_supervisor_loop_rejects_bool_interval, test_supervisor_loop_rejects_non_numeric_interval, test_reconcile_from_control_state_seeds_missing_default_control_state, test_reconcile_from_control_state_rejects_invalid_desired_scale.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_supervisor_loop_rejects_invalid_interval",
+   "type": "function",
+   "name": "test_supervisor_loop_rejects_invalid_interval",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    16,
+    18
+   ],
+   "summary": "Hàm test supervisor loop rejects invalid interval trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_supervisor_loop_rejects_bool_interval",
+   "type": "function",
+   "name": "test_supervisor_loop_rejects_bool_interval",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    21,
+    23
+   ],
+   "summary": "Hàm test supervisor loop rejects bool interval trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_supervisor_loop_rejects_non_numeric_interval",
+   "type": "function",
+   "name": "test_supervisor_loop_rejects_non_numeric_interval",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    26,
+    28
+   ],
+   "summary": "Hàm test supervisor loop rejects non numeric interval trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_seeds_missing_default_control_state",
+   "type": "function",
+   "name": "test_reconcile_from_control_state_seeds_missing_default_control_state",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    44,
+    59
+   ],
+   "summary": "Hàm test reconcile from control state seeds missing default control state trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "database",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_rejects_invalid_desired_scale",
+   "type": "function",
+   "name": "test_reconcile_from_control_state_rejects_invalid_desired_scale",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    63,
+    71
+   ],
+   "summary": "Hàm test reconcile from control state rejects invalid desired scale trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dieu-phoi",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_scale_rejects_float_values",
+   "type": "function",
+   "name": "test_parse_desired_scale_rejects_float_values",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    74,
+    76
+   ],
+   "summary": "Hàm test parse desired scale rejects float values trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_scale_rejects_integral_float_values",
+   "type": "function",
+   "name": "test_parse_desired_scale_rejects_integral_float_values",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    79,
+    81
+   ],
+   "summary": "Hàm test parse desired scale rejects integral float values trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_scale_rejects_bytes_values",
+   "type": "function",
+   "name": "test_parse_desired_scale_rejects_bytes_values",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    84,
+    86
+   ],
+   "summary": "Hàm test parse desired scale rejects bytes values trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_rejects_float_desired_scale",
+   "type": "function",
+   "name": "test_reconcile_from_control_state_rejects_float_desired_scale",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    91,
+    99
+   ],
+   "summary": "Hàm test reconcile from control state rejects float desired scale trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_honors_stopped_state_as_zero_scale",
+   "type": "function",
+   "name": "test_reconcile_from_control_state_honors_stopped_state_as_zero_scale",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    103,
+    112
+   ],
+   "summary": "Hàm test reconcile from control state honors stopped state as zero scale trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_once_honors_stopped_state_as_zero_scale",
+   "type": "function",
+   "name": "test_reconcile_once_honors_stopped_state_as_zero_scale",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    116,
+    124
+   ],
+   "summary": "Hàm test reconcile once honors stopped state as zero scale trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_write_control_state_rejects_blank_desired_state",
+   "type": "function",
+   "name": "test_write_control_state_rejects_blank_desired_state",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    128,
+    135
+   ],
+   "summary": "Hàm test write control state rejects blank desired state trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_state_rejects_non_string_values",
+   "type": "function",
+   "name": "test_parse_desired_state_rejects_non_string_values",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    138,
+    140
+   ],
+   "summary": "Hàm test parse desired state rejects non string values trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_build_worker_control_fields_rejects_non_string_desired_state",
+   "type": "function",
+   "name": "test_build_worker_control_fields_rejects_non_string_desired_state",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    143,
+    150
+   ],
+   "summary": "Hàm test build worker control fields rejects non string desired state trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_state_uses_validated_default",
+   "type": "function",
+   "name": "test_parse_desired_state_uses_validated_default",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    153,
+    155
+   ],
+   "summary": "Hàm test parse desired state uses validated default trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_rejects_negative_desired_scale",
+   "type": "function",
+   "name": "test_reconcile_from_control_state_rejects_negative_desired_scale",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    159,
+    167
+   ],
+   "summary": "Hàm test reconcile from control state rejects negative desired scale trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_rejects_non_finite_interval_before_initializing_runtime",
+   "type": "function",
+   "name": "test_run_supervisor_rejects_non_finite_interval_before_initializing_runtime",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    171,
+    178
+   ],
+   "summary": "Hàm test run supervisor rejects non finite interval before initializing runtime (monkeypatch) trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_rejects_non_positive_interval_before_initializing_runtime",
+   "type": "function",
+   "name": "test_run_supervisor_rejects_non_positive_interval_before_initializing_runtime",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    182,
+    189
+   ],
+   "summary": "Hàm test run supervisor rejects non positive interval before initializing runtime (monkeypatch) trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_run_stack_rejects_non_positive_interval_before_starting_api",
+   "type": "function",
+   "name": "test_run_stack_rejects_non_positive_interval_before_starting_api",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    193,
+    200
+   ],
+   "summary": "Hàm test run stack rejects non positive interval before starting api (monkeypatch) trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_uses_shared_redis_url_authority",
+   "type": "function",
+   "name": "test_run_supervisor_uses_shared_redis_url_authority",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    204,
+    231
+   ],
+   "summary": "Hàm test run supervisor uses shared redis url authority (monkeypatch) trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_get_redis_url_includes_redis_db_when_url_is_unset",
+   "type": "function",
+   "name": "test_get_redis_url_includes_redis_db_when_url_is_unset",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    234,
+    241
+   ],
+   "summary": "Hàm test get redis url includes redis db when url is unset (monkeypatch) trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "database"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_get_runtime_log_level_reads_current_env",
+   "type": "function",
+   "name": "test_get_runtime_log_level_reads_current_env",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    244,
+    247
+   ],
+   "summary": "Hàm test get runtime log level reads current env (monkeypatch) trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_get_runtime_log_level_defaults_to_info",
+   "type": "function",
+   "name": "test_get_runtime_log_level_defaults_to_info",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    250,
+    253
+   ],
+   "summary": "Hàm test get runtime log level defaults to info (monkeypatch) trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_runtime_supervisor_defaults_are_declared_entrypoint_defaults_not_config_authority",
+   "type": "function",
+   "name": "test_runtime_supervisor_defaults_are_declared_entrypoint_defaults_not_config_authority",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    256,
+    262
+   ],
+   "summary": "Hàm test runtime supervisor defaults are declared entrypoint defaults not config authority trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_run_api_disables_noisy_uvicorn_access_log",
+   "type": "function",
+   "name": "test_run_api_disables_noisy_uvicorn_access_log",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    266,
+    290
+   ],
+   "summary": "Hàm test run api disables noisy uvicorn access log (monkeypatch) trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_entrypoint.py:test_main_uses_shared_log_level_authority",
+   "type": "function",
+   "name": "test_main_uses_shared_log_level_authority",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    293,
+    327
+   ],
+   "summary": "Hàm test main uses shared log level authority (monkeypatch) trong test_runtime_entrypoint.py, tham gia kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "quan-trac"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/tests/test_runtime_entrypoint.py:_RecordingRuntimeManager",
+   "type": "class",
+   "name": "_RecordingRuntimeManager",
+   "filePath": "sever/tests/test_runtime_entrypoint.py",
+   "lineRange": [
+    31,
+    40
+   ],
+   "summary": "Lớp _RecordingRuntimeManager trong test_runtime_entrypoint.py với 3 phương thức (__init__, reconcile, reconcile_all), phục vụ kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/tests/test_worker_grouping.py",
+   "type": "file",
+   "name": "test_worker_grouping.py",
+   "filePath": "sever/tests/test_worker_grouping.py",
+   "summary": "Kiểm thử nhóm worker và điều khiển quy mô qua reconciler. Định nghĩa chính: _RuntimeManager, test_worker_summaries_group_runtime_instances_by_worker_type, test_worker_summaries_count_managed_control_workers_without_heartbeat.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_worker_grouping.py:test_worker_summaries_group_runtime_instances_by_worker_type",
+   "type": "function",
+   "name": "test_worker_summaries_group_runtime_instances_by_worker_type",
+   "filePath": "sever/tests/test_worker_grouping.py",
+   "lineRange": [
+    21,
+    62
+   ],
+   "summary": "Hàm test worker summaries group runtime instances by worker type trong test_worker_grouping.py, tham gia kiểm thử nhóm worker và điều khiển quy mô qua reconciler.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_worker_grouping.py:test_worker_summaries_count_managed_control_workers_without_heartbeat",
+   "type": "function",
+   "name": "test_worker_summaries_count_managed_control_workers_without_heartbeat",
+   "filePath": "sever/tests/test_worker_grouping.py",
+   "lineRange": [
+    66,
+    80
+   ],
+   "summary": "Hàm test worker summaries count managed control workers without heartbeat trong test_worker_grouping.py, tham gia kiểm thử nhóm worker và điều khiển quy mô qua reconciler.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/tests/test_worker_grouping.py:_RuntimeManager",
+   "type": "class",
+   "name": "_RuntimeManager",
+   "filePath": "sever/tests/test_worker_grouping.py",
+   "lineRange": [
+    10,
+    17
+   ],
+   "summary": "Lớp _RuntimeManager trong test_worker_grouping.py với 2 phương thức (list_managed, count_alive), phục vụ kiểm thử nhóm worker và điều khiển quy mô qua reconciler.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/services/facebook_playwright.py",
+   "target": "function:sever/services/facebook_playwright.py:_normalize_fb_url",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/facebook_playwright.py",
+   "target": "function:sever/services/facebook_playwright.py:_normalize_fb_url",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/facebook_playwright.py",
+   "target": "function:sever/services/facebook_playwright.py:_scan_mbasic",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/facebook_playwright.py",
+   "target": "function:sever/services/facebook_playwright.py:_scan_mbasic",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/facebook_playwright.py",
+   "target": "function:sever/services/facebook_playwright.py:_scan_desktop",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/facebook_playwright.py",
+   "target": "function:sever/services/facebook_playwright.py:_scan_desktop",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/facebook_playwright.py",
+   "target": "function:sever/services/facebook_playwright.py:scan_facebook_pages_with_playwright",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/facebook_playwright.py",
+   "target": "function:sever/services/facebook_playwright.py:scan_facebook_pages_with_playwright",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "function:sever/tests/test_bilibili_qr_login.py:test_bilibili_status_returns_profiles",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "function:sever/tests/test_bilibili_qr_login.py:test_bilibili_status_returns_profiles",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "function:sever/tests/test_bilibili_qr_login.py:test_bilibili_qr_generate_and_poll",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "function:sever/tests/test_bilibili_qr_login.py:test_bilibili_qr_generate_and_poll",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "function:sever/tests/test_bilibili_qr_login.py:test_bilibili_poll_qr_success_saves_account",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "function:sever/tests/test_bilibili_qr_login.py:test_bilibili_poll_qr_success_saves_account",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_supervisor_loop_rejects_invalid_interval",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_supervisor_loop_rejects_invalid_interval",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_supervisor_loop_rejects_bool_interval",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_supervisor_loop_rejects_bool_interval",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_supervisor_loop_rejects_non_numeric_interval",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_supervisor_loop_rejects_non_numeric_interval",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_seeds_missing_default_control_state",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_seeds_missing_default_control_state",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_rejects_invalid_desired_scale",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_rejects_invalid_desired_scale",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_scale_rejects_float_values",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_scale_rejects_float_values",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_scale_rejects_integral_float_values",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_scale_rejects_integral_float_values",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_scale_rejects_bytes_values",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_scale_rejects_bytes_values",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_rejects_float_desired_scale",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_rejects_float_desired_scale",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_honors_stopped_state_as_zero_scale",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_honors_stopped_state_as_zero_scale",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_once_honors_stopped_state_as_zero_scale",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_once_honors_stopped_state_as_zero_scale",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_write_control_state_rejects_blank_desired_state",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_write_control_state_rejects_blank_desired_state",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_state_rejects_non_string_values",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_state_rejects_non_string_values",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_build_worker_control_fields_rejects_non_string_desired_state",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_build_worker_control_fields_rejects_non_string_desired_state",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_state_uses_validated_default",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_parse_desired_state_uses_validated_default",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_rejects_negative_desired_scale",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_reconcile_from_control_state_rejects_negative_desired_scale",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_rejects_non_finite_interval_before_initializing_runtime",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_rejects_non_finite_interval_before_initializing_runtime",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_rejects_non_positive_interval_before_initializing_runtime",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_rejects_non_positive_interval_before_initializing_runtime",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_stack_rejects_non_positive_interval_before_starting_api",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_stack_rejects_non_positive_interval_before_starting_api",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_uses_shared_redis_url_authority",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_supervisor_uses_shared_redis_url_authority",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_get_redis_url_includes_redis_db_when_url_is_unset",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_get_redis_url_includes_redis_db_when_url_is_unset",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_get_runtime_log_level_reads_current_env",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_get_runtime_log_level_reads_current_env",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_get_runtime_log_level_defaults_to_info",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_get_runtime_log_level_defaults_to_info",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_runtime_supervisor_defaults_are_declared_entrypoint_defaults_not_config_authority",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_runtime_supervisor_defaults_are_declared_entrypoint_defaults_not_config_authority",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_api_disables_noisy_uvicorn_access_log",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_run_api_disables_noisy_uvicorn_access_log",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_main_uses_shared_log_level_authority",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "function:sever/tests/test_runtime_entrypoint.py:test_main_uses_shared_log_level_authority",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "class:sever/tests/test_runtime_entrypoint.py:_RecordingRuntimeManager",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "class:sever/tests/test_runtime_entrypoint.py:_RecordingRuntimeManager",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "function:sever/tests/test_worker_grouping.py:test_worker_summaries_group_runtime_instances_by_worker_type",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "function:sever/tests/test_worker_grouping.py:test_worker_summaries_group_runtime_instances_by_worker_type",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "function:sever/tests/test_worker_grouping.py:test_worker_summaries_count_managed_control_workers_without_heartbeat",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "function:sever/tests/test_worker_grouping.py:test_worker_summaries_count_managed_control_workers_without_heartbeat",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "class:sever/tests/test_worker_grouping.py:_RuntimeManager",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "class:sever/tests/test_worker_grouping.py:_RuntimeManager",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "file:sever/api/app.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "file:sever/services/bilibili_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "file:sever/config/static.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "file:sever/control/reconciler.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "file:sever/runtime.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "file:sever/tests/test_blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "file:sever/api/services/workers.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "file:sever/control/reconciler.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "file:sever/tests/test_blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "file:sever/api/app.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "file:sever/data/db.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_qr_login.py",
+   "target": "file:sever/services/bilibili_service.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "file:sever/config/static.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "file:sever/control/reconciler.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_runtime_entrypoint.py",
+   "target": "file:sever/runtime.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "file:sever/api/services/workers.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_worker_grouping.py",
+   "target": "file:sever/control/reconciler.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  }
+ ]
+}

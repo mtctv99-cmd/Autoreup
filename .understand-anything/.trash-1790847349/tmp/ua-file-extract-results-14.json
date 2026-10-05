@@ -1,0 +1,235 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 6,
+  "filesSkipped": [],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 6,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 6
+    }
+  },
+  "results": [
+    {
+      "path": ".agents/orchestrator/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 85,
+      "nonEmptyLines": 75,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:05:46Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 My Workflow",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 40
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 46
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 50
+        },
+        {
+          "heading": "Team Roster",
+          "level": 2,
+          "line": 53
+        },
+        {
+          "heading": "Succession Status",
+          "level": 2,
+          "line": 69
+        },
+        {
+          "heading": "Active Timers",
+          "level": 2,
+          "line": 76
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 82
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 11
+      }
+    },
+    {
+      "path": ".agents/orchestrator/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 9,
+      "nonEmptyLines": 7,
+      "sections": [
+        {
+          "heading": "Original User Request",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "2026-06-24T16:05:46Z",
+          "level": 2,
+          "line": 3
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 2
+      }
+    },
+    {
+      "path": ".agents/orchestrator/PROJECT.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 27,
+      "nonEmptyLines": 24,
+      "sections": [
+        {
+          "heading": "Project: Sever Code Review and Audit",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Architecture",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "Milestones",
+          "level": 2,
+          "line": 12
+        },
+        {
+          "heading": "Code Layout",
+          "level": 2,
+          "line": 22
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 4
+      }
+    },
+    {
+      "path": ".agents/orchestrator/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Orchestrator Directory",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/orchestrator/plan.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 28,
+      "nonEmptyLines": 24,
+      "sections": [
+        {
+          "heading": "Plan và Milestones",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Danh sách Milestones",
+          "level": 2,
+          "line": 5
+        },
+        {
+          "heading": "Kế hoạch chi tiết từng bước",
+          "level": 2,
+          "line": 16
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 3
+      }
+    },
+    {
+      "path": ".agents/orchestrator/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 17,
+      "nonEmptyLines": 15,
+      "sections": [
+        {
+          "heading": "Progress",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Current Status",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "Iteration Status",
+          "level": 2,
+          "line": 16
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 3
+      }
+    }
+  ]
+}

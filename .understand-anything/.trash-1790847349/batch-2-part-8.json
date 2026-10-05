@@ -1,0 +1,2789 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/services/publish_service.py",
+   "type": "file",
+   "name": "publish_service.py",
+   "filePath": "sever/services/publish_service.py",
+   "summary": "Service xuất bản: lập lịch, kiểm tra chính sách âm thanh và đẩy đăng tải. Định nghĩa chính: PublishService, _count_audio_streams, _copy_or_remux_video_for_platform, _slot_times, _schedule_timezone. Stream 0: Video Stream 1 (a:0): Mixed audio (-20dB original + TTS) -> TikTok, Facebook Stream 2 (a:1): Clean TTS (original muted 100%) -> YouTube",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/services/publish_service.py:_count_audio_streams",
+   "type": "function",
+   "name": "_count_audio_streams",
+   "filePath": "sever/services/publish_service.py",
+   "lineRange": [
+    17,
+    30
+   ],
+   "summary": "Hàm  count audio streams (video_path) trong publish_service.py, tham gia service xuất bản: lập lịch, kiểm tra chính sách âm thanh và đẩy đăng tải.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/publish_service.py:_copy_or_remux_video_for_platform",
+   "type": "function",
+   "name": "_copy_or_remux_video_for_platform",
+   "filePath": "sever/services/publish_service.py",
+   "lineRange": [
+    33,
+    59
+   ],
+   "summary": "Hàm  copy or remux video for platform (src, dst, platform) trong publish_service.py, tham gia service xuất bản: lập lịch, kiểm tra chính sách âm thanh và đẩy đăng tải.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/services/publish_service.py:_slot_times",
+   "type": "function",
+   "name": "_slot_times",
+   "filePath": "sever/services/publish_service.py",
+   "lineRange": [
+    368,
+    376
+   ],
+   "summary": "Hàm  slot times (upload_window) trong publish_service.py, tham gia service xuất bản: lập lịch, kiểm tra chính sách âm thanh và đẩy đăng tải.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/services/publish_service.py:_schedule_timezone",
+   "type": "function",
+   "name": "_schedule_timezone",
+   "filePath": "sever/services/publish_service.py",
+   "lineRange": [
+    379,
+    384
+   ],
+   "summary": "Hàm  schedule timezone (upload_window) trong publish_service.py, tham gia service xuất bản: lập lịch, kiểm tra chính sách âm thanh và đẩy đăng tải.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/services/publish_service.py:PublishService",
+   "type": "class",
+   "name": "PublishService",
+   "filePath": "sever/services/publish_service.py",
+   "lineRange": [
+    62,
+    365
+   ],
+   "summary": "Lớp PublishService trong publish_service.py với 6 phương thức (__init__, write_manifest, _next_scheduled_time, _realign_series_slots, _latest_earlier_episode_slot), phục vụ service xuất bản: lập lịch, kiểm tra chính sách âm thanh và đẩy đăng tải.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "file:sever/tests/test_bilibili_refresh.py",
+   "type": "file",
+   "name": "test_bilibili_refresh.py",
+   "filePath": "sever/tests/test_bilibili_refresh.py",
+   "summary": "Kiểm thử làm mới phiên tài khoản Bilibili. Định nghĩa chính: test_get_correspond_path, test_check_and_refresh_cookie_not_found, test_check_and_refresh_cookie_expired_code_101, test_check_and_refresh_cookie_not_needed, test_check_and_refresh_cookie_needs_refresh_but_no_token, test_check_and_refresh_cookie_full_success.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_refresh.py:test_get_correspond_path",
+   "type": "function",
+   "name": "test_get_correspond_path",
+   "filePath": "sever/tests/test_bilibili_refresh.py",
+   "lineRange": [
+    10,
+    15
+   ],
+   "summary": "Hàm test get correspond path trong test_bilibili_refresh.py, tham gia kiểm thử làm mới phiên tài khoản bilibili.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_not_found",
+   "type": "function",
+   "name": "test_check_and_refresh_cookie_not_found",
+   "filePath": "sever/tests/test_bilibili_refresh.py",
+   "lineRange": [
+    19,
+    24
+   ],
+   "summary": "Hàm test check and refresh cookie not found trong test_bilibili_refresh.py, tham gia kiểm thử làm mới phiên tài khoản bilibili.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_expired_code_101",
+   "type": "function",
+   "name": "test_check_and_refresh_cookie_expired_code_101",
+   "filePath": "sever/tests/test_bilibili_refresh.py",
+   "lineRange": [
+    28,
+    46
+   ],
+   "summary": "Hàm test check and refresh cookie expired code 101 trong test_bilibili_refresh.py, tham gia kiểm thử làm mới phiên tài khoản bilibili.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_not_needed",
+   "type": "function",
+   "name": "test_check_and_refresh_cookie_not_needed",
+   "filePath": "sever/tests/test_bilibili_refresh.py",
+   "lineRange": [
+    50,
+    77
+   ],
+   "summary": "Hàm test check and refresh cookie not needed trong test_bilibili_refresh.py, tham gia kiểm thử làm mới phiên tài khoản bilibili.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_needs_refresh_but_no_token",
+   "type": "function",
+   "name": "test_check_and_refresh_cookie_needs_refresh_but_no_token",
+   "filePath": "sever/tests/test_bilibili_refresh.py",
+   "lineRange": [
+    81,
+    97
+   ],
+   "summary": "Hàm test check and refresh cookie needs refresh but no token trong test_bilibili_refresh.py, tham gia kiểm thử làm mới phiên tài khoản bilibili.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_full_success",
+   "type": "function",
+   "name": "test_check_and_refresh_cookie_full_success",
+   "filePath": "sever/tests/test_bilibili_refresh.py",
+   "lineRange": [
+    101,
+    196
+   ],
+   "summary": "Hàm test check and refresh cookie full success trong test_bilibili_refresh.py, tham gia kiểm thử làm mới phiên tài khoản bilibili.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "file:sever/tests/test_runtime_settings.py",
+   "type": "file",
+   "name": "test_runtime_settings.py",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "summary": "Kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render. Định nghĩa chính: isolate_config_activation_paths, test_get_redis_url_prefers_explicit_url_over_host_port, test_get_redis_url_ignores_blank_explicit_url, test_get_redis_url_reads_current_host_port_password_env, test_get_redis_url_normalizes_blank_host_to_default, test_get_redis_url_normalizes_blank_password_to_no_auth.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:isolate_config_activation_paths",
+   "type": "function",
+   "name": "isolate_config_activation_paths",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    42,
+    44
+   ],
+   "summary": "Hàm isolate config activation paths (monkeypatch, tmp_path) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_prefers_explicit_url_over_host_port",
+   "type": "function",
+   "name": "test_get_redis_url_prefers_explicit_url_over_host_port",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    47,
+    52
+   ],
+   "summary": "Hàm test get redis url prefers explicit url over host port (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_ignores_blank_explicit_url",
+   "type": "function",
+   "name": "test_get_redis_url_ignores_blank_explicit_url",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    55,
+    60
+   ],
+   "summary": "Hàm test get redis url ignores blank explicit url (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_reads_current_host_port_password_env",
+   "type": "function",
+   "name": "test_get_redis_url_reads_current_host_port_password_env",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    63,
+    69
+   ],
+   "summary": "Hàm test get redis url reads current host port password env (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_normalizes_blank_host_to_default",
+   "type": "function",
+   "name": "test_get_redis_url_normalizes_blank_host_to_default",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    72,
+    78
+   ],
+   "summary": "Hàm test get redis url normalizes blank host to default (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_normalizes_blank_password_to_no_auth",
+   "type": "function",
+   "name": "test_get_redis_url_normalizes_blank_password_to_no_auth",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    80,
+    86
+   ],
+   "summary": "Hàm test get redis url normalizes blank password to no auth (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_reads_current_redis_db_env",
+   "type": "function",
+   "name": "test_get_redis_url_reads_current_redis_db_env",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    89,
+    96
+   ],
+   "summary": "Hàm test get redis url reads current redis db env (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "database"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_invalid_port_falls_back_to_default",
+   "type": "function",
+   "name": "test_get_redis_url_invalid_port_falls_back_to_default",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    99,
+    105
+   ],
+   "summary": "Hàm test get redis url invalid port falls back to default (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_import_time_settings_snapshot_uses_shared_redis_port_validation",
+   "type": "function",
+   "name": "test_import_time_settings_snapshot_uses_shared_redis_port_validation",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    107,
+    112
+   ],
+   "summary": "Hàm test import time settings snapshot uses shared redis port validation trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_required_classes",
+   "type": "function",
+   "name": "test_config_policy_contract_declares_required_classes",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    115,
+    125
+   ],
+   "summary": "Hàm test config policy contract declares required classes trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_activation_fallback_and_rollback",
+   "type": "function",
+   "name": "test_config_policy_contract_declares_activation_fallback_and_rollback",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    128,
+    143
+   ],
+   "summary": "Hàm test config policy contract declares activation fallback and rollback trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_lifecycle_evidence_fields",
+   "type": "function",
+   "name": "test_config_policy_contract_declares_lifecycle_evidence_fields",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    146,
+    151
+   ],
+   "summary": "Hàm test config policy contract declares lifecycle evidence fields trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_config_policy_constructor_keeps_legacy_minimal_arguments",
+   "type": "function",
+   "name": "test_config_policy_constructor_keeps_legacy_minimal_arguments",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    154,
+    165
+   ],
+   "summary": "Hàm test config policy constructor keeps legacy minimal arguments trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_rejects_unknown_class",
+   "type": "function",
+   "name": "test_config_policy_contract_rejects_unknown_class",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    168,
+    170
+   ],
+   "summary": "Hàm test config policy contract rejects unknown class trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_stt_device_returns_explicit_env_value",
+   "type": "function",
+   "name": "test_get_stt_device_returns_explicit_env_value",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    173,
+    178
+   ],
+   "summary": "Hàm test get stt device returns explicit env value (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_stt_device_rejects_unknown_explicit_env_value",
+   "type": "function",
+   "name": "test_get_stt_device_rejects_unknown_explicit_env_value",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    181,
+    185
+   ],
+   "summary": "Hàm test get stt device rejects unknown explicit env value (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_stt_device_defaults_to_cpu",
+   "type": "function",
+   "name": "test_get_stt_device_defaults_to_cpu",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    188,
+    191
+   ],
+   "summary": "Hàm test get stt device defaults to cpu (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_bool_env_parses_true_and_false_variants",
+   "type": "function",
+   "name": "test_get_bool_env_parses_true_and_false_variants",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    194,
+    199
+   ],
+   "summary": "Hàm test get bool env parses true and false variants (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_bool_env_invalid_value_falls_back_to_default",
+   "type": "function",
+   "name": "test_get_bool_env_invalid_value_falls_back_to_default",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    202,
+    206
+   ],
+   "summary": "Hàm test get bool env invalid value falls back to default (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_required_bool_env_invalid_value_fails_fast",
+   "type": "function",
+   "name": "test_get_required_bool_env_invalid_value_fails_fast",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    209,
+    213
+   ],
+   "summary": "Hàm test get required bool env invalid value fails fast (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_static_tool_helpers_read_current_env_after_import",
+   "type": "function",
+   "name": "test_static_tool_helpers_read_current_env_after_import",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    215,
+    228
+   ],
+   "summary": "Hàm test static tool helpers read current env after import (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_static_tool_helpers_ignore_blank_env_values",
+   "type": "function",
+   "name": "test_static_tool_helpers_ignore_blank_env_values",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    231,
+    236
+   ],
+   "summary": "Hàm test static tool helpers ignore blank env values (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_log_level_ignores_blank_env_value",
+   "type": "function",
+   "name": "test_runtime_log_level_ignores_blank_env_value",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    239,
+    242
+   ],
+   "summary": "Hàm test runtime log level ignores blank env value (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_log_level_rejects_unknown_explicit_env_value",
+   "type": "function",
+   "name": "test_runtime_log_level_rejects_unknown_explicit_env_value",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    245,
+    249
+   ],
+   "summary": "Hàm test runtime log level rejects unknown explicit env value (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_static_fallback_policy_helpers_make_compat_and_fail_fast_paths_explicit",
+   "type": "function",
+   "name": "test_static_fallback_policy_helpers_make_compat_and_fail_fast_paths_explicit",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    252,
+    260
+   ],
+   "summary": "Hàm test static fallback policy helpers make compat and fail fast paths explicit (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_use_docker_browsers_reads_current_env_with_shared_bool_parser",
+   "type": "function",
+   "name": "test_use_docker_browsers_reads_current_env_with_shared_bool_parser",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    263,
+    276
+   ],
+   "summary": "Hàm test use docker browsers reads current env with shared bool parser (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_bool_env_uses_shared_bool_env_authority",
+   "type": "function",
+   "name": "test_bool_env_uses_shared_bool_env_authority",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    279,
+    283
+   ],
+   "summary": "Hàm test bool env uses shared bool env authority (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_static_timeout_helpers_validate_and_fallback",
+   "type": "function",
+   "name": "test_static_timeout_helpers_validate_and_fallback",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    296,
+    305
+   ],
+   "summary": "Hàm test static timeout helpers validate and fallback (monkeypatch, env_name, raw_value, reader, expected) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_loads_from_env_json",
+   "type": "function",
+   "name": "test_runtime_settings_loads_from_env_json",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    309,
+    323
+   ],
+   "summary": "Hàm test runtime settings loads from env json (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_returns_isolated_defaults",
+   "type": "function",
+   "name": "test_runtime_settings_returns_isolated_defaults",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    327,
+    336
+   ],
+   "summary": "Hàm test runtime settings returns isolated defaults (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_default_render_profile_uses_tts_dubbed_workflow",
+   "type": "function",
+   "name": "test_default_render_profile_uses_tts_dubbed_workflow",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    340,
+    342
+   ],
+   "summary": "Hàm test default render profile uses tts dubbed workflow trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_render_profile_merges_web_default_overrides",
+   "type": "function",
+   "name": "test_render_profile_merges_web_default_overrides",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    346,
+    372
+   ],
+   "summary": "Hàm test render profile merges web default overrides (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_render_profile_with_no_web_default_uses_base",
+   "type": "function",
+   "name": "test_render_profile_with_no_web_default_uses_base",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    376,
+    384
+   ],
+   "summary": "Hàm test render profile with no web default uses base (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_render_profile_returns_isolated_nested_defaults",
+   "type": "function",
+   "name": "test_render_profile_returns_isolated_nested_defaults",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    388,
+    404
+   ],
+   "summary": "Hàm test render profile returns isolated nested defaults (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_does_not_activate_config",
+   "type": "function",
+   "name": "test_get_runtime_settings_does_not_activate_config",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    408,
+    430
+   ],
+   "summary": "Hàm test get runtime settings does not activate config (monkeypatch, tmp_path) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_business_profile_rollback_reactivates_previous_snapshot",
+   "type": "function",
+   "name": "test_business_profile_rollback_reactivates_previous_snapshot",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    434,
+    455
+   ],
+   "summary": "Hàm test business profile rollback reactivates previous snapshot (monkeypatch, tmp_path) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_activation_history_is_generic_and_bounded",
+   "type": "function",
+   "name": "test_runtime_settings_activation_history_is_generic_and_bounded",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    459,
+    479
+   ],
+   "summary": "Hàm test runtime settings activation history is generic and bounded (monkeypatch, tmp_path) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_no_longer_emits_audit_log",
+   "type": "function",
+   "name": "test_get_runtime_settings_no_longer_emits_audit_log",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    483,
+    504
+   ],
+   "summary": "Hàm test get runtime settings no longer emits audit log (caplog, monkeypatch, tmp_path) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "cau-hinh",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_missing_sections_keep_declared_defaults",
+   "type": "function",
+   "name": "test_runtime_settings_missing_sections_keep_declared_defaults",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    508,
+    522
+   ],
+   "summary": "Hàm test runtime settings missing sections keep declared defaults (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_module_declares_required_contract_types",
+   "type": "function",
+   "name": "test_business_settings_schema_module_declares_required_contract_types",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    525,
+    539
+   ],
+   "summary": "Hàm test business settings schema module declares required contract types trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_leaf_dataclasses_copy_nested_input",
+   "type": "function",
+   "name": "test_business_settings_schema_leaf_dataclasses_copy_nested_input",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    542,
+    559
+   ],
+   "summary": "Hàm test business settings schema leaf dataclasses copy nested input trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_to_dict_returns_isolated_export",
+   "type": "function",
+   "name": "test_business_settings_schema_to_dict_returns_isolated_export",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    562,
+    592
+   ],
+   "summary": "Hàm test business settings schema to dict returns isolated export trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_validate_business_settings_returns_typed_settings_copy",
+   "type": "function",
+   "name": "test_validate_business_settings_returns_typed_settings_copy",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    595,
+    608
+   ],
+   "summary": "Hàm test validate business settings returns typed settings copy trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_top_level_section_shapes",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_top_level_section_shapes",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    613,
+    620
+   ],
+   "summary": "Hàm test runtime settings rejects invalid top level section shapes (monkeypatch, section) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_non_object_env_settings",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_non_object_env_settings",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    624,
+    628
+   ],
+   "summary": "Hàm test runtime settings rejects non object env settings (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_malformed_env_json",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_malformed_env_json",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    632,
+    636
+   ],
+   "summary": "Hàm test runtime settings rejects malformed env json (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_shape",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_profile_shape",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    640,
+    644
+   ],
+   "summary": "Hàm test runtime settings rejects invalid profile shape (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_shape",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_profile_tts_shape",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    648,
+    652
+   ],
+   "summary": "Hàm test runtime settings rejects invalid profile tts shape (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "tts",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_shape",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_profile_publish_shape",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    656,
+    660
+   ],
+   "summary": "Hàm test runtime settings rejects invalid profile publish shape (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_shape",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_profile_render_shape",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    664,
+    668
+   ],
+   "summary": "Hàm test runtime settings rejects invalid profile render shape (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_options_shape",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_profile_tts_options_shape",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    674,
+    678
+   ],
+   "summary": "Hàm test runtime settings rejects invalid profile tts options shape (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "tts",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_channels_shape",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_profile_publish_channels_shape",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    682,
+    688
+   ],
+   "summary": "Hàm test runtime settings rejects invalid profile publish channels shape (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_overrides_shape",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_profile_render_overrides_shape",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    692,
+    698
+   ],
+   "summary": "Hàm test runtime settings rejects invalid profile render overrides shape (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_options_metadata_shape",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_profile_tts_options_metadata_shape",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    702,
+    711
+   ],
+   "summary": "Hàm test runtime settings rejects invalid profile tts options metadata shape (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "tts",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_channels_youtube_shape",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_profile_publish_channels_youtube_shape",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    715,
+    724
+   ],
+   "summary": "Hàm test runtime settings rejects invalid profile publish channels youtube shape (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_overrides_watermark_shape",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_profile_render_overrides_watermark_shape",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    728,
+    737
+   ],
+   "summary": "Hàm test runtime settings rejects invalid profile render overrides watermark shape (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_typed_business_fields",
+   "type": "function",
+   "name": "test_runtime_settings_rejects_invalid_typed_business_fields",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    748,
+    756
+   ],
+   "summary": "Hàm test runtime settings rejects invalid typed business fields (monkeypatch, payload, section) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_allows_missing_publish_channels_default",
+   "type": "function",
+   "name": "test_runtime_settings_allows_missing_publish_channels_default",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    760,
+    765
+   ],
+   "summary": "Hàm test runtime settings allows missing publish channels default (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_masks_secret_bearing_fields",
+   "type": "function",
+   "name": "test_frontend_editable_settings_masks_secret_bearing_fields",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    769,
+    832
+   ],
+   "summary": "Hàm test frontend editable settings masks secret bearing fields (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_returns_isolated_copy",
+   "type": "function",
+   "name": "test_frontend_editable_settings_returns_isolated_copy",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    836,
+    857
+   ],
+   "summary": "Hàm test frontend editable settings returns isolated copy (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_helpers_share_single_authority",
+   "type": "function",
+   "name": "test_runtime_settings_helpers_share_single_authority",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    861,
+    878
+   ],
+   "summary": "Hàm test runtime settings helpers share single authority (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_bilibili_tier_config_defaults_and_overrides",
+   "type": "function",
+   "name": "test_bilibili_tier_config_defaults_and_overrides",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    882,
+    904
+   ],
+   "summary": "Hàm test bilibili tier config defaults and overrides (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_resolves_provider_from_registry",
+   "type": "function",
+   "name": "test_get_engine_for_voice_resolves_provider_from_registry",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    907,
+    927
+   ],
+   "summary": "Hàm test get engine for voice resolves provider from registry (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tts",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_maps_piper_provider_and_prefix",
+   "type": "function",
+   "name": "test_get_engine_for_voice_maps_piper_provider_and_prefix",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    931,
+    949
+   ],
+   "summary": "Hàm test get engine for voice maps piper provider and prefix (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_returns_none_for_unknown_or_auto",
+   "type": "function",
+   "name": "test_get_engine_for_voice_returns_none_for_unknown_or_auto",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    952,
+    966
+   ],
+   "summary": "Hàm test get engine for voice returns none for unknown or auto (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_reloads_registry_on_cache_miss",
+   "type": "function",
+   "name": "test_get_engine_for_voice_reloads_registry_on_cache_miss",
+   "filePath": "sever/tests/test_runtime_settings.py",
+   "lineRange": [
+    969,
+    981
+   ],
+   "summary": "Hàm test get engine for voice reloads registry on cache miss (monkeypatch) trong test_runtime_settings.py, tham gia kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tts",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/workers/publish_bridge.py",
+   "type": "file",
+   "name": "publish_bridge.py",
+   "filePath": "sever/workers/publish_bridge.py",
+   "summary": "Cầu nối publish: chuyển yêu cầu đăng tải tới service upload và DB. Định nghĩa chính: PublishBridgeAdapter, _create_manifest, _write_to_drop_folder, _browser_profile_upload_target, get_upload_target, write_publish_manifest.",
+   "tags": [
+    "worker",
+    "tac-vu-nen",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/workers/publish_bridge.py:_create_manifest",
+   "type": "function",
+   "name": "_create_manifest",
+   "filePath": "sever/workers/publish_bridge.py",
+   "lineRange": [
+    62,
+    66
+   ],
+   "summary": "Hàm  create manifest trong publish_bridge.py, tham gia cầu nối publish: chuyển yêu cầu đăng tải tới service upload và db.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/workers/publish_bridge.py:_write_to_drop_folder",
+   "type": "function",
+   "name": "_write_to_drop_folder",
+   "filePath": "sever/workers/publish_bridge.py",
+   "lineRange": [
+    69,
+    97
+   ],
+   "summary": "Hàm  write to drop folder (manifest, channel_id) trong publish_bridge.py, tham gia cầu nối publish: chuyển yêu cầu đăng tải tới service upload và db.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/workers/publish_bridge.py:_browser_profile_upload_target",
+   "type": "function",
+   "name": "_browser_profile_upload_target",
+   "filePath": "sever/workers/publish_bridge.py",
+   "lineRange": [
+    100,
+    107
+   ],
+   "summary": "Hàm  browser profile upload target (channel_id) trong publish_bridge.py, tham gia cầu nối publish: chuyển yêu cầu đăng tải tới service upload và db.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/workers/publish_bridge.py:get_upload_target",
+   "type": "function",
+   "name": "get_upload_target",
+   "filePath": "sever/workers/publish_bridge.py",
+   "lineRange": [
+    113,
+    114
+   ],
+   "summary": "Hàm get upload target (channel_id) trong publish_bridge.py, tham gia cầu nối publish: chuyển yêu cầu đăng tải tới service upload và db.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/workers/publish_bridge.py:write_publish_manifest",
+   "type": "function",
+   "name": "write_publish_manifest",
+   "filePath": "sever/workers/publish_bridge.py",
+   "lineRange": [
+    117,
+    118
+   ],
+   "summary": "Hàm write publish manifest (manifest, channel_id) trong publish_bridge.py, tham gia cầu nối publish: chuyển yêu cầu đăng tải tới service upload và db.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/workers/publish_bridge.py:create_publish_manifest",
+   "type": "function",
+   "name": "create_publish_manifest",
+   "filePath": "sever/workers/publish_bridge.py",
+   "lineRange": [
+    121,
+    122
+   ],
+   "summary": "Hàm create publish manifest trong publish_bridge.py, tham gia cầu nối publish: chuyển yêu cầu đăng tải tới service upload và db.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/workers/publish_bridge.py:PublishBridgeAdapter",
+   "type": "class",
+   "name": "PublishBridgeAdapter",
+   "filePath": "sever/workers/publish_bridge.py",
+   "lineRange": [
+    24,
+    59
+   ],
+   "summary": "Lớp PublishBridgeAdapter trong publish_bridge.py với 3 phương thức (get_upload_target, write_publish_manifest, create_publish_manifest), phục vụ cầu nối publish: chuyển yêu cầu đăng tải tới service upload và db.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "function:sever/services/publish_service.py:_count_audio_streams",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "function:sever/services/publish_service.py:_count_audio_streams",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "function:sever/services/publish_service.py:_copy_or_remux_video_for_platform",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "function:sever/services/publish_service.py:_copy_or_remux_video_for_platform",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "function:sever/services/publish_service.py:_slot_times",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "function:sever/services/publish_service.py:_slot_times",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "function:sever/services/publish_service.py:_schedule_timezone",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "function:sever/services/publish_service.py:_schedule_timezone",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "class:sever/services/publish_service.py:PublishService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "class:sever/services/publish_service.py:PublishService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_get_correspond_path",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_get_correspond_path",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_not_found",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_not_found",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_expired_code_101",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_expired_code_101",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_not_needed",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_not_needed",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_needs_refresh_but_no_token",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_needs_refresh_but_no_token",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_full_success",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "function:sever/tests/test_bilibili_refresh.py:test_check_and_refresh_cookie_full_success",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:isolate_config_activation_paths",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:isolate_config_activation_paths",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_prefers_explicit_url_over_host_port",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_prefers_explicit_url_over_host_port",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_ignores_blank_explicit_url",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_ignores_blank_explicit_url",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_reads_current_host_port_password_env",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_reads_current_host_port_password_env",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_normalizes_blank_host_to_default",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_normalizes_blank_host_to_default",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_normalizes_blank_password_to_no_auth",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_normalizes_blank_password_to_no_auth",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_reads_current_redis_db_env",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_reads_current_redis_db_env",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_invalid_port_falls_back_to_default",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_redis_url_invalid_port_falls_back_to_default",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_import_time_settings_snapshot_uses_shared_redis_port_validation",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_import_time_settings_snapshot_uses_shared_redis_port_validation",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_required_classes",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_required_classes",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_activation_fallback_and_rollback",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_activation_fallback_and_rollback",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_lifecycle_evidence_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_declares_lifecycle_evidence_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_constructor_keeps_legacy_minimal_arguments",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_constructor_keeps_legacy_minimal_arguments",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_rejects_unknown_class",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_config_policy_contract_rejects_unknown_class",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_stt_device_returns_explicit_env_value",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_stt_device_returns_explicit_env_value",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_stt_device_rejects_unknown_explicit_env_value",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_stt_device_rejects_unknown_explicit_env_value",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_stt_device_defaults_to_cpu",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_stt_device_defaults_to_cpu",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_bool_env_parses_true_and_false_variants",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_bool_env_parses_true_and_false_variants",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_bool_env_invalid_value_falls_back_to_default",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_bool_env_invalid_value_falls_back_to_default",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_required_bool_env_invalid_value_fails_fast",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_required_bool_env_invalid_value_fails_fast",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_static_tool_helpers_read_current_env_after_import",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_static_tool_helpers_read_current_env_after_import",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_static_tool_helpers_ignore_blank_env_values",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_static_tool_helpers_ignore_blank_env_values",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_log_level_ignores_blank_env_value",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_log_level_ignores_blank_env_value",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_log_level_rejects_unknown_explicit_env_value",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_log_level_rejects_unknown_explicit_env_value",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_static_fallback_policy_helpers_make_compat_and_fail_fast_paths_explicit",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_static_fallback_policy_helpers_make_compat_and_fail_fast_paths_explicit",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_use_docker_browsers_reads_current_env_with_shared_bool_parser",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_use_docker_browsers_reads_current_env_with_shared_bool_parser",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_bool_env_uses_shared_bool_env_authority",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_bool_env_uses_shared_bool_env_authority",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_static_timeout_helpers_validate_and_fallback",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_static_timeout_helpers_validate_and_fallback",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_loads_from_env_json",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_loads_from_env_json",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_returns_isolated_defaults",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_returns_isolated_defaults",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_default_render_profile_uses_tts_dubbed_workflow",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_default_render_profile_uses_tts_dubbed_workflow",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_render_profile_merges_web_default_overrides",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_render_profile_merges_web_default_overrides",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_render_profile_with_no_web_default_uses_base",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_render_profile_with_no_web_default_uses_base",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_render_profile_returns_isolated_nested_defaults",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_render_profile_returns_isolated_nested_defaults",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_does_not_activate_config",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_does_not_activate_config",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_business_profile_rollback_reactivates_previous_snapshot",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_business_profile_rollback_reactivates_previous_snapshot",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_activation_history_is_generic_and_bounded",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_activation_history_is_generic_and_bounded",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_no_longer_emits_audit_log",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_runtime_settings_no_longer_emits_audit_log",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_missing_sections_keep_declared_defaults",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_missing_sections_keep_declared_defaults",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_module_declares_required_contract_types",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_module_declares_required_contract_types",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_leaf_dataclasses_copy_nested_input",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_leaf_dataclasses_copy_nested_input",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_to_dict_returns_isolated_export",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_business_settings_schema_to_dict_returns_isolated_export",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_validate_business_settings_returns_typed_settings_copy",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_validate_business_settings_returns_typed_settings_copy",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_top_level_section_shapes",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_top_level_section_shapes",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_non_object_env_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_non_object_env_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_malformed_env_json",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_malformed_env_json",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_options_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_options_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_channels_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_channels_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_overrides_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_overrides_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_options_metadata_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_tts_options_metadata_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_channels_youtube_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_publish_channels_youtube_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_overrides_watermark_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_profile_render_overrides_watermark_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_typed_business_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_rejects_invalid_typed_business_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_allows_missing_publish_channels_default",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_allows_missing_publish_channels_default",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_masks_secret_bearing_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_masks_secret_bearing_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_returns_isolated_copy",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_frontend_editable_settings_returns_isolated_copy",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_helpers_share_single_authority",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_runtime_settings_helpers_share_single_authority",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_bilibili_tier_config_defaults_and_overrides",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_bilibili_tier_config_defaults_and_overrides",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_resolves_provider_from_registry",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_resolves_provider_from_registry",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_maps_piper_provider_and_prefix",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_maps_piper_provider_and_prefix",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_returns_none_for_unknown_or_auto",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_returns_none_for_unknown_or_auto",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_reloads_registry_on_cache_miss",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "function:sever/tests/test_runtime_settings.py:test_get_engine_for_voice_reloads_registry_on_cache_miss",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:_create_manifest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:_create_manifest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:_write_to_drop_folder",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:_write_to_drop_folder",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:_browser_profile_upload_target",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:_browser_profile_upload_target",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:get_upload_target",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:get_upload_target",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:write_publish_manifest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:write_publish_manifest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:create_publish_manifest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "function:sever/workers/publish_bridge.py:create_publish_manifest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "class:sever/workers/publish_bridge.py:PublishBridgeAdapter",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "class:sever/workers/publish_bridge.py:PublishBridgeAdapter",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/publish_service.py",
+   "target": "file:sever/services/upload_schedule.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "file:sever/services/bilibili_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "file:sever/config/static.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "file:sever/api/services/profiles.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/publish_bridge.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "file:sever/data/db.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_refresh.py",
+   "target": "file:sever/services/bilibili_service.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_runtime_settings.py",
+   "target": "file:sever/config/static.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  }
+ ]
+}

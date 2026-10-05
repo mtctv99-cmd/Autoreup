@@ -1,0 +1,49 @@
+{
+  "projectRoot": "C:/Users/MaiThanhChu/Desktop/reup/Autoreup",
+  "batchFiles": [
+    {
+      "path": ".agents/orchestrator/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 85,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/orchestrator/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 9,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/orchestrator/PROJECT.md",
+      "language": "markdown",
+      "sizeLines": 27,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/orchestrator/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/orchestrator/plan.md",
+      "language": "markdown",
+      "sizeLines": 28,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/orchestrator/progress.md",
+      "language": "markdown",
+      "sizeLines": 17,
+      "fileCategory": "docs"
+    }
+  ],
+  "batchImportData": {
+    ".agents/orchestrator/BRIEFING.md": [],
+    ".agents/orchestrator/ORIGINAL_REQUEST.md": [],
+    ".agents/orchestrator/PROJECT.md": [],
+    ".agents/orchestrator/README.md": [],
+    ".agents/orchestrator/plan.md": [],
+    ".agents/orchestrator/progress.md": []
+  }
+}

@@ -1,0 +1,4688 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 6,
+  "filesSkipped": [],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 6,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 6,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "results": [
+    {
+      "path": "sever/services/thumbnail_service.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 492,
+      "nonEmptyLines": 422,
+      "classes": [
+        {
+          "name": "TextBox",
+          "startLine": 16,
+          "endLine": 23,
+          "methods": [
+            "valid_for"
+          ],
+          "properties": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ]
+        },
+        {
+          "name": "ThumbnailRequest",
+          "startLine": 27,
+          "endLine": 34,
+          "methods": [],
+          "properties": [
+            "job_id",
+            "content_type",
+            "episode_number",
+            "series_key",
+            "cover_path",
+            "title",
+            "output_dir"
+          ]
+        },
+        {
+          "name": "ThumbnailLayout",
+          "startLine": 38,
+          "endLine": 41,
+          "methods": [],
+          "properties": [
+            "box",
+            "font_size",
+            "lines"
+          ]
+        },
+        {
+          "name": "ThumbnailService",
+          "startLine": 44,
+          "endLine": 492,
+          "methods": [
+            "__init__",
+            "prepare_upload_thumbnail",
+            "_target_path",
+            "_render_thumbnail",
+            "_detect_local_text_box",
+            "_detect_ocr_text_box",
+            "_detect_cv_text_box",
+            "_detect_cv_bottom_text",
+            "_detect_cv_color_entropy_text",
+            "_gaussian_smooth",
+            "_clusters",
+            "_detect_vision_layout",
+            "_parse_layout",
+            "_parse_box",
+            "_merge_boxes",
+            "_default_text_box",
+            "_cover_region",
+            "_inpaint_region",
+            "_apply_dark_gradient",
+            "_load_font",
+            "_fit_text",
+            "_text_fits",
+            "_wrap_lines",
+            "_draw_text",
+            "_hook_text"
+          ],
+          "properties": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "TextBox",
+          "line": 15,
+          "isDefault": false
+        },
+        {
+          "name": "ThumbnailRequest",
+          "line": 26,
+          "isDefault": false
+        },
+        {
+          "name": "ThumbnailLayout",
+          "line": 37,
+          "isDefault": false
+        },
+        {
+          "name": "ThumbnailService",
+          "line": 44,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "prepare_upload_thumbnail",
+          "callee": "Path",
+          "lineNumber": 49
+        },
+        {
+          "caller": "prepare_upload_thumbnail",
+          "callee": "cover.exists",
+          "lineNumber": 50
+        },
+        {
+          "caller": "prepare_upload_thumbnail",
+          "callee": "self._target_path",
+          "lineNumber": 53
+        },
+        {
+          "caller": "prepare_upload_thumbnail",
+          "callee": "target.exists",
+          "lineNumber": 54
+        },
+        {
+          "caller": "prepare_upload_thumbnail",
+          "callee": "str",
+          "lineNumber": 55
+        },
+        {
+          "caller": "prepare_upload_thumbnail",
+          "callee": "target.parent.mkdir",
+          "lineNumber": 57
+        },
+        {
+          "caller": "prepare_upload_thumbnail",
+          "callee": "self._hook_text",
+          "lineNumber": 58
+        },
+        {
+          "caller": "prepare_upload_thumbnail",
+          "callee": "self._render_thumbnail",
+          "lineNumber": 59
+        },
+        {
+          "caller": "prepare_upload_thumbnail",
+          "callee": "str",
+          "lineNumber": 60
+        },
+        {
+          "caller": "_target_path",
+          "callee": "Path",
+          "lineNumber": 63
+        },
+        {
+          "caller": "_target_path",
+          "callee": "Path",
+          "lineNumber": 63
+        },
+        {
+          "caller": "_target_path",
+          "callee": "hashlib.sha1(request.series_key.encode(\"utf-8\")).hexdigest",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_target_path",
+          "callee": "hashlib.sha1",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_target_path",
+          "callee": "request.series_key.encode",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "Image.open",
+          "lineNumber": 72
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "image.convert",
+          "lineNumber": 73
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "self._detect_vision_layout",
+          "lineNumber": 76
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "ThumbnailLayout",
+          "lineNumber": 76
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "self._detect_local_text_box",
+          "lineNumber": 76
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "self._default_text_box",
+          "lineNumber": 76
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "ImageDraw.Draw",
+          "lineNumber": 77
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "self._cover_region",
+          "lineNumber": 78
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "self._fit_text",
+          "lineNumber": 79
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "self._draw_text",
+          "lineNumber": 80
+        },
+        {
+          "caller": "_render_thumbnail",
+          "callee": "canvas.save",
+          "lineNumber": 81
+        },
+        {
+          "caller": "_detect_local_text_box",
+          "callee": "self._detect_ocr_text_box",
+          "lineNumber": 84
+        },
+        {
+          "caller": "_detect_local_text_box",
+          "callee": "self._detect_cv_text_box",
+          "lineNumber": 87
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "pytesseract.image_to_data",
+          "lineNumber": 96
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "logger.debug",
+          "lineNumber": 98
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "enumerate",
+          "lineNumber": 102
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "data.get",
+          "lineNumber": 102
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "str(text).strip",
+          "lineNumber": 103
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "str",
+          "lineNumber": 103
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "float",
+          "lineNumber": 106
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "boxes.append",
+          "lineNumber": 111
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "TextBox",
+          "lineNumber": 111
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "int",
+          "lineNumber": 111
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "int",
+          "lineNumber": 111
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "int",
+          "lineNumber": 111
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "int",
+          "lineNumber": 111
+        },
+        {
+          "caller": "_detect_ocr_text_box",
+          "callee": "self._merge_boxes",
+          "lineNumber": 112
+        },
+        {
+          "caller": "_detect_cv_text_box",
+          "callee": "np.array",
+          "lineNumber": 121
+        },
+        {
+          "caller": "_detect_cv_text_box",
+          "callee": "image.convert",
+          "lineNumber": 121
+        },
+        {
+          "caller": "_detect_cv_text_box",
+          "callee": "cv2.cvtColor",
+          "lineNumber": 123
+        },
+        {
+          "caller": "_detect_cv_text_box",
+          "callee": "self._detect_cv_bottom_text",
+          "lineNumber": 126
+        },
+        {
+          "caller": "_detect_cv_text_box",
+          "callee": "self._detect_cv_color_entropy_text",
+          "lineNumber": 131
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "int",
+          "lineNumber": 137
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "cv2.Canny",
+          "lineNumber": 139
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "cv2.getStructuringElement",
+          "lineNumber": 140
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "cv2.dilate",
+          "lineNumber": 141
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "dense.mean",
+          "lineNumber": 142
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "max",
+          "lineNumber": 143
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "float",
+          "lineNumber": 143
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "row_scores.mean",
+          "lineNumber": 143
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "row_scores.std",
+          "lineNumber": 143
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "np.where",
+          "lineNumber": 144
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "self._clusters",
+          "lineNumber": 148
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "rows.tolist",
+          "lineNumber": 148
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "int",
+          "lineNumber": 149
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "max",
+          "lineNumber": 152
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "float",
+          "lineNumber": 152
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "row_scores[cluster[0]: cluster[-1] + 1].mean",
+          "lineNumber": 152
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "len",
+          "lineNumber": 152
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "max",
+          "lineNumber": 155
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "min",
+          "lineNumber": 155
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "band.mean",
+          "lineNumber": 156
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "np.where",
+          "lineNumber": 157
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "max",
+          "lineNumber": 157
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "float",
+          "lineNumber": 157
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "col_scores.mean",
+          "lineNumber": 157
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "col_scores.std",
+          "lineNumber": 157
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "int",
+          "lineNumber": 159
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "int",
+          "lineNumber": 159
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "int",
+          "lineNumber": 161
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "int",
+          "lineNumber": 161
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "int",
+          "lineNumber": 163
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "int",
+          "lineNumber": 164
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "max",
+          "lineNumber": 165
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "min",
+          "lineNumber": 166
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "max",
+          "lineNumber": 167
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "int",
+          "lineNumber": 167
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "min",
+          "lineNumber": 168
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "int",
+          "lineNumber": 168
+        },
+        {
+          "caller": "_detect_cv_bottom_text",
+          "callee": "TextBox",
+          "lineNumber": 171
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "cv2.cvtColor",
+          "lineNumber": 178
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "cv2.Canny",
+          "lineNumber": 179
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "cv2.getStructuringElement",
+          "lineNumber": 180
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "cv2.dilate(edges, kernel, iterations=2).astype",
+          "lineNumber": 181
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "cv2.dilate",
+          "lineNumber": 181
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "cv2.cvtColor",
+          "lineNumber": 184
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "hsv[:, :, 0].astype",
+          "lineNumber": 185
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "hsv[:, :, 1].astype",
+          "lineNumber": 186
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "np.ones",
+          "lineNumber": 188
+        },
+        {
+          "caller": "_local_var",
+          "callee": "cv2.filter2D",
+          "lineNumber": 191
+        },
+        {
+          "caller": "_local_var",
+          "callee": "cv2.filter2D",
+          "lineNumber": 192
+        },
+        {
+          "caller": "_local_var",
+          "callee": "np.sqrt",
+          "lineNumber": 193
+        },
+        {
+          "caller": "_local_var",
+          "callee": "np.maximum",
+          "lineNumber": 193
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "_local_var",
+          "lineNumber": 195
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "_local_var",
+          "lineNumber": 196
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "color_entropy.max",
+          "lineNumber": 198
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "int",
+          "lineNumber": 206
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "int",
+          "lineNumber": 207
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "int",
+          "lineNumber": 210
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "int",
+          "lineNumber": 211
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "mid_text_score.mean",
+          "lineNumber": 216
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "self._gaussian_smooth",
+          "lineNumber": 217
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "self._gaussian_smooth",
+          "lineNumber": 218
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "np.sqrt",
+          "lineNumber": 219
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "np.maximum",
+          "lineNumber": 219
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "np.where",
+          "lineNumber": 223
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "self._clusters",
+          "lineNumber": 226
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "rows.tolist",
+          "lineNumber": 226
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "int",
+          "lineNumber": 227
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "float",
+          "lineNumber": 236
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "row_scores[y1: y2 + 1].mean",
+          "lineNumber": 236
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "band.mean",
+          "lineNumber": 238
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "max",
+          "lineNumber": 239
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "float",
+          "lineNumber": 239
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "np.percentile",
+          "lineNumber": 239
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "np.where",
+          "lineNumber": 240
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "int",
+          "lineNumber": 249
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "int",
+          "lineNumber": 249
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "int",
+          "lineNumber": 258
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "int",
+          "lineNumber": 259
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "max",
+          "lineNumber": 260
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "min",
+          "lineNumber": 261
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "max",
+          "lineNumber": 262
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "min",
+          "lineNumber": 263
+        },
+        {
+          "caller": "_detect_cv_color_entropy_text",
+          "callee": "TextBox",
+          "lineNumber": 266
+        },
+        {
+          "caller": "_gaussian_smooth",
+          "callee": "gaussian_filter1d",
+          "lineNumber": 273
+        },
+        {
+          "caller": "_gaussian_smooth",
+          "callee": "int",
+          "lineNumber": 275
+        },
+        {
+          "caller": "_gaussian_smooth",
+          "callee": "cv2.getGaussianKernel(kernel_size, sigma).ravel",
+          "lineNumber": 276
+        },
+        {
+          "caller": "_gaussian_smooth",
+          "callee": "cv2.getGaussianKernel",
+          "lineNumber": 276
+        },
+        {
+          "caller": "_gaussian_smooth",
+          "callee": "np.convolve",
+          "lineNumber": 277
+        },
+        {
+          "caller": "_clusters",
+          "callee": "clusters[-1].append",
+          "lineNumber": 285
+        },
+        {
+          "caller": "_clusters",
+          "callee": "clusters.append",
+          "lineNumber": 287
+        },
+        {
+          "caller": "_detect_vision_layout",
+          "callee": "detector",
+          "lineNumber": 295
+        },
+        {
+          "caller": "_detect_vision_layout",
+          "callee": "str",
+          "lineNumber": 295
+        },
+        {
+          "caller": "_detect_vision_layout",
+          "callee": "hasattr",
+          "lineNumber": 296
+        },
+        {
+          "caller": "_detect_vision_layout",
+          "callee": "self._parse_layout",
+          "lineNumber": 298
+        },
+        {
+          "caller": "_detect_vision_layout",
+          "callee": "logger.debug",
+          "lineNumber": 300
+        },
+        {
+          "caller": "_detect_vision_layout",
+          "callee": "layout.box.valid_for",
+          "lineNumber": 302
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "isinstance",
+          "lineNumber": 307
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "json.loads",
+          "lineNumber": 309
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "self._parse_box",
+          "lineNumber": 312
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "isinstance",
+          "lineNumber": 313
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "ThumbnailLayout",
+          "lineNumber": 314
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "value.get",
+          "lineNumber": 315
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "value.get",
+          "lineNumber": 315
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "int",
+          "lineNumber": 317
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "value.get",
+          "lineNumber": 320
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "tuple",
+          "lineNumber": 321
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "str(line).strip",
+          "lineNumber": 321
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "str",
+          "lineNumber": 321
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "str(line).strip",
+          "lineNumber": 321
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "str",
+          "lineNumber": 321
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "isinstance",
+          "lineNumber": 321
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "len",
+          "lineNumber": 322
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "TextBox",
+          "lineNumber": 323
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "max",
+          "lineNumber": 323
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "min",
+          "lineNumber": 323
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "ThumbnailLayout",
+          "lineNumber": 324
+        },
+        {
+          "caller": "_parse_box",
+          "callee": "isinstance",
+          "lineNumber": 327
+        },
+        {
+          "caller": "_parse_box",
+          "callee": "json.loads",
+          "lineNumber": 329
+        },
+        {
+          "caller": "_parse_box",
+          "callee": "isinstance",
+          "lineNumber": 332
+        },
+        {
+          "caller": "_parse_box",
+          "callee": "TextBox",
+          "lineNumber": 335
+        },
+        {
+          "caller": "_parse_box",
+          "callee": "int",
+          "lineNumber": 335
+        },
+        {
+          "caller": "_parse_box",
+          "callee": "int",
+          "lineNumber": 335
+        },
+        {
+          "caller": "_parse_box",
+          "callee": "int",
+          "lineNumber": 335
+        },
+        {
+          "caller": "_parse_box",
+          "callee": "int",
+          "lineNumber": 335
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "max",
+          "lineNumber": 343
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "min",
+          "lineNumber": 343
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "int",
+          "lineNumber": 343
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "max",
+          "lineNumber": 344
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "min",
+          "lineNumber": 344
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "int",
+          "lineNumber": 344
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "min",
+          "lineNumber": 345
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "max",
+          "lineNumber": 345
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "int",
+          "lineNumber": 345
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "min",
+          "lineNumber": 346
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "max",
+          "lineNumber": 346
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "int",
+          "lineNumber": 346
+        },
+        {
+          "caller": "_merge_boxes",
+          "callee": "TextBox",
+          "lineNumber": 349
+        },
+        {
+          "caller": "_default_text_box",
+          "callee": "TextBox",
+          "lineNumber": 352
+        },
+        {
+          "caller": "_default_text_box",
+          "callee": "int",
+          "lineNumber": 352
+        },
+        {
+          "caller": "_default_text_box",
+          "callee": "int",
+          "lineNumber": 352
+        },
+        {
+          "caller": "_default_text_box",
+          "callee": "int",
+          "lineNumber": 352
+        },
+        {
+          "caller": "_default_text_box",
+          "callee": "int",
+          "lineNumber": 352
+        },
+        {
+          "caller": "_cover_region",
+          "callee": "self._inpaint_region",
+          "lineNumber": 355
+        },
+        {
+          "caller": "_cover_region",
+          "callee": "self._apply_dark_gradient",
+          "lineNumber": 357
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "max",
+          "lineNumber": 367
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "int",
+          "lineNumber": 367
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "max",
+          "lineNumber": 368
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "int",
+          "lineNumber": 368
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "max",
+          "lineNumber": 369
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "max",
+          "lineNumber": 370
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "min",
+          "lineNumber": 371
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "min",
+          "lineNumber": 372
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "np.array",
+          "lineNumber": 376
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "cv2.cvtColor",
+          "lineNumber": 377
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "np.zeros",
+          "lineNumber": 378
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "max",
+          "lineNumber": 380
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "min",
+          "lineNumber": 380
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "int",
+          "lineNumber": 380
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "min",
+          "lineNumber": 380
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "cv2.inpaint",
+          "lineNumber": 381
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "canvas.paste",
+          "lineNumber": 382
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "Image.fromarray",
+          "lineNumber": 382
+        },
+        {
+          "caller": "_inpaint_region",
+          "callee": "cv2.cvtColor",
+          "lineNumber": 382
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "max",
+          "lineNumber": 388
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "int",
+          "lineNumber": 388
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "max",
+          "lineNumber": 389
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "int",
+          "lineNumber": 389
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "max",
+          "lineNumber": 391
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "max",
+          "lineNumber": 392
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "min",
+          "lineNumber": 393
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "min",
+          "lineNumber": 394
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "Image.new",
+          "lineNumber": 399
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "gradient.load",
+          "lineNumber": 400
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "range",
+          "lineNumber": 401
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "abs",
+          "lineNumber": 402
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "max",
+          "lineNumber": 402
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "range",
+          "lineNumber": 403
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "abs",
+          "lineNumber": 404
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "max",
+          "lineNumber": 404
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "int",
+          "lineNumber": 405
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "max",
+          "lineNumber": 405
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "max",
+          "lineNumber": 405
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "canvas.convert",
+          "lineNumber": 407
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "base.alpha_composite",
+          "lineNumber": 408
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "canvas.paste",
+          "lineNumber": 409
+        },
+        {
+          "caller": "_apply_dark_gradient",
+          "callee": "base.convert",
+          "lineNumber": 409
+        },
+        {
+          "caller": "_load_font",
+          "callee": "get_thumbnail_font_path",
+          "lineNumber": 416
+        },
+        {
+          "caller": "_load_font",
+          "callee": "Path(candidate).exists",
+          "lineNumber": 422
+        },
+        {
+          "caller": "_load_font",
+          "callee": "Path",
+          "lineNumber": 422
+        },
+        {
+          "caller": "_load_font",
+          "callee": "ImageFont.truetype",
+          "lineNumber": 423
+        },
+        {
+          "caller": "_load_font",
+          "callee": "ImageFont.load_default",
+          "lineNumber": 424
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 427
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 427
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "int",
+          "lineNumber": 427
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 428
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 428
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "int",
+          "lineNumber": 428
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 429
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "int",
+          "lineNumber": 429
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 431
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "min",
+          "lineNumber": 431
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "int",
+          "lineNumber": 431
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "int",
+          "lineNumber": 431
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "text.split",
+          "lineNumber": 432
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "list",
+          "lineNumber": 435
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 436
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 437
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "min",
+          "lineNumber": 437
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "range",
+          "lineNumber": 438
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "self._load_font",
+          "lineNumber": 439
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "draw.textbbox",
+          "lineNumber": 440
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 440
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "int",
+          "lineNumber": 440
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "self._text_fits",
+          "lineNumber": 441
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "range",
+          "lineNumber": 444
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "self._load_font",
+          "lineNumber": 445
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "self._wrap_lines",
+          "lineNumber": 446
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "draw.textbbox",
+          "lineNumber": 447
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 447
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "int",
+          "lineNumber": 447
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "self._text_fits",
+          "lineNumber": 448
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "self._load_font",
+          "lineNumber": 451
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "self._wrap_lines",
+          "lineNumber": 452
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "draw.textbbox",
+          "lineNumber": 453
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "max",
+          "lineNumber": 453
+        },
+        {
+          "caller": "_fit_text",
+          "callee": "int",
+          "lineNumber": 453
+        },
+        {
+          "caller": "_text_fits",
+          "callee": "len",
+          "lineNumber": 457
+        },
+        {
+          "caller": "_text_fits",
+          "callee": "all",
+          "lineNumber": 457
+        },
+        {
+          "caller": "_text_fits",
+          "callee": "draw.textbbox",
+          "lineNumber": 457
+        },
+        {
+          "caller": "_text_fits",
+          "callee": "line.upper",
+          "lineNumber": 457
+        },
+        {
+          "caller": "_wrap_lines",
+          "callee": "f\"{current} {word}\".strip",
+          "lineNumber": 463
+        },
+        {
+          "caller": "_wrap_lines",
+          "callee": "draw.textbbox",
+          "lineNumber": 464
+        },
+        {
+          "caller": "_wrap_lines",
+          "callee": "candidate.upper",
+          "lineNumber": 464
+        },
+        {
+          "caller": "_wrap_lines",
+          "callee": "lines.append",
+          "lineNumber": 467
+        },
+        {
+          "caller": "_wrap_lines",
+          "callee": "lines.append",
+          "lineNumber": 470
+        },
+        {
+          "caller": "_draw_text",
+          "callee": "len",
+          "lineNumber": 474
+        },
+        {
+          "caller": "_draw_text",
+          "callee": "max",
+          "lineNumber": 475
+        },
+        {
+          "caller": "_draw_text",
+          "callee": "max",
+          "lineNumber": 476
+        },
+        {
+          "caller": "_draw_text",
+          "callee": "int",
+          "lineNumber": 476
+        },
+        {
+          "caller": "_draw_text",
+          "callee": "line.upper",
+          "lineNumber": 478
+        },
+        {
+          "caller": "_draw_text",
+          "callee": "draw.text",
+          "lineNumber": 479
+        },
+        {
+          "caller": "_draw_text",
+          "callee": "draw.text",
+          "lineNumber": 480
+        },
+        {
+          "caller": "_draw_text",
+          "callee": "draw.text",
+          "lineNumber": 481
+        },
+        {
+          "caller": "_draw_text",
+          "callee": "draw.text",
+          "lineNumber": 482
+        },
+        {
+          "caller": "_hook_text",
+          "callee": "re.sub(r\"\\s+\", \" \", title).strip",
+          "lineNumber": 486
+        },
+        {
+          "caller": "_hook_text",
+          "callee": "re.sub",
+          "lineNumber": 486
+        },
+        {
+          "caller": "_hook_text",
+          "callee": "clean.split",
+          "lineNumber": 489
+        },
+        {
+          "caller": "_hook_text",
+          "callee": "len",
+          "lineNumber": 490
+        },
+        {
+          "caller": "_hook_text",
+          "callee": "\" \".join",
+          "lineNumber": 492
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 4,
+        "functionCount": 0,
+        "classCount": 4
+      }
+    },
+    {
+      "path": "sever/services/thumbnail_vision_service.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 183,
+      "nonEmptyLines": 162,
+      "functions": [
+        {
+          "name": "detect_thumbnail_text_box",
+          "startLine": 30,
+          "endLine": 40,
+          "params": [
+            "path",
+            "width",
+            "height"
+          ]
+        }
+      ],
+      "classes": [
+        {
+          "name": "ThumbnailVisionService",
+          "startLine": 43,
+          "endLine": 183,
+          "methods": [
+            "__init__",
+            "detect_text_box",
+            "detect_layout",
+            "_request_layout",
+            "_request_chat_completions",
+            "_request_ollama",
+            "_chat_content",
+            "_parse_layout",
+            "_parse_box",
+            "_data_url",
+            "_image_base64",
+            "_chat_completions_url"
+          ],
+          "properties": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "detect_thumbnail_text_box",
+          "line": 30,
+          "isDefault": false
+        },
+        {
+          "name": "ThumbnailVisionService",
+          "line": 43,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "detect_thumbnail_text_box",
+          "callee": "ThumbnailVisionService",
+          "lineNumber": 31
+        },
+        {
+          "caller": "detect_thumbnail_text_box",
+          "callee": "get_shared_tier_configs",
+          "lineNumber": 31
+        },
+        {
+          "caller": "detect_thumbnail_text_box",
+          "callee": "service.detect_layout",
+          "lineNumber": 32
+        },
+        {
+          "caller": "detect_thumbnail_text_box",
+          "callee": "list",
+          "lineNumber": 39
+        },
+        {
+          "caller": "__init__",
+          "callee": "tier.get",
+          "lineNumber": 45
+        },
+        {
+          "caller": "detect_text_box",
+          "callee": "self.detect_layout",
+          "lineNumber": 48
+        },
+        {
+          "caller": "detect_layout",
+          "callee": "self._request_layout",
+          "lineNumber": 53
+        },
+        {
+          "caller": "detect_layout",
+          "callee": "layout.box.valid_for",
+          "lineNumber": 54
+        },
+        {
+          "caller": "_request_layout",
+          "callee": "str(tier.get(\"provider\") or \"\").strip().lower",
+          "lineNumber": 59
+        },
+        {
+          "caller": "_request_layout",
+          "callee": "str(tier.get(\"provider\") or \"\").strip",
+          "lineNumber": 59
+        },
+        {
+          "caller": "_request_layout",
+          "callee": "str",
+          "lineNumber": 59
+        },
+        {
+          "caller": "_request_layout",
+          "callee": "tier.get",
+          "lineNumber": 59
+        },
+        {
+          "caller": "_request_layout",
+          "callee": "self._request_ollama",
+          "lineNumber": 61
+        },
+        {
+          "caller": "_request_layout",
+          "callee": "self._request_chat_completions",
+          "lineNumber": 62
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "str(tier.get(\"provider\") or \"\").strip().lower",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "str(tier.get(\"provider\") or \"\").strip",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "str",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "tier.get",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "tier.get",
+          "lineNumber": 66
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "tier.get",
+          "lineNumber": 66
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "tier.get",
+          "lineNumber": 69
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "tier.get",
+          "lineNumber": 71
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "tier.get",
+          "lineNumber": 74
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "tier.get",
+          "lineNumber": 74
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "self._data_url",
+          "lineNumber": 83
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "aiohttp.ClientSession",
+          "lineNumber": 91
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "session.post",
+          "lineNumber": 92
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "self._chat_completions_url",
+          "lineNumber": 92
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "str",
+          "lineNumber": 92
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "logger.debug",
+          "lineNumber": 94
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "tier.get",
+          "lineNumber": 94
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "response.text",
+          "lineNumber": 96
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "logger.debug",
+          "lineNumber": 98
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "self._chat_content",
+          "lineNumber": 100
+        },
+        {
+          "caller": "_request_chat_completions",
+          "callee": "self._parse_layout",
+          "lineNumber": 101
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "str(tier.get(\"base_url\") or tier.get(\"baseUrl\") or \"http://localhost:11434\").rstrip",
+          "lineNumber": 104
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "str",
+          "lineNumber": 104
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "tier.get",
+          "lineNumber": 104
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "tier.get",
+          "lineNumber": 104
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "tier.get",
+          "lineNumber": 106
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "self._image_base64",
+          "lineNumber": 108
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "aiohttp.ClientSession",
+          "lineNumber": 112
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "session.post",
+          "lineNumber": 113
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "response.json",
+          "lineNumber": 116
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "logger.debug",
+          "lineNumber": 118
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "self._parse_layout",
+          "lineNumber": 120
+        },
+        {
+          "caller": "_request_ollama",
+          "callee": "data.get",
+          "lineNumber": 120
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "json.loads",
+          "lineNumber": 124
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "text.splitlines",
+          "lineNumber": 130
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "line.strip",
+          "lineNumber": 131
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "line.startswith",
+          "lineNumber": 132
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "line.removeprefix(\"data:\").strip",
+          "lineNumber": 134
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "line.removeprefix",
+          "lineNumber": 134
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "json.loads",
+          "lineNumber": 138
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "chunks.append",
+          "lineNumber": 139
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "str",
+          "lineNumber": 139
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "data[\"choices\"][0].get(\"delta\", {}).get",
+          "lineNumber": 139
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "data[\"choices\"][0].get",
+          "lineNumber": 139
+        },
+        {
+          "caller": "_chat_content",
+          "callee": "\"\".join",
+          "lineNumber": 142
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "isinstance",
+          "lineNumber": 145
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "value.strip().removeprefix(\"```json\").removeprefix(\"```\").removesuffix(\"```\").strip",
+          "lineNumber": 146
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "value.strip().removeprefix(\"```json\").removeprefix(\"```\").removesuffix",
+          "lineNumber": 146
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "value.strip().removeprefix(\"```json\").removeprefix",
+          "lineNumber": 146
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "value.strip().removeprefix",
+          "lineNumber": 146
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "value.strip",
+          "lineNumber": 146
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "json.loads",
+          "lineNumber": 148
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "isinstance",
+          "lineNumber": 151
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "TextBox",
+          "lineNumber": 154
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "int",
+          "lineNumber": 154
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "int",
+          "lineNumber": 154
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "int",
+          "lineNumber": 154
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "int",
+          "lineNumber": 154
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "int",
+          "lineNumber": 158
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "value.get",
+          "lineNumber": 161
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "tuple",
+          "lineNumber": 162
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "str(line).strip",
+          "lineNumber": 162
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "str",
+          "lineNumber": 162
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "str(line).strip",
+          "lineNumber": 162
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "str",
+          "lineNumber": 162
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "isinstance",
+          "lineNumber": 162
+        },
+        {
+          "caller": "_parse_layout",
+          "callee": "ThumbnailLayout",
+          "lineNumber": 163
+        },
+        {
+          "caller": "_parse_box",
+          "callee": "self._parse_layout",
+          "lineNumber": 166
+        },
+        {
+          "caller": "_data_url",
+          "callee": "Path(path).suffix.lower",
+          "lineNumber": 170
+        },
+        {
+          "caller": "_data_url",
+          "callee": "Path",
+          "lineNumber": 170
+        },
+        {
+          "caller": "_data_url",
+          "callee": "self._image_base64",
+          "lineNumber": 172
+        },
+        {
+          "caller": "_image_base64",
+          "callee": "base64.b64encode(Path(path).read_bytes()).decode",
+          "lineNumber": 175
+        },
+        {
+          "caller": "_image_base64",
+          "callee": "base64.b64encode",
+          "lineNumber": 175
+        },
+        {
+          "caller": "_image_base64",
+          "callee": "Path(path).read_bytes",
+          "lineNumber": 175
+        },
+        {
+          "caller": "_image_base64",
+          "callee": "Path",
+          "lineNumber": 175
+        },
+        {
+          "caller": "_chat_completions_url",
+          "callee": "base_url.rstrip",
+          "lineNumber": 178
+        },
+        {
+          "caller": "_chat_completions_url",
+          "callee": "stripped.endswith",
+          "lineNumber": 179
+        },
+        {
+          "caller": "_chat_completions_url",
+          "callee": "stripped.endswith",
+          "lineNumber": 181
+        }
+      ],
+      "metrics": {
+        "importCount": 2,
+        "exportCount": 2,
+        "functionCount": 1,
+        "classCount": 1
+      }
+    },
+    {
+      "path": "sever/telemetry/client.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 117,
+      "nonEmptyLines": 96,
+      "functions": [
+        {
+          "name": "get_user_id",
+          "startLine": 26,
+          "endLine": 31,
+          "params": []
+        },
+        {
+          "name": "track",
+          "startLine": 34,
+          "endLine": 77,
+          "params": [
+            "event_name",
+            "properties",
+            "user_id"
+          ]
+        },
+        {
+          "name": "track_batch",
+          "startLine": 80,
+          "endLine": 117,
+          "params": [
+            "events"
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "get_user_id",
+          "line": 26,
+          "isDefault": false
+        },
+        {
+          "name": "track",
+          "line": 34,
+          "isDefault": false
+        },
+        {
+          "name": "track_batch",
+          "line": 80,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "get_user_id",
+          "callee": "socket.gethostname",
+          "lineNumber": 30
+        },
+        {
+          "caller": "track",
+          "callee": "logger.debug",
+          "lineNumber": 47
+        },
+        {
+          "caller": "track",
+          "callee": "logger.warning",
+          "lineNumber": 51
+        },
+        {
+          "caller": "track",
+          "callee": "get_user_id",
+          "lineNumber": 57
+        },
+        {
+          "caller": "track",
+          "callee": "int",
+          "lineNumber": 60
+        },
+        {
+          "caller": "track",
+          "callee": "datetime.now(timezone.utc).timestamp",
+          "lineNumber": 60
+        },
+        {
+          "caller": "track",
+          "callee": "datetime.now",
+          "lineNumber": 60
+        },
+        {
+          "caller": "track",
+          "callee": "httpx.AsyncClient",
+          "lineNumber": 65
+        },
+        {
+          "caller": "track",
+          "callee": "client.post",
+          "lineNumber": 66
+        },
+        {
+          "caller": "track",
+          "callee": "logger.debug",
+          "lineNumber": 68
+        },
+        {
+          "caller": "track",
+          "callee": "logger.warning",
+          "lineNumber": 70
+        },
+        {
+          "caller": "track",
+          "callee": "logger.warning",
+          "lineNumber": 75
+        },
+        {
+          "caller": "track",
+          "callee": "logger.error",
+          "lineNumber": 77
+        },
+        {
+          "caller": "track_batch",
+          "callee": "amplitude_events.append",
+          "lineNumber": 94
+        },
+        {
+          "caller": "track_batch",
+          "callee": "event.get",
+          "lineNumber": 95
+        },
+        {
+          "caller": "track_batch",
+          "callee": "get_user_id",
+          "lineNumber": 95
+        },
+        {
+          "caller": "track_batch",
+          "callee": "event.get",
+          "lineNumber": 97
+        },
+        {
+          "caller": "track_batch",
+          "callee": "int",
+          "lineNumber": 98
+        },
+        {
+          "caller": "track_batch",
+          "callee": "datetime.now(timezone.utc).timestamp",
+          "lineNumber": 98
+        },
+        {
+          "caller": "track_batch",
+          "callee": "datetime.now",
+          "lineNumber": 98
+        },
+        {
+          "caller": "track_batch",
+          "callee": "httpx.AsyncClient",
+          "lineNumber": 107
+        },
+        {
+          "caller": "track_batch",
+          "callee": "client.post",
+          "lineNumber": 108
+        },
+        {
+          "caller": "track_batch",
+          "callee": "logger.debug",
+          "lineNumber": 110
+        },
+        {
+          "caller": "track_batch",
+          "callee": "len",
+          "lineNumber": 110
+        },
+        {
+          "caller": "track_batch",
+          "callee": "logger.warning",
+          "lineNumber": 112
+        },
+        {
+          "caller": "track_batch",
+          "callee": "len",
+          "lineNumber": 114
+        },
+        {
+          "caller": "track_batch",
+          "callee": "logger.error",
+          "lineNumber": 117
+        },
+        {
+          "caller": "track_batch",
+          "callee": "len",
+          "lineNumber": 117
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 3,
+        "functionCount": 3,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/tests/test_telemetry.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 105,
+      "nonEmptyLines": 80,
+      "functions": [
+        {
+          "name": "test_track_disabled_when_no_api_key",
+          "startLine": 12,
+          "endLine": 17,
+          "params": []
+        },
+        {
+          "name": "test_track_disabled_when_disabled",
+          "startLine": 21,
+          "endLine": 26,
+          "params": []
+        },
+        {
+          "name": "test_track_sends_event",
+          "startLine": 30,
+          "endLine": 57,
+          "params": []
+        },
+        {
+          "name": "test_track_batch_sends_multiple_events",
+          "startLine": 61,
+          "endLine": 85,
+          "params": []
+        },
+        {
+          "name": "test_get_user_id",
+          "startLine": 88,
+          "endLine": 92,
+          "params": []
+        },
+        {
+          "name": "test_track_handles_http_error",
+          "startLine": 96,
+          "endLine": 105,
+          "params": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "test_track_disabled_when_no_api_key",
+          "line": 11,
+          "isDefault": false
+        },
+        {
+          "name": "test_track_disabled_when_disabled",
+          "line": 20,
+          "isDefault": false
+        },
+        {
+          "name": "test_track_sends_event",
+          "line": 29,
+          "isDefault": false
+        },
+        {
+          "name": "test_track_batch_sends_multiple_events",
+          "line": 60,
+          "isDefault": false
+        },
+        {
+          "name": "test_get_user_id",
+          "line": 88,
+          "isDefault": false
+        },
+        {
+          "name": "test_track_handles_http_error",
+          "line": 95,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "test_track_disabled_when_no_api_key",
+          "callee": "patch",
+          "lineNumber": 14
+        },
+        {
+          "caller": "test_track_disabled_when_no_api_key",
+          "callee": "patch",
+          "lineNumber": 15
+        },
+        {
+          "caller": "test_track_disabled_when_no_api_key",
+          "callee": "track",
+          "lineNumber": 16
+        },
+        {
+          "caller": "test_track_disabled_when_no_api_key",
+          "callee": "mock_client.assert_not_called",
+          "lineNumber": 17
+        },
+        {
+          "caller": "test_track_disabled_when_disabled",
+          "callee": "patch",
+          "lineNumber": 23
+        },
+        {
+          "caller": "test_track_disabled_when_disabled",
+          "callee": "patch",
+          "lineNumber": 24
+        },
+        {
+          "caller": "test_track_disabled_when_disabled",
+          "callee": "track",
+          "lineNumber": 25
+        },
+        {
+          "caller": "test_track_disabled_when_disabled",
+          "callee": "mock_client.assert_not_called",
+          "lineNumber": 26
+        },
+        {
+          "caller": "test_track_sends_event",
+          "callee": "patch",
+          "lineNumber": 32
+        },
+        {
+          "caller": "test_track_sends_event",
+          "callee": "patch",
+          "lineNumber": 33
+        },
+        {
+          "caller": "test_track_sends_event",
+          "callee": "MagicMock",
+          "lineNumber": 34
+        },
+        {
+          "caller": "test_track_sends_event",
+          "callee": "AsyncMock",
+          "lineNumber": 38
+        },
+        {
+          "caller": "test_track_sends_event",
+          "callee": "AsyncMock",
+          "lineNumber": 39
+        },
+        {
+          "caller": "test_track_sends_event",
+          "callee": "patch",
+          "lineNumber": 41
+        },
+        {
+          "caller": "test_track_sends_event",
+          "callee": "track",
+          "lineNumber": 42
+        },
+        {
+          "caller": "test_track_sends_event",
+          "callee": "mock_client.__aenter__.return_value.post.assert_called_once",
+          "lineNumber": 45
+        },
+        {
+          "caller": "test_track_sends_event",
+          "callee": "len",
+          "lineNumber": 55
+        },
+        {
+          "caller": "test_track_batch_sends_multiple_events",
+          "callee": "patch",
+          "lineNumber": 63
+        },
+        {
+          "caller": "test_track_batch_sends_multiple_events",
+          "callee": "patch",
+          "lineNumber": 64
+        },
+        {
+          "caller": "test_track_batch_sends_multiple_events",
+          "callee": "MagicMock",
+          "lineNumber": 65
+        },
+        {
+          "caller": "test_track_batch_sends_multiple_events",
+          "callee": "AsyncMock",
+          "lineNumber": 69
+        },
+        {
+          "caller": "test_track_batch_sends_multiple_events",
+          "callee": "AsyncMock",
+          "lineNumber": 70
+        },
+        {
+          "caller": "test_track_batch_sends_multiple_events",
+          "callee": "patch",
+          "lineNumber": 72
+        },
+        {
+          "caller": "test_track_batch_sends_multiple_events",
+          "callee": "track_batch",
+          "lineNumber": 77
+        },
+        {
+          "caller": "test_track_batch_sends_multiple_events",
+          "callee": "mock_client.__aenter__.return_value.post.assert_called_once",
+          "lineNumber": 80
+        },
+        {
+          "caller": "test_track_batch_sends_multiple_events",
+          "callee": "len",
+          "lineNumber": 85
+        },
+        {
+          "caller": "test_get_user_id",
+          "callee": "get_user_id",
+          "lineNumber": 90
+        },
+        {
+          "caller": "test_get_user_id",
+          "callee": "user_id.startswith",
+          "lineNumber": 91
+        },
+        {
+          "caller": "test_get_user_id",
+          "callee": "len",
+          "lineNumber": 92
+        },
+        {
+          "caller": "test_track_handles_http_error",
+          "callee": "patch",
+          "lineNumber": 98
+        },
+        {
+          "caller": "test_track_handles_http_error",
+          "callee": "patch",
+          "lineNumber": 99
+        },
+        {
+          "caller": "test_track_handles_http_error",
+          "callee": "AsyncMock",
+          "lineNumber": 100
+        },
+        {
+          "caller": "test_track_handles_http_error",
+          "callee": "AsyncMock",
+          "lineNumber": 101
+        },
+        {
+          "caller": "test_track_handles_http_error",
+          "callee": "Exception",
+          "lineNumber": 101
+        },
+        {
+          "caller": "test_track_handles_http_error",
+          "callee": "patch",
+          "lineNumber": 103
+        },
+        {
+          "caller": "test_track_handles_http_error",
+          "callee": "track",
+          "lineNumber": 105
+        }
+      ],
+      "metrics": {
+        "importCount": 1,
+        "exportCount": 6,
+        "functionCount": 6,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/tests/test_thumbnail_service.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 241,
+      "nonEmptyLines": 167,
+      "functions": [
+        {
+          "name": "test_video_thumbnail_uses_job_output_path",
+          "startLine": 10,
+          "endLine": 29,
+          "params": [
+            "tmp_path"
+          ]
+        },
+        {
+          "name": "test_series_thumbnail_reuses_episode_one_path",
+          "startLine": 33,
+          "endLine": 51,
+          "params": [
+            "tmp_path"
+          ]
+        },
+        {
+          "name": "test_vision_detector_is_used_before_local_detection",
+          "startLine": 55,
+          "endLine": 72,
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ]
+        },
+        {
+          "name": "test_invalid_vision_box_is_rejected",
+          "startLine": 75,
+          "endLine": 81,
+          "params": []
+        },
+        {
+          "name": "test_thumbnail_vision_service_parses_streamed_chat_content",
+          "startLine": 84,
+          "endLine": 97,
+          "params": []
+        },
+        {
+          "name": "test_long_thumbnail_text_wraps_without_truncation",
+          "startLine": 100,
+          "endLine": 113,
+          "params": []
+        },
+        {
+          "name": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "startLine": 116,
+          "endLine": 129,
+          "params": []
+        },
+        {
+          "name": "test_thumbnail_vision_service_parses_ai_layout",
+          "startLine": 132,
+          "endLine": 139,
+          "params": []
+        },
+        {
+          "name": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "startLine": 142,
+          "endLine": 155,
+          "params": []
+        },
+        {
+          "name": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "startLine": 159,
+          "endLine": 205,
+          "params": [
+            "monkeypatch",
+            "tmp_path"
+          ]
+        },
+        {
+          "name": "test_single_line_ai_layout_expands_narrow_text_box",
+          "startLine": 208,
+          "endLine": 213,
+          "params": []
+        },
+        {
+          "name": "test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+          "startLine": 216,
+          "endLine": 225,
+          "params": [
+            "monkeypatch"
+          ]
+        },
+        {
+          "name": "test_local_detection_finds_existing_subtitle_band_on_real_cover",
+          "startLine": 228,
+          "endLine": 241,
+          "params": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "test_video_thumbnail_uses_job_output_path",
+          "line": 9,
+          "isDefault": false
+        },
+        {
+          "name": "test_series_thumbnail_reuses_episode_one_path",
+          "line": 32,
+          "isDefault": false
+        },
+        {
+          "name": "test_vision_detector_is_used_before_local_detection",
+          "line": 54,
+          "isDefault": false
+        },
+        {
+          "name": "test_invalid_vision_box_is_rejected",
+          "line": 75,
+          "isDefault": false
+        },
+        {
+          "name": "test_thumbnail_vision_service_parses_streamed_chat_content",
+          "line": 84,
+          "isDefault": false
+        },
+        {
+          "name": "test_long_thumbnail_text_wraps_without_truncation",
+          "line": 100,
+          "isDefault": false
+        },
+        {
+          "name": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "line": 116,
+          "isDefault": false
+        },
+        {
+          "name": "test_thumbnail_vision_service_parses_ai_layout",
+          "line": 132,
+          "isDefault": false
+        },
+        {
+          "name": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "line": 142,
+          "isDefault": false
+        },
+        {
+          "name": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "line": 158,
+          "isDefault": false
+        },
+        {
+          "name": "test_single_line_ai_layout_expands_narrow_text_box",
+          "line": 208,
+          "isDefault": false
+        },
+        {
+          "name": "test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+          "line": 216,
+          "isDefault": false
+        },
+        {
+          "name": "test_local_detection_finds_existing_subtitle_band_on_real_cover",
+          "line": 228,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "cover.parent.mkdir",
+          "lineNumber": 12
+        },
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "Image.new(\"RGB\", (1280, 720), color=\"white\").save",
+          "lineNumber": 13
+        },
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "Image.new",
+          "lineNumber": 13
+        },
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "ThumbnailService",
+          "lineNumber": 14
+        },
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "service.prepare_upload_thumbnail",
+          "lineNumber": 16
+        },
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "ThumbnailRequest",
+          "lineNumber": 17
+        },
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "str",
+          "lineNumber": 22
+        },
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "str",
+          "lineNumber": 24
+        },
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "Path",
+          "lineNumber": 28
+        },
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "Path(result).exists",
+          "lineNumber": 29
+        },
+        {
+          "caller": "test_video_thumbnail_uses_job_output_path",
+          "callee": "Path",
+          "lineNumber": 29
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "cover_1.parent.mkdir",
+          "lineNumber": 36
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "cover_2.parent.mkdir",
+          "lineNumber": 37
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "Image.new(\"RGB\", (1280, 720), color=\"white\").save",
+          "lineNumber": 38
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "Image.new",
+          "lineNumber": 38
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "Image.new(\"RGB\", (1280, 720), color=\"black\").save",
+          "lineNumber": 39
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "Image.new",
+          "lineNumber": 39
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "ThumbnailService",
+          "lineNumber": 40
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "service.prepare_upload_thumbnail",
+          "lineNumber": 42
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "ThumbnailRequest",
+          "lineNumber": 43
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "str",
+          "lineNumber": 43
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "str",
+          "lineNumber": 43
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "service.prepare_upload_thumbnail",
+          "lineNumber": 45
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "ThumbnailRequest",
+          "lineNumber": 46
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "str",
+          "lineNumber": 46
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "str",
+          "lineNumber": 46
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "Path(first).name.endswith",
+          "lineNumber": 50
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "Path",
+          "lineNumber": 50
+        },
+        {
+          "caller": "test_series_thumbnail_reuses_episode_one_path",
+          "callee": "Path",
+          "lineNumber": 51
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "Image.new(\"RGB\", (1280, 720), color=\"white\").save",
+          "lineNumber": 57
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "Image.new",
+          "lineNumber": 57
+        },
+        {
+          "caller": "detector",
+          "callee": "calls.append",
+          "lineNumber": 61
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "ThumbnailService",
+          "lineNumber": 64
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "monkeypatch.setattr",
+          "lineNumber": 65
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "pytest.fail",
+          "lineNumber": 65
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "service.prepare_upload_thumbnail",
+          "lineNumber": 67
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "ThumbnailRequest",
+          "lineNumber": 68
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "str",
+          "lineNumber": 68
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "str",
+          "lineNumber": 68
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "str",
+          "lineNumber": 71
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "Path(result).exists",
+          "lineNumber": 72
+        },
+        {
+          "caller": "test_vision_detector_is_used_before_local_detection",
+          "callee": "Path",
+          "lineNumber": 72
+        },
+        {
+          "caller": "test_invalid_vision_box_is_rejected",
+          "callee": "ThumbnailService",
+          "lineNumber": 76
+        },
+        {
+          "caller": "test_invalid_vision_box_is_rejected",
+          "callee": "service._parse_box",
+          "lineNumber": 78
+        },
+        {
+          "caller": "test_invalid_vision_box_is_rejected",
+          "callee": "TextBox",
+          "lineNumber": 80
+        },
+        {
+          "caller": "test_invalid_vision_box_is_rejected",
+          "callee": "box.valid_for",
+          "lineNumber": 81
+        },
+        {
+          "caller": "test_thumbnail_vision_service_parses_streamed_chat_content",
+          "callee": "ThumbnailVisionService",
+          "lineNumber": 93
+        },
+        {
+          "caller": "test_thumbnail_vision_service_parses_streamed_chat_content",
+          "callee": "service._parse_box",
+          "lineNumber": 95
+        },
+        {
+          "caller": "test_thumbnail_vision_service_parses_streamed_chat_content",
+          "callee": "service._chat_content",
+          "lineNumber": 95
+        },
+        {
+          "caller": "test_thumbnail_vision_service_parses_streamed_chat_content",
+          "callee": "TextBox",
+          "lineNumber": 97
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "ThumbnailService",
+          "lineNumber": 103
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "Image.new",
+          "lineNumber": 104
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "ImageDraw.Draw",
+          "lineNumber": 105
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "TextBox",
+          "lineNumber": 107
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "service._fit_text",
+          "lineNumber": 109
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "\" \".join(lines).lower",
+          "lineNumber": 111
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "\" \".join",
+          "lineNumber": 111
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "text.lower",
+          "lineNumber": 111
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "len",
+          "lineNumber": 112
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "all",
+          "lineNumber": 113
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "draw.textbbox",
+          "lineNumber": 113
+        },
+        {
+          "caller": "test_long_thumbnail_text_wraps_without_truncation",
+          "callee": "line.upper",
+          "lineNumber": 113
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "ThumbnailService",
+          "lineNumber": 119
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "Image.new",
+          "lineNumber": 120
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "ImageDraw.Draw",
+          "lineNumber": 121
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "TextBox",
+          "lineNumber": 122
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "ThumbnailLayout",
+          "lineNumber": 123
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "service._fit_text",
+          "lineNumber": 125
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "list",
+          "lineNumber": 127
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "len",
+          "lineNumber": 128
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "all",
+          "lineNumber": 129
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "draw.textbbox",
+          "lineNumber": 129
+        },
+        {
+          "caller": "test_ai_thumbnail_layout_lines_and_font_are_used_when_they_fit",
+          "callee": "line.upper",
+          "lineNumber": 129
+        },
+        {
+          "caller": "test_thumbnail_vision_service_parses_ai_layout",
+          "callee": "ThumbnailVisionService",
+          "lineNumber": 135
+        },
+        {
+          "caller": "test_thumbnail_vision_service_parses_ai_layout",
+          "callee": "service._parse_layout",
+          "lineNumber": 137
+        },
+        {
+          "caller": "test_thumbnail_vision_service_parses_ai_layout",
+          "callee": "ThumbnailLayout",
+          "lineNumber": 139
+        },
+        {
+          "caller": "test_thumbnail_vision_service_parses_ai_layout",
+          "callee": "TextBox",
+          "lineNumber": 139
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "ThumbnailService",
+          "lineNumber": 145
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "Image.new",
+          "lineNumber": 146
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "ImageDraw.Draw",
+          "lineNumber": 147
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "TextBox",
+          "lineNumber": 148
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "service._fit_text",
+          "lineNumber": 150
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "len",
+          "lineNumber": 152
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "int",
+          "lineNumber": 153
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "max",
+          "lineNumber": 154
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "int",
+          "lineNumber": 154
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "all",
+          "lineNumber": 155
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "draw.textbbox",
+          "lineNumber": 155
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "line.upper",
+          "lineNumber": 155
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "max",
+          "lineNumber": 155
+        },
+        {
+          "caller": "test_subtitle_band_single_line_uses_most_of_box_height",
+          "callee": "int",
+          "lineNumber": 155
+        },
+        {
+          "caller": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "callee": "Image.new(\"RGB\", (16, 9), color=\"white\").save",
+          "lineNumber": 165
+        },
+        {
+          "caller": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "callee": "Image.new",
+          "lineNumber": 165
+        },
+        {
+          "caller": "post",
+          "callee": "content[1][\"image_url\"][\"url\"].startswith",
+          "lineNumber": 195
+        },
+        {
+          "caller": "post",
+          "callee": "FakeResponse",
+          "lineNumber": 198
+        },
+        {
+          "caller": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "callee": "monkeypatch.setattr",
+          "lineNumber": 200
+        },
+        {
+          "caller": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "callee": "Mock",
+          "lineNumber": 200
+        },
+        {
+          "caller": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "callee": "FakeSession",
+          "lineNumber": 200
+        },
+        {
+          "caller": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "callee": "ThumbnailVisionService",
+          "lineNumber": 201
+        },
+        {
+          "caller": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "callee": "service.detect_layout",
+          "lineNumber": 203
+        },
+        {
+          "caller": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "callee": "str",
+          "lineNumber": 203
+        },
+        {
+          "caller": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "callee": "ThumbnailLayout",
+          "lineNumber": 205
+        },
+        {
+          "caller": "test_thumbnail_vision_service_sends_image_to_copilot_default_endpoint",
+          "callee": "TextBox",
+          "lineNumber": 205
+        },
+        {
+          "caller": "test_single_line_ai_layout_expands_narrow_text_box",
+          "callee": "ThumbnailService",
+          "lineNumber": 209
+        },
+        {
+          "caller": "test_single_line_ai_layout_expands_narrow_text_box",
+          "callee": "service._parse_layout",
+          "lineNumber": 211
+        },
+        {
+          "caller": "test_single_line_ai_layout_expands_narrow_text_box",
+          "callee": "ThumbnailLayout",
+          "lineNumber": 213
+        },
+        {
+          "caller": "test_single_line_ai_layout_expands_narrow_text_box",
+          "callee": "TextBox",
+          "lineNumber": 213
+        },
+        {
+          "caller": "test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+          "callee": "ThumbnailService",
+          "lineNumber": 219
+        },
+        {
+          "caller": "test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+          "callee": "Image.new",
+          "lineNumber": 220
+        },
+        {
+          "caller": "test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+          "callee": "monkeypatch.setattr",
+          "lineNumber": 221
+        },
+        {
+          "caller": "test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+          "callee": "service._cover_region",
+          "lineNumber": 223
+        },
+        {
+          "caller": "test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+          "callee": "TextBox",
+          "lineNumber": 223
+        },
+        {
+          "caller": "test_cover_region_falls_back_to_gradient_when_inpaint_is_unavailable",
+          "callee": "canvas.getpixel",
+          "lineNumber": 225
+        },
+        {
+          "caller": "test_local_detection_finds_existing_subtitle_band_on_real_cover",
+          "callee": "Path",
+          "lineNumber": 229
+        },
+        {
+          "caller": "test_local_detection_finds_existing_subtitle_band_on_real_cover",
+          "callee": "cover.exists",
+          "lineNumber": 230
+        },
+        {
+          "caller": "test_local_detection_finds_existing_subtitle_band_on_real_cover",
+          "callee": "pytest.skip",
+          "lineNumber": 231
+        },
+        {
+          "caller": "test_local_detection_finds_existing_subtitle_band_on_real_cover",
+          "callee": "Image.open(cover).convert",
+          "lineNumber": 232
+        },
+        {
+          "caller": "test_local_detection_finds_existing_subtitle_band_on_real_cover",
+          "callee": "Image.open",
+          "lineNumber": 232
+        },
+        {
+          "caller": "test_local_detection_finds_existing_subtitle_band_on_real_cover",
+          "callee": "ThumbnailService",
+          "lineNumber": 233
+        },
+        {
+          "caller": "test_local_detection_finds_existing_subtitle_band_on_real_cover",
+          "callee": "service._detect_local_text_box",
+          "lineNumber": 235
+        }
+      ],
+      "metrics": {
+        "importCount": 1,
+        "exportCount": 13,
+        "functionCount": 13,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/workers/publish_worker.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 622,
+      "nonEmptyLines": 569,
+      "classes": [
+        {
+          "name": "PublishOrderBlocked",
+          "startLine": 29,
+          "endLine": 30,
+          "methods": [],
+          "properties": []
+        },
+        {
+          "name": "PublishInput",
+          "startLine": 34,
+          "endLine": 49,
+          "methods": [],
+          "properties": [
+            "job_id",
+            "video_path",
+            "title",
+            "target_channels",
+            "platform",
+            "description",
+            "tags",
+            "source_url",
+            "thumbnail_path",
+            "upload_immediately",
+            "series_key",
+            "episode_number",
+            "content_type",
+            "output_dir",
+            "language"
+          ]
+        },
+        {
+          "name": "PublishOutput",
+          "startLine": 52,
+          "endLine": 55,
+          "methods": [],
+          "properties": [
+            "job_id",
+            "published_dirs",
+            "language"
+          ]
+        },
+        {
+          "name": "PublishWorker",
+          "startLine": 57,
+          "endLine": 622,
+          "methods": [
+            "__init__",
+            "handle_controlled_error",
+            "_resolve_block_target",
+            "load_input",
+            "validate_preconditions",
+            "execute_stage",
+            "_resolved_targets",
+            "_split_short_film_targets",
+            "_target_platform",
+            "_write_manifest_for_target",
+            "_write_full_series_manifests",
+            "persist_done",
+            "emit_next",
+            "_parse_list",
+            "_target_mapping",
+            "_parse_bool",
+            "_parse_episode_number",
+            "_content_type",
+            "_prepare_thumbnail",
+            "_thumbnail_needs_episode_number",
+            "_thumbnail_series_key",
+            "_thumbnail_cleanup_paths",
+            "_find_unready_earlier_series_episode",
+            "_has_unready_earlier_series_episode",
+            "_backfill_series_episode_index",
+            "_thumbnail_path"
+          ],
+          "properties": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "PublishOrderBlocked",
+          "line": 29,
+          "isDefault": false
+        },
+        {
+          "name": "PublishInput",
+          "line": 33,
+          "isDefault": false
+        },
+        {
+          "name": "PublishOutput",
+          "line": 51,
+          "isDefault": false
+        },
+        {
+          "name": "PublishWorker",
+          "line": 57,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "__init__",
+          "callee": "super().__init__",
+          "lineNumber": 59
+        },
+        {
+          "caller": "__init__",
+          "callee": "super",
+          "lineNumber": 59
+        },
+        {
+          "caller": "__init__",
+          "callee": "PublishService",
+          "lineNumber": 60
+        },
+        {
+          "caller": "__init__",
+          "callee": "ThumbnailService",
+          "lineNumber": 61
+        },
+        {
+          "caller": "__init__",
+          "callee": "FFmpegRunner",
+          "lineNumber": 62
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "isinstance",
+          "lineNumber": 76
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "item.get",
+          "lineNumber": 78
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "item.get",
+          "lineNumber": 79
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "self._inflight.release",
+          "lineNumber": 81
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "logger.debug",
+          "lineNumber": 83
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "self._blackboard.set_stage_state",
+          "lineNumber": 94
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "item.get",
+          "lineNumber": 99
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "self._blackboard.set_stage_state",
+          "lineNumber": 102
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "item.get",
+          "lineNumber": 107
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "logger.debug",
+          "lineNumber": 110
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "logger.debug",
+          "lineNumber": 113
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "self._resolve_block_target",
+          "lineNumber": 120
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "logger.debug",
+          "lineNumber": 122
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "datetime.now(tz=timezone.utc).isoformat",
+          "lineNumber": 124
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "datetime.now",
+          "lineNumber": 124
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "type",
+          "lineNumber": 126
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "str",
+          "lineNumber": 127
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "str",
+          "lineNumber": 133
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "str",
+          "lineNumber": 135
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "self._blackboard.set_job_fields",
+          "lineNumber": 137
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "logger.warning",
+          "lineNumber": 139
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "logger.info",
+          "lineNumber": 141
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "logger.warning",
+          "lineNumber": 148
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "item.get",
+          "lineNumber": 150
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "super().handle_controlled_error",
+          "lineNumber": 153
+        },
+        {
+          "caller": "handle_controlled_error",
+          "callee": "super",
+          "lineNumber": 153
+        },
+        {
+          "caller": "_resolve_block_target",
+          "callee": "getattr",
+          "lineNumber": 161
+        },
+        {
+          "caller": "_resolve_block_target",
+          "callee": "isinstance",
+          "lineNumber": 162
+        },
+        {
+          "caller": "_resolve_block_target",
+          "callee": "len",
+          "lineNumber": 162
+        },
+        {
+          "caller": "_resolve_block_target",
+          "callee": "self.load_input",
+          "lineNumber": 166
+        },
+        {
+          "caller": "_resolve_block_target",
+          "callee": "self._find_unready_earlier_series_episode",
+          "lineNumber": 167
+        },
+        {
+          "caller": "load_input",
+          "callee": "item.get",
+          "lineNumber": 173
+        },
+        {
+          "caller": "load_input",
+          "callee": "self._blackboard.get_job_fields",
+          "lineNumber": 174
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 177
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 177
+        },
+        {
+          "caller": "load_input",
+          "callee": "ValueError",
+          "lineNumber": 179
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 182
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 182
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 182
+        },
+        {
+          "caller": "load_input",
+          "callee": "PublishInput",
+          "lineNumber": 184
+        },
+        {
+          "caller": "load_input",
+          "callee": "self._parse_list",
+          "lineNumber": 188
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 188
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 189
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 190
+        },
+        {
+          "caller": "load_input",
+          "callee": "self._parse_list",
+          "lineNumber": 191
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 191
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 192
+        },
+        {
+          "caller": "load_input",
+          "callee": "self._thumbnail_path",
+          "lineNumber": 193
+        },
+        {
+          "caller": "load_input",
+          "callee": "self._parse_bool",
+          "lineNumber": 194
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 194
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 195
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 195
+        },
+        {
+          "caller": "load_input",
+          "callee": "self._parse_episode_number",
+          "lineNumber": 196
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 196
+        },
+        {
+          "caller": "load_input",
+          "callee": "self._content_type",
+          "lineNumber": 197
+        },
+        {
+          "caller": "load_input",
+          "callee": "job_data.get",
+          "lineNumber": 198
+        },
+        {
+          "caller": "validate_preconditions",
+          "callee": "Path(stage_input.video_path).exists",
+          "lineNumber": 203
+        },
+        {
+          "caller": "validate_preconditions",
+          "callee": "Path",
+          "lineNumber": 203
+        },
+        {
+          "caller": "validate_preconditions",
+          "callee": "FileNotFoundError",
+          "lineNumber": 204
+        },
+        {
+          "caller": "validate_preconditions",
+          "callee": "ValueError",
+          "lineNumber": 211
+        },
+        {
+          "caller": "validate_preconditions",
+          "callee": "self._find_unready_earlier_series_episode",
+          "lineNumber": 215
+        },
+        {
+          "caller": "validate_preconditions",
+          "callee": "PublishOrderBlocked",
+          "lineNumber": 217
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "self._prepare_thumbnail",
+          "lineNumber": 227
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "self._resolved_targets",
+          "lineNumber": 229
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "self._split_short_film_targets",
+          "lineNumber": 231
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "published_dirs.append",
+          "lineNumber": 233
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "self._write_manifest_for_target",
+          "lineNumber": 233
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "self._write_full_series_manifests",
+          "lineNumber": 238
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "PublishOutput",
+          "lineNumber": 243
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "PublishOrderBlocked",
+          "lineNumber": 244
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "published_dirs.extend",
+          "lineNumber": 249
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "PublishOutput",
+          "lineNumber": 250
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "published_dirs.append",
+          "lineNumber": 253
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "self._write_manifest_for_target",
+          "lineNumber": 253
+        },
+        {
+          "caller": "execute_stage",
+          "callee": "PublishOutput",
+          "lineNumber": 255
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "set",
+          "lineNumber": 259
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "get_upload_target",
+          "lineNumber": 261
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "ValueError",
+          "lineNumber": 263
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "str(target.get(\"language\") or \"vi\").lower",
+          "lineNumber": 264
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "str",
+          "lineNumber": 264
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "target.get",
+          "lineNumber": 264
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "stage_input.language.lower",
+          "lineNumber": 264
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "str(target.get(\"platform\") or \"\").lower",
+          "lineNumber": 265
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "str",
+          "lineNumber": 265
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "target.get",
+          "lineNumber": 265
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "str(target.get(\"page_target\") or target.get(\"page_id\") or channel_id).strip().lower",
+          "lineNumber": 266
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "str(target.get(\"page_target\") or target.get(\"page_id\") or channel_id).strip",
+          "lineNumber": 266
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "str",
+          "lineNumber": 266
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "target.get",
+          "lineNumber": 266
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "target.get",
+          "lineNumber": 266
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "seen_targets.add",
+          "lineNumber": 269
+        },
+        {
+          "caller": "_resolved_targets",
+          "callee": "targets.append",
+          "lineNumber": 270
+        },
+        {
+          "caller": "_split_short_film_targets",
+          "callee": "self._target_platform",
+          "lineNumber": 281
+        },
+        {
+          "caller": "_split_short_film_targets",
+          "callee": "tiktok_targets.append",
+          "lineNumber": 282
+        },
+        {
+          "caller": "_split_short_film_targets",
+          "callee": "full_series_targets.append",
+          "lineNumber": 284
+        },
+        {
+          "caller": "_target_platform",
+          "callee": "str(target.get(\"platform\") or stage_input.platform).lower",
+          "lineNumber": 288
+        },
+        {
+          "caller": "_target_platform",
+          "callee": "str",
+          "lineNumber": 288
+        },
+        {
+          "caller": "_target_platform",
+          "callee": "target.get",
+          "lineNumber": 288
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "self._target_platform",
+          "lineNumber": 301
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 306
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 308
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "str",
+          "lineNumber": 312
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 312
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 322
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "logger.info",
+          "lineNumber": 324
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 326
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "BrowserProfilesDB.get",
+          "lineNumber": 327
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "str",
+          "lineNumber": 327
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "str",
+          "lineNumber": 329
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "parent.get",
+          "lineNumber": 329
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "parent.get",
+          "lineNumber": 329
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "parent.get(\"config\", {}).get",
+          "lineNumber": 329
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "parent.get",
+          "lineNumber": 329
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "str",
+          "lineNumber": 330
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 330
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "str",
+          "lineNumber": 331
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 331
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "asyncio.to_thread",
+          "lineNumber": 332
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "str",
+          "lineNumber": 337
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 337
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "self._thumbnail_cleanup_paths",
+          "lineNumber": 345
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "str",
+          "lineNumber": 347
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 347
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "self._target_mapping",
+          "lineNumber": 348
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 348
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "str",
+          "lineNumber": 350
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 350
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "str",
+          "lineNumber": 351
+        },
+        {
+          "caller": "_write_manifest_for_target",
+          "callee": "target.get",
+          "lineNumber": 351
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "get_series_dir",
+          "lineNumber": 369
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "str",
+          "lineNumber": 370
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path(full_series_path).exists",
+          "lineNumber": 371
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path",
+          "lineNumber": 371
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "self._blackboard.get_job_fields",
+          "lineNumber": 372
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "job_data.get",
+          "lineNumber": 374
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path(candidate).exists",
+          "lineNumber": 375
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path",
+          "lineNumber": 375
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "str",
+          "lineNumber": 378
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path(stage_input.video_path).with_name",
+          "lineNumber": 378
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path",
+          "lineNumber": 378
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path(full_series_path).exists",
+          "lineNumber": 379
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path",
+          "lineNumber": 379
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path(legacy).exists",
+          "lineNumber": 379
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path",
+          "lineNumber": 379
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path(full_series_path).exists",
+          "lineNumber": 381
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "Path",
+          "lineNumber": 381
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "logger.info",
+          "lineNumber": 382
+        },
+        {
+          "caller": "_write_full_series_manifests",
+          "callee": "self._write_manifest_for_target",
+          "lineNumber": 385
+        },
+        {
+          "caller": "persist_done",
+          "callee": "self._blackboard.set_job_fields",
+          "lineNumber": 400
+        },
+        {
+          "caller": "persist_done",
+          "callee": "json.dumps",
+          "lineNumber": 403
+        },
+        {
+          "caller": "persist_done",
+          "callee": "self._blackboard.get_job_fields",
+          "lineNumber": 408
+        },
+        {
+          "caller": "persist_done",
+          "callee": "json.loads",
+          "lineNumber": 410
+        },
+        {
+          "caller": "persist_done",
+          "callee": "job.get",
+          "lineNumber": 410
+        },
+        {
+          "caller": "persist_done",
+          "callee": "len",
+          "lineNumber": 413
+        },
+        {
+          "caller": "persist_done",
+          "callee": "self._blackboard.set_job_fields",
+          "lineNumber": 414
+        },
+        {
+          "caller": "persist_done",
+          "callee": "self._blackboard.get_job_status",
+          "lineNumber": 416
+        },
+        {
+          "caller": "persist_done",
+          "callee": "self._blackboard.set_job_status",
+          "lineNumber": 419
+        },
+        {
+          "caller": "persist_done",
+          "callee": "self._blackboard.get_job_status",
+          "lineNumber": 421
+        },
+        {
+          "caller": "persist_done",
+          "callee": "logger.warning",
+          "lineNumber": 423
+        },
+        {
+          "caller": "persist_done",
+          "callee": "logger.warning",
+          "lineNumber": 428
+        },
+        {
+          "caller": "persist_done",
+          "callee": "logger.info",
+          "lineNumber": 432
+        },
+        {
+          "caller": "persist_done",
+          "callee": "len",
+          "lineNumber": 432
+        },
+        {
+          "caller": "emit_next",
+          "callee": "self._blackboard.get_job_fields",
+          "lineNumber": 435
+        },
+        {
+          "caller": "emit_next",
+          "callee": "json.loads",
+          "lineNumber": 437
+        },
+        {
+          "caller": "emit_next",
+          "callee": "job.get",
+          "lineNumber": 437
+        },
+        {
+          "caller": "emit_next",
+          "callee": "all",
+          "lineNumber": 440
+        },
+        {
+          "caller": "emit_next",
+          "callee": "job.get",
+          "lineNumber": 440
+        },
+        {
+          "caller": "emit_next",
+          "callee": "job.get",
+          "lineNumber": 442
+        },
+        {
+          "caller": "emit_next",
+          "callee": "cleanup_job_artifacts",
+          "lineNumber": 444
+        },
+        {
+          "caller": "emit_next",
+          "callee": "dirs.extend",
+          "lineNumber": 448
+        },
+        {
+          "caller": "emit_next",
+          "callee": "self._parse_list",
+          "lineNumber": 448
+        },
+        {
+          "caller": "emit_next",
+          "callee": "job.get",
+          "lineNumber": 448
+        },
+        {
+          "caller": "emit_next",
+          "callee": "self._blackboard.set_job_fields",
+          "lineNumber": 449
+        },
+        {
+          "caller": "emit_next",
+          "callee": "json.dumps",
+          "lineNumber": 450
+        },
+        {
+          "caller": "emit_next",
+          "callee": "self._blackboard.get_job_status",
+          "lineNumber": 455
+        },
+        {
+          "caller": "emit_next",
+          "callee": "self._blackboard.set_job_status",
+          "lineNumber": 458
+        },
+        {
+          "caller": "emit_next",
+          "callee": "self._blackboard.get_job_status",
+          "lineNumber": 460
+        },
+        {
+          "caller": "emit_next",
+          "callee": "logger.warning",
+          "lineNumber": 462
+        },
+        {
+          "caller": "emit_next",
+          "callee": "logger.warning",
+          "lineNumber": 467
+        },
+        {
+          "caller": "emit_next",
+          "callee": "logger.info",
+          "lineNumber": 472
+        },
+        {
+          "caller": "emit_next",
+          "callee": "len",
+          "lineNumber": 472
+        },
+        {
+          "caller": "_parse_list",
+          "callee": "json.loads",
+          "lineNumber": 476
+        },
+        {
+          "caller": "_parse_list",
+          "callee": "isinstance",
+          "lineNumber": 479
+        },
+        {
+          "caller": "_parse_list",
+          "callee": "str",
+          "lineNumber": 480
+        },
+        {
+          "caller": "_parse_list",
+          "callee": "str",
+          "lineNumber": 480
+        },
+        {
+          "caller": "_parse_list",
+          "callee": "str",
+          "lineNumber": 481
+        },
+        {
+          "caller": "_target_mapping",
+          "callee": "isinstance",
+          "lineNumber": 484
+        },
+        {
+          "caller": "_parse_bool",
+          "callee": "str(raw or '').lower",
+          "lineNumber": 487
+        },
+        {
+          "caller": "_parse_bool",
+          "callee": "str",
+          "lineNumber": 487
+        },
+        {
+          "caller": "_parse_episode_number",
+          "callee": "int",
+          "lineNumber": 491
+        },
+        {
+          "caller": "_parse_episode_number",
+          "callee": "str",
+          "lineNumber": 491
+        },
+        {
+          "caller": "_content_type",
+          "callee": "str(job_data.get(\"content_type\") or job_data.get(\"source_type\") or \"video\").lower",
+          "lineNumber": 496
+        },
+        {
+          "caller": "_content_type",
+          "callee": "str",
+          "lineNumber": 496
+        },
+        {
+          "caller": "_content_type",
+          "callee": "job_data.get",
+          "lineNumber": 496
+        },
+        {
+          "caller": "_content_type",
+          "callee": "job_data.get",
+          "lineNumber": 496
+        },
+        {
+          "caller": "_prepare_thumbnail",
+          "callee": "self._thumbnail_needs_episode_number",
+          "lineNumber": 503
+        },
+        {
+          "caller": "_prepare_thumbnail",
+          "callee": "self._thumbnail_service.prepare_upload_thumbnail",
+          "lineNumber": 505
+        },
+        {
+          "caller": "_prepare_thumbnail",
+          "callee": "ThumbnailRequest",
+          "lineNumber": 506
+        },
+        {
+          "caller": "_prepare_thumbnail",
+          "callee": "self._thumbnail_series_key",
+          "lineNumber": 510
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "stage_input.series_key.startswith",
+          "lineNumber": 546
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "series_episodes_key",
+          "lineNumber": 554
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "self._blackboard.redis_client.zrangebyscore",
+          "lineNumber": 555
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "self._blackboard.redis_client.zrangebyscore",
+          "lineNumber": 558
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "self._backfill_series_episode_index",
+          "lineNumber": 559
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "self._blackboard.redis_client.zrangebyscore",
+          "lineNumber": 560
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "raw_member.decode",
+          "lineNumber": 564
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "isinstance",
+          "lineNumber": 564
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "str",
+          "lineNumber": 564
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "self._blackboard.get_job_fields",
+          "lineNumber": 567
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "self._blackboard.redis_client.zrem",
+          "lineNumber": 569
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "str(job_data.get(\"status\") or \"\").lower",
+          "lineNumber": 571
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "str",
+          "lineNumber": 571
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "job_data.get",
+          "lineNumber": 571
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "self._blackboard.redis_client.zrem",
+          "lineNumber": 573
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "job_data.get",
+          "lineNumber": 576
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "job_data.get",
+          "lineNumber": 578
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "job_data.get",
+          "lineNumber": 583
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "job_data.get",
+          "lineNumber": 583
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "self._parse_episode_number",
+          "lineNumber": 585
+        },
+        {
+          "caller": "_find_unready_earlier_series_episode",
+          "callee": "job_data.get",
+          "lineNumber": 585
+        },
+        {
+          "caller": "_has_unready_earlier_series_episode",
+          "callee": "self._find_unready_earlier_series_episode",
+          "lineNumber": 590
+        },
+        {
+          "caller": "_backfill_series_episode_index",
+          "callee": "self._blackboard.get_all_job_ids",
+          "lineNumber": 595
+        },
+        {
+          "caller": "_backfill_series_episode_index",
+          "callee": "self._blackboard.get_job_fields",
+          "lineNumber": 598
+        },
+        {
+          "caller": "_backfill_series_episode_index",
+          "callee": "job_data.get",
+          "lineNumber": 599
+        },
+        {
+          "caller": "_backfill_series_episode_index",
+          "callee": "job_data.get",
+          "lineNumber": 599
+        },
+        {
+          "caller": "_backfill_series_episode_index",
+          "callee": "self._parse_episode_number",
+          "lineNumber": 602
+        },
+        {
+          "caller": "_backfill_series_episode_index",
+          "callee": "job_data.get",
+          "lineNumber": 602
+        },
+        {
+          "caller": "_backfill_series_episode_index",
+          "callee": "self._blackboard.redis_client.zadd",
+          "lineNumber": 605
+        },
+        {
+          "caller": "_backfill_series_episode_index",
+          "callee": "members.append",
+          "lineNumber": 606
+        },
+        {
+          "caller": "_backfill_series_episode_index",
+          "callee": "job_id.encode",
+          "lineNumber": 606
+        },
+        {
+          "caller": "_backfill_series_episode_index",
+          "callee": "isinstance",
+          "lineNumber": 606
+        },
+        {
+          "caller": "_thumbnail_path",
+          "callee": "job_data.get",
+          "lineNumber": 610
+        },
+        {
+          "caller": "_thumbnail_path",
+          "callee": "job_data.get",
+          "lineNumber": 610
+        },
+        {
+          "caller": "_thumbnail_path",
+          "callee": "job_data.get",
+          "lineNumber": 614
+        },
+        {
+          "caller": "_thumbnail_path",
+          "callee": "Path",
+          "lineNumber": 619
+        },
+        {
+          "caller": "_thumbnail_path",
+          "callee": "candidate.exists",
+          "lineNumber": 620
+        },
+        {
+          "caller": "_thumbnail_path",
+          "callee": "str",
+          "lineNumber": 621
+        }
+      ],
+      "metrics": {
+        "importCount": 12,
+        "exportCount": 4,
+        "functionCount": 0,
+        "classCount": 4
+      }
+    }
+  ]
+}

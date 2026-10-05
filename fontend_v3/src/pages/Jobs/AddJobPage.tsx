@@ -93,6 +93,10 @@ function AddJobPage() {
       const parsed = new URL(url.trim());
       if (!["http:", "https:"].includes(parsed.protocol)) { setError("URL must start with http:// or https://"); return; }
     } catch { setError("Invalid URL format"); return; }
+    if (downloadType === "video" && targetChannels.length === 0) {
+      setError("Vui lòng chọn ít nhất 1 Target Channel (kênh đăng) trước khi tạo job");
+      return;
+    }
     setError(null); setSuccess(null); setSubmitting(true);
     try {
       const result = await createJob({

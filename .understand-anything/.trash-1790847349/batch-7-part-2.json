@@ -1,0 +1,1080 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/config/static.py",
+      "type": "file",
+      "name": "static.py",
+      "filePath": "sever/config/static.py",
+      "summary": "Cấu hình tĩnh trung tâm đọc từ biến môi trường: đường dẫn FFmpeg, thư mục dữ liệu, đĩa, GPU, worker.",
+      "tags": [
+        "configuration",
+        "environment",
+        "infrastructure"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/config/static.py:get_compat_fallback_env",
+      "type": "function",
+      "name": "get_compat_fallback_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        40,
+        41
+      ],
+      "summary": "Hàm get_compat_fallback_env đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_fail_fast_env",
+      "type": "function",
+      "name": "get_fail_fast_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        44,
+        51
+      ],
+      "summary": "Hàm get_fail_fast_env đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:_get_str_env",
+      "type": "function",
+      "name": "_get_str_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        54,
+        62
+      ],
+      "summary": "Hàm _get_str_env đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:_get_non_negative_int_env",
+      "type": "function",
+      "name": "_get_non_negative_int_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        65,
+        77
+      ],
+      "summary": "Hàm _get_non_negative_int_env đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:_get_positive_int_env",
+      "type": "function",
+      "name": "_get_positive_int_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        80,
+        92
+      ],
+      "summary": "Hàm _get_positive_int_env đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:_get_positive_float_env",
+      "type": "function",
+      "name": "_get_positive_float_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        95,
+        107
+      ],
+      "summary": "Hàm _get_positive_float_env đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_settings",
+      "type": "function",
+      "name": "get_settings",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        127,
+        128
+      ],
+      "summary": "Hàm get_settings đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_bool_env",
+      "type": "function",
+      "name": "get_bool_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        131,
+        141
+      ],
+      "summary": "Hàm get_bool_env đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_required_bool_env",
+      "type": "function",
+      "name": "get_required_bool_env",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        144,
+        153
+      ],
+      "summary": "Hàm get_required_bool_env đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_redis_url",
+      "type": "function",
+      "name": "get_redis_url",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        156,
+        174
+      ],
+      "summary": "Hàm get_redis_url đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_ffmpeg_path",
+      "type": "function",
+      "name": "get_ffmpeg_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        177,
+        178
+      ],
+      "summary": "Hàm get_ffmpeg_path đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_ffprobe_path",
+      "type": "function",
+      "name": "get_ffprobe_path",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        181,
+        182
+      ],
+      "summary": "Hàm get_ffprobe_path đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/static.py:get_project_root",
+      "type": "function",
+      "name": "get_project_root",
+      "filePath": "sever/config/static.py",
+      "lineRange": [
+        185,
+        186
+      ],
+      "summary": "Hàm get_project_root đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong static.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_compat_fallback_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_compat_fallback_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_fail_fast_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_fail_fast_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_non_negative_int_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_non_negative_int_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_positive_int_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_positive_int_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_positive_float_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_get_positive_float_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_settings",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_settings",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_bool_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_bool_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_required_bool_env",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_required_bool_env",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_redis_url",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_redis_url",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_ffmpeg_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_ffmpeg_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_ffprobe_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_ffprobe_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_project_root",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_project_root",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_data_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_data_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_cookies_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_cookies_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:is_disk_healthy",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:is_disk_healthy",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_default_fallback_output_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_default_fallback_output_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_output_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_output_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_spillover_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_spillover_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_disk_spillover_threshold",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_disk_spillover_threshold",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:is_disk_full",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:is_disk_full",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:allocate_job_output_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:allocate_job_output_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:remove_job_output_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:remove_job_output_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_series_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_series_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_max_concurrent_uploads",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_max_concurrent_uploads",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_max_active_pipeline_jobs",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_max_active_pipeline_jobs",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_models_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_models_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_tools_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_tools_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_hwaccel_mode",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_hwaccel_mode",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_render_gpu",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_render_gpu",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_scratch_usable",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:_scratch_usable",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_scratch_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_scratch_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:ensure_scratch_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:ensure_scratch_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:use_docker_browsers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:use_docker_browsers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_bilibili_profile_name",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_bilibili_profile_name",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_browser_headless_mode",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_browser_headless_mode",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_youtube_headless_mode",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_youtube_headless_mode",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_upload_agent_enabled",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_upload_agent_enabled",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_stt_device",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_stt_device",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_render_timeout",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_render_timeout",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_runtime_log_level",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_runtime_log_level",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_merge_timeout",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_merge_timeout",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_overlay_chunk_workers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_overlay_chunk_workers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_worker_signal_handlers_raw",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_worker_signal_handlers_raw",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:worker_should_install_signal_handlers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:worker_should_install_signal_handlers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_thumbnail_font_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_thumbnail_font_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_sever_ffmpeg_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_sever_ffmpeg_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:resolve_ffmpeg_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:resolve_ffmpeg_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:resolve_ffprobe_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:resolve_ffprobe_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:ensure_tools_on_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:ensure_tools_on_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_sever_api_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_sever_api_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_allow_tts_silent_fallback",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_allow_tts_silent_fallback",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_max_escalation_count",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_max_escalation_count",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_omni_tts_base_url",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_omni_tts_base_url",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_omni_tts_api_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_omni_tts_api_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_piper_voices_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "function:sever/config/static.py:get_piper_voices_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "file:sever/core/exceptions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/config/static.py",
+      "target": "file:sever/tests/test_scratch_dir.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "function:sever/config/static.py:get_compat_fallback_env",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_redis_url",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_redis_url",
+      "target": "function:sever/config/static.py:_get_positive_int_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_redis_url",
+      "target": "function:sever/config/static.py:_get_non_negative_int_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_ffmpeg_path",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/static.py:get_ffprobe_path",
+      "target": "function:sever/config/static.py:_get_str_env",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    }
+  ]
+}

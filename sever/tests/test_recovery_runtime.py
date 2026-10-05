@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus, StageState
 from sever.core.keys import chunk_key, inflight_key, job_key, segment_key
+from sever.recovery import recovery_executor
 from sever.recovery.classifier import ClassifierDecision, ClassifierDecisionType, classify
 from sever.recovery.models import QueueState, RecoveryAction, RecoveryCandidate, RuntimeState
 from sever.recovery.recovery_worker import RecoveryWorker
@@ -37,6 +39,8 @@ def _worker(redis: _FakeRedis) -> RecoveryWorker:
     worker._blackboard = MagicMock()
     concrete_blackboard = BlackboardClient(redis)
     worker._blackboard.is_inflight_valid = AsyncMock(return_value=False)
+    worker._blackboard.acquire_lock = AsyncMock(side_effect=concrete_blackboard.acquire_lock)
+    worker._blackboard.release_lock = AsyncMock(side_effect=concrete_blackboard.release_lock)
     worker._blackboard.enqueue_stage_item = AsyncMock(side_effect=concrete_blackboard.enqueue_stage_item)
     worker._blackboard.get_job_status = AsyncMock(side_effect=concrete_blackboard.get_job_status)
     worker._blackboard.get_job_fields = AsyncMock(side_effect=concrete_blackboard.get_job_fields)
@@ -2717,3 +2721,340 @@ async def test_job_is_terminal_leaves_valid_nonterminal_status_untouched() -> No
     raw = await redis.hget(job_key("job-running"), "status")
     assert raw.decode() == JobStatus.RUNNING.value
 
+
+
+# ------------------------------------------------------------------
+# Self-heal: re-emit tts items for already-persisted translations
+# ------------------------------------------------------------------
+
+
+async def _seed_translated_job(
+    redis: _FakeRedis,
+    job_id: str = "job-1",
+    *,
+    chunk_index: int = 0,
+    tts_states: dict[int, str] | None = None,
+    translated_blob: list | None = None,
+    target_languages: str = '["vi"]',
+    artifacts_dir: Path | None = None,
+) -> list[dict]:
+    """Seed a job whose translate output persisted but tts items were lost."""
+    segments = [
+        {"index": 0, "text": "hello", "start": 0.0, "end": 1.0},
+        {"index": 1, "text": "world", "start": 1.0, "end": 2.0},
+    ]
+    blob = translated_blob if translated_blob is not None else [
+        {
+            "index": seg["index"],
+            "text": seg["text"],
+            "translated": f"xin chao {seg['index']}",
+            "start": seg["start"],
+            "end": seg["end"],
+            "tier": "high",
+            "language": "vi",
+        }
+        for seg in segments
+    ]
+    chunk_fields = {
+        "stt_state": StageState.PENDING.value,
+        "translate_state": StageState.PENDING.value,
+        "segments": json.dumps(segments),
+        "translated_segments": json.dumps(blob),
+        "translated_segments_count": str(len(blob)),
+    }
+    if target_languages != '["vi"]':
+        th = json.loads(target_languages)[1]
+        chunk_fields[f"translated_segments:{th}"] = json.dumps(blob)
+        chunk_fields[f"translate_state:{th}"] = StageState.PENDING.value
+    job_fields = {
+        "status": JobStatus.RUNNING.value,
+        "num_chunks": "1",
+        "translate_state": StageState.DONE.value,
+        "target_languages": target_languages,
+    }
+    if artifacts_dir is not None:
+        video = artifacts_dir / "source.mp4"
+        video.write_bytes(b"video")
+        job_fields["video_path"] = str(video)
+        job_fields["output_dir"] = str(artifacts_dir)
+    await redis.hset(job_key(job_id), mapping=job_fields)
+    await redis.hset(chunk_key(job_id, chunk_index), mapping=chunk_fields)
+    for seg in segments:
+        fields = {"translated": f"xin chao {seg['index']}", "text": seg["text"]}
+        state = (tts_states or {}).get(seg["index"])
+        if state is not None:
+            fields["tts_state"] = state
+        await redis.hset(segment_key(job_id, chunk_index, seg["index"]), mapping=fields)
+    return blob
+
+
+def _translate_rollback_action(job_id: str = "job-1") -> RecoveryAction:
+    candidate = RecoveryCandidate(
+        job_id=job_id,
+        item_id=job_id,
+        stage="translate",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=4,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+        error_message="translation_failed",
+    )
+    return RecoveryAction(
+        candidate=candidate,
+        action_type="rollback",
+        target_stage="audio_chunk",
+        reason="test",
+    )
+
+
+@pytest.mark.asyncio
+async def test_rollback_translate_self_heals_by_reemitting_tts_segments(tmp_path) -> None:
+    """Rollback translate→audio_chunk with persisted translated_segments must
+    re-prime queue:tts instead of deadlocking with tts_state=pending and an
+    empty queue (production incident)."""
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis, artifacts_dir=tmp_path)
+    worker = _worker(redis)
+
+    await worker.execute_recovery(_translate_rollback_action())
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
+    assert queued == [
+        {
+            "job_id": "job-1",
+            "item_id": f"job:job-1:chunk:0:segment:{si}:vi",
+            "chunk_index": 0,
+            "segment_index": si,
+            "language": "vi",
+        }
+        for si in (0, 1)
+    ]
+    assert (await redis.hget(chunk_key("job-1", 0), "translate_state")).decode() == StageState.DONE.value
+    assert (await redis.hget(job_key("job-1"), "tts_state")).decode() == StageState.RUNNING.value
+    # Segment state is seeded/kept pending — the tts worker owns the CAS to done.
+    assert (await redis.hget(segment_key("job-1", 0, 0), "tts_state")).decode() == StageState.PENDING.value
+    # The rollback itself still proceeds as before.
+    assert (await redis.hget(job_key("job-1"), "audio_chunk_state")).decode() == StageState.PENDING.value
+    assert (await redis.hget(job_key("job-1"), "queue_state")).decode() == QueueState.QUEUED.value
+
+
+@pytest.mark.asyncio
+async def test_rollback_translate_self_heal_writes_audit_trail() -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis)
+    worker = _worker(redis)
+
+    await worker.execute_recovery(_translate_rollback_action())
+
+    audit_raw = await redis.lrange("job:job-1:audit", 0, -1)
+    decisions = [json.loads(item.decode())["decision"] for item in audit_raw]
+    assert "heal_reemit_tts" in decisions
+
+
+@pytest.mark.asyncio
+async def test_reemit_missing_tts_segments_is_idempotent_when_run_twice() -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis)
+    blackboard = BlackboardClient(redis)
+
+    first = await recovery_executor._reemit_missing_tts_segments(redis, blackboard, "job-1")
+    second = await recovery_executor._reemit_missing_tts_segments(redis, blackboard, "job-1")
+
+    assert first == 2
+    assert second == 0
+    queued = await redis.lrange("queue:tts", 0, -1)
+    assert len(queued) == 2
+
+
+@pytest.mark.asyncio
+async def test_reemit_missing_tts_segments_emits_only_none_and_pending_states() -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(
+        redis,
+        tts_states={0: StageState.RUNNING.value},
+    )
+    # Segment 1 keeps tts_state absent (None) — the black-hole state.
+    await redis.hdel(segment_key("job-1", 0, 1), "tts_state")
+    blackboard = BlackboardClient(redis)
+
+    emitted = await recovery_executor._reemit_missing_tts_segments(redis, blackboard, "job-1")
+
+    assert emitted == 1
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
+    assert [item["segment_index"] for item in queued] == [1]
+    # None-state segments are seeded pending before emission (never emitted stateless).
+    assert (await redis.hget(segment_key("job-1", 0, 1), "tts_state")).decode() == StageState.PENDING.value
+    assert (await redis.hget(segment_key("job-1", 0, 0), "tts_state")).decode() == StageState.RUNNING.value
+
+
+@pytest.mark.asyncio
+async def test_reemit_missing_tts_segments_seeds_missing_translated_text_from_blob() -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis)
+    await redis.hdel(segment_key("job-1", 0, 1), "translated")
+    blackboard = BlackboardClient(redis)
+
+    emitted = await recovery_executor._reemit_missing_tts_segments(redis, blackboard, "job-1")
+
+    assert emitted == 2
+    seeded = await redis.hget(segment_key("job-1", 0, 1), "translated")
+    assert seeded.decode() == "xin chao 1"
+
+
+@pytest.mark.asyncio
+async def test_reemit_missing_tts_segments_skips_stale_blob_length_mismatch() -> None:
+    """A blob that no longer matches the chunk's stt segments (re-chunk) must
+    not be emitted by index — the stale-translation guard."""
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis, translated_blob=[{"index": 0, "translated": "xin chao 0"}])
+    blackboard = BlackboardClient(redis)
+
+    emitted = await recovery_executor._reemit_missing_tts_segments(redis, blackboard, "job-1")
+
+    assert emitted == 0
+    assert await redis.lrange("queue:tts", 0, -1) == []
+    assert (await redis.hget(chunk_key("job-1", 0), "translate_state")).decode() == StageState.PENDING.value
+
+
+@pytest.mark.asyncio
+async def test_reemit_missing_tts_segments_noops_without_translated_segments() -> None:
+    """No persisted data → no behavior change (rollback/defer as before)."""
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis)
+    await redis.hdel(chunk_key("job-1", 0), "translated_segments", "translated_segments_count")
+    worker = _worker(redis)
+
+    await worker.execute_recovery(_translate_rollback_action())
+
+    assert await redis.lrange("queue:tts", 0, -1) == []
+    assert (await redis.hget(chunk_key("job-1", 0), "translate_state")).decode() == StageState.PENDING.value
+    assert await redis.hget(job_key("job-1"), "tts_state") is None
+
+
+@pytest.mark.asyncio
+async def test_reemit_missing_tts_segments_backs_off_when_translate_queued() -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis)
+    await redis.rpush("queue:translate", json.dumps({"job_id": "job-1", "item_id": "job-1"}))
+    blackboard = BlackboardClient(redis)
+
+    emitted = await recovery_executor._reemit_missing_tts_segments(redis, blackboard, "job-1")
+
+    assert emitted == 0
+    assert await redis.lrange("queue:tts", 0, -1) == []
+
+
+@pytest.mark.asyncio
+async def test_reemit_missing_tts_segments_backs_off_when_translate_inflight() -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis)
+    worker = _worker(redis)
+    worker._blackboard.is_inflight_valid = AsyncMock(return_value=True)
+
+    await worker.execute_recovery(_translate_rollback_action())
+
+    assert await redis.lrange("queue:tts", 0, -1) == []
+    assert (await redis.hget(chunk_key("job-1", 0), "translate_state")).decode() == StageState.PENDING.value
+
+
+@pytest.mark.asyncio
+async def test_rollback_tts_to_translate_does_not_self_heal() -> None:
+    """Segment-scope tts→translate rollback keeps its re-translation semantics."""
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id=segment_key("job-1", 0, 0),
+        stage="tts",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=3,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=0,
+        segment_index=0,
+        error_message="Empty translated text for job job-1 segment 0:0",
+    )
+
+    await worker.execute_recovery(
+        RecoveryAction(
+            candidate=candidate,
+            action_type="rollback",
+            target_stage="translate",
+            reason="test",
+        )
+    )
+
+    assert await redis.lrange("queue:tts", 0, -1) == []
+    assert (await redis.hget(chunk_key("job-1", 0), "translate_state")).decode() == StageState.PENDING.value
+
+
+@pytest.mark.asyncio
+async def test_defer_translate_self_heals_by_reemitting_tts_segments() -> None:
+    """The classifier defer loop ('deferred item for stage translate still not
+    ready') must self-heal persisted segments out of the deadlock."""
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1",
+        item_id="job-1",
+        stage="translate",
+        queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED,
+        retry_count=0,
+        recovery_level=0,
+        last_success_stage=None,
+        chunk_index=None,
+        segment_index=None,
+    )
+    decision = ClassifierDecision(
+        ClassifierDecisionType.DEFER_WAITING_PREREQUISITE,
+        "translate",
+        "deferred item for stage translate still not ready — defer",
+    )
+
+    await worker._execute_decision(decision, candidate)
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
+    assert [item["segment_index"] for item in queued] == [0, 1]
+    assert (await redis.hget(chunk_key("job-1", 0), "translate_state")).decode() == StageState.DONE.value
+    # The deferred marker is preserved — readiness stays owned by the classifier.
+    assert (await redis.hget(job_key("job-1"), "recovery_deferred")).decode() == "true"
+
+
+@pytest.mark.asyncio
+async def test_reemit_missing_tts_segments_emits_per_language_lane() -> None:
+    """Non-vi lanes emit their own item ids and seed tts_state:{lang}."""
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(redis, target_languages='["vi","th"]')
+    blackboard = BlackboardClient(redis)
+
+    emitted = await recovery_executor._reemit_missing_tts_segments(redis, blackboard, "job-1")
+
+    assert emitted == 4
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
+    assert sorted(item["item_id"] for item in queued) == [
+        "job:job-1:chunk:0:segment:0:th",
+        "job:job-1:chunk:0:segment:0:vi",
+        "job:job-1:chunk:0:segment:1:th",
+        "job:job-1:chunk:0:segment:1:vi",
+    ]
+    assert (await redis.hget(segment_key("job-1", 0, 0), "tts_state:th")).decode() == StageState.PENDING.value
+    assert (await redis.hget(chunk_key("job-1", 0), "translate_state:th")).decode() == StageState.DONE.value

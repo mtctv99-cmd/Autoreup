@@ -1,0 +1,1241 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/startup/sanitize.py",
+      "type": "file",
+      "name": "sanitize.py",
+      "filePath": "sever/startup/sanitize.py",
+      "summary": "Vệ sinh khởi động: xóa key worker rác, drain queue item cũ trong Redis.",
+      "tags": [
+        "startup",
+        "sanitization",
+        "redis"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/startup/sanitize.py:_scan_and_delete",
+      "type": "function",
+      "name": "_scan_and_delete",
+      "filePath": "sever/startup/sanitize.py",
+      "lineRange": [
+        26,
+        42
+      ],
+      "summary": "Hàm nội bộ _scan_and_delete hỗ trợ xử lý chi tiết bên trong sanitize.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/startup/sanitize.py:_drain_stale_queue_items",
+      "type": "function",
+      "name": "_drain_stale_queue_items",
+      "filePath": "sever/startup/sanitize.py",
+      "lineRange": [
+        45,
+        78
+      ],
+      "summary": "Hàm nội bộ _drain_stale_queue_items hỗ trợ xử lý chi tiết bên trong sanitize.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/startup/sanitize.py:startup_sanitize",
+      "type": "function",
+      "name": "startup_sanitize",
+      "filePath": "sever/startup/sanitize.py",
+      "lineRange": [
+        81,
+        109
+      ],
+      "summary": "Hàm startup_sanitize thực hiện một bước xử lý chính của module sanitize.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "type": "file",
+      "name": "test_adversarial_m3_pipelining.py",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "summary": "Kiểm thử đối kháng pipeline M3: out-of-order chunk, race watermark/TTS, đa ngôn ngữ, cô lập lỗi.",
+      "tags": [
+        "test",
+        "pipeline",
+        "concurrency"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_out_of_order_chunk_completion",
+      "type": "function",
+      "name": "test_adversarial_out_of_order_chunk_completion",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "lineRange": [
+        95,
+        175
+      ],
+      "summary": "Hàm kiểm thử test_adversarial_out_of_order_chunk_completion xác minh một hành vi cụ thể của pipeline trong test_adversarial_m3_pipelining.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_watermark_tts_race_slow_watermark",
+      "type": "function",
+      "name": "test_adversarial_watermark_tts_race_slow_watermark",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "lineRange": [
+        183,
+        242
+      ],
+      "summary": "Hàm kiểm thử test_adversarial_watermark_tts_race_slow_watermark xác minh một hành vi cụ thể của pipeline trong test_adversarial_m3_pipelining.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_watermark_tts_race_fast_watermark",
+      "type": "function",
+      "name": "test_adversarial_watermark_tts_race_fast_watermark",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "lineRange": [
+        246,
+        305
+      ],
+      "summary": "Hàm kiểm thử test_adversarial_watermark_tts_race_fast_watermark xác minh một hành vi cụ thể của pipeline trong test_adversarial_m3_pipelining.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_single_chunk_pipeline",
+      "type": "function",
+      "name": "test_adversarial_single_chunk_pipeline",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "lineRange": [
+        313,
+        395
+      ],
+      "summary": "Hàm kiểm thử test_adversarial_single_chunk_pipeline xác minh một hành vi cụ thể của pipeline trong test_adversarial_m3_pipelining.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_large_multi_chunk_pipeline",
+      "type": "function",
+      "name": "test_adversarial_large_multi_chunk_pipeline",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "lineRange": [
+        399,
+        455
+      ],
+      "summary": "Hàm kiểm thử test_adversarial_large_multi_chunk_pipeline xác minh một hành vi cụ thể của pipeline trong test_adversarial_m3_pipelining.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_multi_language_pipelining",
+      "type": "function",
+      "name": "test_adversarial_multi_language_pipelining",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "lineRange": [
+        463,
+        545
+      ],
+      "summary": "Hàm kiểm thử test_adversarial_multi_language_pipelining xác minh một hành vi cụ thể của pipeline trong test_adversarial_m3_pipelining.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_pipeline_failure_isolation_and_recovery",
+      "type": "function",
+      "name": "test_adversarial_pipeline_failure_isolation_and_recovery",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "lineRange": [
+        553,
+        638
+      ],
+      "summary": "Hàm kiểm thử test_adversarial_pipeline_failure_isolation_and_recovery xác minh một hành vi cụ thể của pipeline trong test_adversarial_m3_pipelining.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_empty_segments_chunk_early_watermark",
+      "type": "function",
+      "name": "test_adversarial_empty_segments_chunk_early_watermark",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "lineRange": [
+        646,
+        704
+      ],
+      "summary": "Hàm kiểm thử test_adversarial_empty_segments_chunk_early_watermark xác minh một hành vi cụ thể của pipeline trong test_adversarial_m3_pipelining.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_adversarial_m3_pipelining.py:_MockMultiLangTranslator",
+      "type": "class",
+      "name": "_MockMultiLangTranslator",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "lineRange": [
+        38,
+        63
+      ],
+      "summary": "Lớp _MockMultiLangTranslator trong test_adversarial_m3_pipelining.py với 2 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_adversarial_m3_pipelining.py:_MockMultiLangAdapter",
+      "type": "class",
+      "name": "_MockMultiLangAdapter",
+      "filePath": "sever/tests/test_adversarial_m3_pipelining.py",
+      "lineRange": [
+        66,
+        87
+      ],
+      "summary": "Lớp _MockMultiLangAdapter trong test_adversarial_m3_pipelining.py với 3 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "test",
+        "mock",
+        "fixture"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/tests/test_contracts.py",
+      "type": "file",
+      "name": "test_contracts.py",
+      "filePath": "sever/tests/test_contracts.py",
+      "summary": "Kiểm thử hợp đồng hàng đợi: schema stage, validate payload, khử trùng lặp enqueue.",
+      "tags": [
+        "test",
+        "contract",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_stage_fields_are_owned_by_exactly_one_scope",
+      "type": "function",
+      "name": "test_stage_fields_are_owned_by_exactly_one_scope",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        16,
+        26
+      ],
+      "summary": "Hàm kiểm thử test_stage_fields_are_owned_by_exactly_one_scope xác minh một hành vi cụ thể của pipeline trong test_contracts.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_queue_item_schemas_are_declared_for_priority_stages",
+      "type": "function",
+      "name": "test_queue_item_schemas_are_declared_for_priority_stages",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        29,
+        35
+      ],
+      "summary": "Hàm kiểm thử test_queue_item_schemas_are_declared_for_priority_stages xác minh một hành vi cụ thể của pipeline trong test_contracts.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_validate_queue_item_rejects_missing_required_fields",
+      "type": "function",
+      "name": "test_validate_queue_item_rejects_missing_required_fields",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        38,
+        46
+      ],
+      "summary": "Hàm kiểm thử test_validate_queue_item_rejects_missing_required_fields xác minh một hành vi cụ thể của pipeline trong test_contracts.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_queue_consumer_enqueue_validates_stage_queue_payload",
+      "type": "function",
+      "name": "test_queue_consumer_enqueue_validates_stage_queue_payload",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        50,
+        55
+      ],
+      "summary": "Hàm kiểm thử test_queue_consumer_enqueue_validates_stage_queue_payload xác minh một hành vi cụ thể của pipeline trong test_contracts.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_queue_consumer_nack_validates_stage_queue_payload",
+      "type": "function",
+      "name": "test_queue_consumer_nack_validates_stage_queue_payload",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        59,
+        64
+      ],
+      "summary": "Hàm kiểm thử test_queue_consumer_nack_validates_stage_queue_payload xác minh một hành vi cụ thể của pipeline trong test_contracts.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_queue_consumer_preserves_non_stage_queue_behavior",
+      "type": "function",
+      "name": "test_queue_consumer_preserves_non_stage_queue_behavior",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        68,
+        75
+      ],
+      "summary": "Hàm kiểm thử test_queue_consumer_preserves_non_stage_queue_behavior xác minh một hành vi cụ thể của pipeline trong test_contracts.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_contracts.py:test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity",
+      "type": "function",
+      "name": "test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity",
+      "filePath": "sever/tests/test_contracts.py",
+      "lineRange": [
+        79,
+        96
+      ],
+      "summary": "Hàm kiểm thử test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity xác minh một hành vi cụ thể của pipeline trong test_contracts.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_control_worker_runtime.py",
+      "type": "file",
+      "name": "test_control_worker_runtime.py",
+      "filePath": "sever/tests/test_control_worker_runtime.py",
+      "summary": "Kiểm thử runtime điều khiển và heartbeat: ghi key Redis, context bận/rảnh.",
+      "tags": [
+        "test",
+        "worker",
+        "heartbeat"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_control_worker_runtime.py:test_control_worker_runtime_writes_heartbeat_key",
+      "type": "function",
+      "name": "test_control_worker_runtime_writes_heartbeat_key",
+      "filePath": "sever/tests/test_control_worker_runtime.py",
+      "lineRange": [
+        17,
+        33
+      ],
+      "summary": "Hàm kiểm thử test_control_worker_runtime_writes_heartbeat_key xác minh một hành vi cụ thể của pipeline trong test_control_worker_runtime.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_control_worker_runtime.py:test_heartbeat_service_writes_idle_busy_context_and_processed_count",
+      "type": "function",
+      "name": "test_heartbeat_service_writes_idle_busy_context_and_processed_count",
+      "filePath": "sever/tests/test_control_worker_runtime.py",
+      "lineRange": [
+        37,
+        70
+      ],
+      "summary": "Hàm kiểm thử test_heartbeat_service_writes_idle_busy_context_and_processed_count xác minh một hành vi cụ thể của pipeline trong test_control_worker_runtime.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/tests/test_control_worker_runtime.py:_OneShotRuntime",
+      "type": "class",
+      "name": "_OneShotRuntime",
+      "filePath": "sever/tests/test_control_worker_runtime.py",
+      "lineRange": [
+        11,
+        13
+      ],
+      "summary": "Lớp _OneShotRuntime trong test_control_worker_runtime.py với 1 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "type": "file",
+      "name": "test_e2e_pipelined_flow.py",
+      "filePath": "sever/tests/test_e2e_pipelined_flow.py",
+      "summary": "Kiểm thử end-to-end pipeline gối sóng đa chunk, chế độ phụ đề, đồng thời.",
+      "tags": [
+        "test",
+        "e2e",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/tests/test_e2e_pipelined_flow.py:test_e2e_pipelined_flow_multi_chunk_overlap",
+      "type": "function",
+      "name": "test_e2e_pipelined_flow_multi_chunk_overlap",
+      "filePath": "sever/tests/test_e2e_pipelined_flow.py",
+      "lineRange": [
+        32,
+        212
+      ],
+      "summary": "Hàm kiểm thử test_e2e_pipelined_flow_multi_chunk_overlap xác minh một hành vi cụ thể của pipeline trong test_e2e_pipelined_flow.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/tests/test_e2e_pipelined_flow.py:test_e2e_pipelined_flow_subtitle_only_mode",
+      "type": "function",
+      "name": "test_e2e_pipelined_flow_subtitle_only_mode",
+      "filePath": "sever/tests/test_e2e_pipelined_flow.py",
+      "lineRange": [
+        216,
+        249
+      ],
+      "summary": "Hàm kiểm thử test_e2e_pipelined_flow_subtitle_only_mode xác minh một hành vi cụ thể của pipeline trong test_e2e_pipelined_flow.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_e2e_pipelined_flow.py:test_e2e_concurrent_multi_chunk_pipelining",
+      "type": "function",
+      "name": "test_e2e_concurrent_multi_chunk_pipelining",
+      "filePath": "sever/tests/test_e2e_pipelined_flow.py",
+      "lineRange": [
+        253,
+        318
+      ],
+      "summary": "Hàm kiểm thử test_e2e_concurrent_multi_chunk_pipelining xác minh một hành vi cụ thể của pipeline trong test_e2e_pipelined_flow.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/startup/sanitize.py",
+      "target": "function:sever/startup/sanitize.py:_scan_and_delete",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/startup/sanitize.py",
+      "target": "function:sever/startup/sanitize.py:_scan_and_delete",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/startup/sanitize.py",
+      "target": "function:sever/startup/sanitize.py:_drain_stale_queue_items",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/startup/sanitize.py",
+      "target": "function:sever/startup/sanitize.py:_drain_stale_queue_items",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/startup/sanitize.py",
+      "target": "function:sever/startup/sanitize.py:startup_sanitize",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/startup/sanitize.py",
+      "target": "function:sever/startup/sanitize.py:startup_sanitize",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/startup/sanitize.py",
+      "target": "file:sever/core/contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/startup/sanitize.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/startup/sanitize.py",
+      "target": "file:sever/core/stage_worker_base.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/startup/sanitize.py:startup_sanitize",
+      "target": "function:sever/startup/sanitize.py:_scan_and_delete",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/startup/sanitize.py:startup_sanitize",
+      "target": "function:sever/startup/sanitize.py:_drain_stale_queue_items",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_out_of_order_chunk_completion",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_watermark_tts_race_slow_watermark",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_watermark_tts_race_fast_watermark",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_single_chunk_pipeline",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_large_multi_chunk_pipeline",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_multi_language_pipelining",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_pipeline_failure_isolation_and_recovery",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_empty_segments_chunk_early_watermark",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "class:sever/tests/test_adversarial_m3_pipelining.py:_MockMultiLangTranslator",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "class:sever/tests/test_adversarial_m3_pipelining.py:_MockMultiLangAdapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/core/stage_readiness.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/download_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/final_concat_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/overlay_chunk_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/stt_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/translate_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/tts_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/watermark_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_out_of_order_chunk_completion",
+      "target": "class:sever/tests/test_adversarial_m3_pipelining.py:_MockMultiLangAdapter",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_out_of_order_chunk_completion",
+      "target": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_single_chunk_pipeline",
+      "target": "class:sever/tests/test_adversarial_m3_pipelining.py:_MockMultiLangAdapter",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_single_chunk_pipeline",
+      "target": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_large_multi_chunk_pipeline",
+      "target": "class:sever/tests/test_adversarial_m3_pipelining.py:_MockMultiLangAdapter",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_multi_language_pipelining",
+      "target": "class:sever/tests/test_adversarial_m3_pipelining.py:_MockMultiLangAdapter",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_pipeline_failure_isolation_and_recovery",
+      "target": "class:sever/tests/test_adversarial_m3_pipelining.py:_MockMultiLangAdapter",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_pipeline_failure_isolation_and_recovery",
+      "target": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_empty_segments_chunk_early_watermark",
+      "target": "class:sever/tests/test_adversarial_m3_pipelining.py:_MockMultiLangAdapter",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_adversarial_m3_pipelining.py:test_adversarial_empty_segments_chunk_early_watermark",
+      "target": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/core/enums.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/core/keys.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/download_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/final_concat_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/overlay_chunk_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/stt_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/translate_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/tts_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "target": "file:sever/workers/watermark_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_stage_fields_are_owned_by_exactly_one_scope",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_item_schemas_are_declared_for_priority_stages",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_validate_queue_item_rejects_missing_required_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_enqueue_validates_stage_queue_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_nack_validates_stage_queue_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_preserves_non_stage_queue_behavior",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "function:sever/tests/test_contracts.py:test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "file:sever/core/contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "file:sever/core/queue_consumer.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_contracts.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/tests/test_contracts.py:test_validate_queue_item_rejects_missing_required_fields",
+      "target": "function:sever/core/contracts.py:validate_queue_item",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_contracts.py:test_queue_consumer_enqueue_validates_stage_queue_payload",
+      "target": "class:sever/core/queue_consumer.py:QueueConsumerBase",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_contracts.py:test_queue_consumer_nack_validates_stage_queue_payload",
+      "target": "class:sever/core/queue_consumer.py:QueueConsumerBase",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_contracts.py:test_queue_consumer_preserves_non_stage_queue_behavior",
+      "target": "class:sever/core/queue_consumer.py:QueueConsumerBase",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_contracts.py:test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity",
+      "target": "class:sever/core/queue_consumer.py:QueueConsumerBase",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "function:sever/tests/test_control_worker_runtime.py:test_control_worker_runtime_writes_heartbeat_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "function:sever/tests/test_control_worker_runtime.py:test_heartbeat_service_writes_idle_busy_context_and_processed_count",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "class:sever/tests/test_control_worker_runtime.py:_OneShotRuntime",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "file:sever/control/factory.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "file:sever/core/heartbeat.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "file:sever/core/worker_runtime.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_control_worker_runtime.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/tests/test_control_worker_runtime.py:test_control_worker_runtime_writes_heartbeat_key",
+      "target": "class:sever/control/factory.py:ControlWorkerRuntime",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_control_worker_runtime.py:test_control_worker_runtime_writes_heartbeat_key",
+      "target": "class:sever/tests/test_control_worker_runtime.py:_OneShotRuntime",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_control_worker_runtime.py:test_heartbeat_service_writes_idle_busy_context_and_processed_count",
+      "target": "class:sever/core/heartbeat.py:HeartbeatService",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "function:sever/tests/test_e2e_pipelined_flow.py:test_e2e_pipelined_flow_multi_chunk_overlap",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "function:sever/tests/test_e2e_pipelined_flow.py:test_e2e_pipelined_flow_subtitle_only_mode",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "function:sever/tests/test_e2e_pipelined_flow.py:test_e2e_concurrent_multi_chunk_pipelining",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/core/stage_readiness.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/tests/test_blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/download_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/final_concat_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/overlay_chunk_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/stt_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/translate_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/tts_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/watermark_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/tests/test_e2e_pipelined_flow.py:test_e2e_pipelined_flow_multi_chunk_overlap",
+      "target": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/core/enums.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/core/keys.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/download_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/final_concat_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/overlay_chunk_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/stt_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/translate_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/tts_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "target": "file:sever/workers/watermark_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

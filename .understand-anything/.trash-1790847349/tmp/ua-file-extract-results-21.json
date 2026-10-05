@@ -1,0 +1,234 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 5,
+  "filesSkipped": [],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 5,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 5
+    }
+  },
+  "results": [
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 32,
+      "nonEmptyLines": 25,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T23:06:55+07:00",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 18
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 22
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 27
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 31
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T23:06:55+07:00",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer Core 1 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 176,
+      "nonEmptyLines": 148,
+      "sections": [
+        {
+          "heading": "BÁO CÁO ĐÁNH GIÁ TOÀN DIỆN MÃ NGUỒN VÀ LOGIC - THƯ MỤC `sever/core/`",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. PHÁT HIỆN (OBSERVATIONS)",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "[CRITICAL] Phát hiện 1: Manual Retry Bị Vô Hiệu Hóa Hoàn Toàn Khi Job Đã Failed/Cancelled",
+          "level": 3,
+          "line": 11
+        },
+        {
+          "heading": "[HIGH] Phát hiện 2: Lỗi Định Tuyến Sai Key Cho Gap và No-Transcript Khi Cập Nhật Retry",
+          "level": 3,
+          "line": 27
+        },
+        {
+          "heading": "[HIGH] Phát hiện 3: Recovery Worker Bỏ Qua Hoàn Toàn Việc Phục Hồi Các Gap Và No-Transcript",
+          "level": 3,
+          "line": 42
+        },
+        {
+          "heading": "[HIGH] Phát hiện 4: Lưu Trữ Latency Sai Logic Trong Redis Sorted Set (ZSET)",
+          "level": 3,
+          "line": 52
+        },
+        {
+          "heading": "[MEDIUM] Phát hiện 5: Race Condition Giữa `emit_next` và `_mark_stage_done` trong Base Worker",
+          "level": 3,
+          "line": 70
+        },
+        {
+          "heading": "[MEDIUM] Phát hiện 6: Race Condition và Thiết Kế Không An Toàn Trong Distributed Lock",
+          "level": 3,
+          "line": 86
+        },
+        {
+          "heading": "[OPTIMIZATION] Phát hiện 7: Hiệu Năng Kém Khi Dùng `SCAN` Toàn Bộ Keyspace Để Xóa Cascade",
+          "level": 3,
+          "line": 94
+        },
+        {
+          "heading": "2. CHUỖI LẬP LUẬN (LOGIC CHAIN)",
+          "level": 2,
+          "line": 104
+        },
+        {
+          "heading": "3. GIỚI HẠN VÀ GIẢ ĐỊNH (CAVEATS)",
+          "level": 2,
+          "line": 131
+        },
+        {
+          "heading": "4. KẾT LUẬN (CONCLUSION)",
+          "level": 2,
+          "line": 138
+        },
+        {
+          "heading": "5. PHƯƠNG PHÁP XÁC MINH (VERIFICATION METHOD)",
+          "level": 2,
+          "line": 147
+        },
+        {
+          "heading": "1. Xác minh lỗi Manual Retry (Phát hiện 1)",
+          "level": 3,
+          "line": 151
+        },
+        {
+          "heading": "2. Xác minh lỗi Key Routing của Gap/No_transcript (Phát hiện 2 & 3)",
+          "level": 3,
+          "line": 160
+        },
+        {
+          "heading": "3. Xác minh lỗi ZSET Latency (Phát hiện 4)",
+          "level": 3,
+          "line": 169
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 16
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_core_1/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 10,
+      "nonEmptyLines": 8,
+      "sections": [
+        {
+          "heading": "Progress",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    }
+  ]
+}

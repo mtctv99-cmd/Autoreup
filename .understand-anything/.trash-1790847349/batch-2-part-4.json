@@ -1,0 +1,1713 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/services/bilibili_service.py",
+   "type": "file",
+   "name": "bilibili_service.py",
+   "filePath": "sever/services/bilibili_service.py",
+   "summary": "Service tài khoản Bilibili: đăng nhập QR, làm mới phiên và trạng thái. Định nghĩa chính: BilibiliService, _get_correspond_path.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/services/bilibili_service.py:_get_correspond_path",
+   "type": "function",
+   "name": "_get_correspond_path",
+   "filePath": "sever/services/bilibili_service.py",
+   "lineRange": [
+    29,
+    45
+   ],
+   "summary": "Hàm  get correspond path (timestamp_ms) trong bilibili_service.py, tham gia service tài khoản bilibili: đăng nhập qr, làm mới phiên và trạng thái.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/services/bilibili_service.py:BilibiliService",
+   "type": "class",
+   "name": "BilibiliService",
+   "filePath": "sever/services/bilibili_service.py",
+   "lineRange": [
+    48,
+    519
+   ],
+   "summary": "Lớp BilibiliService trong bilibili_service.py với 12 phương thức (__init__, get_account_for_task, get_cookie_path, mark_failed, verify_account), phục vụ service tài khoản bilibili: đăng nhập qr, làm mới phiên và trạng thái.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "file:sever/tests/test_admin_config_service.py",
+   "type": "file",
+   "name": "test_admin_config_service.py",
+   "filePath": "sever/tests/test_admin_config_service.py",
+   "summary": "Service cầu nối cấu hình quản trị, đồng bộ SQLite từ cài đặt đang hoạt động. Định nghĩa chính: test_admin_config_service_projects_browser_profiles_to_redis, test_backfill_sqlite_from_active_settings, test_activate_settings_payload_persists_empty_shared_tiers, test_shared_tiers_hydrate_provider_connection_fields, test_shared_tiers_replace_masked_connection_fields.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_admin_config_service.py:test_admin_config_service_projects_browser_profiles_to_redis",
+   "type": "function",
+   "name": "test_admin_config_service_projects_browser_profiles_to_redis",
+   "filePath": "sever/tests/test_admin_config_service.py",
+   "lineRange": [
+    19,
+    63
+   ],
+   "summary": "Hàm test admin config service projects browser profiles to redis (monkeypatch) trong test_admin_config_service.py, tham gia service cầu nối cấu hình quản trị, đồng bộ sqlite từ cài đặt đang hoạt động.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_admin_config_service.py:test_backfill_sqlite_from_active_settings",
+   "type": "function",
+   "name": "test_backfill_sqlite_from_active_settings",
+   "filePath": "sever/tests/test_admin_config_service.py",
+   "lineRange": [
+    66,
+    83
+   ],
+   "summary": "Hàm test backfill sqlite from active settings (monkeypatch) trong test_admin_config_service.py, tham gia service cầu nối cấu hình quản trị, đồng bộ sqlite từ cài đặt đang hoạt động.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_admin_config_service.py:test_activate_settings_payload_persists_empty_shared_tiers",
+   "type": "function",
+   "name": "test_activate_settings_payload_persists_empty_shared_tiers",
+   "filePath": "sever/tests/test_admin_config_service.py",
+   "lineRange": [
+    86,
+    120
+   ],
+   "summary": "Hàm test activate settings payload persists empty shared tiers (monkeypatch) trong test_admin_config_service.py, tham gia service cầu nối cấu hình quản trị, đồng bộ sqlite từ cài đặt đang hoạt động.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_admin_config_service.py:test_shared_tiers_hydrate_provider_connection_fields",
+   "type": "function",
+   "name": "test_shared_tiers_hydrate_provider_connection_fields",
+   "filePath": "sever/tests/test_admin_config_service.py",
+   "lineRange": [
+    123,
+    167
+   ],
+   "summary": "Hàm test shared tiers hydrate provider connection fields (monkeypatch) trong test_admin_config_service.py, tham gia service cầu nối cấu hình quản trị, đồng bộ sqlite từ cài đặt đang hoạt động.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_admin_config_service.py:test_shared_tiers_replace_masked_connection_fields",
+   "type": "function",
+   "name": "test_shared_tiers_replace_masked_connection_fields",
+   "filePath": "sever/tests/test_admin_config_service.py",
+   "lineRange": [
+    170,
+    207
+   ],
+   "summary": "Hàm test shared tiers replace masked connection fields (monkeypatch) trong test_admin_config_service.py, tham gia service cầu nối cấu hình quản trị, đồng bộ sqlite từ cài đặt đang hoạt động.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "file:sever/tests/test_frontend_alignment.py",
+   "type": "file",
+   "name": "test_frontend_alignment.py",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "summary": "Kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi. Định nghĩa chính: test_job_detail_payload_includes_pipeline_meta, test_job_detail_payload_keeps_missing_chunk_pending, test_job_detail_payload_rolls_up_chunk_and_segment_state, test_flatten_browser_profile_exposes_upload_target_fields, test_flatten_browser_profile_exposes_tiktok_tts_profile_link, test_tiktok_browser_profile_readiness_separates_upload_from_tts_session.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_includes_pipeline_meta",
+   "type": "function",
+   "name": "test_job_detail_payload_includes_pipeline_meta",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "lineRange": [
+    16,
+    54
+   ],
+   "summary": "Hàm test job detail payload includes pipeline meta trong test_frontend_alignment.py, tham gia kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_keeps_missing_chunk_pending",
+   "type": "function",
+   "name": "test_job_detail_payload_keeps_missing_chunk_pending",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "lineRange": [
+    58,
+    91
+   ],
+   "summary": "Hàm test job detail payload keeps missing chunk pending trong test_frontend_alignment.py, tham gia kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_rolls_up_chunk_and_segment_state",
+   "type": "function",
+   "name": "test_job_detail_payload_rolls_up_chunk_and_segment_state",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "lineRange": [
+    95,
+    149
+   ],
+   "summary": "Hàm test job detail payload rolls up chunk and segment state trong test_frontend_alignment.py, tham gia kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_upload_target_fields",
+   "type": "function",
+   "name": "test_flatten_browser_profile_exposes_upload_target_fields",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "lineRange": [
+    153,
+    173
+   ],
+   "summary": "Hàm test flatten browser profile exposes upload target fields trong test_frontend_alignment.py, tham gia kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tac-vu-nen",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_tiktok_tts_profile_link",
+   "type": "function",
+   "name": "test_flatten_browser_profile_exposes_tiktok_tts_profile_link",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "lineRange": [
+    176,
+    188
+   ],
+   "summary": "Hàm test flatten browser profile exposes tiktok tts profile link trong test_frontend_alignment.py, tham gia kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "tts",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_readiness_separates_upload_from_tts_session",
+   "type": "function",
+   "name": "test_tiktok_browser_profile_readiness_separates_upload_from_tts_session",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "lineRange": [
+    191,
+    214
+   ],
+   "summary": "Hàm test tiktok browser profile readiness separates upload from tts session trong test_frontend_alignment.py, tham gia kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_upload_ready_uses_browser_cookie_state",
+   "type": "function",
+   "name": "test_tiktok_browser_profile_upload_ready_uses_browser_cookie_state",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "lineRange": [
+    217,
+    239
+   ],
+   "summary": "Hàm test tiktok browser profile upload ready uses browser cookie state trong test_frontend_alignment.py, tham gia kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_frontend_alignment.py:test_upload_target_from_browser_profile_matches_publish_worker_contract",
+   "type": "function",
+   "name": "test_upload_target_from_browser_profile_matches_publish_worker_contract",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "lineRange": [
+    242,
+    266
+   ],
+   "summary": "Hàm test upload target from browser profile matches publish worker contract trong test_frontend_alignment.py, tham gia kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tac-vu-nen",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_delete_removes_manifest_folder",
+   "type": "function",
+   "name": "test_upload_queue_delete_removes_manifest_folder",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "lineRange": [
+    269,
+    288
+   ],
+   "summary": "Hàm test upload queue delete removes manifest folder (tmp_path) trong test_frontend_alignment.py, tham gia kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_reads_manifest_folders",
+   "type": "function",
+   "name": "test_upload_queue_reads_manifest_folders",
+   "filePath": "sever/tests/test_frontend_alignment.py",
+   "lineRange": [
+    291,
+    325
+   ],
+   "summary": "Hàm test upload queue reads manifest folders (tmp_path) trong test_frontend_alignment.py, tham gia kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "file:sever/tests/test_tts_worker.py",
+   "type": "file",
+   "name": "test_tts_worker.py",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "summary": "Kiểm thử worker TTS: tổng hợp âm thanh theo segment. Định nghĩa chính: _Adapter, _AudioQC, test_tts_adapter_defaults_to_local_tiktok_when_profile_is_missing, _worker, test_tts_worker_loads_only_segment_hash_translated_text, test_tts_worker_uses_profile_voice_when_job_voice_is_auto.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts",
+    "giong-noi"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_adapter_defaults_to_local_tiktok_when_profile_is_missing",
+   "type": "function",
+   "name": "test_tts_adapter_defaults_to_local_tiktok_when_profile_is_missing",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    46,
+    52
+   ],
+   "summary": "Hàm test tts adapter defaults to local tiktok when profile is missing trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:_worker",
+   "type": "function",
+   "name": "_worker",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    55,
+    63
+   ],
+   "summary": "Hàm  worker (redis) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_loads_only_segment_hash_translated_text",
+   "type": "function",
+   "name": "test_tts_worker_loads_only_segment_hash_translated_text",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    67,
+    83
+   ],
+   "summary": "Hàm test tts worker loads only segment hash translated text (tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_uses_profile_voice_when_job_voice_is_auto",
+   "type": "function",
+   "name": "test_tts_worker_uses_profile_voice_when_job_voice_is_auto",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    87,
+    116
+   ],
+   "summary": "Hàm test tts worker uses profile voice when job voice is auto (monkeypatch, tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_uses_render_profile_id_not_profile_id",
+   "type": "function",
+   "name": "test_tts_worker_uses_render_profile_id_not_profile_id",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    120,
+    148
+   ],
+   "summary": "Hàm test tts worker uses render profile id not profile id (monkeypatch, tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_uses_per_channel_voice_when_job_voice_unset",
+   "type": "function",
+   "name": "test_tts_worker_uses_per_channel_voice_when_job_voice_unset",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    152,
+    187
+   ],
+   "summary": "Hàm test tts worker uses per channel voice when job voice unset (monkeypatch, tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_fails_when_segment_hash_is_missing",
+   "type": "function",
+   "name": "test_tts_worker_fails_when_segment_hash_is_missing",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    191,
+    197
+   ],
+   "summary": "Hàm test tts worker fails when segment hash is missing (tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_derives_engine_from_voice_registry_overriding_profile",
+   "type": "function",
+   "name": "test_tts_worker_derives_engine_from_voice_registry_overriding_profile",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    200,
+    228
+   ],
+   "summary": "Hàm test tts worker derives engine from voice registry overriding profile (monkeypatch, tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_keeps_profile_engine_when_job_voice_unknown",
+   "type": "function",
+   "name": "test_tts_worker_keeps_profile_engine_when_job_voice_unknown",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    231,
+    253
+   ],
+   "summary": "Hàm test tts worker keeps profile engine when job voice unknown (monkeypatch, tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_fails_empty_text_when_silence_creation_fails",
+   "type": "function",
+   "name": "test_tts_worker_fails_empty_text_when_silence_creation_fails",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    257,
+    270
+   ],
+   "summary": "Hàm test tts worker fails empty text when silence creation fails (monkeypatch, tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_handles_empty_translated_text_with_silence",
+   "type": "function",
+   "name": "test_tts_worker_handles_empty_translated_text_with_silence",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    274,
+    283
+   ],
+   "summary": "Hàm test tts worker handles empty translated text with silence (tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_persists_audio_path_and_emits_overlay_when_job_ready",
+   "type": "function",
+   "name": "test_tts_worker_persists_audio_path_and_emits_overlay_when_job_ready",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    287,
+    326
+   ],
+   "summary": "Hàm test tts worker persists audio path and emits overlay when job ready (tmp_path, monkeypatch) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_trims_silence_before_persisting",
+   "type": "function",
+   "name": "test_tts_worker_trims_silence_before_persisting",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    330,
+    344
+   ],
+   "summary": "Hàm test tts worker trims silence before persisting (tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_keeps_valid_audio_when_silence_trim_fails",
+   "type": "function",
+   "name": "test_tts_worker_keeps_valid_audio_when_silence_trim_fails",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    348,
+    361
+   ],
+   "summary": "Hàm test tts worker keeps valid audio when silence trim fails (tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_fails_when_generated_audio_is_invalid",
+   "type": "function",
+   "name": "test_tts_worker_fails_when_generated_audio_is_invalid",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    365,
+    375
+   ],
+   "summary": "Hàm test tts worker fails when generated audio is invalid (tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_service_keeps_explicit_engine_slots",
+   "type": "function",
+   "name": "test_tts_service_keeps_explicit_engine_slots",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    378,
+    381
+   ],
+   "summary": "Hàm test tts service keeps explicit engine slots trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_service_rejects_unknown_engine_without_fallback",
+   "type": "function",
+   "name": "test_tts_service_rejects_unknown_engine_without_fallback",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    385,
+    392
+   ],
+   "summary": "Hàm test tts service rejects unknown engine without fallback trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_service_rejects_legacy_tiktok_engine_without_crash",
+   "type": "function",
+   "name": "test_tts_service_rejects_legacy_tiktok_engine_without_crash",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    396,
+    402
+   ],
+   "summary": "Hàm test tts service rejects legacy tiktok engine without crash trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_f5_tts_generates_with_default_voice",
+   "type": "function",
+   "name": "test_f5_tts_generates_with_default_voice",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    406,
+    411
+   ],
+   "summary": "Hàm test f5 tts generates with default voice (monkeypatch, tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_f5_tts_missing_dependency_fails_clearly",
+   "type": "function",
+   "name": "test_f5_tts_missing_dependency_fails_clearly",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    415,
+    422
+   ],
+   "summary": "Hàm test f5 tts missing dependency fails clearly (monkeypatch, tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_is_effect_text",
+   "type": "function",
+   "name": "test_is_effect_text",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    454,
+    457
+   ],
+   "summary": "Hàm test is effect text (text, expected) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_target_channel_voice_rejects_language_mismatch",
+   "type": "function",
+   "name": "test_target_channel_voice_rejects_language_mismatch",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    461,
+    473
+   ],
+   "summary": "Hàm test target channel voice rejects language mismatch trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_load_input_drops_chinese_for_non_zh_languages",
+   "type": "function",
+   "name": "test_tts_worker_load_input_drops_chinese_for_non_zh_languages",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    477,
+    505
+   ],
+   "summary": "Hàm test tts worker load input drops chinese for non zh languages trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_drain_batch_items",
+   "type": "function",
+   "name": "test_tts_worker_drain_batch_items",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    509,
+    532
+   ],
+   "summary": "Hàm test tts worker drain batch items (tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_worker.py:test_tts_worker_process_batch_end_to_end",
+   "type": "function",
+   "name": "test_tts_worker_process_batch_end_to_end",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    536,
+    588
+   ],
+   "summary": "Hàm test tts worker process batch end to end (tmp_path) trong test_tts_worker.py, tham gia kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/tests/test_tts_worker.py:_Adapter",
+   "type": "class",
+   "name": "_Adapter",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    21,
+    28
+   ],
+   "summary": "Lớp _Adapter trong test_tts_worker.py với 2 phương thức (_get_profile_tts_config, generate_audio), phục vụ kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/tests/test_tts_worker.py:_AudioQC",
+   "type": "class",
+   "name": "_AudioQC",
+   "filePath": "sever/tests/test_tts_worker.py",
+   "lineRange": [
+    31,
+    42
+   ],
+   "summary": "Lớp _AudioQC trong test_tts_worker.py với 2 phương thức (__init__, _trim_silence), phục vụ kiểm thử worker tts: tổng hợp âm thanh theo segment.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/services/bilibili_service.py",
+   "target": "function:sever/services/bilibili_service.py:_get_correspond_path",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/bilibili_service.py",
+   "target": "function:sever/services/bilibili_service.py:_get_correspond_path",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/bilibili_service.py",
+   "target": "class:sever/services/bilibili_service.py:BilibiliService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/bilibili_service.py",
+   "target": "class:sever/services/bilibili_service.py:BilibiliService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "function:sever/tests/test_admin_config_service.py:test_admin_config_service_projects_browser_profiles_to_redis",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "function:sever/tests/test_admin_config_service.py:test_admin_config_service_projects_browser_profiles_to_redis",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "function:sever/tests/test_admin_config_service.py:test_backfill_sqlite_from_active_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "function:sever/tests/test_admin_config_service.py:test_backfill_sqlite_from_active_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "function:sever/tests/test_admin_config_service.py:test_activate_settings_payload_persists_empty_shared_tiers",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "function:sever/tests/test_admin_config_service.py:test_activate_settings_payload_persists_empty_shared_tiers",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "function:sever/tests/test_admin_config_service.py:test_shared_tiers_hydrate_provider_connection_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "function:sever/tests/test_admin_config_service.py:test_shared_tiers_hydrate_provider_connection_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "function:sever/tests/test_admin_config_service.py:test_shared_tiers_replace_masked_connection_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "function:sever/tests/test_admin_config_service.py:test_shared_tiers_replace_masked_connection_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_includes_pipeline_meta",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_includes_pipeline_meta",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_keeps_missing_chunk_pending",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_keeps_missing_chunk_pending",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_rolls_up_chunk_and_segment_state",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_job_detail_payload_rolls_up_chunk_and_segment_state",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_upload_target_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_upload_target_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_tiktok_tts_profile_link",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_flatten_browser_profile_exposes_tiktok_tts_profile_link",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_readiness_separates_upload_from_tts_session",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_readiness_separates_upload_from_tts_session",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_upload_ready_uses_browser_cookie_state",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_tiktok_browser_profile_upload_ready_uses_browser_cookie_state",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_upload_target_from_browser_profile_matches_publish_worker_contract",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_upload_target_from_browser_profile_matches_publish_worker_contract",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_delete_removes_manifest_folder",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_delete_removes_manifest_folder",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_reads_manifest_folders",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "function:sever/tests/test_frontend_alignment.py:test_upload_queue_reads_manifest_folders",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_adapter_defaults_to_local_tiktok_when_profile_is_missing",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_adapter_defaults_to_local_tiktok_when_profile_is_missing",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:_worker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:_worker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_loads_only_segment_hash_translated_text",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_loads_only_segment_hash_translated_text",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_uses_profile_voice_when_job_voice_is_auto",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_uses_profile_voice_when_job_voice_is_auto",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_uses_render_profile_id_not_profile_id",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_uses_render_profile_id_not_profile_id",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_uses_per_channel_voice_when_job_voice_unset",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_uses_per_channel_voice_when_job_voice_unset",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_fails_when_segment_hash_is_missing",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_fails_when_segment_hash_is_missing",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_derives_engine_from_voice_registry_overriding_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_derives_engine_from_voice_registry_overriding_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_keeps_profile_engine_when_job_voice_unknown",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_keeps_profile_engine_when_job_voice_unknown",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_fails_empty_text_when_silence_creation_fails",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_fails_empty_text_when_silence_creation_fails",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_handles_empty_translated_text_with_silence",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_handles_empty_translated_text_with_silence",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_persists_audio_path_and_emits_overlay_when_job_ready",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_persists_audio_path_and_emits_overlay_when_job_ready",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_trims_silence_before_persisting",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_trims_silence_before_persisting",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_keeps_valid_audio_when_silence_trim_fails",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_keeps_valid_audio_when_silence_trim_fails",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_fails_when_generated_audio_is_invalid",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_fails_when_generated_audio_is_invalid",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_service_keeps_explicit_engine_slots",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_service_keeps_explicit_engine_slots",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_service_rejects_unknown_engine_without_fallback",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_service_rejects_unknown_engine_without_fallback",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_service_rejects_legacy_tiktok_engine_without_crash",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_service_rejects_legacy_tiktok_engine_without_crash",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_f5_tts_generates_with_default_voice",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_f5_tts_generates_with_default_voice",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_f5_tts_missing_dependency_fails_clearly",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_f5_tts_missing_dependency_fails_clearly",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_is_effect_text",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_is_effect_text",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_target_channel_voice_rejects_language_mismatch",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_target_channel_voice_rejects_language_mismatch",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_load_input_drops_chinese_for_non_zh_languages",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_load_input_drops_chinese_for_non_zh_languages",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_drain_batch_items",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_drain_batch_items",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_process_batch_end_to_end",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "function:sever/tests/test_tts_worker.py:test_tts_worker_process_batch_end_to_end",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "class:sever/tests/test_tts_worker.py:_Adapter",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "class:sever/tests/test_tts_worker.py:_Adapter",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "class:sever/tests/test_tts_worker.py:_AudioQC",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "class:sever/tests/test_tts_worker.py:_AudioQC",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/bilibili_service.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "file:sever/api/services/__init__.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "file:sever/services/admin_config.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "file:sever/tests/test_blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/api/services/jobs.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/api/services/profiles.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/api/services/upload_queue.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/core/enums.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/tests/test_blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/config/activation.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/core/blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/core/enums.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/services/__init__.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/services/tts_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/tests/test_blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/workers/tts_worker.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "file:sever/api/services/__init__.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "file:sever/data/db.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_admin_config_service.py",
+   "target": "file:sever/services/admin_config.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/api/services/jobs.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/api/services/profiles.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/api/services/upload_queue.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/core/enums.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_frontend_alignment.py",
+   "target": "file:sever/core/keys.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/config/activation.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/core/blackboard.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/core/enums.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/core/keys.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/services/__init__.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/services/tts_service.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_tts_worker.py",
+   "target": "file:sever/workers/tts_worker.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  }
+ ]
+}

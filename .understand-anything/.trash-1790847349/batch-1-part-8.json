@@ -1,0 +1,1385 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/api/routes/metrics.py",
+   "type": "file",
+   "name": "metrics.py",
+   "filePath": "sever/api/routes/metrics.py",
+   "summary": "Endpoint xuất chỉ số giám sát và trạng thái worker. Định nghĩa chính: StageMetrics, WorkerHealth, MetricsResponse, _get_redis, get_metrics. Metrics endpoint for the sever API. Routes: GET /metrics — return pipeline metrics (stage metrics, queue depths, worker health)",
+   "tags": [
+    "api-handler",
+    "dinh-tuyen",
+    "giam-sat",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/metrics.py:_get_redis",
+   "type": "function",
+   "name": "_get_redis",
+   "filePath": "sever/api/routes/metrics.py",
+   "lineRange": [
+    51,
+    53
+   ],
+   "summary": "Hàm  get redis trong metrics.py, tham gia endpoint xuất chỉ số giám sát và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/metrics.py:get_metrics",
+   "type": "function",
+   "name": "get_metrics",
+   "filePath": "sever/api/routes/metrics.py",
+   "lineRange": [
+    62,
+    66
+   ],
+   "summary": "Hàm get metrics (redis) trong metrics.py, tham gia endpoint xuất chỉ số giám sát và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/metrics.py:StageMetrics",
+   "type": "class",
+   "name": "StageMetrics",
+   "filePath": "sever/api/routes/metrics.py",
+   "lineRange": [
+    27,
+    30
+   ],
+   "summary": "Lớp StageMetrics trong metrics.py với 0 phương thức, phục vụ endpoint xuất chỉ số giám sát và trạng thái worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/metrics.py:WorkerHealth",
+   "type": "class",
+   "name": "WorkerHealth",
+   "filePath": "sever/api/routes/metrics.py",
+   "lineRange": [
+    33,
+    38
+   ],
+   "summary": "Lớp WorkerHealth trong metrics.py với 0 phương thức, phục vụ endpoint xuất chỉ số giám sát và trạng thái worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/metrics.py:MetricsResponse",
+   "type": "class",
+   "name": "MetricsResponse",
+   "filePath": "sever/api/routes/metrics.py",
+   "lineRange": [
+    41,
+    43
+   ],
+   "summary": "Lớp MetricsResponse trong metrics.py với 0 phương thức, phục vụ endpoint xuất chỉ số giám sát và trạng thái worker.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/metrics.py",
+   "type": "file",
+   "name": "metrics.py",
+   "filePath": "sever/api/services/metrics.py",
+   "summary": "Service tổng hợp chỉ số pipeline và trạng thái worker. Định nghĩa chính: decode_hash, collect_stage_metrics, build_metrics_snapshot, build_legacy_metrics_payload, legacy_metrics_response_from_payload, build_queue_metrics_snapshot. Sum every physical lane so priority siblings count toward depth. Add latency percentiles",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "giam-sat",
+    "quan-trac"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:decode_hash",
+   "type": "function",
+   "name": "decode_hash",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    17,
+    21
+   ],
+   "summary": "Hàm decode hash (raw) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:collect_stage_metrics",
+   "type": "function",
+   "name": "collect_stage_metrics",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    24,
+    38
+   ],
+   "summary": "Hàm collect stage metrics (redis) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:build_metrics_snapshot",
+   "type": "function",
+   "name": "build_metrics_snapshot",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    41,
+    45
+   ],
+   "summary": "Hàm build metrics snapshot (redis) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:build_legacy_metrics_payload",
+   "type": "function",
+   "name": "build_legacy_metrics_payload",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    48,
+    53
+   ],
+   "summary": "Hàm build legacy metrics payload (redis) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:legacy_metrics_response_from_payload",
+   "type": "function",
+   "name": "legacy_metrics_response_from_payload",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    56,
+    57
+   ],
+   "summary": "Hàm legacy metrics response from payload (payload, response_model) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:build_queue_metrics_snapshot",
+   "type": "function",
+   "name": "build_queue_metrics_snapshot",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    60,
+    61
+   ],
+   "summary": "Hàm build queue metrics snapshot (redis) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:build_worker_metrics_snapshot",
+   "type": "function",
+   "name": "build_worker_metrics_snapshot",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    64,
+    65
+   ],
+   "summary": "Hàm build worker metrics snapshot (redis) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:build_metrics_response_payload",
+   "type": "function",
+   "name": "build_metrics_response_payload",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    68,
+    72
+   ],
+   "summary": "Hàm build metrics response payload (payload) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:metrics_snapshot_response_from_payload",
+   "type": "function",
+   "name": "metrics_snapshot_response_from_payload",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    75,
+    76
+   ],
+   "summary": "Hàm metrics snapshot response from payload (payload, response_model) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:build_queue_metrics_response_payload",
+   "type": "function",
+   "name": "build_queue_metrics_response_payload",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    79,
+    80
+   ],
+   "summary": "Hàm build queue metrics response payload (payload) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:queue_metrics_snapshot_response_from_payload",
+   "type": "function",
+   "name": "queue_metrics_snapshot_response_from_payload",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    83,
+    84
+   ],
+   "summary": "Hàm queue metrics snapshot response from payload (payload, response_model) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:build_worker_metrics_response_payload",
+   "type": "function",
+   "name": "build_worker_metrics_response_payload",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    87,
+    88
+   ],
+   "summary": "Hàm build worker metrics response payload (payload) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/metrics.py:worker_metrics_snapshot_response_from_payload",
+   "type": "function",
+   "name": "worker_metrics_snapshot_response_from_payload",
+   "filePath": "sever/api/services/metrics.py",
+   "lineRange": [
+    91,
+    92
+   ],
+   "summary": "Hàm worker metrics snapshot response from payload (payload, response_model) trong metrics.py, tham gia service tổng hợp chỉ số pipeline và trạng thái worker.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/config/runtime_settings.py",
+   "type": "file",
+   "name": "runtime_settings.py",
+   "filePath": "sever/config/runtime_settings.py",
+   "summary": "Đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường. Định nghĩa chính: ConfigClass, ConfigActivationMode, ConfigFallbackPolicy, ConfigPolicy, get_config_policy, get_config_policies.",
+   "tags": [
+    "configuration",
+    "cau-hinh",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_config_policy",
+   "type": "function",
+   "name": "get_config_policy",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    201,
+    206
+   ],
+   "summary": "Hàm get config policy (config_class) trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_config_policies",
+   "type": "function",
+   "name": "get_config_policies",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    209,
+    210
+   ],
+   "summary": "Hàm get config policies trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:_deep_merge",
+   "type": "function",
+   "name": "_deep_merge",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    213,
+    221
+   ],
+   "summary": "Hàm  deep merge (base, override) trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:_validate_settings_shape",
+   "type": "function",
+   "name": "_validate_settings_shape",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    224,
+    226
+   ],
+   "summary": "Hàm  validate settings shape (settings, source) trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:_load_settings_file",
+   "type": "function",
+   "name": "_load_settings_file",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    229,
+    239
+   ],
+   "summary": "Hàm  load settings file trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:_load_env_settings",
+   "type": "function",
+   "name": "_load_env_settings",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    242,
+    252
+   ],
+   "summary": "Hàm  load env settings trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_runtime_settings_activation_record",
+   "type": "function",
+   "name": "get_runtime_settings_activation_record",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    255,
+    256
+   ],
+   "summary": "Hàm get runtime settings activation record trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_runtime_settings",
+   "type": "function",
+   "name": "get_runtime_settings",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    259,
+    274
+   ],
+   "summary": "Hàm get runtime settings trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_frontend_editable_settings",
+   "type": "function",
+   "name": "get_frontend_editable_settings",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    277,
+    279
+   ],
+   "summary": "Hàm get frontend editable settings trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_worker_settings",
+   "type": "function",
+   "name": "get_worker_settings",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    282,
+    285
+   ],
+   "summary": "Hàm get worker settings trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_worker_setting",
+   "type": "function",
+   "name": "get_worker_setting",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    288,
+    290
+   ],
+   "summary": "Hàm get worker setting (key, default) trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_bilibili_tier_config",
+   "type": "function",
+   "name": "get_bilibili_tier_config",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    293,
+    303
+   ],
+   "summary": "Hàm get bilibili tier config trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_profile",
+   "type": "function",
+   "name": "get_profile",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    306,
+    312
+   ],
+   "summary": "Hàm get profile (profile_id) trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_tts_voice_for_profile",
+   "type": "function",
+   "name": "get_tts_voice_for_profile",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    315,
+    325
+   ],
+   "summary": "Hàm get tts voice for profile (profile_id) trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:_build_voice_engine_map",
+   "type": "function",
+   "name": "_build_voice_engine_map",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    332,
+    359
+   ],
+   "summary": "Hàm  build voice engine map trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_engine_for_voice",
+   "type": "function",
+   "name": "get_engine_for_voice",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    362,
+    388
+   ],
+   "summary": "Hàm get engine for voice (voice_id) trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:reset_voice_engine_cache",
+   "type": "function",
+   "name": "reset_voice_engine_cache",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    391,
+    393
+   ],
+   "summary": "Hàm reset voice engine cache trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_render_config",
+   "type": "function",
+   "name": "get_render_config",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    396,
+    414
+   ],
+   "summary": "Hàm get render config (profile_id) trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/runtime_settings.py:get_default_render_config",
+   "type": "function",
+   "name": "get_default_render_config",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    417,
+    418
+   ],
+   "summary": "Hàm get default render config trong runtime_settings.py, tham gia đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/runtime_settings.py:ConfigClass",
+   "type": "class",
+   "name": "ConfigClass",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    134,
+    137
+   ],
+   "summary": "Lớp ConfigClass trong runtime_settings.py với 0 phương thức, phục vụ đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/runtime_settings.py:ConfigActivationMode",
+   "type": "class",
+   "name": "ConfigActivationMode",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    140,
+    142
+   ],
+   "summary": "Lớp ConfigActivationMode trong runtime_settings.py với 0 phương thức, phục vụ đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/runtime_settings.py:ConfigFallbackPolicy",
+   "type": "class",
+   "name": "ConfigFallbackPolicy",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    145,
+    147
+   ],
+   "summary": "Lớp ConfigFallbackPolicy trong runtime_settings.py với 0 phương thức, phục vụ đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/runtime_settings.py:ConfigPolicy",
+   "type": "class",
+   "name": "ConfigPolicy",
+   "filePath": "sever/config/runtime_settings.py",
+   "lineRange": [
+    151,
+    163
+   ],
+   "summary": "Lớp ConfigPolicy trong runtime_settings.py với 1 phương thức (__post_init__), phục vụ đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "function:sever/api/routes/metrics.py:_get_redis",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "function:sever/api/routes/metrics.py:_get_redis",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "function:sever/api/routes/metrics.py:get_metrics",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "function:sever/api/routes/metrics.py:get_metrics",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "class:sever/api/routes/metrics.py:StageMetrics",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "class:sever/api/routes/metrics.py:StageMetrics",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "class:sever/api/routes/metrics.py:WorkerHealth",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "class:sever/api/routes/metrics.py:WorkerHealth",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "class:sever/api/routes/metrics.py:MetricsResponse",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "class:sever/api/routes/metrics.py:MetricsResponse",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:decode_hash",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:decode_hash",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:collect_stage_metrics",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:collect_stage_metrics",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_metrics_snapshot",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_metrics_snapshot",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_legacy_metrics_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_legacy_metrics_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:legacy_metrics_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:legacy_metrics_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_queue_metrics_snapshot",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_queue_metrics_snapshot",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_worker_metrics_snapshot",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_worker_metrics_snapshot",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_metrics_response_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_metrics_response_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:metrics_snapshot_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:metrics_snapshot_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_queue_metrics_response_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_queue_metrics_response_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:queue_metrics_snapshot_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:queue_metrics_snapshot_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_worker_metrics_response_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:build_worker_metrics_response_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:worker_metrics_snapshot_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "function:sever/api/services/metrics.py:worker_metrics_snapshot_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_config_policy",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_config_policy",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_config_policies",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_config_policies",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:_deep_merge",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:_deep_merge",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:_validate_settings_shape",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:_validate_settings_shape",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:_load_settings_file",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:_load_settings_file",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:_load_env_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:_load_env_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_runtime_settings_activation_record",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_runtime_settings_activation_record",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_runtime_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_runtime_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_frontend_editable_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_frontend_editable_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_worker_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_worker_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_worker_setting",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_worker_setting",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_bilibili_tier_config",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_bilibili_tier_config",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_tts_voice_for_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_tts_voice_for_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:_build_voice_engine_map",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:_build_voice_engine_map",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_engine_for_voice",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_engine_for_voice",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:reset_voice_engine_cache",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:reset_voice_engine_cache",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_render_config",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_render_config",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_default_render_config",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "function:sever/config/runtime_settings.py:get_default_render_config",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "class:sever/config/runtime_settings.py:ConfigClass",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "class:sever/config/runtime_settings.py:ConfigClass",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "class:sever/config/runtime_settings.py:ConfigActivationMode",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "class:sever/config/runtime_settings.py:ConfigActivationMode",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "class:sever/config/runtime_settings.py:ConfigFallbackPolicy",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "class:sever/config/runtime_settings.py:ConfigFallbackPolicy",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "class:sever/config/runtime_settings.py:ConfigPolicy",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "class:sever/config/runtime_settings.py:ConfigPolicy",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/metrics.py",
+   "target": "file:sever/api/services/metrics.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "file:sever/api/services/workers.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "file:sever/core/contracts.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/metrics.py",
+   "target": "file:sever/core/metrics.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/config/runtime_settings.py",
+   "target": "file:sever/config/schemas.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  }
+ ]
+}

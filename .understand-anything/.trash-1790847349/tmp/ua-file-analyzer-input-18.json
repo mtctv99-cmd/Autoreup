@@ -1,0 +1,28 @@
+{
+  "projectRoot": "C:/Users/MaiThanhChu/Desktop/reup/Autoreup",
+  "batchFiles": [
+    {
+      "path": ".agents/teamwork_preview_explorer_control_1/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 32,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 11,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_1/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    }
+  ],
+  "batchImportData": {
+    ".agents/teamwork_preview_explorer_control_1/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_control_1/README.md": []
+  }
+}

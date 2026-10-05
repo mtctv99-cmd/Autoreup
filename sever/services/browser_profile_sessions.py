@@ -70,6 +70,26 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
         return False
 
 
+def _is_backup_too_old(bak: Path, max_age_seconds: float = 86400 * 2) -> bool:
+    """Return True if backup cookie file does not exist or was modified longer ago than max_age_seconds."""
+    if not bak.exists():
+        logger.debug("browser_profile_sessions: backup %s not found", bak)
+        return False
+    try:
+        st = bak.stat()
+        effective_time = max(st.st_mtime, getattr(st, "st_ctime", 0.0))
+        age = time.time() - effective_time
+        if age > max_age_seconds:
+            logger.warning(
+                "browser_profile_sessions: backup cookie too old (%.0fs > %.0fs), treating as expired: %s",
+                age, max_age_seconds, bak,
+            )
+            return True
+    except OSError as exc:
+        logger.warning("browser_profile_sessions: cannot stat backup %s: %s", bak, exc)
+    return False
+
+
 def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | None = None) -> bool:
     """Return True when the profile carries an unexpired TikTok ``sessionid``.
 
@@ -115,26 +135,6 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
             except Exception:
                 pass
         return True
-
-    def _is_backup_too_old(bak: Path) -> bool:
-        if not bak.exists():
-            logger.debug("tiktok_browser_profile_has_session: backup %s not found", bak)
-            return False
-        try:
-            st = bak.stat()
-            # On Windows/Linux, max(st_mtime, st_ctime) avoids false-stale when
-            # shutil.copy2 preserved source mtime upon copy.
-            effective_time = max(st.st_mtime, getattr(st, "st_ctime", 0.0))
-            age = time.time() - effective_time
-            if age > 604800:
-                logger.warning(
-                    "tiktok_browser_profile_has_session: backup cookie too old, treating as logged-out (%s, age=%.0fs)",
-                    bak, age,
-                )
-                return True
-        except OSError as exc:
-            logger.warning("tiktok_browser_profile_has_session: cannot stat backup %s: %s", bak, exc)
-        return False
 
     if _is_backup_too_old(backup_db):
         return False
@@ -515,23 +515,31 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                 else:
                     logger.warning("refresh_profile_session: profile %s (%s) requires login (url=%s)", profile_id, platform, curr)
                     # Safe rollback: ONLY overwrite if backup has valid auth cookies
-                    # AND no live browser/WAL is writing the active DB.
+                    # and is fresh (<48h), AND active DB was wiped/corrupted (<1024 bytes).
+                    # If active DB already exists and server rejected it, rolling back
+                    # the same backup causes an infinite failed loop.
                     if cookies_wal_active(pdir_path):
                         logger.info(
                             "refresh_profile_session: Cookies-wal active for %s — skip failed-refresh rollback",
                             profile_id,
                         )
-                    elif _is_cookie_db_valid(backup_db, platform):
+                    elif not _is_backup_too_old(backup_db, 86400 * 2) and _is_cookie_db_valid(backup_db, platform):
                         try:
-                            shutil.copy2(backup_db, cookie_db)
-                            logger.info("refresh_profile_session: rolled back %s from valid backup after failed refresh", cookie_db)
+                            if not cookie_db.exists() or cookie_db.stat().st_size < 1024:
+                                shutil.copy2(backup_db, cookie_db)
+                                logger.info("refresh_profile_session: rolled back %s from valid backup after failed refresh", cookie_db)
+                            else:
+                                logger.info("refresh_profile_session: active DB exists but rejected by server; manual login required for %s", profile_id)
                         except Exception as rb_exc:
                             logger.warning("refresh_profile_session: failed rollback for %s: %s", cookie_db, rb_exc)
-                    elif _is_cookie_db_valid(legacy_bak, platform):
+                    elif not _is_backup_too_old(legacy_bak, 86400 * 2) and _is_cookie_db_valid(legacy_bak, platform):
                         try:
-                            shutil.copy2(legacy_bak, cookie_db)
-                            shutil.copy2(legacy_bak, backup_db)
-                            logger.info("refresh_profile_session: recovered %s from legacy backup after failed refresh", cookie_db)
+                            if not cookie_db.exists() or cookie_db.stat().st_size < 1024:
+                                shutil.copy2(legacy_bak, cookie_db)
+                                shutil.copy2(legacy_bak, backup_db)
+                                logger.info("refresh_profile_session: recovered %s from legacy backup after failed refresh", cookie_db)
+                            else:
+                                logger.info("refresh_profile_session: active DB exists but rejected by server; manual login required for %s", profile_id)
                         except Exception as rb_exc:
                             logger.warning("refresh_profile_session: failed legacy recovery for %s: %s", cookie_db, rb_exc)
                 return is_valid
@@ -542,13 +550,13 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
         # Rollback copies a backup over the active Cookies DB — only safe when
         # no live browser (and no non-empty WAL) is attached to the profile.
         if not cookies_wal_active(pdir_path):
-            if _is_cookie_db_valid(backup_db, platform):
+            if not _is_backup_too_old(backup_db, 86400 * 2) and _is_cookie_db_valid(backup_db, platform):
                 try:
                     shutil.copy2(backup_db, cookie_db)
                     logger.info("refresh_profile_session: rolled back %s from valid backup after exception", cookie_db)
                 except Exception:
                     pass
-            elif _is_cookie_db_valid(legacy_bak, platform):
+            elif not _is_backup_too_old(legacy_bak, 86400 * 2) and _is_cookie_db_valid(legacy_bak, platform):
                 try:
                     shutil.copy2(legacy_bak, cookie_db)
                     logger.info("refresh_profile_session: recovered %s from legacy backup after exception", cookie_db)

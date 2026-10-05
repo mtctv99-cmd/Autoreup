@@ -1,0 +1,121 @@
+{
+  "projectRoot": "C:/Users/MaiThanhChu/Desktop/reup/Autoreup",
+  "batchFiles": [
+    {
+      "path": "sever/telemetry/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_api_architecture.py",
+      "language": "python",
+      "sizeLines": 1087,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_config_architecture.py",
+      "language": "python",
+      "sizeLines": 1622,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_metadata_service.py",
+      "language": "python",
+      "sizeLines": 58,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_observer_architecture.py",
+      "language": "python",
+      "sizeLines": 251,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_recovery_architecture.py",
+      "language": "python",
+      "sizeLines": 293,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_run_script.py",
+      "language": "python",
+      "sizeLines": 56,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_state_authority_architecture.py",
+      "language": "python",
+      "sizeLines": 225,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_tts_video_alignment.py",
+      "language": "python",
+      "sizeLines": 811,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_worker_architecture.py",
+      "language": "python",
+      "sizeLines": 361,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/upload_queue/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/__init__.py",
+      "language": "python",
+      "sizeLines": 1,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/__init__.py",
+      "language": "python",
+      "sizeLines": 0,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/strategies/__init__.py",
+      "language": "python",
+      "sizeLines": 0,
+      "fileCategory": "code"
+    },
+    {
+      "path": "telemetry_service.py",
+      "language": "python",
+      "sizeLines": 233,
+      "fileCategory": "code"
+    }
+  ],
+  "batchImportData": {
+    "sever/telemetry/__init__.py": [],
+    "sever/tests/__init__.py": [],
+    "sever/tests/test_api_architecture.py": [],
+    "sever/tests/test_config_architecture.py": [],
+    "sever/tests/test_metadata_service.py": [
+      "sever/services/metadata_service.py"
+    ],
+    "sever/tests/test_observer_architecture.py": [],
+    "sever/tests/test_recovery_architecture.py": [],
+    "sever/tests/test_run_script.py": [],
+    "sever/tests/test_state_authority_architecture.py": [],
+    "sever/tests/test_tts_video_alignment.py": [],
+    "sever/tests/test_worker_architecture.py": [],
+    "sever/upload_queue/__init__.py": [],
+    "sever/workers/__init__.py": [],
+    "sever/workers/downloader/__init__.py": [],
+    "sever/workers/downloader/strategies/__init__.py": [],
+    "telemetry_service.py": []
+  }
+}

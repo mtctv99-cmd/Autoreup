@@ -1,0 +1,289 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 5,
+  "filesSkipped": [],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 5,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 5
+    }
+  },
+  "results": [
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 34,
+      "nonEmptyLines": 27,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:11:30Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 20
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 24
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 29
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 33
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 9,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:09:30Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer API 2 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 205,
+      "nonEmptyLines": 166,
+      "sections": [
+        {
+          "heading": "Báo Cáo Đánh Giá Mã Nguồn & Logic Toàn Diện: API & Services",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Observation (Quan sát thực tế)",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "1.1. Mức độ Nghiêm trọng: CRITICAL",
+          "level": 3,
+          "line": 11
+        },
+        {
+          "heading": "[BUG-01] Lỗi Logic Giải Mã JSON Phản Hồi Từ LLM/Translation Provider",
+          "level": 4,
+          "line": 13
+        },
+        {
+          "heading": "[BUG-02] Bỏ Quên Lưu Dữ Liệu Audio Mẫu Khi Khởi Tạo Clone Voice",
+          "level": 4,
+          "line": 25
+        },
+        {
+          "heading": "1.2. Mức độ Nghiêm trọng: HIGH",
+          "level": 3,
+          "line": 38
+        },
+        {
+          "heading": "[BUG-03] Nghẽn Event Loop Do Gọi Chrome DevTools Qua HTTP & Websocket Đồng Bộ",
+          "level": 4,
+          "line": 40
+        },
+        {
+          "heading": "[BUG-04] Rò Rỉ Tiến Trình FFmpeg (Process Leak) Khi Gặp Timeout",
+          "level": 4,
+          "line": 52
+        },
+        {
+          "heading": "[BUG-05] Hiệu Năng Redis Cực Kỳ Kém Do Lạm Dụng SCAN Trên API",
+          "level": 4,
+          "line": 68
+        },
+        {
+          "heading": "[BUG-06] Lỗ Hổng Bảo Mật: Path Traversal Trong Upload Queue Service",
+          "level": 4,
+          "line": 83
+        },
+        {
+          "heading": "[BUG-07] Lỗ Hổng Bảo Mật: Authentication Bypass Trong Middleware",
+          "level": 4,
+          "line": 95
+        },
+        {
+          "heading": "1.3. Mức độ Nghiêm trọng: MEDIUM",
+          "level": 3,
+          "line": 107
+        },
+        {
+          "heading": "[BUG-08] Rò Rỉ Bộ Nhớ (Memory Leak) Trong Rate Limiter Middleware",
+          "level": 4,
+          "line": 109
+        },
+        {
+          "heading": "[BUG-09] Lỗi NameError Khi Gặp Exception Gây Crash Chương Trình",
+          "level": 4,
+          "line": 118
+        },
+        {
+          "heading": "[BUG-10] Block Event Loop Do Thao Tác SQLite Đồng Bộ Trực Tiếp Trong API Endpoints",
+          "level": 4,
+          "line": 129
+        },
+        {
+          "heading": "[BUG-11] Rò Rỉ Cookies Bilibili Nhạy Cảm Do Chuyển Hướng Tự Động (Open Redirect / SSRF)",
+          "level": 4,
+          "line": 135
+        },
+        {
+          "heading": "[BUG-12] Lỗi Logic Trong Middleware Rate Limiter Check",
+          "level": 4,
+          "line": 139
+        },
+        {
+          "heading": "1.4. Mức độ Nghiêm trọng: LOW & OPTIMIZATION",
+          "level": 3,
+          "line": 145
+        },
+        {
+          "heading": "[BUG-13] Rò Rỉ Kết Nối Redis Trong Hàm get_redis() Fallback",
+          "level": 4,
+          "line": 147
+        },
+        {
+          "heading": "[BUG-14] Lạm Dụng I/O File Đồng Bộ Trong Async Functions",
+          "level": 4,
+          "line": 151
+        },
+        {
+          "heading": "2. Logic Chain (Chuỗi lập luận)",
+          "level": 2,
+          "line": 160
+        },
+        {
+          "heading": "3. Caveats (Lưu ý & Giả định)",
+          "level": 2,
+          "line": 170
+        },
+        {
+          "heading": "4. Conclusion (Kết luận)",
+          "level": 2,
+          "line": 178
+        },
+        {
+          "heading": "5. Verification Method (Phương pháp xác minh)",
+          "level": 2,
+          "line": 188
+        },
+        {
+          "heading": "5.1. Xác minh lỗi dịch thuật [BUG-01]",
+          "level": 3,
+          "line": 190
+        },
+        {
+          "heading": "5.2. Xác minh lỗi tiến trình ngầm [BUG-04]",
+          "level": 3,
+          "line": 197
+        },
+        {
+          "heading": "5.3. Xác minh lỗi Event Loop Blocking [BUG-03]",
+          "level": 3,
+          "line": 204
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 27
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_2/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 9,
+      "nonEmptyLines": 7,
+      "sections": [
+        {
+          "heading": "Progress Tracker",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    }
+  ]
+}

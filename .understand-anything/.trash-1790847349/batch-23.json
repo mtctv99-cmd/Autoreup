@@ -1,0 +1,102 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_3/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_3/BRIEFING.md",
+      "summary": "Tài liệu tóm tắt nhiệm vụ (briefing) của explorer agent chịu trách nhiệm khảo sát, đánh giá mã nguồn và phát hiện lỗi logic trong thư mục sever/core/.",
+      "tags": [
+        "documentation",
+        "task-briefing",
+        "agent",
+        "code-review"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu nhiệm vụ ban đầu gửi cho explorer agent về việc rà soát toàn diện state management, blackboard client và worker runtime của sever/core/.",
+      "tags": [
+        "documentation",
+        "requirements",
+        "agent",
+        "task-prompt"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_3/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_3/README.md",
+      "summary": "Tài liệu giới thiệu không gian làm việc của Explorer 3 cho Milestone 2 trong quá trình review module sever/core/.",
+      "tags": [
+        "documentation",
+        "workspace",
+        "overview"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_3/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_3/handoff.md",
+      "summary": "Báo cáo bàn giao chi tiết các phát hiện về bug, race condition, vấn đề hiệu năng và nợ kỹ thuật trong các thành phần cốt lõi của sever/core/.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "bug-report",
+        "code-review"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_3/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_3/progress.md",
+      "summary": "Bản ghi tiến độ thực hiện các bước kiểm tra mã nguồn và tổng hợp báo cáo handoff của explorer agent.",
+      "tags": [
+        "documentation",
+        "progress-tracking",
+        "agent"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_3/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_3/ORIGINAL_REQUEST.md",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_3/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_3/BRIEFING.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_3/progress.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_3/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_3/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_3/BRIEFING.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

@@ -1,0 +1,1259 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/api/routes/short_films.py",
+   "type": "file",
+   "name": "short_films.py",
+   "filePath": "sever/api/routes/short_films.py",
+   "summary": "Endpoint quản lý lô phim ngắn và tập phim theo dõi. Định nghĩa chính: ShortFilmCreateRequest, _get_redis, create_short_film_source, create_short_film, list_short_films, list_short_film_jobs. Run blocking SQLite call in thread to avoid blocking the async event loop.",
+   "tags": [
+    "api-handler",
+    "dinh-tuyen",
+    "phim-ngan"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:_get_redis",
+   "type": "function",
+   "name": "_get_redis",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    19,
+    21
+   ],
+   "summary": "Hàm  get redis trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:create_short_film_source",
+   "type": "function",
+   "name": "create_short_film_source",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    35,
+    76
+   ],
+   "summary": "Hàm create short film source (redis, url, name, voice_id, target_channels) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:create_short_film",
+   "type": "function",
+   "name": "create_short_film",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    79,
+    93
+   ],
+   "summary": "Hàm create short film (request, redis) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:list_short_films",
+   "type": "function",
+   "name": "list_short_films",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    96,
+    120
+   ],
+   "summary": "Hàm list short films (redis) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:list_short_film_jobs",
+   "type": "function",
+   "name": "list_short_film_jobs",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    124,
+    129
+   ],
+   "summary": "Hàm list short film jobs (source_id, redis) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:delete_short_film",
+   "type": "function",
+   "name": "delete_short_film",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    132,
+    140
+   ],
+   "summary": "Hàm delete short film (source_id) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:delete_short_film_episode",
+   "type": "function",
+   "name": "delete_short_film_episode",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    144,
+    188
+   ],
+   "summary": "Hàm delete short film episode (source_id, episode, redis) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:_short_film_jobs",
+   "type": "function",
+   "name": "_short_film_jobs",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    191,
+    213
+   ],
+   "summary": "Hàm  short film jobs (redis, source_id) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:_backfill_source_job_index",
+   "type": "function",
+   "name": "_backfill_source_job_index",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    216,
+    236
+   ],
+   "summary": "Hàm  backfill source job index (redis, source_id, jobs_key) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:_decode_hash",
+   "type": "function",
+   "name": "_decode_hash",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    239,
+    245
+   ],
+   "summary": "Hàm  decode hash (raw) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:_job_summary",
+   "type": "function",
+   "name": "_job_summary",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    248,
+    275
+   ],
+   "summary": "Hàm  job summary (data) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:_progress_summary",
+   "type": "function",
+   "name": "_progress_summary",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    278,
+    287
+   ],
+   "summary": "Hàm  progress summary (jobs) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/short_films.py:_parse_int",
+   "type": "function",
+   "name": "_parse_int",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    290,
+    294
+   ],
+   "summary": "Hàm  parse int (raw) trong short_films.py, tham gia endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/short_films.py:ShortFilmCreateRequest",
+   "type": "class",
+   "name": "ShortFilmCreateRequest",
+   "filePath": "sever/api/routes/short_films.py",
+   "lineRange": [
+    25,
+    32
+   ],
+   "summary": "Lớp ShortFilmCreateRequest trong short_films.py với 0 phương thức, phục vụ endpoint quản lý lô phim ngắn và tập phim theo dõi.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/profiles.py",
+   "type": "file",
+   "name": "profiles.py",
+   "filePath": "sever/api/services/profiles.py",
+   "summary": "Service quản lý hồ sơ trình duyệt và cấu hình đích đăng tải. Định nghĩa chính: ProfileService, _slugify, flatten_browser_profile, upload_target_from_browser_profile.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "cau-hinh"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/services/profiles.py:_slugify",
+   "type": "function",
+   "name": "_slugify",
+   "filePath": "sever/api/services/profiles.py",
+   "lineRange": [
+    18,
+    30
+   ],
+   "summary": "Hàm  slugify (name) trong profiles.py, tham gia service quản lý hồ sơ trình duyệt và cấu hình đích đăng tải.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/profiles.py:flatten_browser_profile",
+   "type": "function",
+   "name": "flatten_browser_profile",
+   "filePath": "sever/api/services/profiles.py",
+   "lineRange": [
+    71,
+    131
+   ],
+   "summary": "Hàm flatten browser profile (profile) trong profiles.py, tham gia service quản lý hồ sơ trình duyệt và cấu hình đích đăng tải.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/profiles.py:upload_target_from_browser_profile",
+   "type": "function",
+   "name": "upload_target_from_browser_profile",
+   "filePath": "sever/api/services/profiles.py",
+   "lineRange": [
+    134,
+    180
+   ],
+   "summary": "Hàm upload target from browser profile (profile) trong profiles.py, tham gia service quản lý hồ sơ trình duyệt và cấu hình đích đăng tải.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen",
+    "cau-hinh"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/api/services/profiles.py:ProfileService",
+   "type": "class",
+   "name": "ProfileService",
+   "filePath": "sever/api/services/profiles.py",
+   "lineRange": [
+    183,
+    293
+   ],
+   "summary": "Lớp ProfileService trong profiles.py với 7 phương thức (__init__, seed_browser_profiles, list_browser_profiles, save_browser_profile, list_voices), phục vụ service quản lý hồ sơ trình duyệt và cấu hình đích đăng tải.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "file:sever/config/schemas.py",
+   "type": "file",
+   "name": "schemas.py",
+   "filePath": "sever/config/schemas.py",
+   "summary": "Định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống. Định nghĩa chính: WorkerTierConfig, TTSConfig, STTConfig, TranslationTierConfig, PublishChannel, BusinessProfile.",
+   "tags": [
+    "configuration",
+    "cau-hinh",
+    "schema",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/config/schemas.py:_expect_mapping",
+   "type": "function",
+   "name": "_expect_mapping",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    15,
+    18
+   ],
+   "summary": "Hàm  expect mapping (value, source, section) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/schemas.py:_expect_optional_mapping",
+   "type": "function",
+   "name": "_expect_optional_mapping",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    21,
+    24
+   ],
+   "summary": "Hàm  expect optional mapping (value, source, section) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/schemas.py:_expect_worker_lists",
+   "type": "function",
+   "name": "_expect_worker_lists",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    27,
+    38
+   ],
+   "summary": "Hàm  expect worker lists (workers, source) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/schemas.py:_expect_optional_str",
+   "type": "function",
+   "name": "_expect_optional_str",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    41,
+    44
+   ],
+   "summary": "Hàm  expect optional str (settings, key, path, source) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/schemas.py:_expect_optional_bool",
+   "type": "function",
+   "name": "_expect_optional_bool",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    47,
+    50
+   ],
+   "summary": "Hàm  expect optional bool (settings, key, path, source) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/schemas.py:_expect_optional_number",
+   "type": "function",
+   "name": "_expect_optional_number",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    53,
+    56
+   ],
+   "summary": "Hàm  expect optional number (settings, key, path, source) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/schemas.py:_validate_profile",
+   "type": "function",
+   "name": "_validate_profile",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    59,
+    112
+   ],
+   "summary": "Hàm  validate profile (profile, source, profile_id) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/config/schemas.py:_validate_publish",
+   "type": "function",
+   "name": "_validate_publish",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    115,
+    116
+   ],
+   "summary": "Hàm  validate publish (publish, source) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/schemas.py:validate_business_settings",
+   "type": "function",
+   "name": "validate_business_settings",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    212,
+    234
+   ],
+   "summary": "Hàm validate business settings (raw, source) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/schemas.py:_mask_secret_values",
+   "type": "function",
+   "name": "_mask_secret_values",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    237,
+    250
+   ],
+   "summary": "Hàm  mask secret values (value) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/schemas.py:frontend_editable_settings",
+   "type": "function",
+   "name": "frontend_editable_settings",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    253,
+    260
+   ],
+   "summary": "Hàm frontend editable settings (settings) trong schemas.py, tham gia định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/schemas.py:WorkerTierConfig",
+   "type": "class",
+   "name": "WorkerTierConfig",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    120,
+    124
+   ],
+   "summary": "Lớp WorkerTierConfig trong schemas.py với 1 phương thức (__post_init__), phục vụ định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/schemas.py:TTSConfig",
+   "type": "class",
+   "name": "TTSConfig",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    128,
+    134
+   ],
+   "summary": "Lớp TTSConfig trong schemas.py với 1 phương thức (__post_init__), phục vụ định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/schemas.py:STTConfig",
+   "type": "class",
+   "name": "STTConfig",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    138,
+    142
+   ],
+   "summary": "Lớp STTConfig trong schemas.py với 1 phương thức (__post_init__), phục vụ định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/schemas.py:TranslationTierConfig",
+   "type": "class",
+   "name": "TranslationTierConfig",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    146,
+    150
+   ],
+   "summary": "Lớp TranslationTierConfig trong schemas.py với 1 phương thức (__post_init__), phục vụ định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/schemas.py:PublishChannel",
+   "type": "class",
+   "name": "PublishChannel",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    154,
+    158
+   ],
+   "summary": "Lớp PublishChannel trong schemas.py với 1 phương thức (__post_init__), phục vụ định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/schemas.py:BusinessProfile",
+   "type": "class",
+   "name": "BusinessProfile",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    164,
+    168
+   ],
+   "summary": "Lớp BusinessProfile trong schemas.py với 1 phương thức (__post_init__), phục vụ định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/schemas.py:FrontendEditableSettings",
+   "type": "class",
+   "name": "FrontendEditableSettings",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    172,
+    190
+   ],
+   "summary": "Lớp FrontendEditableSettings trong schemas.py với 2 phương thức (__post_init__, to_dict), phục vụ định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/schemas.py:BusinessSettings",
+   "type": "class",
+   "name": "BusinessSettings",
+   "filePath": "sever/config/schemas.py",
+   "lineRange": [
+    194,
+    209
+   ],
+   "summary": "Lớp BusinessSettings trong schemas.py với 2 phương thức (__post_init__, to_dict), phục vụ định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_get_redis",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_get_redis",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:create_short_film_source",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:create_short_film_source",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:create_short_film",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:create_short_film",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:list_short_films",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:list_short_films",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:list_short_film_jobs",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:list_short_film_jobs",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:delete_short_film",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:delete_short_film",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:delete_short_film_episode",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:delete_short_film_episode",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_short_film_jobs",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_short_film_jobs",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_backfill_source_job_index",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_backfill_source_job_index",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_decode_hash",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_decode_hash",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_job_summary",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_job_summary",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_progress_summary",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_progress_summary",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_parse_int",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "function:sever/api/routes/short_films.py:_parse_int",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "class:sever/api/routes/short_films.py:ShortFilmCreateRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "class:sever/api/routes/short_films.py:ShortFilmCreateRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "function:sever/api/services/profiles.py:_slugify",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "function:sever/api/services/profiles.py:_slugify",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "function:sever/api/services/profiles.py:flatten_browser_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "function:sever/api/services/profiles.py:flatten_browser_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "function:sever/api/services/profiles.py:upload_target_from_browser_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "function:sever/api/services/profiles.py:upload_target_from_browser_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "class:sever/api/services/profiles.py:ProfileService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "class:sever/api/services/profiles.py:ProfileService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_mapping",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_mapping",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_optional_mapping",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_optional_mapping",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_worker_lists",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_worker_lists",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_optional_str",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_optional_str",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_optional_bool",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_optional_bool",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_optional_number",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_expect_optional_number",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_validate_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_validate_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_validate_publish",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_validate_publish",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:validate_business_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:validate_business_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_mask_secret_values",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:_mask_secret_values",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:frontend_editable_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "function:sever/config/schemas.py:frontend_editable_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:WorkerTierConfig",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:WorkerTierConfig",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:TTSConfig",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:TTSConfig",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:STTConfig",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:STTConfig",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:TranslationTierConfig",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:TranslationTierConfig",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:PublishChannel",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:PublishChannel",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:BusinessProfile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:BusinessProfile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:FrontendEditableSettings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:FrontendEditableSettings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:BusinessSettings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/schemas.py",
+   "target": "class:sever/config/schemas.py:BusinessSettings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "file:sever/api/schemas.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "file:sever/core/watcher_state.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/short_films.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/profiles.py",
+   "target": "file:sever/services/upload_schedule.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  }
+ ]
+}

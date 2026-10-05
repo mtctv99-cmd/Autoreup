@@ -1,0 +1,101 @@
+{
+  "nodes": [
+    {
+      "id": "file:fontend_v3/index.html",
+      "type": "file",
+      "name": "index.html",
+      "filePath": "fontend_v3/index.html",
+      "summary": "Tệp HTML chính làm điểm vào giao diện web cho frontend Vite, cấu hình viewport, tiêu đề và tải main.tsx.",
+      "tags": [
+        "entry-point",
+        "markup",
+        "html",
+        "vite"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:fontend_v3/package.json",
+      "type": "config",
+      "name": "package.json",
+      "filePath": "fontend_v3/package.json",
+      "summary": "Tệp cấu hình npm định nghĩa dependencies (React 19, TailwindCSS, Framer Motion) và scripts vận hành cho frontend.",
+      "tags": [
+        "configuration",
+        "package-json",
+        "build-system",
+        "dependencies"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:fontend_v3/tsconfig.json",
+      "type": "config",
+      "name": "tsconfig.json",
+      "filePath": "fontend_v3/tsconfig.json",
+      "summary": "Cấu hình gốc của TypeScript cho frontend, quản lý project references tới tsconfig.app.json và tsconfig.node.json.",
+      "tags": [
+        "configuration",
+        "typescript",
+        "build-system"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:fontend_v3/tsconfig.app.json",
+      "type": "config",
+      "name": "tsconfig.app.json",
+      "filePath": "fontend_v3/tsconfig.app.json",
+      "summary": "Cấu hình TypeScript cho mã nguồn ứng dụng React trong thư mục src với các quy tắc strict và kiểm tra kiểu.",
+      "tags": [
+        "configuration",
+        "typescript",
+        "react"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "config:fontend_v3/tsconfig.node.json",
+      "type": "config",
+      "name": "tsconfig.node.json",
+      "filePath": "fontend_v3/tsconfig.node.json",
+      "summary": "Cấu hình TypeScript cho môi trường Node.js áp dụng cho tệp cấu hình công cụ như vite.config.ts.",
+      "tags": [
+        "configuration",
+        "typescript",
+        "build-system"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "config:fontend_v3/tsconfig.json",
+      "target": "config:fontend_v3/tsconfig.app.json",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:fontend_v3/tsconfig.json",
+      "target": "config:fontend_v3/tsconfig.node.json",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:fontend_v3/package.json",
+      "target": "file:fontend_v3/index.html",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "config:fontend_v3/package.json",
+      "target": "config:fontend_v3/tsconfig.json",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

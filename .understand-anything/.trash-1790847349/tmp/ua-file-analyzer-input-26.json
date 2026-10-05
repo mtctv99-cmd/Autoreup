@@ -1,0 +1,42 @@
+{
+  "projectRoot": "C:/Users/MaiThanhChu/Desktop/reup/Autoreup",
+  "batchFiles": [
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "language": "markdown",
+      "sizeLines": 32,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "sizeLines": 15,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_3/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "language": "markdown",
+      "sizeLines": 143,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_3/progress.md",
+      "language": "markdown",
+      "sizeLines": 9,
+      "fileCategory": "docs"
+    }
+  ],
+  "batchImportData": {
+    ".agents/teamwork_preview_explorer_workers_3/BRIEFING.md": [],
+    ".agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md": [],
+    ".agents/teamwork_preview_explorer_workers_3/README.md": [],
+    ".agents/teamwork_preview_explorer_workers_3/handoff.md": [],
+    ".agents/teamwork_preview_explorer_workers_3/progress.md": []
+  }
+}

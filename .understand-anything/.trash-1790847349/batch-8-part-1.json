@@ -1,0 +1,1197 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/control/factory.py",
+      "type": "file",
+      "name": "factory.py",
+      "filePath": "sever/control/factory.py",
+      "summary": "Factory xây dựng runtime cho worker điều khiển, bọc worker kèm heartbeat và blackboard.",
+      "tags": [
+        "factory",
+        "worker",
+        "runtime"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/control/factory.py:build_worker_runtime",
+      "type": "function",
+      "name": "build_worker_runtime",
+      "filePath": "sever/control/factory.py",
+      "lineRange": [
+        80,
+        152
+      ],
+      "summary": "Hàm build_worker_runtime thực hiện một bước xử lý chính của module factory.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/control/factory.py:ControlWorkerRuntime",
+      "type": "class",
+      "name": "ControlWorkerRuntime",
+      "filePath": "sever/control/factory.py",
+      "lineRange": [
+        50,
+        77
+      ],
+      "summary": "Runtime bọc worker điều khiển kèm heartbeat và dừng an toàn.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/core/contracts.py",
+      "type": "file",
+      "name": "contracts.py",
+      "filePath": "sever/core/contracts.py",
+      "summary": "Hợp đồng hàng đợi/stage: schema queue item, tên hàng đợi ưu tiên, seed trạng thái, validate payload.",
+      "tags": [
+        "contract",
+        "queue",
+        "validation"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/contracts.py:priority_queue_name",
+      "type": "function",
+      "name": "priority_queue_name",
+      "filePath": "sever/core/contracts.py",
+      "lineRange": [
+        57,
+        59
+      ],
+      "summary": "Hàm priority_queue_name thực hiện một bước xử lý chính của module contracts.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/contracts.py:dequeue_queue_names",
+      "type": "function",
+      "name": "dequeue_queue_names",
+      "filePath": "sever/core/contracts.py",
+      "lineRange": [
+        62,
+        66
+      ],
+      "summary": "Hàm dequeue_queue_names thực hiện một bước xử lý chính của module contracts.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/contracts.py:build_job_creation_fields",
+      "type": "function",
+      "name": "build_job_creation_fields",
+      "filePath": "sever/core/contracts.py",
+      "lineRange": [
+        69,
+        82
+      ],
+      "summary": "Hàm build_job_creation_fields thực hiện một bước xử lý chính của module contracts.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/contracts.py:seed_language_stage_states",
+      "type": "function",
+      "name": "seed_language_stage_states",
+      "filePath": "sever/core/contracts.py",
+      "lineRange": [
+        88,
+        100
+      ],
+      "summary": "Hàm seed_language_stage_states thực hiện một bước xử lý chính của module contracts.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/contracts.py:validate_queue_item",
+      "type": "function",
+      "name": "validate_queue_item",
+      "filePath": "sever/core/contracts.py",
+      "lineRange": [
+        122,
+        138
+      ],
+      "summary": "Hàm validate_queue_item thực hiện một bước xử lý chính của module contracts.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/contracts.py:QueueItemScope",
+      "type": "class",
+      "name": "QueueItemScope",
+      "filePath": "sever/core/contracts.py",
+      "lineRange": [
+        9,
+        12
+      ],
+      "summary": "Lớp QueueItemScope trong contracts.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/contracts.py:QueueItemSchema",
+      "type": "class",
+      "name": "QueueItemSchema",
+      "filePath": "sever/core/contracts.py",
+      "lineRange": [
+        16,
+        18
+      ],
+      "summary": "Lớp QueueItemSchema trong contracts.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/core/ffmpeg.py",
+      "type": "file",
+      "name": "ffmpeg.py",
+      "filePath": "sever/core/ffmpeg.py",
+      "summary": "Runner FFmpeg bất đồng bộ: đo thời lượng, trích đoạn, concat, tốc độ, mã hóa HW, xử lý lỗi.",
+      "tags": [
+        "service",
+        "ffmpeg",
+        "video-processing"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/core/ffmpeg.py:FFmpegRunner",
+      "type": "class",
+      "name": "FFmpegRunner",
+      "filePath": "sever/core/ffmpeg.py",
+      "lineRange": [
+        20,
+        666
+      ],
+      "summary": "Lớp chạy lệnh FFmpeg/FFprobe bất đồng bộ cho mọi tác vụ media.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/core/heartbeat.py",
+      "type": "file",
+      "name": "heartbeat.py",
+      "filePath": "sever/core/heartbeat.py",
+      "summary": "Dịch vụ heartbeat worker: gia hạn Redis, đánh dấu bận/rảnh/dừng, đếm xử lý.",
+      "tags": [
+        "service",
+        "heartbeat",
+        "monitoring"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/core/heartbeat.py:HeartbeatService",
+      "type": "class",
+      "name": "HeartbeatService",
+      "filePath": "sever/core/heartbeat.py",
+      "lineRange": [
+        35,
+        217
+      ],
+      "summary": "Lớp duy trì heartbeat worker trên Redis và theo dõi trạng thái bận/rảnh.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/core/hwaccel.py",
+      "type": "file",
+      "name": "hwaccel.py",
+      "filePath": "sever/core/hwaccel.py",
+      "summary": "Phát hiện và cấu hình tăng tốc phần cứng GPU/NVENC, chọn GPU tốt nhất, dựng flag encode.",
+      "tags": [
+        "utility",
+        "gpu",
+        "ffmpeg"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/core/hwaccel.py:pick_best_nvenc_gpu",
+      "type": "function",
+      "name": "pick_best_nvenc_gpu",
+      "filePath": "sever/core/hwaccel.py",
+      "lineRange": [
+        37,
+        94
+      ],
+      "summary": "Hàm pick_best_nvenc_gpu thực hiện một bước xử lý chính của module hwaccel.py.",
+      "tags": [
+        "ffmpeg",
+        "gpu",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/hwaccel.py:_probe_prefix",
+      "type": "function",
+      "name": "_probe_prefix",
+      "filePath": "sever/core/hwaccel.py",
+      "lineRange": [
+        145,
+        151
+      ],
+      "summary": "Hàm nội bộ _probe_prefix hỗ trợ xử lý chi tiết bên trong hwaccel.py.",
+      "tags": [
+        "ffmpeg",
+        "gpu",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/hwaccel.py:_encoder_available",
+      "type": "function",
+      "name": "_encoder_available",
+      "filePath": "sever/core/hwaccel.py",
+      "lineRange": [
+        154,
+        174
+      ],
+      "summary": "Hàm nội bộ _encoder_available hỗ trợ xử lý chi tiết bên trong hwaccel.py.",
+      "tags": [
+        "ffmpeg",
+        "gpu",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/hwaccel.py:detect_hwaccel",
+      "type": "function",
+      "name": "detect_hwaccel",
+      "filePath": "sever/core/hwaccel.py",
+      "lineRange": [
+        178,
+        200
+      ],
+      "summary": "Hàm detect_hwaccel thực hiện một bước xử lý chính của module hwaccel.py.",
+      "tags": [
+        "ffmpeg",
+        "gpu",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/hwaccel.py:normalize_preset",
+      "type": "function",
+      "name": "normalize_preset",
+      "filePath": "sever/core/hwaccel.py",
+      "lineRange": [
+        216,
+        226
+      ],
+      "summary": "Hàm normalize_preset thực hiện một bước xử lý chính của module hwaccel.py.",
+      "tags": [
+        "ffmpeg",
+        "gpu",
+        "utility"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/hwaccel.py:build_encode_flags",
+      "type": "function",
+      "name": "build_encode_flags",
+      "filePath": "sever/core/hwaccel.py",
+      "lineRange": [
+        229,
+        251
+      ],
+      "summary": "Hàm build_encode_flags thực hiện một bước xử lý chính của module hwaccel.py.",
+      "tags": [
+        "ffmpeg",
+        "gpu",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/core/hwaccel.py:HWAccelConfig",
+      "type": "class",
+      "name": "HWAccelConfig",
+      "filePath": "sever/core/hwaccel.py",
+      "lineRange": [
+        98,
+        142
+      ],
+      "summary": "Cấu hình tăng tốc phần cứng, chọn encoder và GPU phù hợp.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/core/inflight.py",
+      "type": "file",
+      "name": "inflight.py",
+      "filePath": "sever/core/inflight.py",
+      "summary": "Quản lý inflight qua blackboard: claim, gia hạn, giải phóng và kiểm tra hiệu lực xử lý.",
+      "tags": [
+        "service",
+        "concurrency",
+        "queue"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/core/inflight.py:InflightService",
+      "type": "class",
+      "name": "InflightService",
+      "filePath": "sever/core/inflight.py",
+      "lineRange": [
+        37,
+        154
+      ],
+      "summary": "Lớp quản lý bản ghi inflight chống xử lý trùng trên hàng đợi.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/core/metrics.py",
+      "type": "file",
+      "name": "metrics.py",
+      "filePath": "sever/core/metrics.py",
+      "summary": "Adapter ghi metric Redis: thời lượng stage, thành công/lỗi, latency, độ sâu hàng đợi.",
+      "tags": [
+        "service",
+        "metrics",
+        "monitoring"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/core/metrics.py:MetricsAdapter",
+      "type": "class",
+      "name": "MetricsAdapter",
+      "filePath": "sever/core/metrics.py",
+      "lineRange": [
+        34,
+        165
+      ],
+      "summary": "Lớp ghi và truy vấn metric pipeline trên Redis.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/core/queue_consumer.py",
+      "type": "file",
+      "name": "queue_consumer.py",
+      "filePath": "sever/core/queue_consumer.py",
+      "summary": "Lớp cơ sở tiêu thụ hàng đợi: chuẩn hóa payload, dequeue/enqueue, ack/nack, khử trùng lặp.",
+      "tags": [
+        "service",
+        "queue",
+        "consumer"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/core/queue_consumer.py:_queue_stage_name",
+      "type": "function",
+      "name": "_queue_stage_name",
+      "filePath": "sever/core/queue_consumer.py",
+      "lineRange": [
+        40,
+        55
+      ],
+      "summary": "Hàm nội bộ _queue_stage_name hỗ trợ xử lý chi tiết bên trong queue_consumer.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/queue_consumer.py:_canonical_queue_item",
+      "type": "function",
+      "name": "_canonical_queue_item",
+      "filePath": "sever/core/queue_consumer.py",
+      "lineRange": [
+        58,
+        92
+      ],
+      "summary": "Hàm nội bộ _canonical_queue_item hỗ trợ xử lý chi tiết bên trong queue_consumer.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/queue_consumer.py:_legacy_queue_item_variants",
+      "type": "function",
+      "name": "_legacy_queue_item_variants",
+      "filePath": "sever/core/queue_consumer.py",
+      "lineRange": [
+        95,
+        127
+      ],
+      "summary": "Hàm nội bộ _legacy_queue_item_variants hỗ trợ xử lý chi tiết bên trong queue_consumer.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/core/queue_consumer.py:QueueConsumerBase",
+      "type": "class",
+      "name": "QueueConsumerBase",
+      "filePath": "sever/core/queue_consumer.py",
+      "lineRange": [
+        130,
+        247
+      ],
+      "summary": "Lớp cơ sở tiêu thụ hàng đợi Redis với validate và khử trùng lặp.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "function:sever/control/factory.py:build_worker_runtime",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "function:sever/control/factory.py:build_worker_runtime",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "class:sever/control/factory.py:ControlWorkerRuntime",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "class:sever/control/factory.py:ControlWorkerRuntime",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/browser_controller/worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/control/registry.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/core/contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/core/event_emitter.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/core/heartbeat.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/core/inflight.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/core/metrics.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/core/queue_consumer.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/core/worker_runtime.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/observer/observer_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/recovery/recovery_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/telemetry/delivery_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/upload_queue/worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/audio_chunk_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/download_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/final_concat_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/job_init_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/metadata_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/overlay_chunk_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/publish_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/stt_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/translate_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/tts_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/watcher_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/workers/watermark_worker.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/control/factory.py:build_worker_runtime",
+      "target": "class:sever/core/queue_consumer.py:QueueConsumerBase",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/control/factory.py:build_worker_runtime",
+      "target": "class:sever/core/heartbeat.py:HeartbeatService",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/control/factory.py:build_worker_runtime",
+      "target": "class:sever/core/inflight.py:InflightService",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/control/factory.py:build_worker_runtime",
+      "target": "class:sever/core/metrics.py:MetricsAdapter",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/control/factory.py:build_worker_runtime",
+      "target": "function:sever/core/contracts.py:dequeue_queue_names",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/control/factory.py:build_worker_runtime",
+      "target": "class:sever/control/factory.py:ControlWorkerRuntime",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/control/factory.py",
+      "target": "file:sever/tests/test_control_worker_runtime.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "function:sever/core/contracts.py:priority_queue_name",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "function:sever/core/contracts.py:priority_queue_name",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "function:sever/core/contracts.py:dequeue_queue_names",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "function:sever/core/contracts.py:dequeue_queue_names",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "function:sever/core/contracts.py:build_job_creation_fields",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "function:sever/core/contracts.py:build_job_creation_fields",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "function:sever/core/contracts.py:seed_language_stage_states",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "function:sever/core/contracts.py:seed_language_stage_states",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "function:sever/core/contracts.py:validate_queue_item",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "function:sever/core/contracts.py:validate_queue_item",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "class:sever/core/contracts.py:QueueItemScope",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "class:sever/core/contracts.py:QueueItemScope",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "class:sever/core/contracts.py:QueueItemSchema",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "class:sever/core/contracts.py:QueueItemSchema",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/core/contracts.py:dequeue_queue_names",
+      "target": "function:sever/core/contracts.py:priority_queue_name",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/contracts.py",
+      "target": "file:sever/tests/test_contracts.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/core/ffmpeg.py",
+      "target": "class:sever/core/ffmpeg.py:FFmpegRunner",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/ffmpeg.py",
+      "target": "class:sever/core/ffmpeg.py:FFmpegRunner",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/ffmpeg.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/ffmpeg.py",
+      "target": "file:sever/core/exceptions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/ffmpeg.py",
+      "target": "file:sever/core/hwaccel.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/heartbeat.py",
+      "target": "class:sever/core/heartbeat.py:HeartbeatService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/heartbeat.py",
+      "target": "class:sever/core/heartbeat.py:HeartbeatService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/heartbeat.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/heartbeat.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/heartbeat.py",
+      "target": "file:sever/tests/test_control_worker_runtime.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:pick_best_nvenc_gpu",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:pick_best_nvenc_gpu",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:_probe_prefix",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:_probe_prefix",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:_encoder_available",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:_encoder_available",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:detect_hwaccel",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:detect_hwaccel",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:normalize_preset",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:normalize_preset",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:build_encode_flags",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "function:sever/core/hwaccel.py:build_encode_flags",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "class:sever/core/hwaccel.py:HWAccelConfig",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "class:sever/core/hwaccel.py:HWAccelConfig",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/hwaccel.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/core/hwaccel.py:_encoder_available",
+      "target": "function:sever/core/hwaccel.py:_probe_prefix",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/hwaccel.py:detect_hwaccel",
+      "target": "function:sever/core/hwaccel.py:_encoder_available",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/inflight.py",
+      "target": "class:sever/core/inflight.py:InflightService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/inflight.py",
+      "target": "class:sever/core/inflight.py:InflightService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/inflight.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/metrics.py",
+      "target": "class:sever/core/metrics.py:MetricsAdapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/metrics.py",
+      "target": "class:sever/core/metrics.py:MetricsAdapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/metrics.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/queue_consumer.py",
+      "target": "function:sever/core/queue_consumer.py:_queue_stage_name",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/queue_consumer.py",
+      "target": "function:sever/core/queue_consumer.py:_queue_stage_name",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/queue_consumer.py",
+      "target": "function:sever/core/queue_consumer.py:_canonical_queue_item",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/queue_consumer.py",
+      "target": "function:sever/core/queue_consumer.py:_canonical_queue_item",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/queue_consumer.py",
+      "target": "function:sever/core/queue_consumer.py:_legacy_queue_item_variants",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/queue_consumer.py",
+      "target": "function:sever/core/queue_consumer.py:_legacy_queue_item_variants",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/queue_consumer.py",
+      "target": "class:sever/core/queue_consumer.py:QueueConsumerBase",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/queue_consumer.py",
+      "target": "class:sever/core/queue_consumer.py:QueueConsumerBase",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/queue_consumer.py",
+      "target": "file:sever/core/contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/queue_consumer.py",
+      "target": "file:sever/tests/test_contracts.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

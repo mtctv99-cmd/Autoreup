@@ -1,0 +1,50 @@
+{
+  "projectRoot": "C:/Users/MaiThanhChu/Desktop/reup/Autoreup",
+  "batchFiles": [
+    {
+      "path": "sever/workers/downloader/monitor.py",
+      "language": "python",
+      "sizeLines": 164,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/strategies/base.py",
+      "language": "python",
+      "sizeLines": 48,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/strategies/bbdown.py",
+      "language": "python",
+      "sizeLines": 236,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/strategies/browser.py",
+      "language": "python",
+      "sizeLines": 610,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/downloader/utils.py",
+      "language": "python",
+      "sizeLines": 238,
+      "fileCategory": "code"
+    }
+  ],
+  "batchImportData": {
+    "sever/workers/downloader/monitor.py": [],
+    "sever/workers/downloader/strategies/base.py": [],
+    "sever/workers/downloader/strategies/bbdown.py": [
+      "sever/workers/downloader/strategies/base.py",
+      "sever/workers/downloader/utils.py"
+    ],
+    "sever/workers/downloader/strategies/browser.py": [
+      "sever/workers/downloader/strategies/base.py",
+      "sever/workers/downloader/utils.py"
+    ],
+    "sever/workers/downloader/utils.py": [
+      "sever/workers/downloader/monitor.py"
+    ]
+  }
+}

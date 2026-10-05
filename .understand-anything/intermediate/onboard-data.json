@@ -1,0 +1,2261 @@
+{
+  "project": {
+    "name": "sever_v2",
+    "languages": [
+      "css",
+      "dockerfile",
+      "html",
+      "javascript",
+      "json",
+      "markdown",
+      "python",
+      "shell",
+      "typescript",
+      "yaml"
+    ],
+    "frameworks": [
+      "Docker",
+      "Docker Compose",
+      "React",
+      "Tailwind CSS",
+      "Vite",
+      "Vitest"
+    ],
+    "description": "sever_v2 là pipeline xử lý media tự động dành cho content creators, nhận video gốc và URL đầu vào, thực hiện STT (Speech-to-Text), dịch thuật, TTS (Text-to-Speech), ghép overlay và đăng tải lên đa nền tảng. Gồm backend Python FastAPI với Redis-backed pipeline và frontend React chạy Vite. Note: dự án này có hơn 100 tệp mã nguồn; cân nhắc thu hẹp phạm vi phân tích vào một thư mục con để có kết quả nhanh hơn.",
+    "analyzedAt": "2026-10-01T09:34:38.431Z",
+    "gitCommitHash": "a7a82f49d803a7dad5ebb0db895837c5e89c08a2"
+  },
+  "layers": [
+    {
+      "id": "layer:api",
+      "name": "Tầng API",
+      "description": "Cung cấp các endpoint HTTP RESTful FastAPI, định nghĩa schemas và xử lý yêu cầu/phản hồi điều khiển hệ thống",
+      "fileCount": 23,
+      "keyFiles": [
+        {
+          "name": "workers.py",
+          "path": "sever/api/routes/workers.py",
+          "summary": "Endpoint điều khiển worker (mở rộng, dừng, trạng thái). Định nghĩa chính: RetryRequest, RetryResponse, _get_redis, list_workers, manual_retry. Worker control endpoints for the sever API. Routes: GET /workers — list all worker runtime statuses POST /jobs/{job_id}/retry — manual retry for a specific stage item",
+          "complexity": "moderate"
+        },
+        {
+          "name": "settings.py",
+          "path": "sever/api/services/settings.py",
+          "summary": "Service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ. Định nghĩa chính: _record_payload, settings_payload_from_snapshot, hydrated_shared_tier_configs, _sqlite_settings_overlay, _compose_settings_snapshot, _redact_secrets. Include SQLite-managed fields that the frontend needs for display",
+          "complexity": "complex"
+        },
+        {
+          "name": "app.py",
+          "path": "sever/api/app.py",
+          "summary": "Điểm khởi động FastAPI, đăng ký router, middleware và vòng đời runtime. Định nghĩa chính: _is_startup_sanitize_enabled, _is_startup_resume_enabled, _run_startup_steps, _check_redis, initialize_runtime, shutdown_runtime. FastAPI application entry point for sever API. Provides dependency injection for Redis and BlackboardClient, includes all route modules, and manages startup/shutdown lifecycle.",
+          "complexity": "complex"
+        },
+        {
+          "name": "schemas.py",
+          "path": "sever/api/schemas.py",
+          "summary": "Schema Pydantic dùng chung cho request/response của API. Định nghĩa chính: ResponseMeta, ErrorBody, ApiResponse, ApiErrorResponse, ok.",
+          "complexity": "simple"
+        },
+        {
+          "name": "system.py",
+          "path": "sever/api/services/system.py",
+          "summary": "Service trạng thái hệ thống, worker và điều khiển quy mô. Định nghĩa chính: build_system_status_payload, system_status_response_from_payload, build_system_capabilities_payload, build_system_control_response, build_missing_worker_error, build_invalid_scale_error.",
+          "complexity": "complex"
+        },
+        {
+          "name": "__init__.py",
+          "path": "sever/api/routes/__init__.py",
+          "summary": "Gói router API, tập hợp các module định tuyến con. API route modules: jobs, workers, metrics.",
+          "complexity": "simple"
+        },
+        {
+          "name": "__init__.py",
+          "path": "sever/api/services/__init__.py",
+          "summary": "Gói service API, đánh dấu package Python.",
+          "complexity": "simple"
+        },
+        {
+          "name": "upload_queue.py",
+          "path": "sever/api/services/upload_queue.py",
+          "summary": "Service hàng đợi đăng tải đa nền tảng. Định nghĩa chính: _load_profile_names, _resolve_channel_name, _manifest_dirs, _read_manifest, _uploaded_video_url, _channel_url. Fallback: channel_id with first 8 chars",
+          "complexity": "moderate"
+        }
+      ]
+    },
+    {
+      "id": "layer:core",
+      "name": "Tầng Core & Dữ liệu",
+      "description": "Các mô-đun nền tảng, quản lý state Blackboard, Redis CAS, xử lý audio/video ffmpeg và điều phối tiến trình",
+      "fileCount": 33,
+      "keyFiles": [
+        {
+          "name": "process_manager.py",
+          "path": "sever/control/process_manager.py",
+          "summary": "Quản lý tiến trình worker: khởi tạo, giám sát và thu hồi. Định nghĩa chính: ManagedProcess, ProcessWorkerManager, _rotate_worker_log_if_needed, _is_terminal_mode, adopt_orphan_workers.",
+          "complexity": "complex"
+        },
+        {
+          "name": "reconciler.py",
+          "path": "sever/control/reconciler.py",
+          "summary": "Đối soát trạng thái mong muốn/thực tế của worker và điều phối thay đổi. Định nghĩa chính: WorkerControlState, WorkerControlReconciler, build_worker_control_fields, write_worker_control_fields, _decode_hash, parse_desired_scale.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "registry.py",
+          "path": "sever/control/registry.py",
+          "summary": "Registry tiến trình worker, theo dõi PID và trạng thái sống. Định nghĩa chính: WorkerTypeDefinition, SingletonScaleViolation, get_worker_type_definition, is_singleton_worker, enforce_singleton_scale.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "runtime.py",
+          "path": "sever/control/runtime.py",
+          "summary": "Trình quản lý runtime trung tâm, giữ blackboard và điều phối vòng đời. Định nghĩa chính: ManagedWorker, WorkerRuntimeManager.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "watcher_state.py",
+          "path": "sever/core/watcher_state.py",
+          "summary": "Quản lý trạng thái nguồn theo dõi, playlist và lô phim ngắn. Định nghĩa chính: WatcherStateClient. WatcherStateClient — Authority cho Watcher-specific state. Theo Constitution Rule 5, state authority phải được tập trung. WatcherStateClient quản lý: - Playlist source metadata (pl",
+          "complexity": "complex"
+        },
+        {
+          "name": "db.py",
+          "path": "sever/data/db.py",
+          "summary": "Lớp truy cập SQLite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát. Định nghĩa chính: SettingsDB, ProvidersDB, BrowserProfilesDB, TTSVoicesDB, BilibiliAccountDB, TikTokAccountDB. SQLite database module for sever application data. Tables: settings, providers, browser_profiles, tts_voices, bilibili_cookies, playlists",
+          "complexity": "complex"
+        },
+        {
+          "name": "blackboard.py",
+          "path": "sever/core/blackboard.py",
+          "summary": "May khach Redis tap trung quan ly trang thai job, stage, chunk, segment, inflight, khoa va CAS cho pipeline.",
+          "complexity": "complex"
+        },
+        {
+          "name": "enums.py",
+          "path": "sever/core/enums.py",
+          "summary": "Dinh nghia enum JobStatus, StageState va WorkerRuntimeStatus dung chung toan pipeline.",
+          "complexity": "moderate"
+        }
+      ]
+    },
+    {
+      "id": "layer:services",
+      "name": "Tầng Dịch vụ Nghiệp vụ",
+      "description": "Dịch vụ tích hợp Bilibili, Facebook, STT, TTS, dịch thuật, render phụ đề/watermark và quản lý upload queue",
+      "fileCount": 39,
+      "keyFiles": [
+        {
+          "name": "adapters_tts.py",
+          "path": "sever/adapters_tts.py",
+          "summary": "Adapter TTS, chuẩn hóa các engine giọng nói cho pipeline xử lý media. Định nghĩa chính: RemoteTTSEngine, PiperEngine, TTSAdapter, _resolve_tts_model, invalidate_provider_cache.",
+          "complexity": "complex"
+        },
+        {
+          "name": "worker.py",
+          "path": "sever/browser_controller/worker.py",
+          "summary": "Worker điều khiển trình duyệt, thực thi lệnh mở URL, quét và đồng bộ phiên. Định nghĩa chính: BrowserProfileProcessManager, BrowserControllerWorker. TTL for the reservation key set by _handle_reserve. Mirrors UploadQueueWorker.PROFILE_RESERVATION_TTL_SECONDS (30 min): a crashed controller must not brick a profile with an immort",
+          "complexity": "complex"
+        },
+        {
+          "name": "__init__.py",
+          "path": "sever/services/__init__.py",
+          "summary": "Gói service API, đánh dấu package Python.",
+          "complexity": "simple"
+        },
+        {
+          "name": "tts_service.py",
+          "path": "sever/services/tts_service.py",
+          "summary": "Service TTS: chọn engine/giọng nói và tổng hợp âm thanh cho segment. Định nghĩa chính: TTSService, get_tts_service. ponytail: fallback voice id must exist in tts_voices with provider 'remote:*'; if the remote provider is re-seeded, update this constant. Local TikTok TTS engine removed (ops switc",
+          "complexity": "moderate"
+        },
+        {
+          "name": "admin_config.py",
+          "path": "sever/services/admin_config.py",
+          "summary": "Service cầu nối cấu hình quản trị, đồng bộ SQLite từ cài đặt đang hoạt động. Định nghĩa chính: AdminConfigService, browser_profile_key, backfill_sqlite_from_active_settings. Keep Redis projection in sync — otherwise rename 3 lần vẫn thấy tên cũ ở worker/browser_controller vì chúng đọc sv2:profiles:browser:*. Fire-and-forget when called from sync contex",
+          "complexity": "moderate"
+        },
+        {
+          "name": "upload_schedule.py",
+          "path": "sever/services/upload_schedule.py",
+          "summary": "Lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh. Định nghĩa chính: calculate_daily_quota, default_upload_schedule, normalize_upload_schedule, schedule_from_config, apply_default_schedule, _schedule_timezone.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "bilibili_scraper_service.py",
+          "path": "sever/services/bilibili_scraper_service.py",
+          "summary": "Service trích xuất dữ liệu Bilibili qua trình duyệt/playwright. Định nghĩa chính: BilibiliScraperService.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "watcher.py",
+          "path": "sever/services/watcher.py",
+          "summary": "Lớp tương thích watcher, ủy thác sang service watcher chính. Định nghĩa chính: PlaylistCreateRequest, WatcherCommandRequest, WatcherService.",
+          "complexity": "complex"
+        }
+      ]
+    },
+    {
+      "id": "layer:workers",
+      "name": "Tầng Worker Tiến trình",
+      "description": "Các worker độc lập chạy nền xử lý pipeline tải về, tách âm thanh, STT, dịch, TTS, overlay và xuất bản video",
+      "fileCount": 22,
+      "keyFiles": [
+        {
+          "name": "watcher_command_handler.py",
+          "path": "sever/workers/watcher_command_handler.py",
+          "summary": "Xử lý lệnh watcher: tiếp nhận và thực thi lệnh từ hàng đợi. Định nghĩa chính: WatcherCommandHandler. WatcherCommandHandler — Routes and dispatches watcher commands. Extracted from WatcherWorker to reduce watcher_worker.py size.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "watcher_worker.py",
+          "path": "sever/workers/watcher_worker.py",
+          "summary": "Worker watcher chạy nền: quét nguồn Bilibili và sinh job pipeline. Định nghĩa chính: WatcherWorker, decode_watcher_video_item, encode_watcher_video_item, watcher_video_item_ids, watcher_video_item_job_id, parse_excluded_episodes. WatcherWorker V2 — Monitor Bilibili sources và điều phối jobs. Sạch, Chuẩn, Không Legacy. - Quét nguồn (Playlist/Series/ShortFilm) và tìm BVID mới. - Quản lý hàng chờ nhỏ giọt (Dri",
+          "complexity": "complex"
+        },
+        {
+          "name": "publish_bridge.py",
+          "path": "sever/workers/publish_bridge.py",
+          "summary": "Cầu nối publish: chuyển yêu cầu đăng tải tới service upload và DB. Định nghĩa chính: PublishBridgeAdapter, _create_manifest, _write_to_drop_folder, _browser_profile_upload_target, get_upload_target, write_publish_manifest.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "audio_chunk_worker.py",
+          "path": "sever/workers/audio_chunk_worker.py",
+          "summary": "Worker chia audio thanh chunk va phat su kien cho stage tiep theo.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "job_init_worker.py",
+          "path": "sever/workers/job_init_worker.py",
+          "summary": "Worker khoi tao job, xu ly playlist va Bilibili, slot pipeline va trang thai chan.",
+          "complexity": "complex"
+        },
+        {
+          "name": "download_worker.py",
+          "path": "sever/workers/download_worker.py",
+          "summary": "Pipeline worker orchestrating video download: loads input with Bilibili cookie/profile resolution, downloads via DownloadAdapter, applies default speed, persists results.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "final_concat_worker.py",
+          "path": "sever/workers/final_concat_worker.py",
+          "summary": "Worker cho stage final_concat. Nối các overlay chunk thành video hoàn chỉnh, hỗ trợ ghép series short film, cleanup intermediate files, persist kết quả vào database và blackboard.",
+          "complexity": "complex"
+        },
+        {
+          "name": "overlay_chunk_worker.py",
+          "path": "sever/workers/overlay_chunk_worker.py",
+          "summary": "Worker cho stage overlay_chunk. Load input từ chunk data, gọi OverlayRenderService để render overlay, merge detected blur regions với profile config, persist output và emit next stage.",
+          "complexity": "complex"
+        }
+      ]
+    },
+    {
+      "id": "layer:runtime",
+      "name": "Tầng Runtime, Giám sát & Phục hồi",
+      "description": "Cơ chế snapshot, tự động phục hồi lỗi (Recovery), giám sát sức khỏe (Observer) và đo kiểm telemetry",
+      "fileCount": 17,
+      "keyFiles": [
+        {
+          "name": "runtime.py",
+          "path": "sever/runtime.py",
+          "summary": "Điểm vào runtime, khởi động API và các worker nền của hệ thống. Định nghĩa chính: SupervisorLoop, _SafeRotatingFileHandler, _validate_supervisor_interval, reconcile_from_control_state, _check_redis_connection, run_supervisor.",
+          "complexity": "complex"
+        },
+        {
+          "name": "observer_worker.py",
+          "path": "sever/observer/observer_worker.py",
+          "summary": "Worker quan sat pipeline, phat hien job ket hoac qua han va don thu muc output hong.",
+          "complexity": "complex"
+        },
+        {
+          "name": "__init__.py",
+          "path": "sever/recovery/__init__.py",
+          "summary": "Tai lieu barrel cho tang phuc hoi gom RecoveryWorker, ma tran retry va audit.",
+          "complexity": "simple"
+        },
+        {
+          "name": "audit.py",
+          "path": "sever/recovery/audit.py",
+          "summary": "Ghi ban ghi audit trail cho hoat dong phuc hoi.",
+          "complexity": "simple"
+        },
+        {
+          "name": "candidate_builder.py",
+          "path": "sever/recovery/candidate_builder.py",
+          "summary": "Quet blackboard va xay danh sach ung vien phuc hoi theo queue, inflight va readiness.",
+          "complexity": "complex"
+        },
+        {
+          "name": "classifier.py",
+          "path": "sever/recovery/classifier.py",
+          "summary": "Phan loai tinh trang phuc hoi va chon rollback, requeue hoac bo qua theo ngan sach retry.",
+          "complexity": "complex"
+        },
+        {
+          "name": "models.py",
+          "path": "sever/recovery/models.py",
+          "summary": "Mo hinh QueueState, RuntimeState, RecoveryCandidate va RecoveryAction cua tang phuc hoi.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "recovery_executor.py",
+          "path": "sever/recovery/recovery_executor.py",
+          "summary": "Quyet dinh va thuc thi hanh dong phuc hoi gom rollback, requeue, promote va don stale.",
+          "complexity": "complex"
+        }
+      ]
+    },
+    {
+      "id": "layer:ui",
+      "name": "Tầng Giao diện Người dùng",
+      "description": "Ứng dụng web React Vite frontend, components UI Tailwind CSS, quản lý cấu hình và bảng điều khiển",
+      "fileCount": 68,
+      "keyFiles": [
+        {
+          "name": "App.tsx",
+          "path": "fontend_v3/src/App.tsx",
+          "summary": "Diem vao dinh tuyen cua frontend, khai bao lazy-load cac trang va boc providers chung.",
+          "complexity": "simple"
+        },
+        {
+          "name": "BilibiliLoginCard.tsx",
+          "path": "fontend_v3/src/components/BilibiliLoginCard.tsx",
+          "summary": "The dang nhap Bilibili ho tro quet ma QR, nhap cookie thu cong va quan ly ho so tai khoan.",
+          "complexity": "complex"
+        },
+        {
+          "name": "ConfirmDialog.tsx",
+          "path": "fontend_v3/src/components/ConfirmDialog.tsx",
+          "summary": "Hop thoai xac nhan dung chung, ho tro phim Escape va trang thai ban khi xu ly.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "ErrorBoundary.tsx",
+          "path": "fontend_v3/src/components/ErrorBoundary.tsx",
+          "summary": "Error boundary chan loi render toan cay component va hien thi man hinh khoi phuc.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "LogViewer.tsx",
+          "path": "fontend_v3/src/components/LogViewer.tsx",
+          "summary": "Trinh xem log voi tim kiem, loc theo cap do va trang thai tai.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "Toast.tsx",
+          "path": "fontend_v3/src/components/Toast.tsx",
+          "summary": "He thong thong bao toast dung store pub-sub, ho tro tam dung/hen gio dong va render qua portal.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "WorkerProgress.tsx",
+          "path": "fontend_v3/src/components/WorkerProgress.tsx",
+          "summary": "Hien thi tien do cac worker voi thanh phan tram va gioi han so instance.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "StatTiles.tsx",
+          "path": "fontend_v3/src/components/dashboard/StatTiles.tsx",
+          "summary": "Cum the thong ke dashboard hien thi cac chi so tong quan.",
+          "complexity": "moderate"
+        }
+      ]
+    },
+    {
+      "id": "layer:infrastructure",
+      "name": "Tầng Hạ tầng & Cấu hình",
+      "description": "Cấu hình Docker, script khởi động tiến trình, cài đặt runtime tĩnh/động và thiết lập môi trường",
+      "fileCount": 10,
+      "keyFiles": [
+        {
+          "name": "activation.py",
+          "path": "sever/config/activation.py",
+          "summary": "Quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime. Định nghĩa chính: ConfigChangeType, ConfigActivationRecord, ConfigVersionHistory, _ensure_config_dir, get_config_history_path, get_config_active_path. Config activation storage, rollback/version persistence, and audit emission. Implements the declared config policy contract for activation storage, rollback expectations, and audit",
+          "complexity": "complex"
+        },
+        {
+          "name": "runtime_settings.py",
+          "path": "sever/config/runtime_settings.py",
+          "summary": "Đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường. Định nghĩa chính: ConfigClass, ConfigActivationMode, ConfigFallbackPolicy, ConfigPolicy, get_config_policy, get_config_policies.",
+          "complexity": "complex"
+        },
+        {
+          "name": "schemas.py",
+          "path": "sever/config/schemas.py",
+          "summary": "Định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống. Định nghĩa chính: WorkerTierConfig, TTSConfig, STTConfig, TranslationTierConfig, PublishChannel, BusinessProfile.",
+          "complexity": "complex"
+        },
+        {
+          "name": "__init__.py",
+          "path": "sever/config/__init__.py",
+          "summary": "Barrel cấu hình, gom và tái xuất các helper cấu hình động/tĩnh cho toàn backend.",
+          "complexity": "simple"
+        },
+        {
+          "name": "dynamic.py",
+          "path": "sever/config/dynamic.py",
+          "summary": "Cấu hình động đọc từ Redis/DB, cung cấp tier dùng chung, override profile Bilibili và kênh mục tiêu.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "static.py",
+          "path": "sever/config/static.py",
+          "summary": "Cấu hình tĩnh trung tâm đọc từ biến môi trường: đường dẫn FFmpeg, thư mục dữ liệu, đĩa, GPU, worker.",
+          "complexity": "complex"
+        },
+        {
+          "name": ".env.example",
+          "path": ".env.example",
+          "summary": "Tập tin cấu hình mẫu định nghĩa các biến môi trường cho Redis và dịch vụ phân tích Amplitude.",
+          "complexity": "simple"
+        },
+        {
+          "name": "dev_workers_terminal.sh",
+          "path": "dev_workers_terminal.sh",
+          "summary": "Script shell khởi chạy pipeline workers và control workers trong các cửa sổ terminal riêng biệt phục vụ giám sát trực quan.",
+          "complexity": "moderate"
+        }
+      ]
+    },
+    {
+      "id": "layer:documentation",
+      "name": "Tầng Tài liệu & Điều phối",
+      "description": "Tài liệu kiến trúc, đặc tả pipeline, hướng dẫn tích hợp và hồ sơ điều phối tác tử (Agent briefings/plans)",
+      "fileCount": 73,
+      "keyFiles": [
+        {
+          "name": "BRIEFING.md",
+          "path": ".agents/orchestrator/BRIEFING.md",
+          "summary": "Tài liệu briefing chỉ thị vai trò, quy tắc điều phối, ràng buộc thực thi và phân rã các pha audit mã nguồn cho Code Review Orchestrator.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "ORIGINAL_REQUEST.md",
+          "path": ".agents/orchestrator/ORIGINAL_REQUEST.md",
+          "summary": "Yêu cầu ban đầu từ người dùng giao nhiệm vụ cho Code Review Orchestrator thực hiện rà soát từng dòng mã nguồn backend Python.",
+          "complexity": "simple"
+        },
+        {
+          "name": "PROJECT.md",
+          "path": ".agents/orchestrator/PROJECT.md",
+          "summary": "Mô tả kiến trúc tổng quan hệ thống sever_v2 (api, core, workers, control, recovery) và các mốc milestone review code.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "README.md",
+          "path": ".agents/orchestrator/README.md",
+          "summary": "Tài liệu giới thiệu ngắn về thư mục orchestrator chứa kế hoạch, tiến độ và metadata điều phối đánh giá mã nguồn.",
+          "complexity": "simple"
+        },
+        {
+          "name": "plan.md",
+          "path": ".agents/orchestrator/plan.md",
+          "summary": "Kế hoạch chi tiết phân chia các milestone đánh giá code cho từng module (core, api, workers, control, recovery) và tổng hợp báo cáo.",
+          "complexity": "simple"
+        },
+        {
+          "name": "progress.md",
+          "path": ".agents/orchestrator/progress.md",
+          "summary": "Bảng theo dõi tiến độ thực hiện các vòng lặp review mã nguồn và trạng thái hoàn thành từng milestone.",
+          "complexity": "simple"
+        },
+        {
+          "name": "BRIEFING.md",
+          "path": ".agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+          "summary": "Tài liệu tóm tắt nhiệm vụ (briefing) của explorer điều tra mã nguồn API và Services, ghi nhận phạm vi rà soát, ràng buộc và các quyết định kỹ thuật chính.",
+          "complexity": "simple"
+        },
+        {
+          "name": "ORIGINAL_REQUEST.md",
+          "path": ".agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+          "summary": "Yêu cầu nhiệm vụ ban đầu cho explorer thực hiện rà soát toàn diện mã nguồn backend FastAPI và các service nghiệp vụ trong hệ thống.",
+          "complexity": "simple"
+        }
+      ]
+    },
+    {
+      "id": "layer:tests",
+      "name": "Tầng Kiểm thử",
+      "description": "Bộ kiểm thử tự động pytest bao gồm unit test, integration test, benchmark hiệu năng và kiểm thử E2E",
+      "fileCount": 85,
+      "keyFiles": [
+        {
+          "name": "test_bilibili_source_service.py",
+          "path": "sever/tests/test_bilibili_source_service.py",
+          "summary": "Service nguồn Bilibili: theo dõi uploader/playlist và phát hiện video mới. Định nghĩa chính: _BilibiliService, test_source_html_fetch_uses_runtime_bilibili_scan_tier, test_discover_videos_expands_direct_bv_when_html_has_series_context, test_discover_videos_expands_explicit_series_url.",
+          "complexity": "simple"
+        },
+        {
+          "name": "test_singleton_workers.py",
+          "path": "sever/tests/test_singleton_workers.py",
+          "summary": "Kiểm thử tính đơn nhất của worker qua reconciler/registry. Định nghĩa chính: test_publish_worker_is_marked_singleton, test_non_singleton_workers_remain_scalable, test_is_singleton_worker_handles_unknown_names, test_enforce_singleton_scale_allows_zero_or_one, test_enforce_singleton_scale_rejects_above_one, test_enforce_singleton_scale_ignores_non_singleton_workers. Singleton worker constraint enforcement. Defends the invariant that worker types flagged ``singleton=True`` (notably ``publish``) onl",
+          "complexity": "complex"
+        },
+        {
+          "name": "test_browser_profile_sessions.py",
+          "path": "sever/tests/test_browser_profile_sessions.py",
+          "summary": "Quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context. Định nghĩa chính: _chrome_expiry_microseconds, _build_chrome_cookies_db, test_has_session_returns_true_when_v11_encrypted_sessionid_is_present, test_has_session_returns_false_when_sessionid_is_missing, test_has_session_returns_false_when_sessionid_is_expired, test_has_session_returns_false_when_cookies_db_missing. Tests for browser_profile_sessions: TikTok session presence checks. Regression: on Linux Chrome ≥80 with KDE/portal secret",
+          "complexity": "complex"
+        },
+        {
+          "name": "test_tts_service.py",
+          "path": "sever/tests/test_tts_service.py",
+          "summary": "Service TTS: chọn engine/giọng nói và tổng hợp âm thanh cho segment. Định nghĩa chính: test_tts_service_rejects_legacy_tiktok_engine_with_operator_error, test_tts_service_rejects_unknown_engine_without_fallback, test_tts_adapter_passes_redis_to_tts_service, test_piper_engine_generate_success, test_piper_engine_generate_returns_false_on_missing_model, test_tts_service_routes_piper_engine_to_piper_generator.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "test_external_upload_api.py",
+          "path": "sever/tests/test_external_upload_api.py",
+          "summary": "Endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload. Định nghĩa chính: client, test_list_external_channels, test_create_external_upload_with_file, test_get_external_upload_status, test_get_external_upload_not_found.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "test_tts_voice_seed.py",
+          "path": "sever/tests/test_tts_voice_seed.py",
+          "summary": "Kiểm thử seed dữ liệu giọng nói TTS mặc định trong DB. Định nghĩa chính: test_tts_voices_are_seeded_when_database_is_empty, test_default_voices_include_f5_ngoc_huyen. Legacy TikTok engine removed — seeded voices route to the remote provider. Local Piper voice is seeded alongside the remote voices.",
+          "complexity": "simple"
+        },
+        {
+          "name": "test_admin_config_service.py",
+          "path": "sever/tests/test_admin_config_service.py",
+          "summary": "Service cầu nối cấu hình quản trị, đồng bộ SQLite từ cài đặt đang hoạt động. Định nghĩa chính: test_admin_config_service_projects_browser_profiles_to_redis, test_backfill_sqlite_from_active_settings, test_activate_settings_payload_persists_empty_shared_tiers, test_shared_tiers_hydrate_provider_connection_fields, test_shared_tiers_replace_masked_connection_fields.",
+          "complexity": "moderate"
+        },
+        {
+          "name": "test_frontend_alignment.py",
+          "path": "sever/tests/test_frontend_alignment.py",
+          "summary": "Kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi. Định nghĩa chính: test_job_detail_payload_includes_pipeline_meta, test_job_detail_payload_keeps_missing_chunk_pending, test_job_detail_payload_rolls_up_chunk_and_segment_state, test_flatten_browser_profile_exposes_upload_target_fields, test_flatten_browser_profile_exposes_tiktok_tts_profile_link, test_tiktok_browser_profile_readiness_separates_upload_from_tts_session.",
+          "complexity": "complex"
+        }
+      ]
+    }
+  ],
+  "tour": [
+    {
+      "order": 1,
+      "title": "Tổng quan kiến trúc hệ thống",
+      "description": "Khởi đầu với tài liệu kiến trúc tổng thể, mô tả toàn bộ luồng tự động hóa media và pipeline xử lý job của sever_v2.",
+      "nodeIds": [
+        "document:ARCHITECTURE.md",
+        "document:CLAUDE.md",
+        "document:DEPENDENCY_MAP.md"
+      ]
+    },
+    {
+      "order": 2,
+      "title": "Điểm khởi động Backend (FastAPI Entrypoint)",
+      "description": "Khởi tạo ứng dụng FastAPI, cấu hình CORS, lifespan quản lý vòng đời tài nguyên, nạp router và tích hợp middleware.",
+      "nodeIds": [
+        "file:sever/api/app.py",
+        "file:sever/runtime.py"
+      ]
+    },
+    {
+      "order": 3,
+      "title": "Điểm khởi động Frontend (React Vite)",
+      "description": "Cấu hình build Vite, điểm mount ứng dụng React và cấu hình định tuyến trang chính trong fontend_v3.",
+      "nodeIds": [
+        "file:fontend_v3/src/main.tsx",
+        "file:fontend_v3/src/App.tsx",
+        "file:fontend_v3/vite.config.ts"
+      ]
+    },
+    {
+      "order": 4,
+      "title": "Nền tảng Core: Blackboard & Hợp đồng dữ liệu",
+      "description": "Trọng tâm kiến trúc dữ liệu dùng chung (Blackboard), cơ chế Compare-And-Swap (CAS), các hợp đồng dữ liệu và máy trạng thái.",
+      "nodeIds": [
+        "file:sever/core/blackboard.py",
+        "file:sever/core/contracts.py",
+        "file:sever/core/stage_worker_base.py",
+        "file:sever/core/stage_readiness.py"
+      ]
+    },
+    {
+      "order": 5,
+      "title": "Pipeline Workers: Chuỗi xử lý video tuần tự",
+      "description": "Các worker độc lập chạy ngầm: tải media Bilibili, bóc tách audio, nhận dạng giọng nói STT, dịch thuật và tổng hợp giọng nói TTS.",
+      "nodeIds": [
+        "file:sever/workers/download_worker.py",
+        "file:sever/workers/job_init_worker.py",
+        "file:sever/workers/stt_worker.py",
+        "file:sever/workers/translate_worker.py",
+        "file:sever/workers/tts_worker.py"
+      ]
+    },
+    {
+      "order": 6,
+      "title": "Render hoàn thiện: Overlay & Concat Video",
+      "description": "Render phụ đề song ngữ, watermark hình ảnh và ghép nối thành phẩm video đa nền tảng chất lượng cao.",
+      "nodeIds": [
+        "file:sever/workers/overlay_chunk_worker.py",
+        "file:sever/workers/final_concat_worker.py",
+        "file:sever/services/overlay_render_service.py"
+      ]
+    },
+    {
+      "order": 7,
+      "title": "Tầng API & Dịch vụ điều khiển",
+      "description": "Các endpoint RESTful quản lý vòng đời job, cấu hình hệ thống động, theo dõi tiến độ và xử lý danh sách upload.",
+      "nodeIds": [
+        "file:sever/api/routes/jobs.py",
+        "file:sever/api/routes/api.py",
+        "file:sever/api/services/jobs.py",
+        "file:sever/api/services/settings.py"
+      ]
+    },
+    {
+      "order": 8,
+      "title": "Hàng đợi Đăng tải đa nền tảng (Upload Queue)",
+      "description": "Hệ thống quản lý hàng đợi đăng tải video lên YouTube, TikTok, Facebook tự động và tác tử giám sát AI Sentinel.",
+      "nodeIds": [
+        "file:sever/upload_queue/worker.py",
+        "file:sever/upload_queue/ai_sentinel.py",
+        "file:sever/upload_queue/youtube_uploader.py",
+        "file:sever/upload_queue/tiktok_uploader.py",
+        "file:sever/upload_queue/facebook_uploader.py"
+      ]
+    },
+    {
+      "order": 9,
+      "title": "Giao diện Quản trị & Giám sát (Frontend Pages)",
+      "description": "Các màn hình chính hiển thị dashboard giám sát thời gian thực, quản lý job, cấu hình tham số và nhật ký thực thi.",
+      "nodeIds": [
+        "file:fontend_v3/src/pages/Dashboard/MonitorPage.tsx",
+        "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+        "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+        "file:fontend_v3/src/pages/Settings/SettingsPage.tsx"
+      ]
+    },
+    {
+      "order": 10,
+      "title": "Control Plane & Điều phối tiến trình",
+      "description": "Bộ quản lý tiến trình ProcessManager, Worker Factory, Registry và Reconciler đảm bảo worker luôn hoạt động đúng trạng thái mong muốn.",
+      "nodeIds": [
+        "file:sever/control/process_manager.py",
+        "file:sever/control/factory.py",
+        "file:sever/control/registry.py",
+        "file:sever/control/reconciler.py"
+      ]
+    },
+    {
+      "order": 11,
+      "title": "Khả năng Phục hồi sự cố & Tự chẩn đoán (Recovery)",
+      "description": "Cơ chế chụp snapshot trạng thái, phân loại lỗi, Series Doctor và thực thi tự động phục hồi pipeline khi gặp sự cố ngoài dự kiến.",
+      "nodeIds": [
+        "file:sever/recovery/recovery_worker.py",
+        "file:sever/recovery/classifier.py",
+        "file:sever/recovery/series_doctor.py",
+        "file:sever/recovery/recovery_executor.py"
+      ]
+    },
+    {
+      "order": 12,
+      "title": "Hạ tầng Container & Thiết lập môi trường",
+      "description": "Tập hợp các script khởi chạy hệ thống, file Docker Compose orchestrate các container backend/frontend/Redis và cấu hình runtime.",
+      "nodeIds": [
+        "service:docker-compose.yml",
+        "file:run.sh",
+        "file:dev_workers_terminal.sh",
+        "file:sever/config/runtime_settings.py"
+      ]
+    }
+  ],
+  "complexNodes": [
+    {
+      "id": "file:sever/adapters_tts.py",
+      "name": "adapters_tts.py",
+      "path": "sever/adapters_tts.py",
+      "summary": "Adapter TTS, chuẩn hóa các engine giọng nói cho pipeline xử lý media. Định nghĩa chính: RemoteTTSEngine, PiperEngine, TTSAdapter, _resolve_tts_model, invalidate_provider_cache.",
+      "tags": [
+        "tts",
+        "giong-noi",
+        "backend"
+      ]
+    },
+    {
+      "id": "file:sever/api/services/settings.py",
+      "name": "settings.py",
+      "path": "sever/api/services/settings.py",
+      "summary": "Service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ. Định nghĩa chính: _record_payload, settings_payload_from_snapshot, hydrated_shared_tier_configs, _sqlite_settings_overlay, _compose_settings_snapshot, _redact_secrets. Include SQLite-managed fields that the frontend needs for display",
+      "tags": [
+        "service",
+        "lop-dich-vu",
+        "cau-hinh"
+      ]
+    },
+    {
+      "id": "file:sever/control/process_manager.py",
+      "name": "process_manager.py",
+      "path": "sever/control/process_manager.py",
+      "summary": "Quản lý tiến trình worker: khởi tạo, giám sát và thu hồi. Định nghĩa chính: ManagedProcess, ProcessWorkerManager, _rotate_worker_log_if_needed, _is_terminal_mode, adopt_orphan_workers.",
+      "tags": [
+        "dieu-phoi",
+        "runtime",
+        "backend"
+      ]
+    },
+    {
+      "id": "file:sever/api/app.py",
+      "name": "app.py",
+      "path": "sever/api/app.py",
+      "summary": "Điểm khởi động FastAPI, đăng ký router, middleware và vòng đời runtime. Định nghĩa chính: _is_startup_sanitize_enabled, _is_startup_resume_enabled, _run_startup_steps, _check_redis, initialize_runtime, shutdown_runtime. FastAPI application entry point for sever API. Provides dependency injection for Redis and BlackboardClient, includes all route modules, and manages startup/shutdown lifecycle.",
+      "tags": [
+        "entry-point",
+        "khoi-dong",
+        "backend",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/api/services/system.py",
+      "name": "system.py",
+      "path": "sever/api/services/system.py",
+      "summary": "Service trạng thái hệ thống, worker và điều khiển quy mô. Định nghĩa chính: build_system_status_payload, system_status_response_from_payload, build_system_capabilities_payload, build_system_control_response, build_missing_worker_error, build_invalid_scale_error.",
+      "tags": [
+        "service",
+        "lop-dich-vu",
+        "backend",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/api/routes/api.py",
+      "name": "api.py",
+      "path": "sever/api/routes/api.py",
+      "summary": "Router API tổng hợp, gom endpoint quản trị pipeline và điều phối worker. Định nghĩa chính: CreateJobRequest, JobSummary, JobDetail, JobList, AuditRecord, RetryRequest.",
+      "tags": [
+        "api-handler",
+        "dinh-tuyen",
+        "backend",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/api/services/actions.py",
+      "name": "actions.py",
+      "path": "sever/api/services/actions.py",
+      "summary": "Service thực thi hành động điều khiển worker và pipeline qua reconciler. Định nghĩa chính: enqueue_manual_retry, _reactivate_dependent_series_jobs, _clear_recovery_terminal_fields, manual_retry_response_from_payload, cancel_job, reconcile_worker_action. If stage or item_id is missing, auto-detect the failed stage Search pipeline stages for failed state Fallback to recovery_terminal_stage or download",
+      "tags": [
+        "service",
+        "lop-dich-vu",
+        "backend"
+      ]
+    },
+    {
+      "id": "file:sever/api/routes/crud.py",
+      "name": "crud.py",
+      "path": "sever/api/routes/crud.py",
+      "summary": "Endpoint CRUD cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline. Định nghĩa chính: _validate_base_url, _default_browser_profile_path, _normalize_page_target, _normalize_facebook_profile_request, browser_profile_open_url, _clean_facebook_page_url. CRUD API endpoints for sever frontend integration. Provides endpoints that map to the frontend's expected envelope format: {success, data, message, detail} Routes: /api/settings/* ",
+      "tags": [
+        "api-handler",
+        "dinh-tuyen",
+        "backend",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/core/watcher_state.py",
+      "name": "watcher_state.py",
+      "path": "sever/core/watcher_state.py",
+      "summary": "Quản lý trạng thái nguồn theo dõi, playlist và lô phim ngắn. Định nghĩa chính: WatcherStateClient. WatcherStateClient — Authority cho Watcher-specific state. Theo Constitution Rule 5, state authority phải được tập trung. WatcherStateClient quản lý: - Playlist source metadata (pl",
+      "tags": [
+        "giam-sat",
+        "watcher",
+        "backend"
+      ]
+    },
+    {
+      "id": "file:sever/api/routes/external_upload.py",
+      "name": "external_upload.py",
+      "path": "sever/api/routes/external_upload.py",
+      "summary": "Endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload. Định nghĩa chính: _is_channel_session_ready, list_external_channels, create_external_upload, get_external_upload_status, retry_external_upload, cancel_external_upload.",
+      "tags": [
+        "api-handler",
+        "dinh-tuyen",
+        "dang-tai",
+        "nen-tang"
+      ]
+    },
+    {
+      "id": "file:sever/api/services/jobs.py",
+      "name": "jobs.py",
+      "path": "sever/api/services/jobs.py",
+      "summary": "Service nghiệp vụ job: tạo, truy vấn trạng thái, phân trang và lịch sử pipeline. Định nghĩa chính: decode_hash, is_job_root_key, build_create_job_fields, build_job_summary_payload, job_summary_from_payload, job_summary_response_from_payload.",
+      "tags": [
+        "service",
+        "lop-dich-vu",
+        "cong-viec",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/browser_controller/worker.py",
+      "name": "worker.py",
+      "path": "sever/browser_controller/worker.py",
+      "summary": "Worker điều khiển trình duyệt, thực thi lệnh mở URL, quét và đồng bộ phiên. Định nghĩa chính: BrowserProfileProcessManager, BrowserControllerWorker. TTL for the reservation key set by _handle_reserve. Mirrors UploadQueueWorker.PROFILE_RESERVATION_TTL_SECONDS (30 min): a crashed controller must not brick a profile with an immort",
+      "tags": [
+        "trinh-duyet",
+        "backend",
+        "python"
+      ]
+    },
+    {
+      "id": "file:sever/data/db.py",
+      "name": "db.py",
+      "path": "sever/data/db.py",
+      "summary": "Lớp truy cập SQLite: cài đặt, nhà cung cấp, hồ sơ, tài khoản và danh sách phát. Định nghĩa chính: SettingsDB, ProvidersDB, BrowserProfilesDB, TTSVoicesDB, BilibiliAccountDB, TikTokAccountDB. SQLite database module for sever application data. Tables: settings, providers, browser_profiles, tts_voices, bilibili_cookies, playlists",
+      "tags": [
+        "database",
+        "sqlite",
+        "backend",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/config/activation.py",
+      "name": "activation.py",
+      "path": "sever/config/activation.py",
+      "summary": "Quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime. Định nghĩa chính: ConfigChangeType, ConfigActivationRecord, ConfigVersionHistory, _ensure_config_dir, get_config_history_path, get_config_active_path. Config activation storage, rollback/version persistence, and audit emission. Implements the declared config policy contract for activation storage, rollback expectations, and audit",
+      "tags": [
+        "configuration",
+        "cau-hinh",
+        "backend",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/runtime.py",
+      "name": "runtime.py",
+      "path": "sever/runtime.py",
+      "summary": "Điểm vào runtime, khởi động API và các worker nền của hệ thống. Định nghĩa chính: SupervisorLoop, _SafeRotatingFileHandler, _validate_supervisor_interval, reconcile_from_control_state, _check_redis_connection, run_supervisor.",
+      "tags": [
+        "entry-point",
+        "khoi-dong",
+        "backend",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/config/runtime_settings.py",
+      "name": "runtime_settings.py",
+      "path": "sever/config/runtime_settings.py",
+      "summary": "Đọc/ghi cài đặt runtime, hợp nhất file cấu hình và biến môi trường. Định nghĩa chính: ConfigClass, ConfigActivationMode, ConfigFallbackPolicy, ConfigPolicy, get_config_policy, get_config_policies.",
+      "tags": [
+        "configuration",
+        "cau-hinh",
+        "backend",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/api/routes/short_films.py",
+      "name": "short_films.py",
+      "path": "sever/api/routes/short_films.py",
+      "summary": "Endpoint quản lý lô phim ngắn và tập phim theo dõi. Định nghĩa chính: ShortFilmCreateRequest, _get_redis, create_short_film_source, create_short_film, list_short_films, list_short_film_jobs. Run blocking SQLite call in thread to avoid blocking the async event loop.",
+      "tags": [
+        "api-handler",
+        "dinh-tuyen",
+        "phim-ngan"
+      ]
+    },
+    {
+      "id": "file:sever/api/services/profiles.py",
+      "name": "profiles.py",
+      "path": "sever/api/services/profiles.py",
+      "summary": "Service quản lý hồ sơ trình duyệt và cấu hình đích đăng tải. Định nghĩa chính: ProfileService, _slugify, flatten_browser_profile, upload_target_from_browser_profile.",
+      "tags": [
+        "service",
+        "lop-dich-vu",
+        "cau-hinh",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/config/schemas.py",
+      "name": "schemas.py",
+      "path": "sever/config/schemas.py",
+      "summary": "Định nghĩa schema và giá trị mặc định cho toàn bộ cài đặt hệ thống. Định nghĩa chính: WorkerTierConfig, TTSConfig, STTConfig, TranslationTierConfig, PublishChannel, BusinessProfile.",
+      "tags": [
+        "configuration",
+        "cau-hinh",
+        "schema",
+        "kiem-chung-du-lieu"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_singleton_workers.py",
+      "name": "test_singleton_workers.py",
+      "path": "sever/tests/test_singleton_workers.py",
+      "summary": "Kiểm thử tính đơn nhất của worker qua reconciler/registry. Định nghĩa chính: test_publish_worker_is_marked_singleton, test_non_singleton_workers_remain_scalable, test_is_singleton_worker_handles_unknown_names, test_enforce_singleton_scale_allows_zero_or_one, test_enforce_singleton_scale_rejects_above_one, test_enforce_singleton_scale_ignores_non_singleton_workers. Singleton worker constraint enforcement. Defends the invariant that worker types flagged ``singleton=True`` (notably ``publish``) onl",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "backend"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_browser_profile_sessions.py",
+      "name": "test_browser_profile_sessions.py",
+      "path": "sever/tests/test_browser_profile_sessions.py",
+      "summary": "Quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context. Định nghĩa chính: _chrome_expiry_microseconds, _build_chrome_cookies_db, test_has_session_returns_true_when_v11_encrypted_sessionid_is_present, test_has_session_returns_false_when_sessionid_is_missing, test_has_session_returns_false_when_sessionid_is_expired, test_has_session_returns_false_when_cookies_db_missing. Tests for browser_profile_sessions: TikTok session presence checks. Regression: on Linux Chrome ≥80 with KDE/portal secret",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "trinh-duyet",
+        "cau-hinh"
+      ]
+    },
+    {
+      "id": "file:sever/workers/watcher_worker.py",
+      "name": "watcher_worker.py",
+      "path": "sever/workers/watcher_worker.py",
+      "summary": "Worker watcher chạy nền: quét nguồn Bilibili và sinh job pipeline. Định nghĩa chính: WatcherWorker, decode_watcher_video_item, encode_watcher_video_item, watcher_video_item_ids, watcher_video_item_job_id, parse_excluded_episodes. WatcherWorker V2 — Monitor Bilibili sources và điều phối jobs. Sạch, Chuẩn, Không Legacy. - Quét nguồn (Playlist/Series/ShortFilm) và tìm BVID mới. - Quản lý hàng chờ nhỏ giọt (Dri",
+      "tags": [
+        "worker",
+        "tac-vu-nen",
+        "giam-sat",
+        "watcher"
+      ]
+    },
+    {
+      "id": "file:sever/services/watcher.py",
+      "name": "watcher.py",
+      "path": "sever/services/watcher.py",
+      "summary": "Lớp tương thích watcher, ủy thác sang service watcher chính. Định nghĩa chính: PlaylistCreateRequest, WatcherCommandRequest, WatcherService.",
+      "tags": [
+        "service",
+        "lop-dich-vu",
+        "giam-sat",
+        "watcher"
+      ]
+    },
+    {
+      "id": "file:sever/services/bilibili_service.py",
+      "name": "bilibili_service.py",
+      "path": "sever/services/bilibili_service.py",
+      "summary": "Service tài khoản Bilibili: đăng nhập QR, làm mới phiên và trạng thái. Định nghĩa chính: BilibiliService, _get_correspond_path.",
+      "tags": [
+        "service",
+        "lop-dich-vu",
+        "dang-tai",
+        "nen-tang",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_frontend_alignment.py",
+      "name": "test_frontend_alignment.py",
+      "path": "sever/tests/test_frontend_alignment.py",
+      "summary": "Kiểm thử căn chỉnh frontend-backend: schema job, profile và hàng đợi. Định nghĩa chính: test_job_detail_payload_includes_pipeline_meta, test_job_detail_payload_keeps_missing_chunk_pending, test_job_detail_payload_rolls_up_chunk_and_segment_state, test_flatten_browser_profile_exposes_upload_target_fields, test_flatten_browser_profile_exposes_tiktok_tts_profile_link, test_tiktok_browser_profile_readiness_separates_upload_from_tts_session.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "backend"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_tts_worker.py",
+      "name": "test_tts_worker.py",
+      "path": "sever/tests/test_tts_worker.py",
+      "summary": "Kiểm thử worker TTS: tổng hợp âm thanh theo segment. Định nghĩa chính: _Adapter, _AudioQC, test_tts_adapter_defaults_to_local_tiktok_when_profile_is_missing, _worker, test_tts_worker_loads_only_segment_hash_translated_text, test_tts_worker_uses_profile_voice_when_job_voice_is_auto.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "tts",
+        "giong-noi"
+      ]
+    },
+    {
+      "id": "file:sever/services/bilibili_source_service.py",
+      "name": "bilibili_source_service.py",
+      "path": "sever/services/bilibili_source_service.py",
+      "summary": "Service nguồn Bilibili: theo dõi uploader/playlist và phát hiện video mới. Định nghĩa chính: BilibiliRateLimiter, BilibiliSourceService.",
+      "tags": [
+        "service",
+        "lop-dich-vu",
+        "dang-tai",
+        "nen-tang",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_upload_schedule_debug.py",
+      "name": "test_upload_schedule_debug.py",
+      "path": "sever/tests/test_upload_schedule_debug.py",
+      "summary": "Lập lịch đăng tải: tính slot, giới hạn song song và hàng đợi theo kênh. Định nghĩa chính: fake_redis, isolated_queue, test_schedule_slot_calculation_and_exhaustion, test_series_episode_strictly_increasing_slots, test_worker_is_due_logic, test_series_ordering_blocks_later_episodes. Phân tích, debug và test độc lập luồng Upload Lên Lịch (Scheduled Upload) Không tương tác với production (dùng tmp_path, _FakeRedis, Mock Uploader).",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "dang-tai",
+        "nen-tang"
+      ]
+    },
+    {
+      "id": "file:sever/services/browser_profile_sessions.py",
+      "name": "browser_profile_sessions.py",
+      "path": "sever/services/browser_profile_sessions.py",
+      "summary": "Quản lý phiên hồ sơ trình duyệt, khóa và tái sử dụng context. Định nghĩa chính: browser_profile_devtools_port, _is_cookie_db_valid, tiktok_browser_profile_has_session, _read_facebook_session_from_devtools, read_facebook_session_from_browser_profile, read_tiktok_session_from_browser_profile.",
+      "tags": [
+        "service",
+        "lop-dich-vu",
+        "trinh-duyet",
+        "cau-hinh",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_api_routes.py",
+      "name": "test_api_routes.py",
+      "path": "sever/tests/test_api_routes.py",
+      "summary": "Bộ kiểm thử API diện rộng: route, worker, artifact và kiểm soát mở rộng. Định nghĩa chính: _FakeRuntimeManager, _isolate_sqlite_db, test_artifact_path_rejects_sibling_prefix_traversal, test_build_worker_control_fields_serializes_desired_scale, _assert_worker_control_hash, test_api_worker_scale_persists_control_state_payload.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "backend"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_runtime_entrypoint.py",
+      "name": "test_runtime_entrypoint.py",
+      "path": "sever/tests/test_runtime_entrypoint.py",
+      "summary": "Kiểm thử điểm vào runtime: khởi động, đối soát và dọn dẹp. Định nghĩa chính: _RecordingRuntimeManager, test_supervisor_loop_rejects_invalid_interval, test_supervisor_loop_rejects_bool_interval, test_supervisor_loop_rejects_non_numeric_interval, test_reconcile_from_control_state_seeds_missing_default_control_state, test_reconcile_from_control_state_rejects_invalid_desired_scale.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "backend"
+      ]
+    },
+    {
+      "id": "file:sever/services/publish_service.py",
+      "name": "publish_service.py",
+      "path": "sever/services/publish_service.py",
+      "summary": "Service xuất bản: lập lịch, kiểm tra chính sách âm thanh và đẩy đăng tải. Định nghĩa chính: PublishService, _count_audio_streams, _copy_or_remux_video_for_platform, _slot_times, _schedule_timezone. Stream 0: Video Stream 1 (a:0): Mixed audio (-20dB original + TTS) -> TikTok, Facebook Stream 2 (a:1): Clean TTS (original muted 100%) -> YouTube",
+      "tags": [
+        "service",
+        "lop-dich-vu",
+        "dang-tai",
+        "nen-tang",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_runtime_settings.py",
+      "name": "test_runtime_settings.py",
+      "path": "sever/tests/test_runtime_settings.py",
+      "summary": "Kiểm thử runtime_settings: hợp nhất cấu hình, voice engine và render. Định nghĩa chính: isolate_config_activation_paths, test_get_redis_url_prefers_explicit_url_over_host_port, test_get_redis_url_ignores_blank_explicit_url, test_get_redis_url_reads_current_host_port_password_env, test_get_redis_url_normalizes_blank_host_to_default, test_get_redis_url_normalizes_blank_password_to_no_auth.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "cau-hinh"
+      ]
+    },
+    {
+      "id": "file:sever/core/blackboard.py",
+      "name": "blackboard.py",
+      "path": "sever/core/blackboard.py",
+      "summary": "May khach Redis tap trung quan ly trang thai job, stage, chunk, segment, inflight, khoa va CAS cho pipeline.",
+      "tags": [
+        "blackboard",
+        "redis-client",
+        "trang-thai",
+        "cas",
+        "trung-tam",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/observer/observer_worker.py",
+      "name": "observer_worker.py",
+      "path": "sever/observer/observer_worker.py",
+      "summary": "Worker quan sat pipeline, phat hien job ket hoac qua han va don thu muc output hong.",
+      "tags": [
+        "worker",
+        "giam-sat",
+        "suc-khoe"
+      ]
+    },
+    {
+      "id": "file:sever/recovery/candidate_builder.py",
+      "name": "candidate_builder.py",
+      "path": "sever/recovery/candidate_builder.py",
+      "summary": "Quet blackboard va xay danh sach ung vien phuc hoi theo queue, inflight va readiness.",
+      "tags": [
+        "phuc-hoi",
+        "quet-trang-thai",
+        "ung-vien"
+      ]
+    },
+    {
+      "id": "file:sever/recovery/classifier.py",
+      "name": "classifier.py",
+      "path": "sever/recovery/classifier.py",
+      "summary": "Phan loai tinh trang phuc hoi va chon rollback, requeue hoac bo qua theo ngan sach retry.",
+      "tags": [
+        "phuc-hoi",
+        "phan-loai",
+        "quyet-dinh"
+      ]
+    },
+    {
+      "id": "file:sever/recovery/recovery_executor.py",
+      "name": "recovery_executor.py",
+      "path": "sever/recovery/recovery_executor.py",
+      "summary": "Quyet dinh va thuc thi hanh dong phuc hoi gom rollback, requeue, promote va don stale.",
+      "tags": [
+        "phuc-hoi",
+        "thuc-thi",
+        "rollback",
+        "hang-doi"
+      ]
+    },
+    {
+      "id": "file:sever/recovery/recovery_worker.py",
+      "name": "recovery_worker.py",
+      "path": "sever/recovery/recovery_worker.py",
+      "summary": "Worker chay vong lap phuc hoi runtime, dieu phoi snapshot, classifier va executor.",
+      "tags": [
+        "worker",
+        "phuc-hoi",
+        "vong-lap"
+      ]
+    },
+    {
+      "id": "file:sever/recovery/series_doctor.py",
+      "name": "series_doctor.py",
+      "path": "sever/recovery/series_doctor.py",
+      "summary": "Chan doan va khac phuc diem nghen phu thuoc giua cac tap trong series.",
+      "tags": [
+        "phuc-hoi",
+        "chan-doan",
+        "series"
+      ]
+    },
+    {
+      "id": "file:sever/recovery/snapshot.py",
+      "name": "snapshot.py",
+      "path": "sever/recovery/snapshot.py",
+      "summary": "Xay snapshot phuc hoi tu tin hieu artifact, queue, inflight va readiness.",
+      "tags": [
+        "snapshot",
+        "phuc-hoi",
+        "tin-hieu"
+      ]
+    },
+    {
+      "id": "file:sever/startup/resume.py",
+      "name": "resume.py",
+      "path": "sever/startup/resume.py",
+      "summary": "Quet job gian doan khi khoi dong, danh dau interrupted va requeue theo pham vi.",
+      "tags": [
+        "khoi-dong",
+        "phuc-hoi",
+        "requeue"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_blackboard.py",
+      "name": "test_blackboard.py",
+      "path": "sever/tests/test_blackboard.py",
+      "summary": "Bo fixture FakeRedis va kiem thu dien rong cho thao tac blackboard.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "blackboard",
+        "fixture"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_browser_controller.py",
+      "name": "test_browser_controller.py",
+      "path": "sever/tests/test_browser_controller.py",
+      "summary": "Kiem thu controller va process trinh duyet, reserve release va quan ly profile.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "trinh-duyet"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_integration.py",
+      "name": "test_integration.py",
+      "path": "sever/tests/test_integration.py",
+      "summary": "Kiem thu tich hop worker metadata, download, job-init, publish, STT, translate va TTS.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "tich-hop"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_job_init_worker.py",
+      "name": "test_job_init_worker.py",
+      "path": "sever/tests/test_job_init_worker.py",
+      "summary": "Kiem thu worker khoi tao job, playlist, slot pipeline va tu phuc hoi.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "khoi-tao-job"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_metadata_download_bilibili.py",
+      "name": "test_metadata_download_bilibili.py",
+      "path": "sever/tests/test_metadata_download_bilibili.py",
+      "summary": "Kiem thu metadata va download Bilibili, tai khoan, cookie va cau hinh tier.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "bilibili"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_properties.py",
+      "name": "test_properties.py",
+      "path": "sever/tests/test_properties.py",
+      "summary": "Kiem thu thuoc tinh P1-P6 cho enum, ma tran chuyen doi, su kien va key.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "thuoc-tinh"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_properties_full.py",
+      "name": "test_properties_full.py",
+      "path": "sever/tests/test_properties_full.py",
+      "summary": "Kiem thu thuoc tinh mo rong cho worker, payload su kien, loi va audit.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "thuoc-tinh"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_publish_worker.py",
+      "name": "test_publish_worker.py",
+      "path": "sever/tests/test_publish_worker.py",
+      "summary": "Kiem thu worker publish, manifest upload, thumbnail va series short-film.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "xuat-ban"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_recovery_classifier.py",
+      "name": "test_recovery_classifier.py",
+      "path": "sever/tests/test_recovery_classifier.py",
+      "summary": "Kiem thu classifier phuc hoi tren job terminal, artifact thieu va retry.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "phan-loai"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_recovery_runtime.py",
+      "name": "test_recovery_runtime.py",
+      "path": "sever/tests/test_recovery_runtime.py",
+      "summary": "Kiem thu runtime phuc hoi quy mo lon gom quet blackboard va requeue.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "phuc-hoi",
+        "runtime"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_resume_recovery_runtime.py",
+      "name": "test_resume_recovery_runtime.py",
+      "path": "sever/tests/test_resume_recovery_runtime.py",
+      "summary": "Kiem thu resume khoi dong ket hop recovery runtime va khoa dong thoi.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "khoi-dong",
+        "phuc-hoi"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_series_doctor.py",
+      "name": "test_series_doctor.py",
+      "path": "sever/tests/test_series_doctor.py",
+      "summary": "Kiem thu chan doan series gom prune, cho, resume va khoi dong lai sach.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "chan-doan"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_stage_worker_base.py",
+      "name": "test_stage_worker_base.py",
+      "path": "sever/tests/test_stage_worker_base.py",
+      "summary": "Kiem thu lop nen stage worker gom lifecycle, heartbeat va xoa loi.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "worker",
+        "vong-doi"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_stt_worker.py",
+      "name": "test_stt_worker.py",
+      "path": "sever/tests/test_stt_worker.py",
+      "summary": "Kiem thu worker STT, adapter, segment rong va persist count.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "stt"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_translate_worker.py",
+      "name": "test_translate_worker.py",
+      "path": "sever/tests/test_translate_worker.py",
+      "summary": "Kiem thu worker translate, da ngon ngu TTS, overlay va title.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "dich-thuat"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_upload_queue_worker_audit.py",
+      "name": "test_upload_queue_worker_audit.py",
+      "path": "sever/tests/test_upload_queue_worker_audit.py",
+      "summary": "Kiem thu audit hang doi upload gom manifest, entry, thu tu va ghost.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "hang-doi",
+        "kiem-toan"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_watcher_worker.py",
+      "name": "test_watcher_worker.py",
+      "path": "sever/tests/test_watcher_worker.py",
+      "summary": "Kiem thu worker watcher gom lenh string va JSON, payload job va scan nguon.",
+      "tags": [
+        "test",
+        "kiem-thu",
+        "giam-sat",
+        "lenh"
+      ]
+    },
+    {
+      "id": "file:sever/workers/job_init_worker.py",
+      "name": "job_init_worker.py",
+      "path": "sever/workers/job_init_worker.py",
+      "summary": "Worker khoi tao job, xu ly playlist va Bilibili, slot pipeline va trang thai chan.",
+      "tags": [
+        "worker",
+        "khoi-tao-job",
+        "pipeline"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/components/BilibiliLoginCard.tsx",
+      "name": "BilibiliLoginCard.tsx",
+      "path": "fontend_v3/src/components/BilibiliLoginCard.tsx",
+      "summary": "The dang nhap Bilibili ho tro quet ma QR, nhap cookie thu cong va quan ly ho so tai khoan.",
+      "tags": [
+        "component",
+        "authentication",
+        "bilibili"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/lib/api.ts",
+      "name": "api.ts",
+      "path": "fontend_v3/src/lib/api.ts",
+      "summary": "Client API trung tam: wrapper fetch, CRUD job/worker/playlist/cai dat/upload va tien ich dinh dang trang thai.",
+      "tags": [
+        "api-client",
+        "http",
+        "backend"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/AnalyticsPage.tsx",
+      "name": "AnalyticsPage.tsx",
+      "path": "fontend_v3/src/pages/AnalyticsPage.tsx",
+      "summary": "Trang phan tich voi the chi so va bang thong ke.",
+      "tags": [
+        "page",
+        "analytics",
+        "dashboard"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/BrowserIdentitiesPage.tsx",
+      "name": "BrowserIdentitiesPage.tsx",
+      "path": "fontend_v3/src/pages/BrowserIdentitiesPage.tsx",
+      "summary": "Trang quan ly danh tinh trinh duyet, boc editor va danh sach.",
+      "tags": [
+        "page",
+        "browser",
+        "identity"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/Dashboard/MonitorPage.tsx",
+      "name": "MonitorPage.tsx",
+      "path": "fontend_v3/src/pages/Dashboard/MonitorPage.tsx",
+      "summary": "Trang giam sat tong quan: trang thai he thong, worker va hang doi.",
+      "tags": [
+        "page",
+        "monitoring",
+        "dashboard"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "name": "JobDetailPage.tsx",
+      "path": "fontend_v3/src/pages/Jobs/JobDetailPage.tsx",
+      "summary": "Trang chi tiet job: tien trinh stage, nhat ky audit va hanh dong.",
+      "tags": [
+        "page",
+        "job",
+        "detail"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "name": "JobListPage.tsx",
+      "path": "fontend_v3/src/pages/Jobs/JobListPage.tsx",
+      "summary": "Danh sach job voi loc va the muc tieu.",
+      "tags": [
+        "page",
+        "job",
+        "list"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/PlaylistsPage.tsx",
+      "name": "PlaylistsPage.tsx",
+      "path": "fontend_v3/src/pages/PlaylistsPage.tsx",
+      "summary": "Quan ly playlist: video, trang thai, sap xep va quet lai.",
+      "tags": [
+        "page",
+        "playlist",
+        "management"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "name": "SettingsPage.tsx",
+      "path": "fontend_v3/src/pages/Settings/SettingsPage.tsx",
+      "summary": "Trang cai dat trung tam: tier dich, provider AI, tai trong va chuan hoa du lieu.",
+      "tags": [
+        "page",
+        "settings",
+        "configuration"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "name": "SettingsSections.tsx",
+      "path": "fontend_v3/src/pages/Settings/SettingsSections.tsx",
+      "summary": "Cac section cai dat: TTS, danh tinh trinh duyet, cau hinh mac dinh va provider AI.",
+      "tags": [
+        "component",
+        "settings",
+        "form"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/ShortFilmsPage.tsx",
+      "name": "ShortFilmsPage.tsx",
+      "path": "fontend_v3/src/pages/ShortFilmsPage.tsx",
+      "summary": "Quan ly short-film voi suy luan stage xu ly.",
+      "tags": [
+        "page",
+        "short-film",
+        "management"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/UploadQueuePage.tsx",
+      "name": "UploadQueuePage.tsx",
+      "path": "fontend_v3/src/pages/UploadQueuePage.tsx",
+      "summary": "Hang doi upload da nen tang: nhom theo ngay Viet Nam, lich va thao tac hang loat.",
+      "tags": [
+        "page",
+        "upload",
+        "queue"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "name": "BrowserIdentityListPage.tsx",
+      "path": "fontend_v3/src/pages/browser-identities/BrowserIdentityListPage.tsx",
+      "summary": "Danh sach ho so trinh duyet voi tao/sua/xoa va dang nhap.",
+      "tags": [
+        "page",
+        "browser",
+        "identity"
+      ]
+    },
+    {
+      "id": "file:sever/config/static.py",
+      "name": "static.py",
+      "path": "sever/config/static.py",
+      "summary": "Cấu hình tĩnh trung tâm đọc từ biến môi trường: đường dẫn FFmpeg, thư mục dữ liệu, đĩa, GPU, worker.",
+      "tags": [
+        "configuration",
+        "environment",
+        "infrastructure",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/services/audio_chunk_service.py",
+      "name": "audio_chunk_service.py",
+      "path": "sever/services/audio_chunk_service.py",
+      "summary": "Dịch vụ chia audio/video thành chunk theo điểm im lặng, giải quyết nguồn audio và lưu chunk.",
+      "tags": [
+        "service",
+        "audio",
+        "chunking",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_upload_queue_worker.py",
+      "name": "test_upload_queue_worker.py",
+      "path": "sever/tests/test_upload_queue_worker.py",
+      "summary": "Bộ kiểm thử lớn cho worker hàng đợi upload: manifest, trình duyệt, lịch, retry, khóa singleton.",
+      "tags": [
+        "test",
+        "upload",
+        "worker"
+      ]
+    },
+    {
+      "id": "file:sever/upload_queue/ai_sentinel.py",
+      "name": "ai_sentinel.py",
+      "path": "sever/upload_queue/ai_sentinel.py",
+      "summary": "AI sentinel kiểm tra kênh, chẩn đoán chướng ngại vật/bản quyền và xác minh upload bằng mô hình.",
+      "tags": [
+        "service",
+        "ai-sentinel",
+        "upload",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/upload_queue/base_agent.py",
+      "name": "base_agent.py",
+      "path": "sever/upload_queue/base_agent.py",
+      "summary": "Agent upload cơ sở: khóa profile trình duyệt, reservation Redis, cookie, thực thi từng bước, báo cáo lỗi.",
+      "tags": [
+        "service",
+        "upload",
+        "browser-automation",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/upload_queue/facebook_upload_helpers.py",
+      "name": "facebook_upload_helpers.py",
+      "path": "sever/upload_queue/facebook_upload_helpers.py",
+      "summary": "Helper thao tác UI Facebook: tìm nút, đóng popup, chờ xuất bản, trích xuất URL bài đăng.",
+      "tags": [
+        "utility",
+        "facebook",
+        "browser-automation"
+      ]
+    },
+    {
+      "id": "file:sever/upload_queue/facebook_uploader.py",
+      "name": "facebook_uploader.py",
+      "path": "sever/upload_queue/facebook_uploader.py",
+      "summary": "Uploader Facebook theo manifest: điều hướng composer, upload file, điền caption, lên lịch, xác nhận.",
+      "tags": [
+        "service",
+        "facebook",
+        "upload",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/upload_queue/tiktok_uploader.py",
+      "name": "tiktok_uploader.py",
+      "path": "sever/upload_queue/tiktok_uploader.py",
+      "summary": "Uploader TikTok theo manifest: mở studio, upload file, chờ xử lý, điền caption, bấm đăng.",
+      "tags": [
+        "service",
+        "tiktok",
+        "upload",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/upload_queue/worker.py",
+      "name": "worker.py",
+      "path": "sever/upload_queue/worker.py",
+      "summary": "Worker hàng đợi upload: quét manifest, lập lịch, đặt chỗ profile trình duyệt, retry, dọn dẹp.",
+      "tags": [
+        "worker",
+        "upload",
+        "scheduling",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/upload_queue/youtube_upload_helpers.py",
+      "name": "youtube_upload_helpers.py",
+      "path": "sever/upload_queue/youtube_upload_helpers.py",
+      "summary": "Helper thao tác YouTube Studio: tìm/click/nhập, tắt popup, đặt chế độ trẻ em, điền tag.",
+      "tags": [
+        "utility",
+        "youtube",
+        "browser-automation"
+      ]
+    },
+    {
+      "id": "file:sever/upload_queue/youtube_uploader.py",
+      "name": "youtube_uploader.py",
+      "path": "sever/upload_queue/youtube_uploader.py",
+      "summary": "Uploader YouTube theo manifest: mở studio, upload, điền chi tiết, đặt visibility/lịch, xác nhận.",
+      "tags": [
+        "service",
+        "youtube",
+        "upload",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/core/ffmpeg.py",
+      "name": "ffmpeg.py",
+      "path": "sever/core/ffmpeg.py",
+      "summary": "Runner FFmpeg bất đồng bộ: đo thời lượng, trích đoạn, concat, tốc độ, mã hóa HW, xử lý lỗi.",
+      "tags": [
+        "service",
+        "ffmpeg",
+        "video-processing"
+      ]
+    },
+    {
+      "id": "file:sever/core/hwaccel.py",
+      "name": "hwaccel.py",
+      "path": "sever/core/hwaccel.py",
+      "summary": "Phát hiện và cấu hình tăng tốc phần cứng GPU/NVENC, chọn GPU tốt nhất, dựng flag encode.",
+      "tags": [
+        "utility",
+        "gpu",
+        "ffmpeg"
+      ]
+    },
+    {
+      "id": "file:sever/core/queue_consumer.py",
+      "name": "queue_consumer.py",
+      "path": "sever/core/queue_consumer.py",
+      "summary": "Lớp cơ sở tiêu thụ hàng đợi: chuẩn hóa payload, dequeue/enqueue, ack/nack, khử trùng lặp.",
+      "tags": [
+        "service",
+        "queue",
+        "consumer",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/core/stage_readiness.py",
+      "name": "stage_readiness.py",
+      "path": "sever/core/stage_readiness.py",
+      "summary": "Logic sẵn sàng stage pipeline: kiểm tra chunk/segment/overlay/final-concat, resume artifact.",
+      "tags": [
+        "service",
+        "pipeline",
+        "orchestration",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/core/stage_worker_base.py",
+      "name": "stage_worker_base.py",
+      "path": "sever/core/stage_worker_base.py",
+      "summary": "Lớp cơ sở worker theo stage: tải input, validate, thực thi, persist, emit tiếp, xử lý lỗi.",
+      "tags": [
+        "service",
+        "worker",
+        "pipeline"
+      ]
+    },
+    {
+      "id": "file:sever/services/overlay_render_service.py",
+      "name": "overlay_render_service.py",
+      "path": "sever/services/overlay_render_service.py",
+      "summary": "Dịch vụ render overlay: lập kế hoạch TTS, mix audio, phụ đề ASS, filter logo/màu, render chunk.",
+      "tags": [
+        "service",
+        "overlay",
+        "video-rendering"
+      ]
+    },
+    {
+      "id": "file:sever/services/watermark_vision_service.py",
+      "name": "watermark_vision_service.py",
+      "path": "sever/services/watermark_vision_service.py",
+      "summary": "Dịch vụ thị giác watermark: trích frame FFmpeg, OCR, vote/cluster vùng che, refine bằng AI.",
+      "tags": [
+        "service",
+        "watermark",
+        "computer-vision"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "name": "test_adversarial_m3_pipelining.py",
+      "path": "sever/tests/test_adversarial_m3_pipelining.py",
+      "summary": "Kiểm thử đối kháng pipeline M3: out-of-order chunk, race watermark/TTS, đa ngôn ngữ, cô lập lỗi.",
+      "tags": [
+        "test",
+        "pipeline",
+        "concurrency"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "name": "test_e2e_pipelined_flow.py",
+      "path": "sever/tests/test_e2e_pipelined_flow.py",
+      "summary": "Kiểm thử end-to-end pipeline gối sóng đa chunk, chế độ phụ đề, đồng thời.",
+      "tags": [
+        "test",
+        "e2e",
+        "pipeline"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_empirical_pipelining_challenger.py",
+      "name": "test_empirical_pipelining_challenger.py",
+      "path": "sever/tests/test_empirical_pipelining_challenger.py",
+      "summary": "Kiểm thử thực nghiệm pipeline song song: deduplication queue dưới concurrency cao, cô lập queue đa chunk đa ngôn ngữ, race condition TTS-watermark, barrier gating ngoài thứ tự và benchmark pipelined so với tuần tự.",
+      "tags": [
+        "test",
+        "pipeline",
+        "concurrency",
+        "benchmarking"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_m3_concurrency_benchmarks.py",
+      "name": "test_m3_concurrency_benchmarks.py",
+      "path": "sever/tests/test_m3_concurrency_benchmarks.py",
+      "summary": "Benchmark đồng thời M3: tiết kiệm overlap watermark, overlay chunk0 khởi động trước khi chunk3 xong STT và TTS, mô phỏng đa worker, va chạm barrier watermark-TTS, vòng đời key Redis và cleanup inflight.",
+      "tags": [
+        "test",
+        "concurrency",
+        "benchmarking",
+        "pipeline"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_m4_adversarial_overlay_scale.py",
+      "name": "test_m4_adversarial_overlay_scale.py",
+      "path": "sever/tests/test_m4_adversarial_overlay_scale.py",
+      "summary": "Kiểm thử đối kháng mở rộng overlay: burst 8 chunk đồng thời, barrier gating ngoài thứ tự hỗn loạn, lỗi worker dọn file temp và retry phục hồi, ma trận đa ngôn ngữ, race claim inflight, chunk câm hoặc thiếu audio, chống trigger kép và pipeline đa ngôn ngữ bất đối xứng.",
+      "tags": [
+        "test",
+        "adversarial",
+        "overlay",
+        "concurrency"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_m4_challenger2_empirical.py",
+      "name": "test_m4_challenger2_empirical.py",
+      "path": "sever/tests/test_m4_challenger2_empirical.py",
+      "summary": "Kiểm thử thực nghiệm đối kháng challenger 2: ghi atomic đồng thời không file hỏng, render lỗi dọn file temp, đọc liên tục trong khi ghi đè atomic, bão duplicate với bảo vệ inflight, stampede worker song song, cô lập chunk giữa các job, fuzzing config tĩnh và race barrier 8 chunk.",
+      "tags": [
+        "test",
+        "adversarial",
+        "atomic-write",
+        "concurrency"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_m4_overlay_worker_scale.py",
+      "name": "test_m4_overlay_worker_scale.py",
+      "path": "sever/tests/test_m4_overlay_worker_scale.py",
+      "summary": "Kiểm thử scale overlay worker: số worker mặc định và env override, registry và reconciler seed và scale, queue item chuẩn hoá có hoặc không ngôn ngữ, dedup consumer, loại claim trùng inflight, 4 worker xử lý 4 chunk, file temp atomic, emit final concat theo thứ tự hoàn thành và render đa ngôn ngữ.",
+      "tags": [
+        "test",
+        "overlay",
+        "scaling",
+        "concurrency"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_m5_acceptance_e2e.py",
+      "name": "test_m5_acceptance_e2e.py",
+      "path": "sever/tests/test_m5_acceptance_e2e.py",
+      "summary": "Kiểm thử chấp nhận end-to-end 5 tầng: hợp đồng watermark stride, encoder, registry và streaming, video lỗi, cleanup atomic khi render lỗi, domino readiness tới concat, benchmark workload 17.5 phút, 4 worker render đồng thời, OCR nhanh video dài, toàn vẹn concat stream-copy, fallback CPU và loại trừ claim trùng inflight.",
+      "tags": [
+        "test",
+        "acceptance",
+        "end-to-end",
+        "pipeline"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_overlay_chunk_worker.py",
+      "name": "test_overlay_chunk_worker.py",
+      "path": "sever/tests/test_overlay_chunk_worker.py",
+      "summary": "Unit test cho OverlayChunkWorker. Kiểm tra merge detected blur regions với profile regions, skip auto-box khi không có regions, và xử lý speechless chunk.",
+      "tags": [
+        "test",
+        "overlay",
+        "worker",
+        "unit-test"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_pipelined_stage_transitions.py",
+      "name": "test_pipelined_stage_transitions.py",
+      "path": "sever/tests/test_pipelined_stage_transitions.py",
+      "summary": "Kiểm thử chuyển stage pipeline: download worker chỉ emit watermark, readiness watermark và translate, STT emit job translate khi xong chunk, translate chờ TTS, TTS emit overlay chunk khi watermark xong và trì hoãn khi watermark đang chạy, watermark emit audio chunk.",
+      "tags": [
+        "test",
+        "pipeline",
+        "stage-transition",
+        "readiness"
+      ]
+    },
+    {
+      "id": "file:sever/workers/final_concat_worker.py",
+      "name": "final_concat_worker.py",
+      "path": "sever/workers/final_concat_worker.py",
+      "summary": "Worker cho stage final_concat. Nối các overlay chunk thành video hoàn chỉnh, hỗ trợ ghép series short film, cleanup intermediate files, persist kết quả vào database và blackboard.",
+      "tags": [
+        "worker",
+        "concat",
+        "pipeline",
+        "video-processing",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/workers/overlay_chunk_worker.py",
+      "name": "overlay_chunk_worker.py",
+      "path": "sever/workers/overlay_chunk_worker.py",
+      "summary": "Worker cho stage overlay_chunk. Load input từ chunk data, gọi OverlayRenderService để render overlay, merge detected blur regions với profile config, persist output và emit next stage.",
+      "tags": [
+        "worker",
+        "overlay",
+        "pipeline",
+        "render",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/workers/translate_worker.py",
+      "name": "translate_worker.py",
+      "path": "sever/workers/translate_worker.py",
+      "summary": "TranslateWorker pipeline stage: dịch segments sang target languages, persist translated text, emit TTS queue.",
+      "tags": [
+        "pipeline",
+        "translate",
+        "worker",
+        "multi-language",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/workers/tts_worker.py",
+      "name": "tts_worker.py",
+      "path": "sever/workers/tts_worker.py",
+      "summary": "Pipeline worker xu ly TTS stage. Nhan segment hash voi translated text, goi TTS service, persist audio path, emit overlay chunk.",
+      "tags": [
+        "worker",
+        "tts",
+        "pipeline",
+        "audio-generation",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/adapters_download.py",
+      "name": "adapters_download.py",
+      "path": "sever/adapters_download.py",
+      "summary": "Large DownloadAdapter orchestrating BBDown, yt-dlp, and browser-based download strategies with cookie/auth handling, video duration validation, and timeout monitoring.",
+      "tags": [
+        "adapter",
+        "download",
+        "video",
+        "bilibili",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/adapters_stt.py",
+      "name": "adapters_stt.py",
+      "path": "sever/adapters_stt.py",
+      "summary": "Bộ chuyển đổi STT: wrapper cho faster_whisper, whisper_timestamped với xử lý segment nâng cao (merge, split, trim).",
+      "tags": [
+        "stt",
+        "speech-to-text",
+        "wrapper",
+        "audio-processing",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/services/translation_service.py",
+      "name": "translation_service.py",
+      "path": "sever/services/translation_service.py",
+      "summary": "Core translation service supporting multi-tier LLM translation with Redis-backed cooldowns, validation, prompt construction, and title/segment translation.",
+      "tags": [
+        "service",
+        "translation",
+        "llm",
+        "pipeline-core"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_adapters.py",
+      "name": "test_adapters.py",
+      "path": "sever/tests/test_adapters.py",
+      "summary": "Comprehensive tests for all adapter modules, verifying public surfaces stay narrow, download/fallback behavior, TTS engine resolution, and architecture invariants.",
+      "tags": [
+        "test",
+        "adapter",
+        "architecture",
+        "regression"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_stt_token_timestamps.py",
+      "name": "test_stt_token_timestamps.py",
+      "path": "sever/tests/test_stt_token_timestamps.py",
+      "summary": "Kiểm thử STT token timestamp preservation: split/merge segments by audio islands, punctuation, target duration.",
+      "tags": [
+        "test",
+        "stt",
+        "token-timestamps",
+        "segmentation"
+      ]
+    },
+    {
+      "id": "file:sever/workers/metadata_worker.py",
+      "name": "metadata_worker.py",
+      "path": "sever/workers/metadata_worker.py",
+      "summary": "Pipeline worker that fetches metadata, resolves/reuses series titles, translates title, relocates thumbnail, and persists enriched job fields.",
+      "tags": [
+        "worker",
+        "metadata",
+        "pipeline",
+        "title-translation",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/services/thumbnail_service.py",
+      "name": "thumbnail_service.py",
+      "path": "sever/services/thumbnail_service.py",
+      "summary": "Dịch vụ tạo và chỉnh sửa ảnh thumbnail video tự động, hỗ trợ phát hiện vùng chữ bằng CV/Vision, che chữ cũ và vẽ typography tiếng Việt.",
+      "tags": [
+        "service",
+        "image-processing",
+        "thumbnail",
+        "typography",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_thumbnail_service.py",
+      "name": "test_thumbnail_service.py",
+      "path": "sever/tests/test_thumbnail_service.py",
+      "summary": "Bộ kiểm thử toàn diện cho ThumbnailService và ThumbnailVisionService gồm kiểm tra đường dẫn, bố cục AI, ngắt dòng và che vùng chữ cũ.",
+      "tags": [
+        "test",
+        "thumbnail",
+        "unit-test"
+      ]
+    },
+    {
+      "id": "file:sever/workers/publish_worker.py",
+      "name": "publish_worker.py",
+      "path": "sever/workers/publish_worker.py",
+      "summary": "Worker điều phối giai đoạn xuất bản video (publish stage), kiểm soát thứ tự tập phát sóng, chuẩn bị thumbnail và ghi manifest tải lên các nền tảng.",
+      "tags": [
+        "worker",
+        "stage-worker",
+        "publish",
+        "orchestration"
+      ]
+    },
+    {
+      "id": "file:sever/workers/downloader/strategies/bbdown.py",
+      "name": "bbdown.py",
+      "path": "sever/workers/downloader/strategies/bbdown.py",
+      "summary": "Chiến lược tải video từ Bilibili sử dụng CLI BBDown với khả năng chuẩn hoá URL, truyền cookie phiên và giám sát chống treo.",
+      "tags": [
+        "strategy",
+        "bilibili",
+        "bbdown",
+        "download"
+      ]
+    },
+    {
+      "id": "file:sever/workers/downloader/strategies/browser.py",
+      "name": "browser.py",
+      "path": "sever/workers/downloader/strategies/browser.py",
+      "summary": "Chiến lược tải video dựa trên trình duyệt DrissionPage với hai phương thức: bắt gói tin mạng (network interception) và bắt luồng media (sniffing).",
+      "tags": [
+        "strategy",
+        "browser-automation",
+        "sniffing",
+        "drissionpage"
+      ]
+    },
+    {
+      "id": "file:sever/workers/downloader/utils.py",
+      "name": "utils.py",
+      "path": "sever/workers/downloader/utils.py",
+      "summary": "Tập hợp các tiện ích trợ giúp quy trình tải video gồm đo độ dài video bằng ffprobe, chuyển đổi CFR, quét tìm file video và tính toán timeout theo tier.",
+      "tags": [
+        "utility",
+        "ffmpeg",
+        "video-processing",
+        "timeout"
+      ]
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "name": "handoff.md",
+      "path": ".agents/teamwork_preview_explorer_api_1/handoff.md",
+      "summary": "Báo cáo bàn giao đánh giá toàn diện logic và an toàn của API và Services, chi tiết 13 lỗi bảo mật, logic, hiệu năng và zombie process.",
+      "tags": [
+        "documentation",
+        "security-audit",
+        "code-review",
+        "api"
+      ]
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_3/handoff.md",
+      "name": "handoff.md",
+      "path": ".agents/teamwork_preview_explorer_api_3/handoff.md",
+      "summary": "Báo cáo bàn giao toàn diện phân tích 18 lỗi cú pháp, race conditions, rò rỉ tài nguyên subprocess/connection và vấn đề hiệu năng nghẽn event loop.",
+      "tags": [
+        "documentation",
+        "security-audit",
+        "code-review",
+        "api"
+      ]
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_2/handoff.md",
+      "name": "handoff.md",
+      "path": ".agents/teamwork_preview_explorer_core_2/handoff.md",
+      "summary": "Báo cáo đánh giá chi tiết sever/core với các phân tích sâu về namespace retry_count, race condition trong recovery executor, block event loop do FFmpegRunner và queue deduplication.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "concurrency",
+        "ffmpeg-runner",
+        "core-architecture"
+      ]
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_3/handoff.md",
+      "name": "handoff.md",
+      "path": ".agents/teamwork_preview_explorer_core_3/handoff.md",
+      "summary": "Báo cáo bàn giao chi tiết các phát hiện về bug, race condition, vấn đề hiệu năng và nợ kỹ thuật trong các thành phần cốt lõi của sever/core/.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "bug-report",
+        "code-review"
+      ]
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_1/handoff.md",
+      "name": "handoff.md",
+      "path": ".agents/teamwork_preview_explorer_workers_1/handoff.md",
+      "summary": "Báo cáo bàn giao phân tích chuyên sâu các lỗi logic, race condition và nợ kỹ thuật trong các worker và adapter của pipeline.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "bug-report",
+        "workers"
+      ]
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "name": "handoff.md",
+      "path": ".agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "summary": "Báo cáo bàn giao đánh giá chi tiết các vấn đề logic, quản lý tiến trình ffmpeg, xử lý ngoại lệ và rò rỉ bộ nhớ trong workers và adapters.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "bug-report",
+        "workers"
+      ]
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "name": "handoff.md",
+      "path": ".agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "summary": "Báo cáo bàn giao các quan sát thực tế và phân loại lỗi trong các module worker, adapter và runtime của backend.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "bug-report",
+        "workers"
+      ]
+    },
+    {
+      "id": "document:ARCHITECTURE.md",
+      "name": "ARCHITECTURE.md",
+      "path": "ARCHITECTURE.md",
+      "summary": "Tài liệu kiến trúc tổng thể của sever-v2, mô tả miền nghiệp vụ xử lý media, triết lý overlay-only, 3 cấp độ state và thiết kế modular.",
+      "tags": [
+        "documentation",
+        "architecture",
+        "overview",
+        "system-design"
+      ]
+    },
+    {
+      "id": "document:DEPENDENCY_MAP.md",
+      "name": "DEPENDENCY_MAP.md",
+      "path": "DEPENDENCY_MAP.md",
+      "summary": "Bản đồ phụ thuộc và luồng logic toàn diện của sever/, chi tiết hóa các tầng kiến trúc và quan hệ import giữa các module.",
+      "tags": [
+        "documentation",
+        "architecture",
+        "dependency-map",
+        "code-structure"
+      ]
+    },
+    {
+      "id": "file:run.sh",
+      "name": "run.sh",
+      "path": "run.sh",
+      "summary": "Script bash chính khởi động toàn bộ hệ thống phát triển cục bộ bao gồm Redis, backend FastAPI, workers và frontend Vite.",
+      "tags": [
+        "script",
+        "entry-point",
+        "shell",
+        "dev-environment"
+      ]
+    },
+    {
+      "id": "document:.zcode/plans/plan-sess_aaab981e-963a-45de-8628-3308312b94cd.md",
+      "name": "plan-sess_aaab981e-963a-45de-8628-3308312b94cd.md",
+      "path": ".zcode/plans/plan-sess_aaab981e-963a-45de-8628-3308312b94cd.md",
+      "summary": "Kế hoạch thực hiện phiên làm việc ZCode chi tiết về việc tái cấu trúc và đồng bộ pipeline xử lý media.",
+      "tags": [
+        "documentation",
+        "execution-plan",
+        "refactoring"
+      ]
+    },
+    {
+      "id": "file:fontend_v3/src/index.css",
+      "name": "index.css",
+      "path": "fontend_v3/src/index.css",
+      "summary": "Tệp CSS gốc của frontend, định nghĩa biến giao diện CSS (màu sắc light/dark theme), typography và các lớp tiện ích tuỳ chỉnh.",
+      "tags": [
+        "markup",
+        "css",
+        "theme",
+        "styling"
+      ]
+    },
+    {
+      "id": "file:sever/services/metadata_service.py",
+      "name": "metadata_service.py",
+      "path": "sever/services/metadata_service.py",
+      "summary": "Dịch vụ toàn diện thu thập metadata video đa nguồn (Bilibili API/HTML, BBDown, yt-dlp, browser) và tải thumbnail.",
+      "tags": [
+        "service",
+        "metadata",
+        "scraper",
+        "bilibili",
+        "video",
+        "tested"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_api_architecture.py",
+      "name": "test_api_architecture.py",
+      "path": "sever/tests/test_api_architecture.py",
+      "summary": "Kiểm thử kiến trúc tầng API qua phân tích AST nhằm kiểm soát chặt chẽ ranh giới module, cấm gọi trực tiếp orchestration hoặc ghi đè Redis.",
+      "tags": [
+        "test",
+        "architecture",
+        "ast-analysis",
+        "api-boundary"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_config_architecture.py",
+      "name": "test_config_architecture.py",
+      "path": "sever/tests/test_config_architecture.py",
+      "summary": "Kiểm thử cấu trúc cấu hình và biến môi trường, đảm bảo mọi truy cập cấu hình đều qua config authority chuyên trách.",
+      "tags": [
+        "test",
+        "architecture",
+        "config",
+        "ast-analysis"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_recovery_architecture.py",
+      "name": "test_recovery_architecture.py",
+      "path": "sever/tests/test_recovery_architecture.py",
+      "summary": "Kiểm thử kiến trúc phục hồi lỗi (recovery), bảo vệ cơ chế requeue và audit log qua blackboard.",
+      "tags": [
+        "test",
+        "architecture",
+        "recovery",
+        "fault-tolerance"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_tts_video_alignment.py",
+      "name": "test_tts_video_alignment.py",
+      "path": "sever/tests/test_tts_video_alignment.py",
+      "summary": "Kiểm thử mô phỏng và kiểm tra thuộc tính (Hypothesis) cho thuật toán căn chỉnh thời gian audio TTS và phụ đề video.",
+      "tags": [
+        "test",
+        "property-testing",
+        "tts",
+        "alignment",
+        "video-pipeline"
+      ]
+    },
+    {
+      "id": "file:sever/tests/test_worker_architecture.py",
+      "name": "test_worker_architecture.py",
+      "path": "sever/tests/test_worker_architecture.py",
+      "summary": "Kiểm thử kiến trúc các worker xử lý nền, đảm bảo tính đóng gói và không gọi chéo giữa các tầng giám sát/nghiệp vụ.",
+      "tags": [
+        "test",
+        "architecture",
+        "worker",
+        "separation-of-concerns"
+      ]
+    },
+    {
+      "id": "file:telemetry_service.py",
+      "name": "telemetry_service.py",
+      "path": "telemetry_service.py",
+      "summary": "Dịch vụ HTTP độc lập đo kiểm thời gian thực (CPU, RAM, GPU, trạng thái job ở các stage) từ Redis.",
+      "tags": [
+        "service",
+        "telemetry",
+        "http-server",
+        "monitoring"
+      ]
+    }
+  ]
+}

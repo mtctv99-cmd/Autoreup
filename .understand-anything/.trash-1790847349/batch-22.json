@@ -1,0 +1,105 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_2/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_2/README.md",
+      "summary": "Tài liệu giới thiệu không gian làm việc của Explorer 2 cho Milestone 2, phục vụ đánh giá chuyên sâu thư mục sever/core.",
+      "tags": [
+        "documentation",
+        "workspace",
+        "code-review",
+        "core-audit"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_2/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_2/BRIEFING.md",
+      "summary": "Tài liệu tóm tắt nhiệm vụ, vai trò và giới hạn điều tra của Explorer Core 2 đối với logic hàng đợi và worker runtime.",
+      "tags": [
+        "documentation",
+        "briefing",
+        "agent-mission",
+        "audit-guidelines"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_2/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_2/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu nhiệm vụ giao cho Explorer Core 2 tìm kiếm bug, nợ kỹ thuật và lỗi concurrency trong quản lý trạng thái và worker của sever/core.",
+      "tags": [
+        "documentation",
+        "task-request",
+        "audit-scope",
+        "specification"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_2/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_2/handoff.md",
+      "summary": "Báo cáo đánh giá chi tiết sever/core với các phân tích sâu về namespace retry_count, race condition trong recovery executor, block event loop do FFmpegRunner và queue deduplication.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "concurrency",
+        "ffmpeg-runner",
+        "core-architecture"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_2/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_2/progress.md",
+      "summary": "Bản ghi trạng thái hoàn thành phân tích toàn bộ thư mục sever/core và sẵn sàng bàn giao handoff.md.",
+      "tags": [
+        "documentation",
+        "progress-tracking",
+        "heartbeat",
+        "status-log"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_2/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_2/BRIEFING.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_2/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_2/ORIGINAL_REQUEST.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_2/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_2/BRIEFING.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_2/progress.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_2/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

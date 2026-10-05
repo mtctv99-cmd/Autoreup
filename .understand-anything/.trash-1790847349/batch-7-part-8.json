@@ -1,0 +1,1537 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/upload_queue/ai_sentinel.py",
+      "type": "file",
+      "name": "ai_sentinel.py",
+      "filePath": "sever/upload_queue/ai_sentinel.py",
+      "summary": "AI sentinel kiểm tra kênh, chẩn đoán chướng ngại vật/bản quyền và xác minh upload bằng mô hình.",
+      "tags": [
+        "service",
+        "ai-sentinel",
+        "upload"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/upload_queue/ai_sentinel.py:_image_data_url",
+      "type": "function",
+      "name": "_image_data_url",
+      "filePath": "sever/upload_queue/ai_sentinel.py",
+      "lineRange": [
+        27,
+        38
+      ],
+      "summary": "Hàm nội bộ _image_data_url hỗ trợ xử lý chi tiết bên trong ai_sentinel.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/ai_sentinel.py:_clean_json_text",
+      "type": "function",
+      "name": "_clean_json_text",
+      "filePath": "sever/upload_queue/ai_sentinel.py",
+      "lineRange": [
+        41,
+        47
+      ],
+      "summary": "Hàm nội bộ _clean_json_text hỗ trợ xử lý chi tiết bên trong ai_sentinel.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/ai_sentinel.py:_parse_sse_or_json",
+      "type": "function",
+      "name": "_parse_sse_or_json",
+      "filePath": "sever/upload_queue/ai_sentinel.py",
+      "lineRange": [
+        50,
+        73
+      ],
+      "summary": "Hàm nội bộ _parse_sse_or_json hỗ trợ xử lý chi tiết bên trong ai_sentinel.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "class",
+      "name": "AISentinel",
+      "filePath": "sever/upload_queue/ai_sentinel.py",
+      "lineRange": [
+        76,
+        407
+      ],
+      "summary": "Lớp sentinel AI xác minh kênh, chẩn đoán sự cố và xác nhận upload hoàn tất.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/upload_queue/base_agent.py",
+      "type": "file",
+      "name": "base_agent.py",
+      "filePath": "sever/upload_queue/base_agent.py",
+      "summary": "Agent upload cơ sở: khóa profile trình duyệt, reservation Redis, cookie, thực thi từng bước, báo cáo lỗi.",
+      "tags": [
+        "service",
+        "upload",
+        "browser-automation"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/upload_queue/base_agent.py:_run_async_safe",
+      "type": "function",
+      "name": "_run_async_safe",
+      "filePath": "sever/upload_queue/base_agent.py",
+      "lineRange": [
+        21,
+        31
+      ],
+      "summary": "Hàm nội bộ _run_async_safe hỗ trợ xử lý chi tiết bên trong base_agent.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/base_agent.py:_redis_reservation_held",
+      "type": "function",
+      "name": "_redis_reservation_held",
+      "filePath": "sever/upload_queue/base_agent.py",
+      "lineRange": [
+        51,
+        65
+      ],
+      "summary": "Hàm nội bộ _redis_reservation_held hỗ trợ xử lý chi tiết bên trong base_agent.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/base_agent.py:_singleton_lock_pid",
+      "type": "function",
+      "name": "_singleton_lock_pid",
+      "filePath": "sever/upload_queue/base_agent.py",
+      "lineRange": [
+        68,
+        86
+      ],
+      "summary": "Hàm nội bộ _singleton_lock_pid hỗ trợ xử lý chi tiết bên trong base_agent.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/base_agent.py:_pid_alive",
+      "type": "function",
+      "name": "_pid_alive",
+      "filePath": "sever/upload_queue/base_agent.py",
+      "lineRange": [
+        89,
+        107
+      ],
+      "summary": "Hàm nội bộ _pid_alive hỗ trợ xử lý chi tiết bên trong base_agent.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/base_agent.py:_profile_browser_locked",
+      "type": "function",
+      "name": "_profile_browser_locked",
+      "filePath": "sever/upload_queue/base_agent.py",
+      "lineRange": [
+        110,
+        129
+      ],
+      "summary": "Hàm nội bộ _profile_browser_locked hỗ trợ xử lý chi tiết bên trong base_agent.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "type": "function",
+      "name": "prepare_browser_profile_dir",
+      "filePath": "sever/upload_queue/base_agent.py",
+      "lineRange": [
+        132,
+        194
+      ],
+      "summary": "Hàm prepare_browser_profile_dir thực hiện một bước xử lý chính của module base_agent.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/upload_queue/base_agent.py:cleanup_browser_profile_locks",
+      "type": "function",
+      "name": "cleanup_browser_profile_locks",
+      "filePath": "sever/upload_queue/base_agent.py",
+      "lineRange": [
+        197,
+        209
+      ],
+      "summary": "Hàm cleanup_browser_profile_locks thực hiện một bước xử lý chính của module base_agent.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/base_agent.py:restore_cookies_if_invalid",
+      "type": "function",
+      "name": "restore_cookies_if_invalid",
+      "filePath": "sever/upload_queue/base_agent.py",
+      "lineRange": [
+        212,
+        256
+      ],
+      "summary": "Hàm restore_cookies_if_invalid thực hiện một bước xử lý chính của module base_agent.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/upload_queue/base_agent.py:BaseAgentUploader",
+      "type": "class",
+      "name": "BaseAgentUploader",
+      "filePath": "sever/upload_queue/base_agent.py",
+      "lineRange": [
+        259,
+        578
+      ],
+      "summary": "Lớp cơ sở cho mọi uploader, quản lý profile trình duyệt và tự phục hồi bằng AI.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/upload_queue/facebook_upload_helpers.py",
+      "type": "file",
+      "name": "facebook_upload_helpers.py",
+      "filePath": "sever/upload_queue/facebook_upload_helpers.py",
+      "summary": "Helper thao tác UI Facebook: tìm nút, đóng popup, chờ xuất bản, trích xuất URL bài đăng.",
+      "tags": [
+        "utility",
+        "facebook",
+        "browser-automation"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/upload_queue/facebook_upload_helpers.py:FacebookUploadHelpers",
+      "type": "class",
+      "name": "FacebookUploadHelpers",
+      "filePath": "sever/upload_queue/facebook_upload_helpers.py",
+      "lineRange": [
+        16,
+        423
+      ],
+      "summary": "Lớp helper thao tác giao diện Facebook trong quá trình upload tự động.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/upload_queue/facebook_uploader.py",
+      "type": "file",
+      "name": "facebook_uploader.py",
+      "filePath": "sever/upload_queue/facebook_uploader.py",
+      "summary": "Uploader Facebook theo manifest: điều hướng composer, upload file, điền caption, lên lịch, xác nhận.",
+      "tags": [
+        "service",
+        "facebook",
+        "upload"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/upload_queue/facebook_uploader.py:_normalize_fb_name",
+      "type": "function",
+      "name": "_normalize_fb_name",
+      "filePath": "sever/upload_queue/facebook_uploader.py",
+      "lineRange": [
+        24,
+        26
+      ],
+      "summary": "Hàm nội bộ _normalize_fb_name hỗ trợ xử lý chi tiết bên trong facebook_uploader.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/facebook_uploader.py:_fb_page_names_match",
+      "type": "function",
+      "name": "_fb_page_names_match",
+      "filePath": "sever/upload_queue/facebook_uploader.py",
+      "lineRange": [
+        29,
+        33
+      ],
+      "summary": "Hàm nội bộ _fb_page_names_match hỗ trợ xử lý chi tiết bên trong facebook_uploader.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/facebook_uploader.py:_caption_text",
+      "type": "function",
+      "name": "_caption_text",
+      "filePath": "sever/upload_queue/facebook_uploader.py",
+      "lineRange": [
+        36,
+        43
+      ],
+      "summary": "Hàm nội bộ _caption_text hỗ trợ xử lý chi tiết bên trong facebook_uploader.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "class",
+      "name": "FacebookManifestUploader",
+      "filePath": "sever/upload_queue/facebook_uploader.py",
+      "lineRange": [
+        46,
+        1816
+      ],
+      "summary": "Lớp upload Facebook theo manifest, điều khiển toàn bộ luồng đăng video.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/upload_queue/manual_test_uploader.py",
+      "type": "file",
+      "name": "manual_test_uploader.py",
+      "filePath": "sever/upload_queue/manual_test_uploader.py",
+      "summary": "CLI chạy thủ công uploader Facebook/TikTok/YouTube để kiểm thử bằng tay.",
+      "tags": [
+        "entry-point",
+        "upload",
+        "testing"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/upload_queue/manual_test_uploader.py:main",
+      "type": "function",
+      "name": "main",
+      "filePath": "sever/upload_queue/manual_test_uploader.py",
+      "lineRange": [
+        32,
+        77
+      ],
+      "summary": "Hàm main thực hiện một bước xử lý chính của module manual_test_uploader.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/upload_queue/tiktok_uploader.py",
+      "type": "file",
+      "name": "tiktok_uploader.py",
+      "filePath": "sever/upload_queue/tiktok_uploader.py",
+      "summary": "Uploader TikTok theo manifest: mở studio, upload file, chờ xử lý, điền caption, bấm đăng.",
+      "tags": [
+        "service",
+        "tiktok",
+        "upload"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/upload_queue/tiktok_uploader.py:_find_free_port",
+      "type": "function",
+      "name": "_find_free_port",
+      "filePath": "sever/upload_queue/tiktok_uploader.py",
+      "lineRange": [
+        19,
+        22
+      ],
+      "summary": "Hàm nội bộ _find_free_port hỗ trợ xử lý chi tiết bên trong tiktok_uploader.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/upload_queue/tiktok_uploader.py:TikTokManifestUploader",
+      "type": "class",
+      "name": "TikTokManifestUploader",
+      "filePath": "sever/upload_queue/tiktok_uploader.py",
+      "lineRange": [
+        36,
+        965
+      ],
+      "summary": "Lớp upload TikTok theo manifest, điều khiển studio và đăng video.",
+      "tags": [
+        "tiktok",
+        "upload",
+        "helper"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/upload_queue/worker.py",
+      "type": "file",
+      "name": "worker.py",
+      "filePath": "sever/upload_queue/worker.py",
+      "summary": "Worker hàng đợi upload: quét manifest, lập lịch, đặt chỗ profile trình duyệt, retry, dọn dẹp.",
+      "tags": [
+        "worker",
+        "upload",
+        "scheduling"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_resolve_facebook_parent_id",
+      "type": "function",
+      "name": "_resolve_facebook_parent_id",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        65,
+        85
+      ],
+      "summary": "Hàm nội bộ _resolve_facebook_parent_id hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_resolve_facebook_profile_path",
+      "type": "function",
+      "name": "_resolve_facebook_profile_path",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        88,
+        100
+      ],
+      "summary": "Hàm nội bộ _resolve_facebook_profile_path hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:default_upload_manifest",
+      "type": "function",
+      "name": "default_upload_manifest",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        103,
+        154
+      ],
+      "summary": "Hàm default_upload_manifest thực hiện một bước xử lý chính của module worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_manifest_metadata",
+      "type": "function",
+      "name": "_manifest_metadata",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        157,
+        191
+      ],
+      "summary": "Hàm nội bộ _manifest_metadata hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_facebook_keep_alive_ping_sync",
+      "type": "function",
+      "name": "_facebook_keep_alive_ping_sync",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        194,
+        212
+      ],
+      "summary": "Hàm nội bộ _facebook_keep_alive_ping_sync hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_verify_facebook_login_sync",
+      "type": "function",
+      "name": "_verify_facebook_login_sync",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        215,
+        253
+      ],
+      "summary": "Hàm nội bộ _verify_facebook_login_sync hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_manifest_browser_profile_id",
+      "type": "function",
+      "name": "_manifest_browser_profile_id",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        1613,
+        1627
+      ],
+      "summary": "Hàm nội bộ _manifest_browser_profile_id hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_check_port",
+      "type": "function",
+      "name": "_check_port",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        1630,
+        1637
+      ],
+      "summary": "Hàm nội bộ _check_port hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_decode_redis_value",
+      "type": "function",
+      "name": "_decode_redis_value",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        1640,
+        1641
+      ],
+      "summary": "Hàm nội bộ _decode_redis_value hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_is_video_file",
+      "type": "function",
+      "name": "_is_video_file",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        1647,
+        1648
+      ],
+      "summary": "Hàm nội bộ _is_video_file hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_entry_video_path",
+      "type": "function",
+      "name": "_entry_video_path",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        1651,
+        1660
+      ],
+      "summary": "Hàm nội bộ _entry_video_path hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_parse_episode_number",
+      "type": "function",
+      "name": "_parse_episode_number",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        1663,
+        1670
+      ],
+      "summary": "Hàm nội bộ _parse_episode_number hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_parse_datetime",
+      "type": "function",
+      "name": "_parse_datetime",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        1673,
+        1680
+      ],
+      "summary": "Hàm nội bộ _parse_datetime hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/upload_queue/worker.py:_result_is_success",
+      "type": "function",
+      "name": "_result_is_success",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        1683,
+        1687
+      ],
+      "summary": "Hàm nội bộ _result_is_success hỗ trợ xử lý chi tiết bên trong worker.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "class",
+      "name": "UploadQueueWorker",
+      "filePath": "sever/upload_queue/worker.py",
+      "lineRange": [
+        256,
+        1610
+      ],
+      "summary": "Worker hàng đợi upload, điều phối manifest, trình duyệt và lịch đăng.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/upload_queue/youtube_upload_helpers.py",
+      "type": "file",
+      "name": "youtube_upload_helpers.py",
+      "filePath": "sever/upload_queue/youtube_upload_helpers.py",
+      "summary": "Helper thao tác YouTube Studio: tìm/click/nhập, tắt popup, đặt chế độ trẻ em, điền tag.",
+      "tags": [
+        "utility",
+        "youtube",
+        "browser-automation"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/upload_queue/youtube_upload_helpers.py:YouTubeUploadHelpers",
+      "type": "class",
+      "name": "YouTubeUploadHelpers",
+      "filePath": "sever/upload_queue/youtube_upload_helpers.py",
+      "lineRange": [
+        19,
+        387
+      ],
+      "summary": "Lớp helper thao tác YouTube Studio trong quá trình upload tự động.",
+      "tags": [
+        "youtube",
+        "upload",
+        "helper"
+      ],
+      "complexity": "complex"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/upload_queue/ai_sentinel.py",
+      "target": "function:sever/upload_queue/ai_sentinel.py:_image_data_url",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/ai_sentinel.py",
+      "target": "function:sever/upload_queue/ai_sentinel.py:_image_data_url",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/ai_sentinel.py",
+      "target": "function:sever/upload_queue/ai_sentinel.py:_clean_json_text",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/ai_sentinel.py",
+      "target": "function:sever/upload_queue/ai_sentinel.py:_clean_json_text",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/ai_sentinel.py",
+      "target": "function:sever/upload_queue/ai_sentinel.py:_parse_sse_or_json",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/ai_sentinel.py",
+      "target": "function:sever/upload_queue/ai_sentinel.py:_parse_sse_or_json",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/ai_sentinel.py",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/ai_sentinel.py",
+      "target": "class:sever/upload_queue/ai_sentinel.py:AISentinel",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/ai_sentinel.py",
+      "target": "file:sever/config/dynamic.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/ai_sentinel.py",
+      "target": "file:sever/tests/test_ai_upload_sentinel.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:_run_async_safe",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:_run_async_safe",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:_redis_reservation_held",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:_redis_reservation_held",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:_singleton_lock_pid",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:_singleton_lock_pid",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:_pid_alive",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:_pid_alive",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:_profile_browser_locked",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:_profile_browser_locked",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:cleanup_browser_profile_locks",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:cleanup_browser_profile_locks",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:restore_cookies_if_invalid",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "function:sever/upload_queue/base_agent.py:restore_cookies_if_invalid",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "class:sever/upload_queue/base_agent.py:BaseAgentUploader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "class:sever/upload_queue/base_agent.py:BaseAgentUploader",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "file:sever/upload_queue/ai_sentinel.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/upload_queue/base_agent.py:_profile_browser_locked",
+      "target": "function:sever/upload_queue/base_agent.py:_singleton_lock_pid",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/upload_queue/base_agent.py:_profile_browser_locked",
+      "target": "function:sever/upload_queue/base_agent.py:_pid_alive",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "target": "function:sever/upload_queue/base_agent.py:_redis_reservation_held",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "target": "function:sever/upload_queue/base_agent.py:_profile_browser_locked",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/upload_queue/base_agent.py:cleanup_browser_profile_locks",
+      "target": "function:sever/upload_queue/base_agent.py:_profile_browser_locked",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/upload_queue/base_agent.py:restore_cookies_if_invalid",
+      "target": "function:sever/upload_queue/base_agent.py:_profile_browser_locked",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/base_agent.py",
+      "target": "file:sever/tests/test_ai_upload_sentinel.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_upload_helpers.py",
+      "target": "class:sever/upload_queue/facebook_upload_helpers.py:FacebookUploadHelpers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_upload_helpers.py",
+      "target": "class:sever/upload_queue/facebook_upload_helpers.py:FacebookUploadHelpers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "function:sever/upload_queue/facebook_uploader.py:_normalize_fb_name",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "function:sever/upload_queue/facebook_uploader.py:_normalize_fb_name",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "function:sever/upload_queue/facebook_uploader.py:_fb_page_names_match",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "function:sever/upload_queue/facebook_uploader.py:_fb_page_names_match",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "function:sever/upload_queue/facebook_uploader.py:_caption_text",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "function:sever/upload_queue/facebook_uploader.py:_caption_text",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "class:sever/upload_queue/facebook_uploader.py:FacebookManifestUploader",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "file:sever/upload_queue/base_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "file:sever/upload_queue/facebook_upload_helpers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/upload_queue/facebook_uploader.py:_fb_page_names_match",
+      "target": "function:sever/upload_queue/facebook_uploader.py:_normalize_fb_name",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "file:sever/tests/test_ai_upload_sentinel.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/upload_queue/facebook_uploader.py",
+      "target": "file:sever/tests/test_upload_queue_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/upload_queue/manual_test_uploader.py",
+      "target": "function:sever/upload_queue/manual_test_uploader.py:main",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/manual_test_uploader.py",
+      "target": "function:sever/upload_queue/manual_test_uploader.py:main",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/manual_test_uploader.py",
+      "target": "file:sever/upload_queue/facebook_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/manual_test_uploader.py",
+      "target": "file:sever/upload_queue/tiktok_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/manual_test_uploader.py",
+      "target": "file:sever/upload_queue/youtube_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/tiktok_uploader.py",
+      "target": "function:sever/upload_queue/tiktok_uploader.py:_find_free_port",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/tiktok_uploader.py",
+      "target": "function:sever/upload_queue/tiktok_uploader.py:_find_free_port",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/tiktok_uploader.py",
+      "target": "class:sever/upload_queue/tiktok_uploader.py:TikTokManifestUploader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/tiktok_uploader.py",
+      "target": "class:sever/upload_queue/tiktok_uploader.py:TikTokManifestUploader",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/tiktok_uploader.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/tiktok_uploader.py",
+      "target": "file:sever/upload_queue/base_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/tiktok_uploader.py",
+      "target": "file:sever/tests/test_ai_upload_sentinel.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/upload_queue/tiktok_uploader.py",
+      "target": "file:sever/tests/test_upload_queue_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_resolve_facebook_parent_id",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_resolve_facebook_parent_id",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_resolve_facebook_profile_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_resolve_facebook_profile_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:default_upload_manifest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:default_upload_manifest",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_manifest_metadata",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_manifest_metadata",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_facebook_keep_alive_ping_sync",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_facebook_keep_alive_ping_sync",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_verify_facebook_login_sync",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_verify_facebook_login_sync",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_manifest_browser_profile_id",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_manifest_browser_profile_id",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_check_port",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_check_port",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_decode_redis_value",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_decode_redis_value",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_is_video_file",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_is_video_file",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_entry_video_path",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_entry_video_path",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_parse_episode_number",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_parse_episode_number",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_parse_datetime",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_parse_datetime",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_result_is_success",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "function:sever/upload_queue/worker.py:_result_is_success",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/core/worker_runtime.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/services/browser_profile_sessions.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/services/upload_schedule.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/telemetry/client.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/upload_queue/facebook_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/upload_queue/tiktok_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/upload_queue/youtube_uploader.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/upload_queue/worker.py:default_upload_manifest",
+      "target": "function:sever/config/static.py:get_redis_url",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/upload_queue/worker.py:default_upload_manifest",
+      "target": "function:sever/upload_queue/worker.py:_resolve_facebook_parent_id",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/upload_queue/worker.py:default_upload_manifest",
+      "target": "function:sever/upload_queue/worker.py:_resolve_facebook_profile_path",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/upload_queue/worker.py:default_upload_manifest",
+      "target": "function:sever/upload_queue/worker.py:_manifest_metadata",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/upload_queue/worker.py:_manifest_browser_profile_id",
+      "target": "function:sever/upload_queue/worker.py:_resolve_facebook_parent_id",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/upload_queue/worker.py:_entry_video_path",
+      "target": "function:sever/upload_queue/worker.py:_is_video_file",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/worker.py",
+      "target": "file:sever/tests/test_upload_queue_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/upload_queue/youtube_upload_helpers.py",
+      "target": "class:sever/upload_queue/youtube_upload_helpers.py:YouTubeUploadHelpers",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/youtube_upload_helpers.py",
+      "target": "class:sever/upload_queue/youtube_upload_helpers.py:YouTubeUploadHelpers",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    }
+  ]
+}

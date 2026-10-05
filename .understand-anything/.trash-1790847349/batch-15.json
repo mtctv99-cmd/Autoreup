@@ -1,0 +1,108 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "summary": "Tài liệu tóm tắt nhiệm vụ (briefing) của explorer điều tra mã nguồn API và Services, ghi nhận phạm vi rà soát, ràng buộc và các quyết định kỹ thuật chính.",
+      "tags": [
+        "documentation",
+        "task-tracking",
+        "investigation",
+        "api"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu nhiệm vụ ban đầu cho explorer thực hiện rà soát toàn diện mã nguồn backend FastAPI và các service nghiệp vụ trong hệ thống.",
+      "tags": [
+        "documentation",
+        "requirements",
+        "task-tracking"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_1/README.md",
+      "summary": "Tài liệu giới thiệu không gian làm việc của Explorer 1 phục vụ việc rà soát mã nguồn API và Services.",
+      "tags": [
+        "documentation",
+        "overview",
+        "entry-point"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_1/handoff.md",
+      "summary": "Báo cáo bàn giao đánh giá toàn diện logic và an toàn của API và Services, chi tiết 13 lỗi bảo mật, logic, hiệu năng và zombie process.",
+      "tags": [
+        "documentation",
+        "security-audit",
+        "code-review",
+        "api"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_1/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_1/progress.md",
+      "summary": "Bảng theo dõi tiến độ các giai đoạn rà soát mã nguồn, ghi nhận trạng thái hoàn thành từ tiếp nhận yêu cầu đến xuất báo cáo bàn giao.",
+      "tags": [
+        "documentation",
+        "task-tracking",
+        "status-report"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_1/progress.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_1/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

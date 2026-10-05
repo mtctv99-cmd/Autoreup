@@ -92,14 +92,16 @@ function MonitorPage() {
 
     const poll = async () => {
       try {
-        const [w, qs, qEntries, hw] = await Promise.all([
+        const [w, j, qs, qEntries, hw] = await Promise.all([
           getWorkers().catch((e) => { console.warn("Worker poll failed:", e); return null; }),
+          getJobs({ page_size: 100 }).catch(() => null),
           getQueueStats().catch(() => null),
           getUploadQueue().catch(() => null),
           getHardwareMetrics().catch(() => null),
         ]);
         if (!active) return;
         if (w) setWorkers(w as WorkerInfo[]);
+        if (j) setAllJobs(j as Job[]);
         if (qs) setQueueStats((qs as QueueStats) ?? {});
         if (qEntries) setQueueEntries((qEntries as QueueEntry[]) ?? []);
         if (hw) setHardware(hw as HardwareMetrics);

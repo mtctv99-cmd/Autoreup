@@ -1,0 +1,269 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 5,
+  "filesSkipped": [],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 5,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 5
+    }
+  },
+  "results": [
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_1/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 33,
+      "nonEmptyLines": 26,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T23:14:00+07:00",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 18
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 22
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 27
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 32
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 15,
+      "nonEmptyLines": 13,
+      "sections": [
+        {
+          "heading": "2026-06-24T23:14:00+07:00",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_1/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer Workers 1 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_1/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 196,
+      "nonEmptyLines": 163,
+      "sections": [
+        {
+          "heading": "Báo cáo đánh giá toàn diện mã nguồn và logic của Workers & Adapters",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Observation (Quan sát thực tế)",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "O1. Lỗi khóa logic (Deadlock) khi gặp tập phim lỗi/hủy trong `publish_worker.py`",
+          "level": 3,
+          "line": 7
+        },
+        {
+          "heading": "O2. Rò rỉ dung lượng đĩa khi xóa Job trong `delete_job_cascade`",
+          "level": 3,
+          "line": 26
+        },
+        {
+          "heading": "O3. Bất nhất quán trong thiết kế đa ngôn ngữ của TTS worker (`tts_worker.py`)",
+          "level": 3,
+          "line": 38
+        },
+        {
+          "heading": "O4. Lỗi mất gói tin/không tái tạo TTS audio khi dịch lại (`translate_worker.py`)",
+          "level": 3,
+          "line": 51
+        },
+        {
+          "heading": "O5. Thiết kế Thread/Event loop rườm rà và không an toàn trong `publish_bridge.py`",
+          "level": 3,
+          "line": 67
+        },
+        {
+          "heading": "O6. Rò rỉ file video gốc trong `download_worker.py`",
+          "level": 3,
+          "line": 84
+        },
+        {
+          "heading": "O7. Bất nhất quán trong drip-feed và rò rỉ bộ nhớ Redis của Watcher (`watcher_worker.py`)",
+          "level": 3,
+          "line": 99
+        },
+        {
+          "heading": "2. Logic Chain (Chuỗi suy luận)",
+          "level": 2,
+          "line": 111
+        },
+        {
+          "heading": "L1. Deadlock tại Publish stage (Từ O1)",
+          "level": 3,
+          "line": 115
+        },
+        {
+          "heading": "L2. Rò rỉ dung lượng đĩa vật lý (Từ O2 và O6)",
+          "level": 3,
+          "line": 122
+        },
+        {
+          "heading": "L3. Vi phạm quy tắc nghiệp vụ đa ngôn ngữ của TTS (Từ O3)",
+          "level": 3,
+          "line": 127
+        },
+        {
+          "heading": "L4. Lỗi mismatch âm thanh khi dịch lại (Từ O4)",
+          "level": 3,
+          "line": 132
+        },
+        {
+          "heading": "L5. Treo hệ thống/Rò rỉ kết nối Redis từ thread pool (Từ O5)",
+          "level": 3,
+          "line": 138
+        },
+        {
+          "heading": "L6. Rò rỉ bộ nhớ Redis vĩnh viễn của Watcher (Từ O7)",
+          "level": 3,
+          "line": 143
+        },
+        {
+          "heading": "3. Caveats (Lưu ý & Giả định)",
+          "level": 2,
+          "line": 149
+        },
+        {
+          "heading": "4. Conclusion (Kết luận & Phân loại mức độ nghiêm trọng)",
+          "level": 2,
+          "line": 157
+        },
+        {
+          "heading": "5. Verification Method (Phương pháp xác minh)",
+          "level": 2,
+          "line": 175
+        },
+        {
+          "heading": "V1. Kiểm chứng Deadlock Publish (F1):",
+          "level": 3,
+          "line": 179
+        },
+        {
+          "heading": "V2. Kiểm chứng Rò rỉ đĩa (F2):",
+          "level": 3,
+          "line": 184
+        },
+        {
+          "heading": "V3. Kiểm chứng TTS Đa ngôn ngữ (F3):",
+          "level": 3,
+          "line": 189
+        },
+        {
+          "heading": "V4. Kiểm chứng Mismatch Audio dịch lại (F4):",
+          "level": 3,
+          "line": 193
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 23
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_workers_1/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 9,
+      "sections": [
+        {
+          "heading": "Progress Update",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    }
+  ]
+}

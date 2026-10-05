@@ -1,0 +1,102 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "summary": "Tài liệu nhiệm vụ của explorer agent 2 tập trung điều tra bug, rò rỉ tài nguyên, race condition và tính tương thích Redis trong worker và adapter.",
+      "tags": [
+        "documentation",
+        "task-briefing",
+        "agent",
+        "workers"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu gốc giao phó việc khảo sát toàn diện các worker xử lý hàng đợi và runtime cho explorer agent 2.",
+      "tags": [
+        "documentation",
+        "requirements",
+        "agent",
+        "task-prompt"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_2/README.md",
+      "summary": "Tài liệu giới thiệu không gian làm việc của Explorer Workers 2 phục vụ đợt rà soát Milestone 4.",
+      "tags": [
+        "documentation",
+        "workspace",
+        "overview"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "summary": "Báo cáo bàn giao đánh giá chi tiết các vấn đề logic, quản lý tiến trình ffmpeg, xử lý ngoại lệ và rò rỉ bộ nhớ trong workers và adapters.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "bug-report",
+        "workers"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_2/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_2/progress.md",
+      "summary": "Nhật ký theo dõi tiến trình điều tra mã nguồn và tổng hợp báo cáo handoff của explorer agent 2.",
+      "tags": [
+        "documentation",
+        "progress-tracking",
+        "agent"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_2/ORIGINAL_REQUEST.md",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_2/progress.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_2/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_2/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_2/BRIEFING.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

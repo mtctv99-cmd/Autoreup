@@ -1,0 +1,2640 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 5,
+  "filesSkipped": [],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 5,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 5,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "results": [
+    {
+      "path": "sever/workers/downloader/monitor.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 164,
+      "nonEmptyLines": 140,
+      "functions": [
+        {
+          "name": "_get_path_size",
+          "startLine": 9,
+          "endLine": 31,
+          "params": [
+            "target_path"
+          ]
+        },
+        {
+          "name": "sanitize_filename",
+          "startLine": 142,
+          "endLine": 164,
+          "params": [
+            "name",
+            "max_length"
+          ]
+        }
+      ],
+      "classes": [
+        {
+          "name": "StallMonitor",
+          "startLine": 34,
+          "endLine": 140,
+          "methods": [
+            "__init__",
+            "monitor"
+          ],
+          "properties": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "_get_path_size",
+          "line": 9,
+          "isDefault": false
+        },
+        {
+          "name": "StallMonitor",
+          "line": 34,
+          "isDefault": false
+        },
+        {
+          "name": "sanitize_filename",
+          "line": 142,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "_get_path_size",
+          "callee": "Path",
+          "lineNumber": 13
+        },
+        {
+          "caller": "_get_path_size",
+          "callee": "p.exists",
+          "lineNumber": 14
+        },
+        {
+          "caller": "_get_path_size",
+          "callee": "p.is_file",
+          "lineNumber": 16
+        },
+        {
+          "caller": "_get_path_size",
+          "callee": "p.stat",
+          "lineNumber": 18
+        },
+        {
+          "caller": "_get_path_size",
+          "callee": "p.rglob",
+          "lineNumber": 23
+        },
+        {
+          "caller": "_get_path_size",
+          "callee": "child.is_file",
+          "lineNumber": 24
+        },
+        {
+          "caller": "_get_path_size",
+          "callee": "child.stat",
+          "lineNumber": 26
+        },
+        {
+          "caller": "__init__",
+          "callee": "logging.getLogger",
+          "lineNumber": 40
+        },
+        {
+          "caller": "monitor",
+          "callee": "time.time",
+          "lineNumber": 55
+        },
+        {
+          "caller": "monitor",
+          "callee": "time.time",
+          "lineNumber": 56
+        },
+        {
+          "caller": "monitor",
+          "callee": "_get_path_size",
+          "lineNumber": 57
+        },
+        {
+          "caller": "read_stream",
+          "callee": "stream.read",
+          "lineNumber": 65
+        },
+        {
+          "caller": "read_stream",
+          "callee": "time.time",
+          "lineNumber": 68
+        },
+        {
+          "caller": "read_stream",
+          "callee": "chunk.decode",
+          "lineNumber": 71
+        },
+        {
+          "caller": "read_stream",
+          "callee": "decoded.strip",
+          "lineNumber": 72
+        },
+        {
+          "caller": "read_stream",
+          "callee": "decoded.splitlines",
+          "lineNumber": 73
+        },
+        {
+          "caller": "read_stream",
+          "callee": "line.strip",
+          "lineNumber": 75
+        },
+        {
+          "caller": "read_stream",
+          "callee": "captured_logs.append",
+          "lineNumber": 77
+        },
+        {
+          "caller": "read_stream",
+          "callee": "line.strip",
+          "lineNumber": 77
+        },
+        {
+          "caller": "read_stream",
+          "callee": "len",
+          "lineNumber": 78
+        },
+        {
+          "caller": "read_stream",
+          "callee": "captured_logs.pop",
+          "lineNumber": 79
+        },
+        {
+          "caller": "monitor",
+          "callee": "asyncio.create_task",
+          "lineNumber": 85
+        },
+        {
+          "caller": "monitor",
+          "callee": "read_stream",
+          "lineNumber": 85
+        },
+        {
+          "caller": "monitor",
+          "callee": "asyncio.create_task",
+          "lineNumber": 86
+        },
+        {
+          "caller": "monitor",
+          "callee": "read_stream",
+          "lineNumber": 86
+        },
+        {
+          "caller": "monitor",
+          "callee": "time.time",
+          "lineNumber": 90
+        },
+        {
+          "caller": "monitor",
+          "callee": "_get_path_size",
+          "lineNumber": 94
+        },
+        {
+          "caller": "monitor",
+          "callee": "self.logger.warning",
+          "lineNumber": 101
+        },
+        {
+          "caller": "monitor",
+          "callee": "self.logger.warning",
+          "lineNumber": 102
+        },
+        {
+          "caller": "monitor",
+          "callee": "\"\\n\".join",
+          "lineNumber": 102
+        },
+        {
+          "caller": "monitor",
+          "callee": "process.kill",
+          "lineNumber": 104
+        },
+        {
+          "caller": "monitor",
+          "callee": "self.logger.debug",
+          "lineNumber": 106
+        },
+        {
+          "caller": "monitor",
+          "callee": "asyncio.TimeoutError",
+          "lineNumber": 107
+        },
+        {
+          "caller": "monitor",
+          "callee": "self.logger.warning",
+          "lineNumber": 111
+        },
+        {
+          "caller": "monitor",
+          "callee": "process.kill",
+          "lineNumber": 113
+        },
+        {
+          "caller": "monitor",
+          "callee": "self.logger.debug",
+          "lineNumber": 115
+        },
+        {
+          "caller": "monitor",
+          "callee": "asyncio.TimeoutError",
+          "lineNumber": 116
+        },
+        {
+          "caller": "monitor",
+          "callee": "asyncio.wait_for",
+          "lineNumber": 124
+        },
+        {
+          "caller": "monitor",
+          "callee": "process.wait",
+          "lineNumber": 124
+        },
+        {
+          "caller": "monitor",
+          "callee": "self.logger.warning",
+          "lineNumber": 133
+        },
+        {
+          "caller": "monitor",
+          "callee": "stdout_task.cancel",
+          "lineNumber": 138
+        },
+        {
+          "caller": "monitor",
+          "callee": "stderr_task.cancel",
+          "lineNumber": 139
+        },
+        {
+          "caller": "sanitize_filename",
+          "callee": "re.sub",
+          "lineNumber": 150
+        },
+        {
+          "caller": "sanitize_filename",
+          "callee": "safe_name.strip",
+          "lineNumber": 155
+        },
+        {
+          "caller": "sanitize_filename",
+          "callee": "len",
+          "lineNumber": 161
+        },
+        {
+          "caller": "sanitize_filename",
+          "callee": "safe_name[:max_length].strip",
+          "lineNumber": 162
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 3,
+        "functionCount": 2,
+        "classCount": 1
+      }
+    },
+    {
+      "path": "sever/workers/downloader/strategies/base.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 48,
+      "nonEmptyLines": 38,
+      "classes": [
+        {
+          "name": "BaseDownloadStrategy",
+          "startLine": 7,
+          "endLine": 48,
+          "methods": [
+            "__init__",
+            "download",
+            "get_ffmpeg_path"
+          ],
+          "properties": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "BaseDownloadStrategy",
+          "line": 7,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "__init__",
+          "callee": "logging.getLogger",
+          "lineNumber": 11
+        },
+        {
+          "caller": "__init__",
+          "callee": "str",
+          "lineNumber": 12
+        },
+        {
+          "caller": "__init__",
+          "callee": "uuid.uuid4",
+          "lineNumber": 12
+        },
+        {
+          "caller": "get_ffmpeg_path",
+          "callee": "platform.system",
+          "lineNumber": 35
+        },
+        {
+          "caller": "get_ffmpeg_path",
+          "callee": "os.path.join",
+          "lineNumber": 39
+        },
+        {
+          "caller": "get_ffmpeg_path",
+          "callee": "os.path.exists",
+          "lineNumber": 40
+        },
+        {
+          "caller": "get_ffmpeg_path",
+          "callee": "shutil.which",
+          "lineNumber": 44
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 1,
+        "functionCount": 0,
+        "classCount": 1
+      }
+    },
+    {
+      "path": "sever/workers/downloader/strategies/bbdown.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 236,
+      "nonEmptyLines": 195,
+      "functions": [
+        {
+          "name": "_normalize_bilibili_url",
+          "startLine": 17,
+          "endLine": 42,
+          "params": [
+            "video_url"
+          ]
+        },
+        {
+          "name": "_select_page_for_direct_video",
+          "startLine": 45,
+          "endLine": 54,
+          "params": [
+            "video_url"
+          ]
+        },
+        {
+          "name": "_to_cookie_header",
+          "startLine": 58,
+          "endLine": 105,
+          "params": [
+            "cookie_path"
+          ]
+        }
+      ],
+      "classes": [
+        {
+          "name": "BBDownStrategy",
+          "startLine": 108,
+          "endLine": 236,
+          "methods": [
+            "__init__",
+            "download"
+          ],
+          "properties": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "_normalize_bilibili_url",
+          "line": 17,
+          "isDefault": false
+        },
+        {
+          "name": "_select_page_for_direct_video",
+          "line": 45,
+          "isDefault": false
+        },
+        {
+          "name": "_to_cookie_header",
+          "line": 58,
+          "isDefault": false
+        },
+        {
+          "name": "BBDownStrategy",
+          "line": 108,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "_normalize_bilibili_url",
+          "callee": "urlparse",
+          "lineNumber": 18
+        },
+        {
+          "caller": "_normalize_bilibili_url",
+          "callee": "parse_qs",
+          "lineNumber": 19
+        },
+        {
+          "caller": "_normalize_bilibili_url",
+          "callee": "query.get",
+          "lineNumber": 22
+        },
+        {
+          "caller": "_normalize_bilibili_url",
+          "callee": "re.search",
+          "lineNumber": 27
+        },
+        {
+          "caller": "_normalize_bilibili_url",
+          "callee": "m.group",
+          "lineNumber": 29
+        },
+        {
+          "caller": "_normalize_bilibili_url",
+          "callee": "re.search",
+          "lineNumber": 30
+        },
+        {
+          "caller": "_normalize_bilibili_url",
+          "callee": "query[key][0].strip().isdigit",
+          "lineNumber": 33
+        },
+        {
+          "caller": "_normalize_bilibili_url",
+          "callee": "query[key][0].strip",
+          "lineNumber": 33
+        },
+        {
+          "caller": "_normalize_bilibili_url",
+          "callee": "query[key][0].strip",
+          "lineNumber": 34
+        },
+        {
+          "caller": "_normalize_bilibili_url",
+          "callee": "query.get",
+          "lineNumber": 36
+        },
+        {
+          "caller": "_select_page_for_direct_video",
+          "callee": "re.search",
+          "lineNumber": 46
+        },
+        {
+          "caller": "_select_page_for_direct_video",
+          "callee": "parse_qs",
+          "lineNumber": 48
+        },
+        {
+          "caller": "_select_page_for_direct_video",
+          "callee": "urlparse",
+          "lineNumber": 48
+        },
+        {
+          "caller": "_select_page_for_direct_video",
+          "callee": "query.get",
+          "lineNumber": 49
+        },
+        {
+          "caller": "_select_page_for_direct_video",
+          "callee": "query.get",
+          "lineNumber": 49
+        },
+        {
+          "caller": "_select_page_for_direct_video",
+          "callee": "page_values[0].strip",
+          "lineNumber": 51
+        },
+        {
+          "caller": "_select_page_for_direct_video",
+          "callee": "page.isdigit",
+          "lineNumber": 52
+        },
+        {
+          "caller": "_select_page_for_direct_video",
+          "callee": "int",
+          "lineNumber": 52
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "os.path.exists",
+          "lineNumber": 60
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "open",
+          "lineNumber": 64
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "f.read().strip",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "f.read",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "logger.debug",
+          "lineNumber": 67
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "json.loads",
+          "lineNumber": 77
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "isinstance",
+          "lineNumber": 78
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "isinstance",
+          "lineNumber": 78
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "payload.get",
+          "lineNumber": 78
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "payload.get",
+          "lineNumber": 79
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "isinstance",
+          "lineNumber": 81
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "isinstance",
+          "lineNumber": 83
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "str(item.get(\"name\", \"\")).strip",
+          "lineNumber": 85
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "str",
+          "lineNumber": 85
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "item.get",
+          "lineNumber": 85
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "str",
+          "lineNumber": 88
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "item.get",
+          "lineNumber": 88
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "raw.splitlines",
+          "lineNumber": 94
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "line.strip",
+          "lineNumber": 95
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "text.startswith",
+          "lineNumber": 96
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "text.split",
+          "lineNumber": 98
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "len",
+          "lineNumber": 99
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "parts[5].strip",
+          "lineNumber": 100
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "parts[6].strip",
+          "lineNumber": 101
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "\"; \".join",
+          "lineNumber": 105
+        },
+        {
+          "caller": "_to_cookie_header",
+          "callee": "cookie_map.items",
+          "lineNumber": 105
+        },
+        {
+          "caller": "__init__",
+          "callee": "super().__init__",
+          "lineNumber": 110
+        },
+        {
+          "caller": "__init__",
+          "callee": "super",
+          "lineNumber": 110
+        },
+        {
+          "caller": "download",
+          "callee": "kwargs.get",
+          "lineNumber": 114
+        },
+        {
+          "caller": "download",
+          "callee": "calculate_tier_timeouts",
+          "lineNumber": 115
+        },
+        {
+          "caller": "download",
+          "callee": "_normalize_bilibili_url",
+          "lineNumber": 117
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 119
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 122
+        },
+        {
+          "caller": "download",
+          "callee": "kwargs.get",
+          "lineNumber": 128
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.exists",
+          "lineNumber": 130
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 131
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.basename",
+          "lineNumber": 131
+        },
+        {
+          "caller": "download",
+          "callee": "_to_cookie_header",
+          "lineNumber": 132
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 134
+        },
+        {
+          "caller": "download",
+          "callee": "tempfile.mkdtemp",
+          "lineNumber": 137
+        },
+        {
+          "caller": "download",
+          "callee": "video_url.startswith",
+          "lineNumber": 141
+        },
+        {
+          "caller": "download",
+          "callee": "ValueError",
+          "lineNumber": 142
+        },
+        {
+          "caller": "download",
+          "callee": "_select_page_for_direct_video",
+          "lineNumber": 155
+        },
+        {
+          "caller": "download",
+          "callee": "cmd.extend",
+          "lineNumber": 157
+        },
+        {
+          "caller": "download",
+          "callee": "cmd.extend",
+          "lineNumber": 161
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 163
+        },
+        {
+          "caller": "download",
+          "callee": "dict",
+          "lineNumber": 164
+        },
+        {
+          "caller": "download",
+          "callee": "asyncio.create_subprocess_exec",
+          "lineNumber": 166
+        },
+        {
+          "caller": "download",
+          "callee": "monitor_process",
+          "lineNumber": 175
+        },
+        {
+          "caller": "download",
+          "callee": "\"\\n\".join",
+          "lineNumber": 184
+        },
+        {
+          "caller": "download",
+          "callee": "kwargs.get",
+          "lineNumber": 186
+        },
+        {
+          "caller": "download",
+          "callee": "BilibiliProfileExpiredError",
+          "lineNumber": 189
+        },
+        {
+          "caller": "download",
+          "callee": "str",
+          "lineNumber": 189
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 192
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 198
+        },
+        {
+          "caller": "download",
+          "callee": "find_video_file",
+          "lineNumber": 201
+        },
+        {
+          "caller": "download",
+          "callee": "os.makedirs",
+          "lineNumber": 205
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.basename",
+          "lineNumber": 208
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.splitext",
+          "lineNumber": 209
+        },
+        {
+          "caller": "download",
+          "callee": "len",
+          "lineNumber": 210
+        },
+        {
+          "caller": "download",
+          "callee": "sanitize_filename",
+          "lineNumber": 214
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.join",
+          "lineNumber": 217
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.exists",
+          "lineNumber": 220
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.join",
+          "lineNumber": 222
+        },
+        {
+          "caller": "download",
+          "callee": "int",
+          "lineNumber": 222
+        },
+        {
+          "caller": "download",
+          "callee": "time.time",
+          "lineNumber": 222
+        },
+        {
+          "caller": "download",
+          "callee": "shutil.move",
+          "lineNumber": 224
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 225
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.exists",
+          "lineNumber": 233
+        },
+        {
+          "caller": "download",
+          "callee": "shutil.rmtree",
+          "lineNumber": 234
+        },
+        {
+          "caller": "download",
+          "callee": "logger.debug",
+          "lineNumber": 236
+        }
+      ],
+      "metrics": {
+        "importCount": 2,
+        "exportCount": 4,
+        "functionCount": 3,
+        "classCount": 1
+      }
+    },
+    {
+      "path": "sever/workers/downloader/strategies/browser.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 610,
+      "nonEmptyLines": 500,
+      "functions": [
+        {
+          "name": "_to_int",
+          "startLine": 21,
+          "endLine": 26,
+          "params": [
+            "value"
+          ]
+        },
+        {
+          "name": "_load_cookies_from_path",
+          "startLine": 29,
+          "endLine": 95,
+          "params": [
+            "cookie_path",
+            "logger"
+          ]
+        },
+        {
+          "name": "_build_cookie_header",
+          "startLine": 98,
+          "endLine": 106,
+          "params": [
+            "cookies"
+          ]
+        },
+        {
+          "name": "_inject_cookies_to_page",
+          "startLine": 109,
+          "endLine": 130,
+          "params": [
+            "page",
+            "cookies",
+            "logger"
+          ]
+        },
+        {
+          "name": "_find_available_debug_port",
+          "startLine": 133,
+          "endLine": 145,
+          "params": [
+            "start",
+            "end",
+            "exclude"
+          ]
+        },
+        {
+          "name": "_cleanup_zombie_browser_for_port",
+          "startLine": 148,
+          "endLine": 170,
+          "params": [
+            "port",
+            "logger"
+          ]
+        },
+        {
+          "name": "resolve_browser_path",
+          "startLine": 173,
+          "endLine": 188,
+          "params": [
+            "logger"
+          ]
+        }
+      ],
+      "classes": [
+        {
+          "name": "DrissionPageStrategy",
+          "startLine": 191,
+          "endLine": 342,
+          "methods": [
+            "__init__",
+            "download"
+          ],
+          "properties": []
+        },
+        {
+          "name": "DrissionPageNetworkStrategy",
+          "startLine": 345,
+          "endLine": 606,
+          "methods": [
+            "__init__",
+            "download"
+          ],
+          "properties": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "_to_int",
+          "line": 21,
+          "isDefault": false
+        },
+        {
+          "name": "_load_cookies_from_path",
+          "line": 29,
+          "isDefault": false
+        },
+        {
+          "name": "_build_cookie_header",
+          "line": 98,
+          "isDefault": false
+        },
+        {
+          "name": "_inject_cookies_to_page",
+          "line": 109,
+          "isDefault": false
+        },
+        {
+          "name": "_find_available_debug_port",
+          "line": 133,
+          "isDefault": false
+        },
+        {
+          "name": "_cleanup_zombie_browser_for_port",
+          "line": 148,
+          "isDefault": false
+        },
+        {
+          "name": "resolve_browser_path",
+          "line": 173,
+          "isDefault": false
+        },
+        {
+          "name": "DrissionPageStrategy",
+          "line": 191,
+          "isDefault": false
+        },
+        {
+          "name": "DrissionPageNetworkStrategy",
+          "line": 345,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "_to_int",
+          "callee": "int",
+          "lineNumber": 23
+        },
+        {
+          "caller": "_to_int",
+          "callee": "float",
+          "lineNumber": 23
+        },
+        {
+          "caller": "_to_int",
+          "callee": "logger.debug",
+          "lineNumber": 25
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "os.path.exists",
+          "lineNumber": 31
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "open",
+          "lineNumber": 35
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "f.read().strip",
+          "lineNumber": 36
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "f.read",
+          "lineNumber": 36
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "logger.error",
+          "lineNumber": 38
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "json.loads",
+          "lineNumber": 48
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "isinstance",
+          "lineNumber": 49
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "isinstance",
+          "lineNumber": 49
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "payload.get",
+          "lineNumber": 49
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "payload.get",
+          "lineNumber": 50
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "isinstance",
+          "lineNumber": 52
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "isinstance",
+          "lineNumber": 54
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "str(item.get(\"name\", \"\")).strip",
+          "lineNumber": 57
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "str",
+          "lineNumber": 57
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "item.get",
+          "lineNumber": 57
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "str",
+          "lineNumber": 58
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "item.get",
+          "lineNumber": 58
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "cookies.append",
+          "lineNumber": 62
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "str(item.get(\"domain\", \"\")).strip",
+          "lineNumber": 63
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "str",
+          "lineNumber": 63
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "item.get",
+          "lineNumber": 63
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "str(item.get(\"path\", \"/\")).strip",
+          "lineNumber": 64
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "str",
+          "lineNumber": 64
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "item.get",
+          "lineNumber": 64
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "bool",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "item.get",
+          "lineNumber": 65
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "_to_int",
+          "lineNumber": 66
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "item.get",
+          "lineNumber": 66
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "item.get",
+          "lineNumber": 66
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "raw.splitlines",
+          "lineNumber": 75
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "line.strip",
+          "lineNumber": 76
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "text.startswith",
+          "lineNumber": 77
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "text.split",
+          "lineNumber": 79
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "len",
+          "lineNumber": 80
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "cookies.append",
+          "lineNumber": 83
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "parts[0].strip",
+          "lineNumber": 84
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "parts[2].strip",
+          "lineNumber": 85
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "parts[3].strip().upper",
+          "lineNumber": 86
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "parts[3].strip",
+          "lineNumber": 86
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "_to_int",
+          "lineNumber": 87
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "parts[4].strip",
+          "lineNumber": 87
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "parts[5].strip",
+          "lineNumber": 88
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "parts[6].strip",
+          "lineNumber": 89
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "logger.info",
+          "lineNumber": 93
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "len",
+          "lineNumber": 93
+        },
+        {
+          "caller": "_load_cookies_from_path",
+          "callee": "os.path.basename",
+          "lineNumber": 93
+        },
+        {
+          "caller": "_build_cookie_header",
+          "callee": "str(cookie.get(\"name\", \"\")).strip",
+          "lineNumber": 101
+        },
+        {
+          "caller": "_build_cookie_header",
+          "callee": "str",
+          "lineNumber": 101
+        },
+        {
+          "caller": "_build_cookie_header",
+          "callee": "cookie.get",
+          "lineNumber": 101
+        },
+        {
+          "caller": "_build_cookie_header",
+          "callee": "str",
+          "lineNumber": 104
+        },
+        {
+          "caller": "_build_cookie_header",
+          "callee": "cookie.get",
+          "lineNumber": 104
+        },
+        {
+          "caller": "_build_cookie_header",
+          "callee": "\"; \".join",
+          "lineNumber": 106
+        },
+        {
+          "caller": "_build_cookie_header",
+          "callee": "cookie_map.items",
+          "lineNumber": 106
+        },
+        {
+          "caller": "_inject_cookies_to_page",
+          "callee": "page.set.cookies",
+          "lineNumber": 114
+        },
+        {
+          "caller": "_inject_cookies_to_page",
+          "callee": "logger.info",
+          "lineNumber": 115
+        },
+        {
+          "caller": "_inject_cookies_to_page",
+          "callee": "len",
+          "lineNumber": 115
+        },
+        {
+          "caller": "_inject_cookies_to_page",
+          "callee": "logger.debug",
+          "lineNumber": 118
+        },
+        {
+          "caller": "_inject_cookies_to_page",
+          "callee": "page.set.cookies",
+          "lineNumber": 123
+        },
+        {
+          "caller": "_inject_cookies_to_page",
+          "callee": "logger.debug",
+          "lineNumber": 126
+        },
+        {
+          "caller": "_inject_cookies_to_page",
+          "callee": "logger.info",
+          "lineNumber": 130
+        },
+        {
+          "caller": "_find_available_debug_port",
+          "callee": "set",
+          "lineNumber": 135
+        },
+        {
+          "caller": "_find_available_debug_port",
+          "callee": "list",
+          "lineNumber": 136
+        },
+        {
+          "caller": "_find_available_debug_port",
+          "callee": "range",
+          "lineNumber": 136
+        },
+        {
+          "caller": "_find_available_debug_port",
+          "callee": "random.shuffle",
+          "lineNumber": 137
+        },
+        {
+          "caller": "_find_available_debug_port",
+          "callee": "socket.socket",
+          "lineNumber": 141
+        },
+        {
+          "caller": "_find_available_debug_port",
+          "callee": "s.setsockopt",
+          "lineNumber": 142
+        },
+        {
+          "caller": "_find_available_debug_port",
+          "callee": "s.connect_ex",
+          "lineNumber": 143
+        },
+        {
+          "caller": "_find_available_debug_port",
+          "callee": "RuntimeError",
+          "lineNumber": 145
+        },
+        {
+          "caller": "_cleanup_zombie_browser_for_port",
+          "callee": "psutil.process_iter",
+          "lineNumber": 155
+        },
+        {
+          "caller": "_cleanup_zombie_browser_for_port",
+          "callee": "\" \".join",
+          "lineNumber": 157
+        },
+        {
+          "caller": "_cleanup_zombie_browser_for_port",
+          "callee": "proc.info.get",
+          "lineNumber": 157
+        },
+        {
+          "caller": "_cleanup_zombie_browser_for_port",
+          "callee": "proc.terminate",
+          "lineNumber": 160
+        },
+        {
+          "caller": "_cleanup_zombie_browser_for_port",
+          "callee": "proc.wait",
+          "lineNumber": 162
+        },
+        {
+          "caller": "_cleanup_zombie_browser_for_port",
+          "callee": "proc.kill",
+          "lineNumber": 164
+        },
+        {
+          "caller": "_cleanup_zombie_browser_for_port",
+          "callee": "logger.warning",
+          "lineNumber": 169
+        },
+        {
+          "caller": "resolve_browser_path",
+          "callee": "os.environ.get",
+          "lineNumber": 175
+        },
+        {
+          "caller": "resolve_browser_path",
+          "callee": "os.environ.get",
+          "lineNumber": 176
+        },
+        {
+          "caller": "resolve_browser_path",
+          "callee": "os.environ.get",
+          "lineNumber": 177
+        },
+        {
+          "caller": "resolve_browser_path",
+          "callee": "shutil.which",
+          "lineNumber": 178
+        },
+        {
+          "caller": "resolve_browser_path",
+          "callee": "shutil.which",
+          "lineNumber": 179
+        },
+        {
+          "caller": "resolve_browser_path",
+          "callee": "shutil.which",
+          "lineNumber": 180
+        },
+        {
+          "caller": "resolve_browser_path",
+          "callee": "shutil.which",
+          "lineNumber": 181
+        },
+        {
+          "caller": "resolve_browser_path",
+          "callee": "os.path.exists",
+          "lineNumber": 184
+        },
+        {
+          "caller": "resolve_browser_path",
+          "callee": "logger.info",
+          "lineNumber": 187
+        },
+        {
+          "caller": "__init__",
+          "callee": "super().__init__",
+          "lineNumber": 193
+        },
+        {
+          "caller": "__init__",
+          "callee": "super",
+          "lineNumber": 193
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 201
+        },
+        {
+          "caller": "download",
+          "callee": "kwargs.get",
+          "lineNumber": 203
+        },
+        {
+          "caller": "download",
+          "callee": "calculate_tier_timeouts",
+          "lineNumber": 204
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 207
+        },
+        {
+          "caller": "download",
+          "callee": "kwargs.get",
+          "lineNumber": 211
+        },
+        {
+          "caller": "download",
+          "callee": "_load_cookies_from_path",
+          "lineNumber": 212
+        },
+        {
+          "caller": "download",
+          "callee": "_build_cookie_header",
+          "lineNumber": 213
+        },
+        {
+          "caller": "download",
+          "callee": "asyncio.to_thread",
+          "lineNumber": 218
+        },
+        {
+          "caller": "download",
+          "callee": "metadata.get",
+          "lineNumber": 222
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.join",
+          "lineNumber": 224
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 225
+        },
+        {
+          "caller": "download",
+          "callee": "asyncio.to_thread",
+          "lineNumber": 228
+        },
+        {
+          "caller": "download",
+          "callee": "open",
+          "lineNumber": 230
+        },
+        {
+          "caller": "download",
+          "callee": "f.write",
+          "lineNumber": 231
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 232
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 234
+        },
+        {
+          "caller": "download",
+          "callee": "asyncio.to_thread",
+          "lineNumber": 237
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 244
+        },
+        {
+          "caller": "download",
+          "callee": "streams.get",
+          "lineNumber": 247
+        },
+        {
+          "caller": "download",
+          "callee": "streams.get",
+          "lineNumber": 248
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 251
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 258
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 260
+        },
+        {
+          "caller": "build_headers_str",
+          "callee": "headers.items",
+          "lineNumber": 267
+        },
+        {
+          "caller": "build_headers_str",
+          "callee": "k.lower",
+          "lineNumber": 268
+        },
+        {
+          "caller": "download",
+          "callee": "build_headers_str",
+          "lineNumber": 278
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.join",
+          "lineNumber": 280
+        },
+        {
+          "caller": "download",
+          "callee": "self.get_ffmpeg_path",
+          "lineNumber": 282
+        },
+        {
+          "caller": "download",
+          "callee": "cmd.extend",
+          "lineNumber": 286
+        },
+        {
+          "caller": "download",
+          "callee": "build_headers_str",
+          "lineNumber": 290
+        },
+        {
+          "caller": "download",
+          "callee": "cmd.extend",
+          "lineNumber": 291
+        },
+        {
+          "caller": "download",
+          "callee": "cmd.extend",
+          "lineNumber": 295
+        },
+        {
+          "caller": "download",
+          "callee": "cmd.extend",
+          "lineNumber": 297
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 299
+        },
+        {
+          "caller": "download",
+          "callee": "dict",
+          "lineNumber": 301
+        },
+        {
+          "caller": "download",
+          "callee": "ffmpeg_env.pop",
+          "lineNumber": 302
+        },
+        {
+          "caller": "download",
+          "callee": "asyncio.create_subprocess_exec",
+          "lineNumber": 303
+        },
+        {
+          "caller": "download",
+          "callee": "monitor_process",
+          "lineNumber": 312
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 320
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.error",
+          "lineNumber": 326
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.exists",
+          "lineNumber": 329
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.getsize",
+          "lineNumber": 329
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 330
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.error",
+          "lineNumber": 336
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 341
+        },
+        {
+          "caller": "download",
+          "callee": "self.scraper.close",
+          "lineNumber": 342
+        },
+        {
+          "caller": "__init__",
+          "callee": "super().__init__",
+          "lineNumber": 352
+        },
+        {
+          "caller": "__init__",
+          "callee": "super",
+          "lineNumber": 352
+        },
+        {
+          "caller": "__init__",
+          "callee": "resolve_browser_path",
+          "lineNumber": 353
+        },
+        {
+          "caller": "__init__",
+          "callee": "self.logger.info",
+          "lineNumber": 355
+        },
+        {
+          "caller": "download",
+          "callee": "video_url.startswith",
+          "lineNumber": 361
+        },
+        {
+          "caller": "download",
+          "callee": "video_url.startswith",
+          "lineNumber": 363
+        },
+        {
+          "caller": "download",
+          "callee": "video_url.startswith",
+          "lineNumber": 365
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 368
+        },
+        {
+          "caller": "download",
+          "callee": "kwargs.get",
+          "lineNumber": 370
+        },
+        {
+          "caller": "download",
+          "callee": "calculate_tier_timeouts",
+          "lineNumber": 371
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 374
+        },
+        {
+          "caller": "download",
+          "callee": "kwargs.get",
+          "lineNumber": 378
+        },
+        {
+          "caller": "download",
+          "callee": "_load_cookies_from_path",
+          "lineNumber": 379
+        },
+        {
+          "caller": "download",
+          "callee": "_build_cookie_header",
+          "lineNumber": 380
+        },
+        {
+          "caller": "download",
+          "callee": "get_bilibili_profile_name",
+          "lineNumber": 394
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.join",
+          "lineNumber": 395
+        },
+        {
+          "caller": "download",
+          "callee": "ChromiumOptions",
+          "lineNumber": 405
+        },
+        {
+          "caller": "download",
+          "callee": "_find_available_debug_port",
+          "lineNumber": 406
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_local_port",
+          "lineNumber": 407
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_argument",
+          "lineNumber": 408
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 409
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.exists",
+          "lineNumber": 411
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 412
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_user_data_path",
+          "lineNumber": 413
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.exists",
+          "lineNumber": 415
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_browser_path",
+          "lineNumber": 416
+        },
+        {
+          "caller": "download",
+          "callee": "get_browser_headless_mode",
+          "lineNumber": 419
+        },
+        {
+          "caller": "download",
+          "callee": "co.headless",
+          "lineNumber": 420
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_argument",
+          "lineNumber": 422
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_argument",
+          "lineNumber": 423
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_argument",
+          "lineNumber": 424
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_argument",
+          "lineNumber": 425
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_argument",
+          "lineNumber": 426
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_argument",
+          "lineNumber": 429
+        },
+        {
+          "caller": "download",
+          "callee": "ChromiumPage",
+          "lineNumber": 433
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 435
+        },
+        {
+          "caller": "download",
+          "callee": "_cleanup_zombie_browser_for_port",
+          "lineNumber": 436
+        },
+        {
+          "caller": "download",
+          "callee": "_find_available_debug_port",
+          "lineNumber": 437
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_local_port",
+          "lineNumber": 438
+        },
+        {
+          "caller": "download",
+          "callee": "tempfile.mkdtemp",
+          "lineNumber": 441
+        },
+        {
+          "caller": "download",
+          "callee": "co.set_user_data_path",
+          "lineNumber": 442
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 443
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.error",
+          "lineNumber": 445
+        },
+        {
+          "caller": "download",
+          "callee": "ChromiumPage",
+          "lineNumber": 446
+        },
+        {
+          "caller": "download",
+          "callee": "_inject_cookies_to_page",
+          "lineNumber": 450
+        },
+        {
+          "caller": "download",
+          "callee": "page.set.blocked_urls",
+          "lineNumber": 453
+        },
+        {
+          "caller": "download",
+          "callee": "page.listen.start",
+          "lineNumber": 456
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 459
+        },
+        {
+          "caller": "download",
+          "callee": "page.get",
+          "lineNumber": 460
+        },
+        {
+          "caller": "download",
+          "callee": "asyncio.sleep",
+          "lineNumber": 461
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 464
+        },
+        {
+          "caller": "download",
+          "callee": "page.ele",
+          "lineNumber": 476
+        },
+        {
+          "caller": "download",
+          "callee": "element.click",
+          "lineNumber": 478
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 479
+        },
+        {
+          "caller": "download",
+          "callee": "logger.debug",
+          "lineNumber": 482
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 484
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 487
+        },
+        {
+          "caller": "download",
+          "callee": "page.listen.wait",
+          "lineNumber": 488
+        },
+        {
+          "caller": "download",
+          "callee": "page.listen.stop",
+          "lineNumber": 491
+        },
+        {
+          "caller": "download",
+          "callee": "all_media_urls.append",
+          "lineNumber": 497
+        },
+        {
+          "caller": "download",
+          "callee": "any",
+          "lineNumber": 505
+        },
+        {
+          "caller": "download",
+          "callee": "any",
+          "lineNumber": 507
+        },
+        {
+          "caller": "download",
+          "callee": "len",
+          "lineNumber": 508
+        },
+        {
+          "caller": "download",
+          "callee": "audio_urls.append",
+          "lineNumber": 509
+        },
+        {
+          "caller": "download",
+          "callee": "video_urls.append",
+          "lineNumber": 514
+        },
+        {
+          "caller": "download",
+          "callee": "page.quit",
+          "lineNumber": 520
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.exists",
+          "lineNumber": 521
+        },
+        {
+          "caller": "download",
+          "callee": "shutil.rmtree",
+          "lineNumber": 523
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 526
+        },
+        {
+          "caller": "download",
+          "callee": "len",
+          "lineNumber": 526
+        },
+        {
+          "caller": "download",
+          "callee": "list",
+          "lineNumber": 528
+        },
+        {
+          "caller": "download",
+          "callee": "len",
+          "lineNumber": 529
+        },
+        {
+          "caller": "download",
+          "callee": "len",
+          "lineNumber": 529
+        },
+        {
+          "caller": "download",
+          "callee": "range",
+          "lineNumber": 530
+        },
+        {
+          "caller": "download",
+          "callee": "str",
+          "lineNumber": 531
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 532
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 535
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 539
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 542
+        },
+        {
+          "caller": "download",
+          "callee": "len",
+          "lineNumber": 542
+        },
+        {
+          "caller": "download",
+          "callee": "len",
+          "lineNumber": 542
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.join",
+          "lineNumber": 549
+        },
+        {
+          "caller": "download",
+          "callee": "self.get_ffmpeg_path",
+          "lineNumber": 551
+        },
+        {
+          "caller": "download",
+          "callee": "cmd.extend",
+          "lineNumber": 558
+        },
+        {
+          "caller": "download",
+          "callee": "cmd.extend",
+          "lineNumber": 561
+        },
+        {
+          "caller": "download",
+          "callee": "cmd.extend",
+          "lineNumber": 562
+        },
+        {
+          "caller": "download",
+          "callee": "cmd.extend",
+          "lineNumber": 564
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 567
+        },
+        {
+          "caller": "download",
+          "callee": "dict",
+          "lineNumber": 568
+        },
+        {
+          "caller": "download",
+          "callee": "ffmpeg_env.pop",
+          "lineNumber": 569
+        },
+        {
+          "caller": "download",
+          "callee": "asyncio.create_subprocess_exec",
+          "lineNumber": 570
+        },
+        {
+          "caller": "download",
+          "callee": "monitor_process",
+          "lineNumber": 579
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.warning",
+          "lineNumber": 587
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.error",
+          "lineNumber": 593
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.exists",
+          "lineNumber": 596
+        },
+        {
+          "caller": "download",
+          "callee": "os.path.getsize",
+          "lineNumber": 596
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.info",
+          "lineNumber": 597
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.error",
+          "lineNumber": 603
+        },
+        {
+          "caller": "download",
+          "callee": "self.logger.error",
+          "lineNumber": 605
+        },
+        {
+          "caller": "download",
+          "callee": "traceback.format_exc",
+          "lineNumber": 605
+        }
+      ],
+      "metrics": {
+        "importCount": 2,
+        "exportCount": 9,
+        "functionCount": 7,
+        "classCount": 2
+      }
+    },
+    {
+      "path": "sever/workers/downloader/utils.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 238,
+      "nonEmptyLines": 199,
+      "functions": [
+        {
+          "name": "monitor_process",
+          "startLine": 13,
+          "endLine": 19,
+          "params": [
+            "process",
+            "stall_timeout",
+            "total_timeout",
+            "log_prefix",
+            "check_path",
+            "check_dir"
+          ]
+        },
+        {
+          "name": "sanitize_filename",
+          "startLine": 22,
+          "endLine": 24,
+          "params": [
+            "name"
+          ]
+        },
+        {
+          "name": "get_video_duration",
+          "startLine": 27,
+          "endLine": 48,
+          "params": [
+            "video_path"
+          ]
+        },
+        {
+          "name": "normalize_video_to_cfr",
+          "startLine": 51,
+          "endLine": 121,
+          "params": [
+            "video_path",
+            "target_fps"
+          ]
+        },
+        {
+          "name": "find_video_files",
+          "startLine": 124,
+          "endLine": 140,
+          "params": [
+            "directory"
+          ]
+        },
+        {
+          "name": "find_video_file",
+          "startLine": 143,
+          "endLine": 148,
+          "params": [
+            "directory"
+          ]
+        },
+        {
+          "name": "calculate_download_timeout",
+          "startLine": 151,
+          "endLine": 181,
+          "params": [
+            "estimated_duration",
+            "timeout_base",
+            "timeout_per_minute",
+            "timeout_min",
+            "timeout_max"
+          ]
+        },
+        {
+          "name": "calculate_tier_timeouts",
+          "startLine": 184,
+          "endLine": 238,
+          "params": [
+            "strategy_name",
+            "estimated_duration",
+            "packet_count"
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "monitor_process",
+          "line": 13,
+          "isDefault": false
+        },
+        {
+          "name": "sanitize_filename",
+          "line": 22,
+          "isDefault": false
+        },
+        {
+          "name": "get_video_duration",
+          "line": 27,
+          "isDefault": false
+        },
+        {
+          "name": "normalize_video_to_cfr",
+          "line": 51,
+          "isDefault": false
+        },
+        {
+          "name": "find_video_files",
+          "line": 124,
+          "isDefault": false
+        },
+        {
+          "name": "find_video_file",
+          "line": 143,
+          "isDefault": false
+        },
+        {
+          "name": "calculate_download_timeout",
+          "line": 151,
+          "isDefault": false
+        },
+        {
+          "name": "calculate_tier_timeouts",
+          "line": 184,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "monitor_process",
+          "callee": "StallMonitor",
+          "lineNumber": 18
+        },
+        {
+          "caller": "monitor_process",
+          "callee": "monitor.monitor",
+          "lineNumber": 19
+        },
+        {
+          "caller": "sanitize_filename",
+          "callee": "strict_sanitize",
+          "lineNumber": 24
+        },
+        {
+          "caller": "get_video_duration",
+          "callee": "asyncio.create_subprocess_exec",
+          "lineNumber": 40
+        },
+        {
+          "caller": "get_video_duration",
+          "callee": "asyncio.wait_for",
+          "lineNumber": 44
+        },
+        {
+          "caller": "get_video_duration",
+          "callee": "process.communicate",
+          "lineNumber": 44
+        },
+        {
+          "caller": "get_video_duration",
+          "callee": "float",
+          "lineNumber": 45
+        },
+        {
+          "caller": "get_video_duration",
+          "callee": "stdout.decode().strip",
+          "lineNumber": 45
+        },
+        {
+          "caller": "get_video_duration",
+          "callee": "stdout.decode",
+          "lineNumber": 45
+        },
+        {
+          "caller": "get_video_duration",
+          "callee": "logger.debug",
+          "lineNumber": 47
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "video_path.replace",
+          "lineNumber": 57
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "logger.info",
+          "lineNumber": 59
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "asyncio.create_subprocess_exec",
+          "lineNumber": 81
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "asyncio.wait_for",
+          "lineNumber": 87
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "process.communicate",
+          "lineNumber": 87
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "process.kill",
+          "lineNumber": 89
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "logger.warning",
+          "lineNumber": 90
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "os.path.exists",
+          "lineNumber": 93
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "os.path.getsize",
+          "lineNumber": 95
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "os.path.getsize",
+          "lineNumber": 96
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "os.path.exists",
+          "lineNumber": 100
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "os.remove",
+          "lineNumber": 101
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "os.rename",
+          "lineNumber": 102
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "logger.info",
+          "lineNumber": 103
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "logger.warning",
+          "lineNumber": 108
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "logger.warning",
+          "lineNumber": 111
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "os.path.exists",
+          "lineNumber": 112
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "os.remove",
+          "lineNumber": 114
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "logger.debug",
+          "lineNumber": 116
+        },
+        {
+          "caller": "normalize_video_to_cfr",
+          "callee": "logger.warning",
+          "lineNumber": 120
+        },
+        {
+          "caller": "find_video_files",
+          "callee": "Path",
+          "lineNumber": 127
+        },
+        {
+          "caller": "find_video_files",
+          "callee": "root.exists",
+          "lineNumber": 129
+        },
+        {
+          "caller": "find_video_files",
+          "callee": "str",
+          "lineNumber": 133
+        },
+        {
+          "caller": "find_video_files",
+          "callee": "root.rglob",
+          "lineNumber": 134
+        },
+        {
+          "caller": "find_video_files",
+          "callee": "path.is_file",
+          "lineNumber": 135
+        },
+        {
+          "caller": "find_video_files",
+          "callee": "path.suffix.lower",
+          "lineNumber": 135
+        },
+        {
+          "caller": "find_video_files",
+          "callee": "candidates.sort",
+          "lineNumber": 139
+        },
+        {
+          "caller": "find_video_file",
+          "callee": "find_video_files",
+          "lineNumber": 145
+        },
+        {
+          "caller": "calculate_download_timeout",
+          "callee": "max",
+          "lineNumber": 179
+        },
+        {
+          "caller": "calculate_download_timeout",
+          "callee": "min",
+          "lineNumber": 179
+        },
+        {
+          "caller": "calculate_download_timeout",
+          "callee": "int",
+          "lineNumber": 179
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "calculate_download_timeout",
+          "lineNumber": 196
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "(strategy_name or \"\").lower().strip",
+          "lineNumber": 197
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "(strategy_name or \"\").lower",
+          "lineNumber": 197
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "int",
+          "lineNumber": 206
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "int",
+          "lineNumber": 211
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "int",
+          "lineNumber": 216
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "int",
+          "lineNumber": 221
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "int",
+          "lineNumber": 226
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "int",
+          "lineNumber": 233
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "max",
+          "lineNumber": 235
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "min",
+          "lineNumber": 235
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "int",
+          "lineNumber": 235
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "max",
+          "lineNumber": 236
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "min",
+          "lineNumber": 236
+        },
+        {
+          "caller": "calculate_tier_timeouts",
+          "callee": "int",
+          "lineNumber": 236
+        }
+      ],
+      "metrics": {
+        "importCount": 1,
+        "exportCount": 8,
+        "functionCount": 8,
+        "classCount": 0
+      }
+    }
+  ]
+}

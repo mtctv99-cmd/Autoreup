@@ -29,6 +29,7 @@ from sever.recovery.audit import write_audit_trail
 from sever.recovery.candidate_builder import (
     PIPELINE_STAGES,
     ROLLBACK_FLOOR,
+    queue_contains_item,
     remove_queue_item,
     clear_queued_state_for_key,
 )
@@ -56,6 +57,13 @@ _RECOVERY_LOCK_TTL = 30
 _MAX_STT_SAME_STAGE_RECOVERY_ATTEMPTS = 3
 _MAX_TRANSLATE_RECOVERY_ATTEMPTS = 3
 MAX_ITEM_RETRY_ATTEMPTS = 10
+
+# Self-heal: SET NX mark (per re-emitted tts item, via BlackboardClient's
+# distributed lock) guarding against double emission across concurrent heal
+# invocations. TTL-bounded so a later, genuinely-needed re-emission is never
+# blocked forever.
+_TTS_REEMIT_MARK_TTL_SECONDS = 3600
+_TTS_REEMIT_MARK_HOLDER = "recovery_self_heal"
 
 
 # ------------------------------------------------------------------
@@ -146,6 +154,12 @@ async def execute_decision(
             reason=decision.reason,
         )
         await write_audit_trail(redis, audit_action)
+        # A job-scope translate item deferred while translated_segments already
+        # persist means tts items were lost — self-heal instead of deferring
+        # forever (the deferred marker stays: readiness for translate is still
+        # owned by the chunk stt states, and the pipeline proceeds via tts).
+        if candidate.stage.split(":", 1)[0] == "translate":
+            await _run_tts_reemit_heal(redis, blackboard, candidate)
         return
 
     if decision.decision_type == ClassifierDecisionType.TERMINAL_FAILURE:
@@ -331,6 +345,7 @@ async def _execute_recovery(
             target_candidate = _target_candidate(candidate, target_stage)
             if action.action_type == "rollback":
                 await _cleanup_after_rollback(redis, blackboard, target_candidate, target_stage)
+                await _heal_rollback_with_persisted_translations(redis, blackboard, candidate, target_stage)
             await _clear_candidate_error_fields(blackboard, target_candidate)
 
             readiness = await check_stage_readiness(
@@ -1474,6 +1489,237 @@ async def _rollback_chunk_segment_states(
                     break
         if cursor == 0:
             break
+
+
+# ------------------------------------------------------------------
+# Self-heal: re-emit tts items for already-persisted translations
+# ------------------------------------------------------------------
+
+
+def _parse_json_list(raw: str | None) -> list:
+    if not raw:
+        return []
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+    return value if isinstance(value, list) else []
+
+
+async def _heal_rollback_with_persisted_translations(
+    redis: aioredis.Redis,
+    blackboard: BlackboardClient,
+    candidate: RecoveryCandidate,
+    target_stage: str,
+) -> None:
+    """Self-heal a job-scope rollback from translate that reset segment tts_state.
+
+    Rolling translate back to audio_chunk/watermark/download resets every
+    chunk ``translate_state`` and segment ``tts_state`` while keeping
+    ``translated_segments`` intact — and nothing re-enqueues the lost tts
+    items (translate's cached-translation path skips re-emission on re-run),
+    deadlocking the pipeline. Best-effort: never breaks the rollback itself.
+    """
+    if candidate.stage.split(":", 1)[0] != "translate":
+        return
+    if target_stage not in {"audio_chunk", "watermark", "download"}:
+        return
+    await _run_tts_reemit_heal(redis, blackboard, candidate)
+
+
+async def _run_tts_reemit_heal(
+    redis: aioredis.Redis,
+    blackboard: BlackboardClient,
+    candidate: RecoveryCandidate,
+) -> None:
+    """Run the tts re-emission heal and audit the outcome (best-effort)."""
+    try:
+        emitted = await _reemit_missing_tts_segments(redis, blackboard, candidate.job_id)
+    except Exception:
+        logger.warning(
+            "tts self-heal failed for job %s", candidate.job_id, exc_info=True
+        )
+        return
+    if not emitted:
+        return
+    logger.info(
+        "tts self-heal: re-emitted %d segment(s) to queue:tts for job %s",
+        emitted,
+        candidate.job_id,
+    )
+    try:
+        await write_audit_trail(
+            redis,
+            RecoveryAction(
+                candidate=candidate,
+                action_type="heal_reemit_tts",
+                target_stage="tts",
+                reason=(
+                    "rollback/defer left translated_segments without queue:tts items "
+                    f"— re-emitted {emitted} segment(s)"
+                ),
+            ),
+        )
+    except Exception:
+        logger.warning(
+            "tts self-heal audit failed for job %s", candidate.job_id, exc_info=True
+        )
+
+
+async def _reemit_missing_tts_segments(
+    redis: aioredis.Redis,
+    blackboard: BlackboardClient,
+    job_id: str,
+) -> int:
+    """Re-prime ``queue:tts`` for segments whose translation already persisted.
+
+    For every chunk whose ``translated_segments`` blob still matches the
+    chunk's stt ``segments`` count (same staleness guard as translate_worker's
+    cached path): flip chunk ``translate_state`` pending→done, emit a tts queue
+    item for each segment whose ``tts_state`` is absent or pending (seeding the
+    segment's translated text from the blob when missing), and mark the job's
+    tts phase running when anything was emitted.
+
+    Idempotent: segments with tts_state running/done are never touched, and a
+    ``SET NX`` mark key per item_id plus ``enqueue_stage_item``'s LREM dedup
+    prevent double emission.  A queued or in-flight translate run owns
+    emission, so the heal backs off in that case.
+
+    Returns the number of segments (re-)emitted.
+    """
+    job_fields = await blackboard.get_job_fields(job_id)
+    try:
+        target_langs: list[Any] = json.loads(job_fields.get("target_languages") or '["vi"]')
+    except (TypeError, ValueError, json.JSONDecodeError):
+        target_langs = ["vi"]
+
+    if await queue_contains_item(redis, "translate", job_id):
+        return 0
+    if await blackboard.is_inflight_valid("translate", job_id):
+        return 0
+
+    emitted = 0
+    cursor = 0
+    while True:
+        cursor, keys = await redis.scan(cursor=cursor, match=f"job:{job_id}:chunk:*", count=100)
+        for raw_key in keys:
+            key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+            match = _CHUNK_KEY_RE.match(key)
+            if match is None:
+                continue
+            ci = int(match.group("chunk_index"))
+            emitted += await _reemit_chunk_tts_segments(
+                blackboard, job_id, ci, target_langs
+            )
+        if cursor == 0:
+            break
+
+    if emitted:
+        await blackboard.set_job_fields(job_id, {"tts_state": StageState.RUNNING.value})
+    return emitted
+
+
+async def _reemit_chunk_tts_segments(
+    blackboard: BlackboardClient,
+    job_id: str,
+    chunk_index: int,
+    target_langs: list[Any],
+) -> int:
+    """Heal one chunk: flip translate_state and re-emit its pending tts items."""
+    chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
+    if not chunk:
+        return 0
+    segments = _parse_json_list(chunk.get("segments"))
+    emitted = 0
+    for lang in target_langs:
+        blob_field = f"translated_segments:{lang}" if lang != "vi" else "translated_segments"
+        blob = _parse_json_list(chunk.get(blob_field))
+        if not blob or len(blob) != len(segments):
+            # No persisted translation data (or stale after a re-chunk) —
+            # leave the chunk untouched so translate re-runs it normally.
+            continue
+        state_field = f"translate_state:{lang}" if lang != "vi" else "translate_state"
+        if chunk.get(state_field) == StageState.PENDING.value:
+            await blackboard.set_chunk_fields(
+                job_id, chunk_index, {state_field: StageState.DONE.value}
+            )
+        for position, entry in enumerate(blob):
+            if not isinstance(entry, dict):
+                continue
+            try:
+                segment_index = int(entry.get("index", position))
+            except (TypeError, ValueError):
+                continue
+            emitted += await _reemit_segment_tts_item(
+                blackboard, job_id, chunk_index, segment_index, lang, entry
+            )
+    return emitted
+
+
+async def _reemit_segment_tts_item(
+    blackboard: BlackboardClient,
+    job_id: str,
+    chunk_index: int,
+    segment_index: int,
+    language: str,
+    entry: dict[str, Any],
+) -> int:
+    """Emit one canonical tts queue item for a segment, idempotently."""
+    stage = f"tts:{language}" if language != "vi" else "tts"
+    tts_state_field = f"tts_state:{language}" if language != "vi" else "tts_state"
+    translated_field = f"translated_{language}" if language != "vi" else "translated"
+
+    seg = await blackboard.get_segment_fields(job_id, chunk_index, segment_index)
+    if not seg:
+        return 0
+    state = seg.get(tts_state_field)
+    if state not in (None, "", StageState.PENDING.value):
+        # running/done/failed/retry_scheduled are owned by the worker or the
+        # normal recovery flow — never reset them from the heal path.
+        return 0
+
+    item_id = f"job:{job_id}:chunk:{chunk_index}:segment:{segment_index}:{language}"
+    acquired = await blackboard.acquire_lock(
+        "tts_reemit", item_id, _TTS_REEMIT_MARK_HOLDER, _TTS_REEMIT_MARK_TTL_SECONDS
+    )
+    if not acquired:
+        return 0
+    try:
+        updates: dict[str, str] = {}
+        if not str(seg.get(translated_field) or "").strip():
+            text = str(entry.get("translated") or "").strip()
+            if not text:
+                # Never emit a segment without its translated text — tts would
+                # produce silent audio and CAS the wrong-language state.
+                await blackboard.release_lock("tts_reemit", item_id)
+                return 0
+            updates[translated_field] = text
+        if not state:
+            # None-state segments must be seeded pending before emission.
+            updates[tts_state_field] = StageState.PENDING.value
+        if updates:
+            await blackboard.set_segment_fields(
+                job_id, chunk_index, segment_index, updates
+            )
+        segment_candidate = RecoveryCandidate(
+            job_id=job_id,
+            item_id=item_id,
+            stage=stage,
+            queue_state=QueueState.NONE,
+            runtime_state=RuntimeState.FAILED,
+            retry_count=0,
+            recovery_level=0,
+            last_success_stage=None,
+            chunk_index=chunk_index,
+            segment_index=segment_index,
+            language=language,
+        )
+        payload = await _build_queue_payload(blackboard, segment_candidate, stage)
+        await blackboard.enqueue_stage_item("tts", payload)
+        return 1
+    except Exception:
+        await blackboard.release_lock("tts_reemit", item_id)
+        raise
 
 
 # === Lock Management ==========================

@@ -1,0 +1,2931 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/api/routes/crud.py",
+   "type": "file",
+   "name": "crud.py",
+   "filePath": "sever/api/routes/crud.py",
+   "summary": "Endpoint CRUD cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline. Định nghĩa chính: _validate_base_url, _default_browser_profile_path, _normalize_page_target, _normalize_facebook_profile_request, browser_profile_open_url, _clean_facebook_page_url. CRUD API endpoints for sever frontend integration. Provides endpoints that map to the frontend's expected envelope format: {success, data, message, detail} Routes: /api/settings/* ",
+   "tags": [
+    "api-handler",
+    "dinh-tuyen",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_validate_base_url",
+   "type": "function",
+   "name": "_validate_base_url",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    75,
+    111
+   ],
+   "summary": "Hàm  validate base url (url, allow_private) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_default_browser_profile_path",
+   "type": "function",
+   "name": "_default_browser_profile_path",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    124,
+    125
+   ],
+   "summary": "Hàm  default browser profile path (profile_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_normalize_page_target",
+   "type": "function",
+   "name": "_normalize_page_target",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    134,
+    147
+   ],
+   "summary": "Hàm  normalize page target (target) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_normalize_facebook_profile_request",
+   "type": "function",
+   "name": "_normalize_facebook_profile_request",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    150,
+    158
+   ],
+   "summary": "Hàm  normalize facebook profile request (request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:browser_profile_open_url",
+   "type": "function",
+   "name": "browser_profile_open_url",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    161,
+    169
+   ],
+   "summary": "Hàm browser profile open url (profile) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_clean_facebook_page_url",
+   "type": "function",
+   "name": "_clean_facebook_page_url",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    172,
+    239
+   ],
+   "summary": "Hàm  clean facebook page url (url) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:normalize_facebook_page_candidates",
+   "type": "function",
+   "name": "normalize_facebook_page_candidates",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    242,
+    275
+   ],
+   "summary": "Hàm normalize facebook page candidates (candidates) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:scan_facebook_pages_from_browser",
+   "type": "function",
+   "name": "scan_facebook_pages_from_browser",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    278,
+    383
+   ],
+   "summary": "Hàm scan facebook pages from browser (profile) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:check_facebook_profile_readiness",
+   "type": "function",
+   "name": "check_facebook_profile_readiness",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    386,
+    450
+   ],
+   "summary": "Hàm check facebook profile readiness (profile) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:sync_tiktok_session_from_browser_profile",
+   "type": "function",
+   "name": "sync_tiktok_session_from_browser_profile",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    451,
+    474
+   ],
+   "summary": "Hàm sync tiktok session from browser profile (profile) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:sync_bilibili_session_from_browser_profile",
+   "type": "function",
+   "name": "sync_bilibili_session_from_browser_profile",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    477,
+    520
+   ],
+   "summary": "Hàm sync bilibili session from browser profile (profile) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:enqueue_browser_controller_command",
+   "type": "function",
+   "name": "enqueue_browser_controller_command",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    523,
+    529
+   ],
+   "summary": "Hàm enqueue browser controller command (command) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_envelope",
+   "type": "function",
+   "name": "_envelope",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    532,
+    538
+   ],
+   "summary": "Hàm  envelope (data, success, message, detail) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:get_settings",
+   "type": "function",
+   "name": "get_settings",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    548,
+    551
+   ],
+   "summary": "Hàm get settings trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:save_settings",
+   "type": "function",
+   "name": "save_settings",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    556,
+    564
+   ],
+   "summary": "Hàm save settings (request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:test_tier",
+   "type": "function",
+   "name": "test_tier",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    568,
+    648
+   ],
+   "summary": "Hàm test tier (request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-thu"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:list_providers",
+   "type": "function",
+   "name": "list_providers",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    657,
+    660
+   ],
+   "summary": "Hàm list providers trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:create_provider",
+   "type": "function",
+   "name": "create_provider",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    664,
+    682
+   ],
+   "summary": "Hàm create provider (request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_fetch_voices_openai",
+   "type": "function",
+   "name": "_fetch_voices_openai",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    685,
+    717
+   ],
+   "summary": "Hàm  fetch voices openai (base_url, headers) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_fetch_voices_elevenlabs",
+   "type": "function",
+   "name": "_fetch_voices_elevenlabs",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    720,
+    738
+   ],
+   "summary": "Hàm  fetch voices elevenlabs (base_url, headers) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_normalize_voice_list",
+   "type": "function",
+   "name": "_normalize_voice_list",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    741,
+    754
+   ],
+   "summary": "Hàm  normalize voice list (voices) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:connect_provider",
+   "type": "function",
+   "name": "connect_provider",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    758,
+    866
+   ],
+   "summary": "Hàm connect provider (provider_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:delete_provider",
+   "type": "function",
+   "name": "delete_provider",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    870,
+    917
+   ],
+   "summary": "Hàm delete provider (provider_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_admin_config_service",
+   "type": "function",
+   "name": "_admin_config_service",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    920,
+    922
+   ],
+   "summary": "Hàm  admin config service trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_browser_profile_config",
+   "type": "function",
+   "name": "_browser_profile_config",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    930,
+    948
+   ],
+   "summary": "Hàm  browser profile config (request, existing) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_create_linked_tiktok_tts_account",
+   "type": "function",
+   "name": "_create_linked_tiktok_tts_account",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    951,
+    972
+   ],
+   "summary": "Hàm  create linked tiktok tts account (profile_id, request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:list_browser_profiles",
+   "type": "function",
+   "name": "list_browser_profiles",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    976,
+    981
+   ],
+   "summary": "Hàm list browser profiles (type) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:create_browser_profile",
+   "type": "function",
+   "name": "create_browser_profile",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    985,
+    1006
+   ],
+   "summary": "Hàm create browser profile (request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:update_browser_profile",
+   "type": "function",
+   "name": "update_browser_profile",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1010,
+    1032
+   ],
+   "summary": "Hàm update browser profile (profile_id, request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:delete_browser_profile",
+   "type": "function",
+   "name": "delete_browser_profile",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1036,
+    1095
+   ],
+   "summary": "Hàm delete browser profile (profile_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:open_browser_profile",
+   "type": "function",
+   "name": "open_browser_profile",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1099,
+    1165
+   ],
+   "summary": "Hàm open browser profile (profile_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:check_facebook_readiness",
+   "type": "function",
+   "name": "check_facebook_readiness",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1169,
+    1188
+   ],
+   "summary": "Hàm check facebook readiness (profile_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:scan_facebook_pages",
+   "type": "function",
+   "name": "scan_facebook_pages",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1192,
+    1235
+   ],
+   "summary": "Hàm scan facebook pages (profile_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:request_facebook_login",
+   "type": "function",
+   "name": "request_facebook_login",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1239,
+    1278
+   ],
+   "summary": "Hàm request facebook login (profile_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet",
+    "quan-trac"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:save_facebook_pages",
+   "type": "function",
+   "name": "save_facebook_pages",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1282,
+    1358
+   ],
+   "summary": "Hàm save facebook pages (profile_id, request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_auto_sync_remote_tts_providers",
+   "type": "function",
+   "name": "_auto_sync_remote_tts_providers",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1366,
+    1397
+   ],
+   "summary": "Hàm  auto sync remote tts providers trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:list_tts_voices",
+   "type": "function",
+   "name": "list_tts_voices",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1401,
+    1404
+   ],
+   "summary": "Hàm list tts voices (provider) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:list_languages",
+   "type": "function",
+   "name": "list_languages",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1408,
+    1410
+   ],
+   "summary": "Hàm list languages trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:list_bilibili_accounts",
+   "type": "function",
+   "name": "list_bilibili_accounts",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1419,
+    1424
+   ],
+   "summary": "Hàm list bilibili accounts trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_parse_bili_cookie_text",
+   "type": "function",
+   "name": "_parse_bili_cookie_text",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1427,
+    1468
+   ],
+   "summary": "Hàm  parse bili cookie text (cookie_raw) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:bilibili_status",
+   "type": "function",
+   "name": "bilibili_status",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1472,
+    1514
+   ],
+   "summary": "Hàm bilibili status trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:bilibili_qr_generate",
+   "type": "function",
+   "name": "bilibili_qr_generate",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1519,
+    1530
+   ],
+   "summary": "Hàm bilibili qr generate trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:bilibili_qr_poll",
+   "type": "function",
+   "name": "bilibili_qr_poll",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1534,
+    1549
+   ],
+   "summary": "Hàm bilibili qr poll (qr_key, qrcode_key) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:bilibili_poll_post",
+   "type": "function",
+   "name": "bilibili_poll_post",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1553,
+    1572
+   ],
+   "summary": "Hàm bilibili poll post (request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:bilibili_refresh",
+   "type": "function",
+   "name": "bilibili_refresh",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1576,
+    1612
+   ],
+   "summary": "Hàm bilibili refresh (request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:bilibili_delete_account",
+   "type": "function",
+   "name": "bilibili_delete_account",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1617,
+    1623
+   ],
+   "summary": "Hàm bilibili delete account (account_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:bilibili_import_cookies",
+   "type": "function",
+   "name": "bilibili_import_cookies",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1628,
+    1679
+   ],
+   "summary": "Hàm bilibili import cookies (request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:bilibili_logout",
+   "type": "function",
+   "name": "bilibili_logout",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1683,
+    1698
+   ],
+   "summary": "Hàm bilibili logout trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:list_playlists",
+   "type": "function",
+   "name": "list_playlists",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1709,
+    1712
+   ],
+   "summary": "Hàm list playlists trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:create_playlist",
+   "type": "function",
+   "name": "create_playlist",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1716,
+    1726
+   ],
+   "summary": "Hàm create playlist (request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:toggle_playlist",
+   "type": "function",
+   "name": "toggle_playlist",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1730,
+    1742
+   ],
+   "summary": "Hàm toggle playlist (playlist_id, request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:rescan_playlist",
+   "type": "function",
+   "name": "rescan_playlist",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1746,
+    1750
+   ],
+   "summary": "Hàm rescan playlist (playlist_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:delete_playlist",
+   "type": "function",
+   "name": "delete_playlist",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1754,
+    1763
+   ],
+   "summary": "Hàm delete playlist (playlist_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:list_playlist_videos",
+   "type": "function",
+   "name": "list_playlist_videos",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1767,
+    1776
+   ],
+   "summary": "Hàm list playlist videos (playlist_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:update_playlist_video",
+   "type": "function",
+   "name": "update_playlist_video",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1780,
+    1790
+   ],
+   "summary": "Hàm update playlist video (playlist_id, video_id, request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:reorder_playlist_videos",
+   "type": "function",
+   "name": "reorder_playlist_videos",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1794,
+    1802
+   ],
+   "summary": "Hàm reorder playlist videos (playlist_id, request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:remove_playlist_video",
+   "type": "function",
+   "name": "remove_playlist_video",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1806,
+    1812
+   ],
+   "summary": "Hàm remove playlist video (playlist_id, video_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:reup_playlist_video",
+   "type": "function",
+   "name": "reup_playlist_video",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1816,
+    1821
+   ],
+   "summary": "Hàm reup playlist video (playlist_id, video_id) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:get_upload_queue_stats",
+   "type": "function",
+   "name": "get_upload_queue_stats",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1830,
+    1834
+   ],
+   "summary": "Hàm get upload queue stats trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:list_upload_queue_entries",
+   "type": "function",
+   "name": "list_upload_queue_entries",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1838,
+    1871
+   ],
+   "summary": "Hàm list upload queue entries (status, platform, channel, series, search) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:open_upload_queue_entry",
+   "type": "function",
+   "name": "open_upload_queue_entry",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1875,
+    1885
+   ],
+   "summary": "Hàm open upload queue entry (channel, job) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:upload_thumbnail",
+   "type": "function",
+   "name": "upload_thumbnail",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1889,
+    1907
+   ],
+   "summary": "Hàm upload thumbnail (channel, job) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:retry_upload_queue",
+   "type": "function",
+   "name": "retry_upload_queue",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1911,
+    1921
+   ],
+   "summary": "Hàm retry upload queue (channel, job) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:upload_now_queue",
+   "type": "function",
+   "name": "upload_now_queue",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1925,
+    1966
+   ],
+   "summary": "Hàm upload now queue (channel, job) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:cancel_upload_queue",
+   "type": "function",
+   "name": "cancel_upload_queue",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1970,
+    1980
+   ],
+   "summary": "Hàm cancel upload queue (channel, job) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:delete_upload_queue",
+   "type": "function",
+   "name": "delete_upload_queue",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    1984,
+    2004
+   ],
+   "summary": "Hàm delete upload queue (channel, job) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:requeue_upload_queue",
+   "type": "function",
+   "name": "requeue_upload_queue",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    2008,
+    2019
+   ],
+   "summary": "Hàm requeue upload queue (request) trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:create_short_film",
+   "type": "function",
+   "name": "create_short_film",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    2028,
+    2029
+   ],
+   "summary": "Hàm create short film trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:_collect_hardware_metrics",
+   "type": "function",
+   "name": "_collect_hardware_metrics",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    2037,
+    2115
+   ],
+   "summary": "Hàm  collect hardware metrics trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "quan-trac"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/crud.py:get_hardware_metrics",
+   "type": "function",
+   "name": "get_hardware_metrics",
+   "filePath": "sever/api/routes/crud.py",
+   "lineRange": [
+    2119,
+    2121
+   ],
+   "summary": "Hàm get hardware metrics trong crud.py, tham gia endpoint crud cài đặt, nhà cung cấp, giọng nói và cấu hình pipeline.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/artifacts.py",
+   "type": "file",
+   "name": "artifacts.py",
+   "filePath": "sever/api/services/artifacts.py",
+   "summary": "Service truy xuất đường dẫn artifact/sản phẩm của job. Định nghĩa chính: ArtifactService. Fallback: check if job_id is used as a prefix in the output root some workers might not use subfolders",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/api/services/artifacts.py:ArtifactService",
+   "type": "class",
+   "name": "ArtifactService",
+   "filePath": "sever/api/services/artifacts.py",
+   "lineRange": [
+    9,
+    77
+   ],
+   "summary": "Lớp ArtifactService trong artifacts.py với 5 phương thức (__init__, list_job_artifacts, _scan_dir, _guess_type, get_artifact_path), phục vụ service truy xuất đường dẫn artifact/sản phẩm của job.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "file:sever/api/services/workers.py",
+   "type": "file",
+   "name": "workers.py",
+   "filePath": "sever/api/services/workers.py",
+   "summary": "Service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry. Định nghĩa chính: decode_hash, worker_type_from_instance_name, build_worker_runtime_payload, read_worker_runtime_payloads, legacy_worker_runtime_list_from_payloads, collect_worker_runtime.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:decode_hash",
+   "type": "function",
+   "name": "decode_hash",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    16,
+    20
+   ],
+   "summary": "Hàm decode hash (raw) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:worker_type_from_instance_name",
+   "type": "function",
+   "name": "worker_type_from_instance_name",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    23,
+    27
+   ],
+   "summary": "Hàm worker type from instance name (instance_name) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:build_worker_runtime_payload",
+   "type": "function",
+   "name": "build_worker_runtime_payload",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    30,
+    46
+   ],
+   "summary": "Hàm build worker runtime payload (worker_key, data) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:read_worker_runtime_payloads",
+   "type": "function",
+   "name": "read_worker_runtime_payloads",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    49,
+    72
+   ],
+   "summary": "Hàm read worker runtime payloads (redis) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:legacy_worker_runtime_list_from_payloads",
+   "type": "function",
+   "name": "legacy_worker_runtime_list_from_payloads",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    75,
+    78
+   ],
+   "summary": "Hàm legacy worker runtime list from payloads (payloads) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:collect_worker_runtime",
+   "type": "function",
+   "name": "collect_worker_runtime",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    81,
+    88
+   ],
+   "summary": "Hàm collect worker runtime (redis) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:collect_worker_health",
+   "type": "function",
+   "name": "collect_worker_health",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    91,
+    132
+   ],
+   "summary": "Hàm collect worker health (redis) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:read_worker_control",
+   "type": "function",
+   "name": "read_worker_control",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    135,
+    149
+   ],
+   "summary": "Hàm read worker control (redis, worker_name, runtime_manager) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:build_worker_summary_payload",
+   "type": "function",
+   "name": "build_worker_summary_payload",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    152,
+    170
+   ],
+   "summary": "Hàm build worker summary payload (redis, worker_name, instances, runtime_manager) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:list_worker_summaries",
+   "type": "function",
+   "name": "list_worker_summaries",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    173,
+    182
+   ],
+   "summary": "Hàm list worker summaries (redis, runtime_manager) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:build_workers_list_payload",
+   "type": "function",
+   "name": "build_workers_list_payload",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    185,
+    186
+   ],
+   "summary": "Hàm build workers list payload (payloads) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:workers_list_response_from_payloads",
+   "type": "function",
+   "name": "workers_list_response_from_payloads",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    189,
+    190
+   ],
+   "summary": "Hàm workers list response from payloads (payloads, response_model) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:worker_instances_from_payload",
+   "type": "function",
+   "name": "worker_instances_from_payload",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    193,
+    194
+   ],
+   "summary": "Hàm worker instances from payload (payloads) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:worker_detail_from_payload",
+   "type": "function",
+   "name": "worker_detail_from_payload",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    197,
+    205
+   ],
+   "summary": "Hàm worker detail from payload (payload) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:worker_detail_response_from_payload",
+   "type": "function",
+   "name": "worker_detail_response_from_payload",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    208,
+    209
+   ],
+   "summary": "Hàm worker detail response from payload (payload, response_model) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/workers.py:build_worker_detail_payload",
+   "type": "function",
+   "name": "build_worker_detail_payload",
+   "filePath": "sever/api/services/workers.py",
+   "lineRange": [
+    212,
+    228
+   ],
+   "summary": "Hàm build worker detail payload (redis, worker_name, runtime_manager) trong workers.py, tham gia service quản lý worker: liệt kê, mở rộng, dừng qua reconciler/registry.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/core/watcher_state.py",
+   "type": "file",
+   "name": "watcher_state.py",
+   "filePath": "sever/core/watcher_state.py",
+   "summary": "Quản lý trạng thái nguồn theo dõi, playlist và lô phim ngắn. Định nghĩa chính: WatcherStateClient. WatcherStateClient — Authority cho Watcher-specific state. Theo Constitution Rule 5, state authority phải được tập trung. WatcherStateClient quản lý: - Playlist source metadata (pl",
+   "tags": [
+    "giam-sat",
+    "watcher",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "class:sever/core/watcher_state.py:WatcherStateClient",
+   "type": "class",
+   "name": "WatcherStateClient",
+   "filePath": "sever/core/watcher_state.py",
+   "lineRange": [
+    33,
+    277
+   ],
+   "summary": "Lớp WatcherStateClient trong watcher_state.py với 19 phương thức (__init__, update_source_scan_time, update_source_metadata, get_source_metadata, register_source), phục vụ quản lý trạng thái nguồn theo dõi, playlist và lô phim ngắn.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "dieu-phoi"
+   ],
+   "complexity": "complex"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_validate_base_url",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_validate_base_url",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_default_browser_profile_path",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_default_browser_profile_path",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_normalize_page_target",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_normalize_page_target",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_normalize_facebook_profile_request",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_normalize_facebook_profile_request",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:browser_profile_open_url",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:browser_profile_open_url",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_clean_facebook_page_url",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_clean_facebook_page_url",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:normalize_facebook_page_candidates",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:normalize_facebook_page_candidates",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:scan_facebook_pages_from_browser",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:scan_facebook_pages_from_browser",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:check_facebook_profile_readiness",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:check_facebook_profile_readiness",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:sync_tiktok_session_from_browser_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:sync_tiktok_session_from_browser_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:sync_bilibili_session_from_browser_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:sync_bilibili_session_from_browser_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:enqueue_browser_controller_command",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:enqueue_browser_controller_command",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_envelope",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_envelope",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:get_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:get_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:save_settings",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:save_settings",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:test_tier",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:test_tier",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_providers",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_providers",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:create_provider",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:create_provider",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_fetch_voices_openai",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_fetch_voices_openai",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_fetch_voices_elevenlabs",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_fetch_voices_elevenlabs",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_normalize_voice_list",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_normalize_voice_list",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:connect_provider",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:connect_provider",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:delete_provider",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:delete_provider",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_admin_config_service",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_admin_config_service",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_browser_profile_config",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_browser_profile_config",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_create_linked_tiktok_tts_account",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_create_linked_tiktok_tts_account",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_browser_profiles",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_browser_profiles",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:create_browser_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:create_browser_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:update_browser_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:update_browser_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:delete_browser_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:delete_browser_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:open_browser_profile",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:open_browser_profile",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:check_facebook_readiness",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:check_facebook_readiness",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:scan_facebook_pages",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:scan_facebook_pages",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:request_facebook_login",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:request_facebook_login",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:save_facebook_pages",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:save_facebook_pages",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_auto_sync_remote_tts_providers",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_auto_sync_remote_tts_providers",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_tts_voices",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_tts_voices",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_languages",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_languages",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_bilibili_accounts",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_bilibili_accounts",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_parse_bili_cookie_text",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_parse_bili_cookie_text",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_status",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_status",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_qr_generate",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_qr_generate",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_qr_poll",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_qr_poll",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_poll_post",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_poll_post",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_refresh",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_refresh",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_delete_account",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_delete_account",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_import_cookies",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_import_cookies",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_logout",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:bilibili_logout",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_playlists",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_playlists",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:create_playlist",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:create_playlist",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:toggle_playlist",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:toggle_playlist",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:rescan_playlist",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:rescan_playlist",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:delete_playlist",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:delete_playlist",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_playlist_videos",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_playlist_videos",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:update_playlist_video",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:update_playlist_video",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:reorder_playlist_videos",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:reorder_playlist_videos",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:remove_playlist_video",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:remove_playlist_video",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:reup_playlist_video",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:reup_playlist_video",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:get_upload_queue_stats",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:get_upload_queue_stats",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_upload_queue_entries",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:list_upload_queue_entries",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:open_upload_queue_entry",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:open_upload_queue_entry",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:upload_thumbnail",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:upload_thumbnail",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:retry_upload_queue",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:retry_upload_queue",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:upload_now_queue",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:upload_now_queue",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:cancel_upload_queue",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:cancel_upload_queue",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:delete_upload_queue",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:delete_upload_queue",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:requeue_upload_queue",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:requeue_upload_queue",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:create_short_film",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:create_short_film",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_collect_hardware_metrics",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:_collect_hardware_metrics",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:get_hardware_metrics",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "function:sever/api/routes/crud.py:get_hardware_metrics",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/artifacts.py",
+   "target": "class:sever/api/services/artifacts.py:ArtifactService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/artifacts.py",
+   "target": "class:sever/api/services/artifacts.py:ArtifactService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:decode_hash",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:decode_hash",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:worker_type_from_instance_name",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:worker_type_from_instance_name",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:build_worker_runtime_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:build_worker_runtime_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:read_worker_runtime_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:read_worker_runtime_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:legacy_worker_runtime_list_from_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:legacy_worker_runtime_list_from_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:collect_worker_runtime",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:collect_worker_runtime",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:collect_worker_health",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:collect_worker_health",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:read_worker_control",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:read_worker_control",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:build_worker_summary_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:build_worker_summary_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:list_worker_summaries",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:list_worker_summaries",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:build_workers_list_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:build_workers_list_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:workers_list_response_from_payloads",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:workers_list_response_from_payloads",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:worker_instances_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:worker_instances_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:worker_detail_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:worker_detail_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:worker_detail_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:worker_detail_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:build_worker_detail_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "function:sever/api/services/workers.py:build_worker_detail_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/core/watcher_state.py",
+   "target": "class:sever/core/watcher_state.py:WatcherStateClient",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/core/watcher_state.py",
+   "target": "class:sever/core/watcher_state.py:WatcherStateClient",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/adapters_tts.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/api/services/profiles.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/api/services/upload_queue.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/config/activation.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/services/admin_config.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/services/browser_profile_sessions.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/services/facebook_playwright.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/services/translation_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/crud.py",
+   "target": "file:sever/services/upload_schedule.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/artifacts.py",
+   "target": "file:sever/config/static.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "file:sever/control/reconciler.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "file:sever/control/registry.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/workers.py",
+   "target": "file:sever/control/runtime.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/core/watcher_state.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  }
+ ]
+}

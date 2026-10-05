@@ -1,0 +1,1016 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/adapters_tts.py",
+   "type": "file",
+   "name": "adapters_tts.py",
+   "filePath": "sever/adapters_tts.py",
+   "summary": "Adapter TTS, chuẩn hóa các engine giọng nói cho pipeline xử lý media. Định nghĩa chính: RemoteTTSEngine, PiperEngine, TTSAdapter, _resolve_tts_model, invalidate_provider_cache.",
+   "tags": [
+    "tts",
+    "giong-noi",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/adapters_tts.py:_resolve_tts_model",
+   "type": "function",
+   "name": "_resolve_tts_model",
+   "filePath": "sever/adapters_tts.py",
+   "lineRange": [
+    21,
+    26
+   ],
+   "summary": "Hàm  resolve tts model (remote_voice) trong adapters_tts.py, tham gia adapter tts, chuẩn hóa các engine giọng nói cho pipeline xử lý media.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/adapters_tts.py:invalidate_provider_cache",
+   "type": "function",
+   "name": "invalidate_provider_cache",
+   "filePath": "sever/adapters_tts.py",
+   "lineRange": [
+    538,
+    540
+   ],
+   "summary": "Hàm invalidate provider cache trong adapters_tts.py, tham gia adapter tts, chuẩn hóa các engine giọng nói cho pipeline xử lý media.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/adapters_tts.py:RemoteTTSEngine",
+   "type": "class",
+   "name": "RemoteTTSEngine",
+   "filePath": "sever/adapters_tts.py",
+   "lineRange": [
+    28,
+    312
+   ],
+   "summary": "Lớp RemoteTTSEngine trong adapters_tts.py với 6 phương thức (__init__, generate, generate_batch, _parse_voice_id, _get_provider), phục vụ adapter tts, chuẩn hóa các engine giọng nói cho pipeline xử lý media.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tts"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "class:sever/adapters_tts.py:PiperEngine",
+   "type": "class",
+   "name": "PiperEngine",
+   "filePath": "sever/adapters_tts.py",
+   "lineRange": [
+    315,
+    398
+   ],
+   "summary": "Lớp PiperEngine trong adapters_tts.py với 6 phương thức (__init__, _parse_voice_id, _resolve_model_path, _load_voice, _synthesize_to_file), phục vụ adapter tts, chuẩn hóa các engine giọng nói cho pipeline xử lý media.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/adapters_tts.py:TTSAdapter",
+   "type": "class",
+   "name": "TTSAdapter",
+   "filePath": "sever/adapters_tts.py",
+   "lineRange": [
+    401,
+    535
+   ],
+   "summary": "Lớp TTSAdapter trong adapters_tts.py với 9 phương thức (__init__, _tts_service, generate_audio, generate_batch, _get_profile_tts_config), phục vụ adapter tts, chuẩn hóa các engine giọng nói cho pipeline xử lý media.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tts"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "file:sever/api/routes/workers.py",
+   "type": "file",
+   "name": "workers.py",
+   "filePath": "sever/api/routes/workers.py",
+   "summary": "Endpoint điều khiển worker (mở rộng, dừng, trạng thái). Định nghĩa chính: RetryRequest, RetryResponse, _get_redis, list_workers, manual_retry. Worker control endpoints for the sever API. Routes: GET /workers — list all worker runtime statuses POST /jobs/{job_id}/retry — manual retry for a specific stage item",
+   "tags": [
+    "api-handler",
+    "dinh-tuyen",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/workers.py:_get_redis",
+   "type": "function",
+   "name": "_get_redis",
+   "filePath": "sever/api/routes/workers.py",
+   "lineRange": [
+    49,
+    51
+   ],
+   "summary": "Hàm  get redis trong workers.py, tham gia endpoint điều khiển worker (mở rộng, dừng, trạng thái).",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/workers.py:list_workers",
+   "type": "function",
+   "name": "list_workers",
+   "filePath": "sever/api/routes/workers.py",
+   "lineRange": [
+    60,
+    64
+   ],
+   "summary": "Hàm list workers (redis) trong workers.py, tham gia endpoint điều khiển worker (mở rộng, dừng, trạng thái).",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/workers.py:manual_retry",
+   "type": "function",
+   "name": "manual_retry",
+   "filePath": "sever/api/routes/workers.py",
+   "lineRange": [
+    68,
+    87
+   ],
+   "summary": "Hàm manual retry (job_id, body, redis) trong workers.py, tham gia endpoint điều khiển worker (mở rộng, dừng, trạng thái).",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/workers.py:RetryRequest",
+   "type": "class",
+   "name": "RetryRequest",
+   "filePath": "sever/api/routes/workers.py",
+   "lineRange": [
+    30,
+    35
+   ],
+   "summary": "Lớp RetryRequest trong workers.py với 0 phương thức, phục vụ endpoint điều khiển worker (mở rộng, dừng, trạng thái).",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/workers.py:RetryResponse",
+   "type": "class",
+   "name": "RetryResponse",
+   "filePath": "sever/api/routes/workers.py",
+   "lineRange": [
+    38,
+    41
+   ],
+   "summary": "Lớp RetryResponse trong workers.py với 0 phương thức, phục vụ endpoint điều khiển worker (mở rộng, dừng, trạng thái).",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/settings.py",
+   "type": "file",
+   "name": "settings.py",
+   "filePath": "sever/api/services/settings.py",
+   "summary": "Service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ. Định nghĩa chính: _record_payload, settings_payload_from_snapshot, hydrated_shared_tier_configs, _sqlite_settings_overlay, _compose_settings_snapshot, _redact_secrets. Include SQLite-managed fields that the frontend needs for display",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "cau-hinh"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:_record_payload",
+   "type": "function",
+   "name": "_record_payload",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    22,
+    32
+   ],
+   "summary": "Hàm  record payload (record) trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:settings_payload_from_snapshot",
+   "type": "function",
+   "name": "settings_payload_from_snapshot",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    35,
+    52
+   ],
+   "summary": "Hàm settings payload from snapshot (snapshot, version) trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:hydrated_shared_tier_configs",
+   "type": "function",
+   "name": "hydrated_shared_tier_configs",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    55,
+    56
+   ],
+   "summary": "Hàm hydrated shared tier configs trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:_sqlite_settings_overlay",
+   "type": "function",
+   "name": "_sqlite_settings_overlay",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    59,
+    81
+   ],
+   "summary": "Hàm  sqlite settings overlay trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:_compose_settings_snapshot",
+   "type": "function",
+   "name": "_compose_settings_snapshot",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    84,
+    95
+   ],
+   "summary": "Hàm  compose settings snapshot (base) trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:_redact_secrets",
+   "type": "function",
+   "name": "_redact_secrets",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    98,
+    121
+   ],
+   "summary": "Hàm  redact secrets (snapshot) trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:build_current_settings_payload",
+   "type": "function",
+   "name": "build_current_settings_payload",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    124,
+    147
+   ],
+   "summary": "Hàm build current settings payload trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:build_settings_schema_payload",
+   "type": "function",
+   "name": "build_settings_schema_payload",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    150,
+    156
+   ],
+   "summary": "Hàm build settings schema payload trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:validate_settings_payload",
+   "type": "function",
+   "name": "validate_settings_payload",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    159,
+    161
+   ],
+   "summary": "Hàm validate settings payload (snapshot) trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:build_validation_error",
+   "type": "function",
+   "name": "build_validation_error",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    164,
+    165
+   ],
+   "summary": "Hàm build validation error (exc) trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:activate_settings_payload",
+   "type": "function",
+   "name": "activate_settings_payload",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    168,
+    246
+   ],
+   "summary": "Hàm activate settings payload (snapshot, actor, reason) trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:build_settings_history_payload",
+   "type": "function",
+   "name": "build_settings_history_payload",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    249,
+    260
+   ],
+   "summary": "Hàm build settings history payload (limit) trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:rollback_settings_payload",
+   "type": "function",
+   "name": "rollback_settings_payload",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    263,
+    286
+   ],
+   "summary": "Hàm rollback settings payload (target_version_id) trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/settings.py:settings_payload_response_from_payload",
+   "type": "function",
+   "name": "settings_payload_response_from_payload",
+   "filePath": "sever/api/services/settings.py",
+   "lineRange": [
+    289,
+    290
+   ],
+   "summary": "Hàm settings payload response from payload (model, payload) trong settings.py, tham gia service đọc/ghi cài đặt runtime, kích hoạt và kiểm tra tầng dịch vụ.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/control/process_manager.py",
+   "type": "file",
+   "name": "process_manager.py",
+   "filePath": "sever/control/process_manager.py",
+   "summary": "Quản lý tiến trình worker: khởi tạo, giám sát và thu hồi. Định nghĩa chính: ManagedProcess, ProcessWorkerManager, _rotate_worker_log_if_needed, _is_terminal_mode, adopt_orphan_workers.",
+   "tags": [
+    "dieu-phoi",
+    "runtime",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/control/process_manager.py:_rotate_worker_log_if_needed",
+   "type": "function",
+   "name": "_rotate_worker_log_if_needed",
+   "filePath": "sever/control/process_manager.py",
+   "lineRange": [
+    30,
+    51
+   ],
+   "summary": "Hàm  rotate worker log if needed (log_path, max_bytes, backup_count) trong process_manager.py, tham gia quản lý tiến trình worker: khởi tạo, giám sát và thu hồi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/control/process_manager.py:_is_terminal_mode",
+   "type": "function",
+   "name": "_is_terminal_mode",
+   "filePath": "sever/control/process_manager.py",
+   "lineRange": [
+    54,
+    55
+   ],
+   "summary": "Hàm  is terminal mode trong process_manager.py, tham gia quản lý tiến trình worker: khởi tạo, giám sát và thu hồi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/control/process_manager.py:adopt_orphan_workers",
+   "type": "function",
+   "name": "adopt_orphan_workers",
+   "filePath": "sever/control/process_manager.py",
+   "lineRange": [
+    69,
+    112
+   ],
+   "summary": "Hàm adopt orphan workers trong process_manager.py, tham gia quản lý tiến trình worker: khởi tạo, giám sát và thu hồi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/control/process_manager.py:ManagedProcess",
+   "type": "class",
+   "name": "ManagedProcess",
+   "filePath": "sever/control/process_manager.py",
+   "lineRange": [
+    59,
+    66
+   ],
+   "summary": "Lớp ManagedProcess trong process_manager.py với 0 phương thức, phục vụ quản lý tiến trình worker: khởi tạo, giám sát và thu hồi.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/control/process_manager.py:ProcessWorkerManager",
+   "type": "class",
+   "name": "ProcessWorkerManager",
+   "filePath": "sever/control/process_manager.py",
+   "lineRange": [
+    115,
+    559
+   ],
+   "summary": "Lớp ProcessWorkerManager trong process_manager.py với 22 phương thức (__init__, list_managed, _build_env, _detect_terminal_emulator, _resolve_python), phục vụ quản lý tiến trình worker: khởi tạo, giám sát và thu hồi.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "complex"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "function:sever/adapters_tts.py:_resolve_tts_model",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "function:sever/adapters_tts.py:_resolve_tts_model",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "function:sever/adapters_tts.py:invalidate_provider_cache",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "function:sever/adapters_tts.py:invalidate_provider_cache",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "class:sever/adapters_tts.py:RemoteTTSEngine",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "class:sever/adapters_tts.py:RemoteTTSEngine",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "class:sever/adapters_tts.py:PiperEngine",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "class:sever/adapters_tts.py:PiperEngine",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "class:sever/adapters_tts.py:TTSAdapter",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "class:sever/adapters_tts.py:TTSAdapter",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "function:sever/api/routes/workers.py:_get_redis",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "function:sever/api/routes/workers.py:_get_redis",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "function:sever/api/routes/workers.py:list_workers",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "function:sever/api/routes/workers.py:list_workers",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "function:sever/api/routes/workers.py:manual_retry",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "function:sever/api/routes/workers.py:manual_retry",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "class:sever/api/routes/workers.py:RetryRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "class:sever/api/routes/workers.py:RetryRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "class:sever/api/routes/workers.py:RetryResponse",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "class:sever/api/routes/workers.py:RetryResponse",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:_record_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:_record_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:settings_payload_from_snapshot",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:settings_payload_from_snapshot",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:hydrated_shared_tier_configs",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:hydrated_shared_tier_configs",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:_sqlite_settings_overlay",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:_sqlite_settings_overlay",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:_compose_settings_snapshot",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:_compose_settings_snapshot",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:_redact_secrets",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:_redact_secrets",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:build_current_settings_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:build_current_settings_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:build_settings_schema_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:build_settings_schema_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:validate_settings_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:validate_settings_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:build_validation_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:build_validation_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:activate_settings_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:activate_settings_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:build_settings_history_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:build_settings_history_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:rollback_settings_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:rollback_settings_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:settings_payload_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "function:sever/api/services/settings.py:settings_payload_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "function:sever/control/process_manager.py:_rotate_worker_log_if_needed",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "function:sever/control/process_manager.py:_rotate_worker_log_if_needed",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "function:sever/control/process_manager.py:_is_terminal_mode",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "function:sever/control/process_manager.py:_is_terminal_mode",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "function:sever/control/process_manager.py:adopt_orphan_workers",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "function:sever/control/process_manager.py:adopt_orphan_workers",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "class:sever/control/process_manager.py:ManagedProcess",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "class:sever/control/process_manager.py:ManagedProcess",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "class:sever/control/process_manager.py:ProcessWorkerManager",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "class:sever/control/process_manager.py:ProcessWorkerManager",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/adapters_tts.py",
+   "target": "file:sever/services/tts_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "file:sever/api/services/actions.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/workers.py",
+   "target": "file:sever/api/services/workers.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "file:sever/config/activation.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "file:sever/config/schemas.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/settings.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/control/process_manager.py",
+   "target": "file:sever/control/registry.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  }
+ ]
+}

@@ -1,0 +1,956 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/services/__init__.py",
+   "type": "file",
+   "name": "__init__.py",
+   "filePath": "sever/services/__init__.py",
+   "summary": "Gói service API, đánh dấu package Python.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "barrel",
+    "goi-python"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/services/tts_service.py",
+   "type": "file",
+   "name": "tts_service.py",
+   "filePath": "sever/services/tts_service.py",
+   "summary": "Service TTS: chọn engine/giọng nói và tổng hợp âm thanh cho segment. Định nghĩa chính: TTSService, get_tts_service. ponytail: fallback voice id must exist in tts_voices with provider 'remote:*'; if the remote provider is re-seeded, update this constant. Local TikTok TTS engine removed (ops switc",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "tts",
+    "giong-noi"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/services/tts_service.py:get_tts_service",
+   "type": "function",
+   "name": "get_tts_service",
+   "filePath": "sever/services/tts_service.py",
+   "lineRange": [
+    80,
+    88
+   ],
+   "summary": "Hàm get tts service (redis) trong tts_service.py, tham gia service tts: chọn engine/giọng nói và tổng hợp âm thanh cho segment.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/services/tts_service.py:TTSService",
+   "type": "class",
+   "name": "TTSService",
+   "filePath": "sever/services/tts_service.py",
+   "lineRange": [
+    26,
+    74
+   ],
+   "summary": "Lớp TTSService trong tts_service.py với 4 phương thức (__init__, generate, generate_preview, _engine_resolvers), phục vụ service tts: chọn engine/giọng nói và tổng hợp âm thanh cho segment.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/tests/test_bilibili_source_service.py",
+   "type": "file",
+   "name": "test_bilibili_source_service.py",
+   "filePath": "sever/tests/test_bilibili_source_service.py",
+   "summary": "Service nguồn Bilibili: theo dõi uploader/playlist và phát hiện video mới. Định nghĩa chính: _BilibiliService, test_source_html_fetch_uses_runtime_bilibili_scan_tier, test_discover_videos_expands_direct_bv_when_html_has_series_context, test_discover_videos_expands_explicit_series_url.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_source_service.py:test_source_html_fetch_uses_runtime_bilibili_scan_tier",
+   "type": "function",
+   "name": "test_source_html_fetch_uses_runtime_bilibili_scan_tier",
+   "filePath": "sever/tests/test_bilibili_source_service.py",
+   "lineRange": [
+    18,
+    29
+   ],
+   "summary": "Hàm test source html fetch uses runtime bilibili scan tier (monkeypatch) trong test_bilibili_source_service.py, tham gia service nguồn bilibili: theo dõi uploader/playlist và phát hiện video mới.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_source_service.py:test_discover_videos_expands_direct_bv_when_html_has_series_context",
+   "type": "function",
+   "name": "test_discover_videos_expands_direct_bv_when_html_has_series_context",
+   "filePath": "sever/tests/test_bilibili_source_service.py",
+   "lineRange": [
+    33,
+    47
+   ],
+   "summary": "Hàm test discover videos expands direct bv when html has series context (monkeypatch) trong test_bilibili_source_service.py, tham gia service nguồn bilibili: theo dõi uploader/playlist và phát hiện video mới.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_bilibili_source_service.py:test_discover_videos_expands_explicit_series_url",
+   "type": "function",
+   "name": "test_discover_videos_expands_explicit_series_url",
+   "filePath": "sever/tests/test_bilibili_source_service.py",
+   "lineRange": [
+    51,
+    65
+   ],
+   "summary": "Hàm test discover videos expands explicit series url (monkeypatch) trong test_bilibili_source_service.py, tham gia service nguồn bilibili: theo dõi uploader/playlist và phát hiện video mới.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/tests/test_bilibili_source_service.py:_BilibiliService",
+   "type": "class",
+   "name": "_BilibiliService",
+   "filePath": "sever/tests/test_bilibili_source_service.py",
+   "lineRange": [
+    8,
+    14
+   ],
+   "summary": "Lớp _BilibiliService trong test_bilibili_source_service.py với 2 phương thức (__init__, get_account_for_task), phục vụ service nguồn bilibili: theo dõi uploader/playlist và phát hiện video mới.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/tests/test_singleton_workers.py",
+   "type": "file",
+   "name": "test_singleton_workers.py",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "summary": "Kiểm thử tính đơn nhất của worker qua reconciler/registry. Định nghĩa chính: test_publish_worker_is_marked_singleton, test_non_singleton_workers_remain_scalable, test_is_singleton_worker_handles_unknown_names, test_enforce_singleton_scale_allows_zero_or_one, test_enforce_singleton_scale_rejects_above_one, test_enforce_singleton_scale_ignores_non_singleton_workers. Singleton worker constraint enforcement. Defends the invariant that worker types flagged ``singleton=True`` (notably ``publish``) onl",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_publish_worker_is_marked_singleton",
+   "type": "function",
+   "name": "test_publish_worker_is_marked_singleton",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    29,
+    34
+   ],
+   "summary": "Hàm test publish worker is marked singleton trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_non_singleton_workers_remain_scalable",
+   "type": "function",
+   "name": "test_non_singleton_workers_remain_scalable",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    37,
+    41
+   ],
+   "summary": "Hàm test non singleton workers remain scalable trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_is_singleton_worker_handles_unknown_names",
+   "type": "function",
+   "name": "test_is_singleton_worker_handles_unknown_names",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    44,
+    47
+   ],
+   "summary": "Hàm test is singleton worker handles unknown names trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_enforce_singleton_scale_allows_zero_or_one",
+   "type": "function",
+   "name": "test_enforce_singleton_scale_allows_zero_or_one",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    55,
+    57
+   ],
+   "summary": "Hàm test enforce singleton scale allows zero or one trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_enforce_singleton_scale_rejects_above_one",
+   "type": "function",
+   "name": "test_enforce_singleton_scale_rejects_above_one",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    60,
+    64
+   ],
+   "summary": "Hàm test enforce singleton scale rejects above one trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_enforce_singleton_scale_ignores_non_singleton_workers",
+   "type": "function",
+   "name": "test_enforce_singleton_scale_ignores_non_singleton_workers",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    67,
+    71
+   ],
+   "summary": "Hàm test enforce singleton scale ignores non singleton workers trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_write_control_state_rejects_publish_scale_above_one",
+   "type": "function",
+   "name": "test_write_control_state_rejects_publish_scale_above_one",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    80,
+    91
+   ],
+   "summary": "Hàm test write control state rejects publish scale above one trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_write_control_state_accepts_publish_scale_one",
+   "type": "function",
+   "name": "test_write_control_state_accepts_publish_scale_one",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    95,
+    104
+   ],
+   "summary": "Hàm test write control state accepts publish scale one trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_clamps_stale_singleton_above_one",
+   "type": "function",
+   "name": "test_build_desired_scale_map_clamps_stale_singleton_above_one",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    113,
+    129
+   ],
+   "summary": "Hàm test build desired scale map clamps stale singleton above one trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_keeps_non_singleton_scales_as_is",
+   "type": "function",
+   "name": "test_build_desired_scale_map_keeps_non_singleton_scales_as_is",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    133,
+    148
+   ],
+   "summary": "Hàm test build desired scale map keeps non singleton scales as is trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_honours_stopped_state_for_singleton",
+   "type": "function",
+   "name": "test_build_desired_scale_map_honours_stopped_state_for_singleton",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    152,
+    167
+   ],
+   "summary": "Hàm test build desired scale map honours stopped state for singleton trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_clamps_singleton_to_one",
+   "type": "function",
+   "name": "test_process_manager_reconcile_clamps_singleton_to_one",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    175,
+    196
+   ],
+   "summary": "Hàm test process manager reconcile clamps singleton to one trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_does_not_clamp_non_singleton",
+   "type": "function",
+   "name": "test_process_manager_reconcile_does_not_clamp_non_singleton",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    199,
+    218
+   ],
+   "summary": "Hàm test process manager reconcile does not clamp non singleton trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_prefers_stopping_external_worker_first",
+   "type": "function",
+   "name": "test_process_manager_reconcile_prefers_stopping_external_worker_first",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    221,
+    240
+   ],
+   "summary": "Hàm test process manager reconcile prefers stopping external worker first trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_process_manager_external_worker_processes_ignores_grep_and_bash",
+   "type": "function",
+   "name": "test_process_manager_external_worker_processes_ignores_grep_and_bash",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    243,
+    260
+   ],
+   "summary": "Hàm test process manager external worker processes ignores grep and bash (monkeypatch) trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_build_worker_scale_detail_payload_or_error_returns_400_for_singleton_above_one",
+   "type": "function",
+   "name": "test_build_worker_scale_detail_payload_or_error_returns_400_for_singleton_above_one",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    269,
+    279
+   ],
+   "summary": "Hàm test build worker scale detail payload or error returns 400 for singleton above one trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_worker_start_target_clamps_singleton_to_one_with_stale_hash",
+   "type": "function",
+   "name": "test_worker_start_target_clamps_singleton_to_one_with_stale_hash",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    282,
+    289
+   ],
+   "summary": "Hàm test worker start target clamps singleton to one with stale hash trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_worker_start_target_keeps_non_singleton_scale",
+   "type": "function",
+   "name": "test_worker_start_target_keeps_non_singleton_scale",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    292,
+    299
+   ],
+   "summary": "Hàm test worker start target keeps non singleton scale trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_singleton_workers.py:test_worker_start_target_backward_compat_no_worker_name",
+   "type": "function",
+   "name": "test_worker_start_target_backward_compat_no_worker_name",
+   "filePath": "sever/tests/test_singleton_workers.py",
+   "lineRange": [
+    302,
+    307
+   ],
+   "summary": "Hàm test worker start target backward compat no worker name trong test_singleton_workers.py, tham gia kiểm thử tính đơn nhất của worker qua reconciler/registry.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/workers/watcher_command_handler.py",
+   "type": "file",
+   "name": "watcher_command_handler.py",
+   "filePath": "sever/workers/watcher_command_handler.py",
+   "summary": "Xử lý lệnh watcher: tiếp nhận và thực thi lệnh từ hàng đợi. Định nghĩa chính: WatcherCommandHandler. WatcherCommandHandler — Routes and dispatches watcher commands. Extracted from WatcherWorker to reduce watcher_worker.py size.",
+   "tags": [
+    "worker",
+    "tac-vu-nen",
+    "giam-sat",
+    "watcher"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/workers/watcher_command_handler.py:WatcherCommandHandler",
+   "type": "class",
+   "name": "WatcherCommandHandler",
+   "filePath": "sever/workers/watcher_command_handler.py",
+   "lineRange": [
+    27,
+    180
+   ],
+   "summary": "Lớp WatcherCommandHandler trong watcher_command_handler.py với 12 phương thức (__init__, string_command_handlers, json_command_handlers, handle_queue_command, _handle_json_command), phục vụ xử lý lệnh watcher: tiếp nhận và thực thi lệnh từ hàng đợi.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "dieu-phoi"
+   ],
+   "complexity": "moderate"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/services/tts_service.py",
+   "target": "function:sever/services/tts_service.py:get_tts_service",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/tts_service.py",
+   "target": "function:sever/services/tts_service.py:get_tts_service",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/tts_service.py",
+   "target": "class:sever/services/tts_service.py:TTSService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/tts_service.py",
+   "target": "class:sever/services/tts_service.py:TTSService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_source_service.py",
+   "target": "function:sever/tests/test_bilibili_source_service.py:test_source_html_fetch_uses_runtime_bilibili_scan_tier",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_source_service.py",
+   "target": "function:sever/tests/test_bilibili_source_service.py:test_source_html_fetch_uses_runtime_bilibili_scan_tier",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_source_service.py",
+   "target": "function:sever/tests/test_bilibili_source_service.py:test_discover_videos_expands_direct_bv_when_html_has_series_context",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_source_service.py",
+   "target": "function:sever/tests/test_bilibili_source_service.py:test_discover_videos_expands_direct_bv_when_html_has_series_context",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_source_service.py",
+   "target": "function:sever/tests/test_bilibili_source_service.py:test_discover_videos_expands_explicit_series_url",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_source_service.py",
+   "target": "function:sever/tests/test_bilibili_source_service.py:test_discover_videos_expands_explicit_series_url",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_source_service.py",
+   "target": "class:sever/tests/test_bilibili_source_service.py:_BilibiliService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_source_service.py",
+   "target": "class:sever/tests/test_bilibili_source_service.py:_BilibiliService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_publish_worker_is_marked_singleton",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_publish_worker_is_marked_singleton",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_non_singleton_workers_remain_scalable",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_non_singleton_workers_remain_scalable",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_is_singleton_worker_handles_unknown_names",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_is_singleton_worker_handles_unknown_names",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_enforce_singleton_scale_allows_zero_or_one",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_enforce_singleton_scale_allows_zero_or_one",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_enforce_singleton_scale_rejects_above_one",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_enforce_singleton_scale_rejects_above_one",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_enforce_singleton_scale_ignores_non_singleton_workers",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_enforce_singleton_scale_ignores_non_singleton_workers",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_write_control_state_rejects_publish_scale_above_one",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_write_control_state_rejects_publish_scale_above_one",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_write_control_state_accepts_publish_scale_one",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_write_control_state_accepts_publish_scale_one",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_clamps_stale_singleton_above_one",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_clamps_stale_singleton_above_one",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_keeps_non_singleton_scales_as_is",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_keeps_non_singleton_scales_as_is",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_honours_stopped_state_for_singleton",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_build_desired_scale_map_honours_stopped_state_for_singleton",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_clamps_singleton_to_one",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_clamps_singleton_to_one",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_does_not_clamp_non_singleton",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_does_not_clamp_non_singleton",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_prefers_stopping_external_worker_first",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_reconcile_prefers_stopping_external_worker_first",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_external_worker_processes_ignores_grep_and_bash",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_process_manager_external_worker_processes_ignores_grep_and_bash",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_build_worker_scale_detail_payload_or_error_returns_400_for_singleton_above_one",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_build_worker_scale_detail_payload_or_error_returns_400_for_singleton_above_one",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_worker_start_target_clamps_singleton_to_one_with_stale_hash",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_worker_start_target_clamps_singleton_to_one_with_stale_hash",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_worker_start_target_keeps_non_singleton_scale",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_worker_start_target_keeps_non_singleton_scale",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_worker_start_target_backward_compat_no_worker_name",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "function:sever/tests/test_singleton_workers.py:test_worker_start_target_backward_compat_no_worker_name",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/workers/watcher_command_handler.py",
+   "target": "class:sever/workers/watcher_command_handler.py:WatcherCommandHandler",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/workers/watcher_command_handler.py",
+   "target": "class:sever/workers/watcher_command_handler.py:WatcherCommandHandler",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/__init__.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/tts_service.py",
+   "target": "file:sever/config/static.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_source_service.py",
+   "target": "file:sever/services/bilibili_source_service.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "file:sever/control/reconciler.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "file:sever/control/registry.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "file:sever/tests/test_blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/workers/watcher_command_handler.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_bilibili_source_service.py",
+   "target": "file:sever/services/bilibili_source_service.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "file:sever/control/reconciler.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_singleton_workers.py",
+   "target": "file:sever/control/registry.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  }
+ ]
+}

@@ -1,0 +1,116 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/upload_queue/youtube_uploader.py",
+      "type": "file",
+      "name": "youtube_uploader.py",
+      "filePath": "sever/upload_queue/youtube_uploader.py",
+      "summary": "Uploader YouTube theo manifest: mở studio, upload, điền chi tiết, đặt visibility/lịch, xác nhận.",
+      "tags": [
+        "service",
+        "youtube",
+        "upload"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/upload_queue/youtube_uploader.py:_find_free_port",
+      "type": "function",
+      "name": "_find_free_port",
+      "filePath": "sever/upload_queue/youtube_uploader.py",
+      "lineRange": [
+        21,
+        24
+      ],
+      "summary": "Hàm nội bộ _find_free_port hỗ trợ xử lý chi tiết bên trong youtube_uploader.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "class",
+      "name": "YouTubeManifestUploader",
+      "filePath": "sever/upload_queue/youtube_uploader.py",
+      "lineRange": [
+        57,
+        1248
+      ],
+      "summary": "Lớp upload YouTube theo manifest, điều khiển toàn bộ luồng đăng video.",
+      "tags": [
+        "youtube",
+        "upload",
+        "helper"
+      ],
+      "complexity": "complex"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/upload_queue/youtube_uploader.py",
+      "target": "function:sever/upload_queue/youtube_uploader.py:_find_free_port",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/youtube_uploader.py",
+      "target": "function:sever/upload_queue/youtube_uploader.py:_find_free_port",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/youtube_uploader.py",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/upload_queue/youtube_uploader.py",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/upload_queue/youtube_uploader.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/youtube_uploader.py",
+      "target": "file:sever/upload_queue/base_agent.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/youtube_uploader.py",
+      "target": "file:sever/upload_queue/youtube_upload_helpers.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/upload_queue/youtube_uploader.py",
+      "target": "file:sever/tests/test_ai_upload_sentinel.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/upload_queue/youtube_uploader.py",
+      "target": "file:sever/tests/test_upload_queue_worker.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

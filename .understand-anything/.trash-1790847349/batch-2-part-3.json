@@ -1,0 +1,476 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/services/bilibili_scraper_service.py",
+   "type": "file",
+   "name": "bilibili_scraper_service.py",
+   "filePath": "sever/services/bilibili_scraper_service.py",
+   "summary": "Service trích xuất dữ liệu Bilibili qua trình duyệt/playwright. Định nghĩa chính: BilibiliScraperService.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "class:sever/services/bilibili_scraper_service.py:BilibiliScraperService",
+   "type": "class",
+   "name": "BilibiliScraperService",
+   "filePath": "sever/services/bilibili_scraper_service.py",
+   "lineRange": [
+    12,
+    216
+   ],
+   "summary": "Lớp BilibiliScraperService trong bilibili_scraper_service.py với 4 phương thức (__init__, _init_browser, close, get_playlist_videos), phục vụ service trích xuất dữ liệu bilibili qua trình duyệt/playwright.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "file:sever/services/watcher.py",
+   "type": "file",
+   "name": "watcher.py",
+   "filePath": "sever/services/watcher.py",
+   "summary": "Lớp tương thích watcher, ủy thác sang service watcher chính. Định nghĩa chính: PlaylistCreateRequest, WatcherCommandRequest, WatcherService.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "giam-sat",
+    "watcher"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "class:sever/services/watcher.py:PlaylistCreateRequest",
+   "type": "class",
+   "name": "PlaylistCreateRequest",
+   "filePath": "sever/services/watcher.py",
+   "lineRange": [
+    34,
+    43
+   ],
+   "summary": "Lớp PlaylistCreateRequest trong watcher.py với 0 phương thức, phục vụ lớp tương thích watcher, ủy thác sang service watcher chính.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/services/watcher.py:WatcherCommandRequest",
+   "type": "class",
+   "name": "WatcherCommandRequest",
+   "filePath": "sever/services/watcher.py",
+   "lineRange": [
+    46,
+    49
+   ],
+   "summary": "Lớp WatcherCommandRequest trong watcher.py với 0 phương thức, phục vụ lớp tương thích watcher, ủy thác sang service watcher chính.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/services/watcher.py:WatcherService",
+   "type": "class",
+   "name": "WatcherService",
+   "filePath": "sever/services/watcher.py",
+   "lineRange": [
+    52,
+    507
+   ],
+   "summary": "Lớp WatcherService trong watcher.py với 28 phương thức (__init__, list_playlists, get_playlist_videos, update_playlist, update_video_config), phục vụ lớp tương thích watcher, ủy thác sang service watcher chính.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "dieu-phoi"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "file:sever/tests/test_external_upload_api.py",
+   "type": "file",
+   "name": "test_external_upload_api.py",
+   "filePath": "sever/tests/test_external_upload_api.py",
+   "summary": "Endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload. Định nghĩa chính: client, test_list_external_channels, test_create_external_upload_with_file, test_get_external_upload_status, test_get_external_upload_not_found.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_external_upload_api.py:client",
+   "type": "function",
+   "name": "client",
+   "filePath": "sever/tests/test_external_upload_api.py",
+   "lineRange": [
+    13,
+    14
+   ],
+   "summary": "Hàm client trong test_external_upload_api.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_external_upload_api.py:test_list_external_channels",
+   "type": "function",
+   "name": "test_list_external_channels",
+   "filePath": "sever/tests/test_external_upload_api.py",
+   "lineRange": [
+    17,
+    48
+   ],
+   "summary": "Hàm test list external channels (client, monkeypatch) trong test_external_upload_api.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_external_upload_api.py:test_create_external_upload_with_file",
+   "type": "function",
+   "name": "test_create_external_upload_with_file",
+   "filePath": "sever/tests/test_external_upload_api.py",
+   "lineRange": [
+    51,
+    99
+   ],
+   "summary": "Hàm test create external upload with file (client, tmp_path, monkeypatch) trong test_external_upload_api.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/tests/test_external_upload_api.py:test_get_external_upload_status",
+   "type": "function",
+   "name": "test_get_external_upload_status",
+   "filePath": "sever/tests/test_external_upload_api.py",
+   "lineRange": [
+    102,
+    125
+   ],
+   "summary": "Hàm test get external upload status (client, monkeypatch) trong test_external_upload_api.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_external_upload_api.py:test_get_external_upload_not_found",
+   "type": "function",
+   "name": "test_get_external_upload_not_found",
+   "filePath": "sever/tests/test_external_upload_api.py",
+   "lineRange": [
+    128,
+    131
+   ],
+   "summary": "Hàm test get external upload not found (client, monkeypatch) trong test_external_upload_api.py, tham gia endpoint nhận yêu cầu đăng tải từ hệ thống ngoài, đẩy vào hàng đợi upload.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/tests/test_tts_voice_seed.py",
+   "type": "file",
+   "name": "test_tts_voice_seed.py",
+   "filePath": "sever/tests/test_tts_voice_seed.py",
+   "summary": "Kiểm thử seed dữ liệu giọng nói TTS mặc định trong DB. Định nghĩa chính: test_tts_voices_are_seeded_when_database_is_empty, test_default_voices_include_f5_ngoc_huyen. Legacy TikTok engine removed — seeded voices route to the remote provider. Local Piper voice is seeded alongside the remote voices.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts",
+    "giong-noi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_voice_seed.py:test_tts_voices_are_seeded_when_database_is_empty",
+   "type": "function",
+   "name": "test_tts_voices_are_seeded_when_database_is_empty",
+   "filePath": "sever/tests/test_tts_voice_seed.py",
+   "lineRange": [
+    9,
+    33
+   ],
+   "summary": "Hàm test tts voices are seeded when database is empty (tmp_path, monkeypatch) trong test_tts_voice_seed.py, tham gia kiểm thử seed dữ liệu giọng nói tts mặc định trong db.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "database",
+    "tts"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/tests/test_tts_voice_seed.py:test_default_voices_include_f5_ngoc_huyen",
+   "type": "function",
+   "name": "test_default_voices_include_f5_ngoc_huyen",
+   "filePath": "sever/tests/test_tts_voice_seed.py",
+   "lineRange": [
+    37,
+    49
+   ],
+   "summary": "Hàm test default voices include f5 ngoc huyen (tmp_path, monkeypatch) trong test_tts_voice_seed.py, tham gia kiểm thử seed dữ liệu giọng nói tts mặc định trong db.",
+   "tags": [
+    "test",
+    "kiem-thu",
+    "tts"
+   ],
+   "complexity": "simple"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/services/bilibili_scraper_service.py",
+   "target": "class:sever/services/bilibili_scraper_service.py:BilibiliScraperService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/bilibili_scraper_service.py",
+   "target": "class:sever/services/bilibili_scraper_service.py:BilibiliScraperService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "class:sever/services/watcher.py:PlaylistCreateRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "class:sever/services/watcher.py:PlaylistCreateRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "class:sever/services/watcher.py:WatcherCommandRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "class:sever/services/watcher.py:WatcherCommandRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "class:sever/services/watcher.py:WatcherService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "class:sever/services/watcher.py:WatcherService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "function:sever/tests/test_external_upload_api.py:client",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "function:sever/tests/test_external_upload_api.py:client",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "function:sever/tests/test_external_upload_api.py:test_list_external_channels",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "function:sever/tests/test_external_upload_api.py:test_list_external_channels",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "function:sever/tests/test_external_upload_api.py:test_create_external_upload_with_file",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "function:sever/tests/test_external_upload_api.py:test_create_external_upload_with_file",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "function:sever/tests/test_external_upload_api.py:test_get_external_upload_status",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "function:sever/tests/test_external_upload_api.py:test_get_external_upload_status",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "function:sever/tests/test_external_upload_api.py:test_get_external_upload_not_found",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "function:sever/tests/test_external_upload_api.py:test_get_external_upload_not_found",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_voice_seed.py",
+   "target": "function:sever/tests/test_tts_voice_seed.py:test_tts_voices_are_seeded_when_database_is_empty",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_voice_seed.py",
+   "target": "function:sever/tests/test_tts_voice_seed.py:test_tts_voices_are_seeded_when_database_is_empty",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/tests/test_tts_voice_seed.py",
+   "target": "function:sever/tests/test_tts_voice_seed.py:test_default_voices_include_f5_ngoc_huyen",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/tests/test_tts_voice_seed.py",
+   "target": "function:sever/tests/test_tts_voice_seed.py:test_default_voices_include_f5_ngoc_huyen",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "file:sever/api/services/profiles.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "file:sever/core/blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "file:sever/core/watcher_state.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/services/watcher.py",
+   "target": "file:sever/workers/watcher_worker.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "file:sever/api/app.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_tts_voice_seed.py",
+   "target": "file:sever/data/db.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/tests/test_external_upload_api.py",
+   "target": "file:sever/api/app.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  },
+  {
+   "source": "file:sever/tests/test_tts_voice_seed.py",
+   "target": "file:sever/data/db.py",
+   "type": "tested_by",
+   "direction": "forward",
+   "weight": 0.5
+  }
+ ]
+}

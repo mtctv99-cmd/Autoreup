@@ -1,0 +1,44 @@
+{
+  "issues": [],
+  "warnings": [
+    "Node 'service:docker-compose.yml' has no edges (orphan)",
+    "Node 'config:.serena/project.yml' has no edges (orphan)",
+    "Node 'document:.zcode/plans/plan-sess_aaab981e-963a-45de-8628-3308312b94cd.md' has no edges (orphan)",
+    "Node 'file:fontend_v3/.gitkeep' has no edges (orphan)",
+    "Node 'file:fontend_v3/fix-frontend.mjs' has no edges (orphan)",
+    "Node 'file:fontend_v3/src/vite-env.d.ts' has no edges (orphan)",
+    "Node 'file:sever/api/__init__.py' has no edges (orphan)",
+    "Node 'file:sever/browser_controller/__init__.py' has no edges (orphan)",
+    "Node 'file:sever/core/__init__.py' has no edges (orphan)",
+    "Node 'file:sever/observer/__init__.py' has no edges (orphan)",
+    "Node 'file:sever/tests/__init__.py' has no edges (orphan)",
+    "Node 'file:sever/upload_queue/__init__.py' has no edges (orphan)"
+  ],
+  "stats": {
+    "totalNodes": 2766,
+    "totalEdges": 6095,
+    "totalLayers": 9,
+    "tourSteps": 12,
+    "nodeTypes": {
+      "file": 287,
+      "function": 2082,
+      "class": 314,
+      "config": 7,
+      "service": 4,
+      "document": 72
+    },
+    "edgeTypes": {
+      "contains": 2400,
+      "exports": 2184,
+      "imports": 891,
+      "tested_by": 141,
+      "calls": 395,
+      "inherits": 4,
+      "configures": 7,
+      "depends_on": 7,
+      "deploys": 1,
+      "documents": 15,
+      "related": 50
+    }
+  }
+}

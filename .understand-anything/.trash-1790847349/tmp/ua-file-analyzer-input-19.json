@@ -1,0 +1,35 @@
+{
+  "projectRoot": "C:/Users/MaiThanhChu/Desktop/reup/Autoreup",
+  "batchFiles": [
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/README.md",
+      "language": "markdown",
+      "sizeLines": 2,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/briefing.md",
+      "language": "markdown",
+      "sizeLines": 33,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/original_request.md",
+      "language": "markdown",
+      "sizeLines": 12,
+      "fileCategory": "docs"
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_control_2/progress.md",
+      "language": "markdown",
+      "sizeLines": 5,
+      "fileCategory": "docs"
+    }
+  ],
+  "batchImportData": {
+    ".agents/teamwork_preview_explorer_control_2/README.md": [],
+    ".agents/teamwork_preview_explorer_control_2/briefing.md": [],
+    ".agents/teamwork_preview_explorer_control_2/original_request.md": [],
+    ".agents/teamwork_preview_explorer_control_2/progress.md": []
+  }
+}

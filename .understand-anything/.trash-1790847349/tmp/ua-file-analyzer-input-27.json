@@ -1,0 +1,77 @@
+{
+  "projectRoot": "C:/Users/MaiThanhChu/Desktop/reup/Autoreup",
+  "batchFiles": [
+    {
+      "path": ".env.example",
+      "language": "config",
+      "sizeLines": 8,
+      "fileCategory": "config"
+    },
+    {
+      "path": "AGENTS.md",
+      "language": "markdown",
+      "sizeLines": 50,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "ARCHITECTURE.md",
+      "language": "markdown",
+      "sizeLines": 376,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "CLAUDE.md",
+      "language": "markdown",
+      "sizeLines": 122,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "DEPENDENCY_MAP.md",
+      "language": "markdown",
+      "sizeLines": 1068,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "REFACTOR_PIPELINE_SPEC.md",
+      "language": "markdown",
+      "sizeLines": 91,
+      "fileCategory": "docs"
+    },
+    {
+      "path": "dev_workers_terminal.sh",
+      "language": "shell",
+      "sizeLines": 139,
+      "fileCategory": "script"
+    },
+    {
+      "path": "docker-compose.yml",
+      "language": "yaml",
+      "sizeLines": 19,
+      "fileCategory": "infra"
+    },
+    {
+      "path": "run.sh",
+      "language": "shell",
+      "sizeLines": 291,
+      "fileCategory": "script"
+    },
+    {
+      "path": "sever-deep-audit-report.md",
+      "language": "markdown",
+      "sizeLines": 159,
+      "fileCategory": "docs"
+    }
+  ],
+  "batchImportData": {
+    ".env.example": [],
+    "AGENTS.md": [],
+    "ARCHITECTURE.md": [],
+    "CLAUDE.md": [],
+    "DEPENDENCY_MAP.md": [],
+    "REFACTOR_PIPELINE_SPEC.md": [],
+    "dev_workers_terminal.sh": [],
+    "docker-compose.yml": [],
+    "run.sh": [],
+    "sever-deep-audit-report.md": []
+  }
+}

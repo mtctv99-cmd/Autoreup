@@ -1,0 +1,12 @@
+{
+  "fixedSectionOk": true,
+  "nodesRecovered": 0,
+  "edgesRestored": 0,
+  "crossBatchEdgesAdded": 0,
+  "typesRemapped": 0,
+  "complexityRemapped": 0,
+  "notes": [
+    "Clean merge: 2766 nodes, 6095 edges. Dangling edges: 0. Missing imports from scan: 0.",
+    "All tested_by edges canonicalized to production -> test. 55 production nodes tagged tested."
+  ]
+}

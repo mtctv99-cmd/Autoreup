@@ -1,0 +1,21 @@
+{
+  "projectRoot": "C:/Users/MaiThanhChu/Desktop/reup/Autoreup",
+  "batchFiles": [
+    {
+      "path": "fontend_v3/.dockerignore",
+      "language": "unknown",
+      "sizeLines": 15,
+      "fileCategory": "infra"
+    },
+    {
+      "path": "fontend_v3/Dockerfile",
+      "language": "dockerfile",
+      "sizeLines": 26,
+      "fileCategory": "infra"
+    }
+  ],
+  "batchImportData": {
+    "fontend_v3/.dockerignore": [],
+    "fontend_v3/Dockerfile": []
+  }
+}

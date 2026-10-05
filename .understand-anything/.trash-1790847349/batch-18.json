@@ -1,0 +1,67 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_control_1/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_control_1/BRIEFING.md",
+      "summary": "Tài liệu tóm tắt nhiệm vụ (briefing) của explorer control 1 về việc rà soát các module điều phối, khôi phục, khởi động và giám sát từ xa.",
+      "tags": [
+        "documentation",
+        "task-tracking",
+        "investigation",
+        "control"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu nhiệm vụ ban đầu chỉ định rà soát toàn diện logic của các thư mục control, recovery, startup và telemetry trong backend.",
+      "tags": [
+        "documentation",
+        "requirements",
+        "task-tracking"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_control_1/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_control_1/README.md",
+      "summary": "Tài liệu giới thiệu không gian làm việc của Explorer Control 1 phục vụ việc rà soát module quản lý tiến trình và khôi phục sự cố.",
+      "tags": [
+        "documentation",
+        "overview",
+        "entry-point"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_control_1/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_control_1/BRIEFING.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_control_1/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_control_1/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_control_1/ORIGINAL_REQUEST.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

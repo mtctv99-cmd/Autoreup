@@ -1,0 +1,1921 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/api/app.py",
+   "type": "file",
+   "name": "app.py",
+   "filePath": "sever/api/app.py",
+   "summary": "Điểm khởi động FastAPI, đăng ký router, middleware và vòng đời runtime. Định nghĩa chính: _is_startup_sanitize_enabled, _is_startup_resume_enabled, _run_startup_steps, _check_redis, initialize_runtime, shutdown_runtime. FastAPI application entry point for sever API. Provides dependency injection for Redis and BlackboardClient, includes all route modules, and manages startup/shutdown lifecycle.",
+   "tags": [
+    "entry-point",
+    "khoi-dong",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/app.py:_is_startup_sanitize_enabled",
+   "type": "function",
+   "name": "_is_startup_sanitize_enabled",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    40,
+    41
+   ],
+   "summary": "Hàm  is startup sanitize enabled trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/app.py:_is_startup_resume_enabled",
+   "type": "function",
+   "name": "_is_startup_resume_enabled",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    44,
+    45
+   ],
+   "summary": "Hàm  is startup resume enabled trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/app.py:_run_startup_steps",
+   "type": "function",
+   "name": "_run_startup_steps",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    48,
+    72
+   ],
+   "summary": "Hàm  run startup steps (redis, startup_sanitize_enabled, startup_resume_enabled) trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/app.py:_check_redis",
+   "type": "function",
+   "name": "_check_redis",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    81,
+    90
+   ],
+   "summary": "Hàm  check redis (redis, url) trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/app.py:initialize_runtime",
+   "type": "function",
+   "name": "initialize_runtime",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    93,
+    133
+   ],
+   "summary": "Hàm initialize runtime (redis_url, startup_sanitize_enabled, startup_resume_enabled) trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/app.py:shutdown_runtime",
+   "type": "function",
+   "name": "shutdown_runtime",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    136,
+    146
+   ],
+   "summary": "Hàm shutdown runtime trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/app.py:_bilibili_periodic_refresh_loop",
+   "type": "function",
+   "name": "_bilibili_periodic_refresh_loop",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    149,
+    166
+   ],
+   "summary": "Hàm  bilibili periodic refresh loop trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tu-dong-hoa-trinh-duyet"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/app.py:lifespan",
+   "type": "function",
+   "name": "lifespan",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    170,
+    190
+   ],
+   "summary": "Hàm lifespan (app) trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/app.py:rate_limit_middleware",
+   "type": "function",
+   "name": "rate_limit_middleware",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    206,
+    241
+   ],
+   "summary": "Hàm rate limit middleware (request, call_next) trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/app.py:security_headers_middleware",
+   "type": "function",
+   "name": "security_headers_middleware",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    245,
+    252
+   ],
+   "summary": "Hàm security headers middleware (request, call_next) trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/app.py:ws_status",
+   "type": "function",
+   "name": "ws_status",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    268,
+    302
+   ],
+   "summary": "Hàm ws status (websocket) trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/app.py:api_key_auth_middleware",
+   "type": "function",
+   "name": "api_key_auth_middleware",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    312,
+    340
+   ],
+   "summary": "Hàm api key auth middleware (request, call_next) trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/app.py:get_redis",
+   "type": "function",
+   "name": "get_redis",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    357,
+    362
+   ],
+   "summary": "Hàm get redis trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/app.py:get_blackboard",
+   "type": "function",
+   "name": "get_blackboard",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    365,
+    370
+   ],
+   "summary": "Hàm get blackboard trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/app.py:get_runtime_manager",
+   "type": "function",
+   "name": "get_runtime_manager",
+   "filePath": "sever/api/app.py",
+   "lineRange": [
+    373,
+    374
+   ],
+   "summary": "Hàm get runtime manager trong app.py, tham gia điểm khởi động fastapi, đăng ký router, middleware và vòng đời runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/schemas.py",
+   "type": "file",
+   "name": "schemas.py",
+   "filePath": "sever/api/schemas.py",
+   "summary": "Schema Pydantic dùng chung cho request/response của API. Định nghĩa chính: ResponseMeta, ErrorBody, ApiResponse, ApiErrorResponse, ok.",
+   "tags": [
+    "schema",
+    "kiem-chung-du-lieu",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/schemas.py:ok",
+   "type": "function",
+   "name": "ok",
+   "filePath": "sever/api/schemas.py",
+   "lineRange": [
+    33,
+    34
+   ],
+   "summary": "Hàm ok (data) trong schemas.py, tham gia schema pydantic dùng chung cho request/response của api.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/schemas.py:ResponseMeta",
+   "type": "class",
+   "name": "ResponseMeta",
+   "filePath": "sever/api/schemas.py",
+   "lineRange": [
+    11,
+    13
+   ],
+   "summary": "Lớp ResponseMeta trong schemas.py với 0 phương thức, phục vụ schema pydantic dùng chung cho request/response của api.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/schemas.py:ErrorBody",
+   "type": "class",
+   "name": "ErrorBody",
+   "filePath": "sever/api/schemas.py",
+   "lineRange": [
+    16,
+    18
+   ],
+   "summary": "Lớp ErrorBody trong schemas.py với 0 phương thức, phục vụ schema pydantic dùng chung cho request/response của api.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/schemas.py:ApiResponse",
+   "type": "class",
+   "name": "ApiResponse",
+   "filePath": "sever/api/schemas.py",
+   "lineRange": [
+    21,
+    24
+   ],
+   "summary": "Lớp ApiResponse trong schemas.py với 0 phương thức, phục vụ schema pydantic dùng chung cho request/response của api.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/schemas.py:ApiErrorResponse",
+   "type": "class",
+   "name": "ApiErrorResponse",
+   "filePath": "sever/api/schemas.py",
+   "lineRange": [
+    27,
+    30
+   ],
+   "summary": "Lớp ApiErrorResponse trong schemas.py với 0 phương thức, phục vụ schema pydantic dùng chung cho request/response của api.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/system.py",
+   "type": "file",
+   "name": "system.py",
+   "filePath": "sever/api/services/system.py",
+   "summary": "Service trạng thái hệ thống, worker và điều khiển quy mô. Định nghĩa chính: build_system_status_payload, system_status_response_from_payload, build_system_capabilities_payload, build_system_control_response, build_missing_worker_error, build_invalid_scale_error.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_system_status_payload",
+   "type": "function",
+   "name": "build_system_status_payload",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    34,
+    46
+   ],
+   "summary": "Hàm build system status payload (redis) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:system_status_response_from_payload",
+   "type": "function",
+   "name": "system_status_response_from_payload",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    49,
+    50
+   ],
+   "summary": "Hàm system status response from payload (payload, response_model) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_system_capabilities_payload",
+   "type": "function",
+   "name": "build_system_capabilities_payload",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    53,
+    54
+   ],
+   "summary": "Hàm build system capabilities payload trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_system_control_response",
+   "type": "function",
+   "name": "build_system_control_response",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    57,
+    58
+   ],
+   "summary": "Hàm build system control response (action, message) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_missing_worker_error",
+   "type": "function",
+   "name": "build_missing_worker_error",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    61,
+    62
+   ],
+   "summary": "Hàm build missing worker error (worker_name) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_invalid_scale_error",
+   "type": "function",
+   "name": "build_invalid_scale_error",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    65,
+    66
+   ],
+   "summary": "Hàm build invalid scale error trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_singleton_scale_error",
+   "type": "function",
+   "name": "build_singleton_scale_error",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    69,
+    76
+   ],
+   "summary": "Hàm build singleton scale error (worker_name, desired_scale) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_unsupported_system_action_error",
+   "type": "function",
+   "name": "build_unsupported_system_action_error",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    79,
+    80
+   ],
+   "summary": "Hàm build unsupported system action error (action) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:ensure_known_worker",
+   "type": "function",
+   "name": "ensure_known_worker",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    83,
+    85
+   ],
+   "summary": "Hàm ensure known worker (worker_name) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:ensure_supported_system_action",
+   "type": "function",
+   "name": "ensure_supported_system_action",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    88,
+    90
+   ],
+   "summary": "Hàm ensure supported system action (action) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:desired_scale_for_start",
+   "type": "function",
+   "name": "desired_scale_for_start",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    93,
+    94
+   ],
+   "summary": "Hàm desired scale for start (control) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:desired_state_for_scale",
+   "type": "function",
+   "name": "desired_state_for_scale",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    97,
+    98
+   ],
+   "summary": "Hàm desired state for scale (desired_scale) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:worker_start_target",
+   "type": "function",
+   "name": "worker_start_target",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    101,
+    107
+   ],
+   "summary": "Hàm worker start target (control, worker_name) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:worker_stop_target",
+   "type": "function",
+   "name": "worker_stop_target",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    110,
+    111
+   ],
+   "summary": "Hàm worker stop target trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:worker_scale_target",
+   "type": "function",
+   "name": "worker_scale_target",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    114,
+    115
+   ],
+   "summary": "Hàm worker scale target (desired_scale) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:get_worker_detail_payload",
+   "type": "function",
+   "name": "get_worker_detail_payload",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    118,
+    123
+   ],
+   "summary": "Hàm get worker detail payload (worker_name, redis, runtime_manager) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:get_worker_detail_payload_or_error",
+   "type": "function",
+   "name": "get_worker_detail_payload_or_error",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    126,
+    134
+   ],
+   "summary": "Hàm get worker detail payload or error (worker_name, redis, runtime_manager) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:reconcile_worker_and_fetch_detail_payload",
+   "type": "function",
+   "name": "reconcile_worker_and_fetch_detail_payload",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    137,
+    154
+   ],
+   "summary": "Hàm reconcile worker and fetch detail payload (worker_name, redis, runtime_manager, desired_state, desired_scale) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_worker_start_detail_payload",
+   "type": "function",
+   "name": "build_worker_start_detail_payload",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    157,
+    173
+   ],
+   "summary": "Hàm build worker start detail payload (worker_name, redis, runtime_manager) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_worker_start_detail_payload_or_error",
+   "type": "function",
+   "name": "build_worker_start_detail_payload_or_error",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    176,
+    184
+   ],
+   "summary": "Hàm build worker start detail payload or error (worker_name, redis, runtime_manager) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_worker_stop_detail_payload",
+   "type": "function",
+   "name": "build_worker_stop_detail_payload",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    187,
+    200
+   ],
+   "summary": "Hàm build worker stop detail payload (worker_name, redis, runtime_manager) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_worker_stop_detail_payload_or_error",
+   "type": "function",
+   "name": "build_worker_stop_detail_payload_or_error",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    203,
+    211
+   ],
+   "summary": "Hàm build worker stop detail payload or error (worker_name, redis, runtime_manager) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_worker_scale_detail_payload",
+   "type": "function",
+   "name": "build_worker_scale_detail_payload",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    214,
+    232
+   ],
+   "summary": "Hàm build worker scale detail payload (worker_name, desired_scale, redis, runtime_manager) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_worker_scale_detail_payload_or_error",
+   "type": "function",
+   "name": "build_worker_scale_detail_payload_or_error",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    235,
+    248
+   ],
+   "summary": "Hàm build worker scale detail payload or error (worker_name, desired_scale, redis, runtime_manager) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_system_control_response_payload",
+   "type": "function",
+   "name": "build_system_control_response_payload",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    251,
+    264
+   ],
+   "summary": "Hàm build system control response payload (action, redis, runtime_manager) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:system_control_response_from_payload",
+   "type": "function",
+   "name": "system_control_response_from_payload",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    267,
+    268
+   ],
+   "summary": "Hàm system control response from payload (payload, response_model) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/system.py:build_system_control_response_payload_or_error",
+   "type": "function",
+   "name": "build_system_control_response_payload_or_error",
+   "filePath": "sever/api/services/system.py",
+   "lineRange": [
+    271,
+    279
+   ],
+   "summary": "Hàm build system control response payload or error (action, redis, runtime_manager) trong system.py, tham gia service trạng thái hệ thống, worker và điều khiển quy mô.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/control/reconciler.py",
+   "type": "file",
+   "name": "reconciler.py",
+   "filePath": "sever/control/reconciler.py",
+   "summary": "Đối soát trạng thái mong muốn/thực tế của worker và điều phối thay đổi. Định nghĩa chính: WorkerControlState, WorkerControlReconciler, build_worker_control_fields, write_worker_control_fields, _decode_hash, parse_desired_scale.",
+   "tags": [
+    "dieu-phoi",
+    "runtime",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/control/reconciler.py:build_worker_control_fields",
+   "type": "function",
+   "name": "build_worker_control_fields",
+   "filePath": "sever/control/reconciler.py",
+   "lineRange": [
+    30,
+    45
+   ],
+   "summary": "Hàm build worker control fields (worker_name, desired_state, desired_scale, updated_at) trong reconciler.py, tham gia đối soát trạng thái mong muốn/thực tế của worker và điều phối thay đổi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/control/reconciler.py:write_worker_control_fields",
+   "type": "function",
+   "name": "write_worker_control_fields",
+   "filePath": "sever/control/reconciler.py",
+   "lineRange": [
+    48,
+    65
+   ],
+   "summary": "Hàm write worker control fields (redis, worker_name, desired_state, desired_scale, updated_at) trong reconciler.py, tham gia đối soát trạng thái mong muốn/thực tế của worker và điều phối thay đổi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/control/reconciler.py:_decode_hash",
+   "type": "function",
+   "name": "_decode_hash",
+   "filePath": "sever/control/reconciler.py",
+   "lineRange": [
+    68,
+    74
+   ],
+   "summary": "Hàm  decode hash (raw) trong reconciler.py, tham gia đối soát trạng thái mong muốn/thực tế của worker và điều phối thay đổi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/control/reconciler.py:parse_desired_scale",
+   "type": "function",
+   "name": "parse_desired_scale",
+   "filePath": "sever/control/reconciler.py",
+   "lineRange": [
+    77,
+    92
+   ],
+   "summary": "Hàm parse desired scale (value, worker_name, default) trong reconciler.py, tham gia đối soát trạng thái mong muốn/thực tế của worker và điều phối thay đổi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/control/reconciler.py:_desired_scale_error",
+   "type": "function",
+   "name": "_desired_scale_error",
+   "filePath": "sever/control/reconciler.py",
+   "lineRange": [
+    95,
+    98
+   ],
+   "summary": "Hàm  desired scale error (value, worker_name, reason) trong reconciler.py, tham gia đối soát trạng thái mong muốn/thực tế của worker và điều phối thay đổi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/control/reconciler.py:parse_desired_state",
+   "type": "function",
+   "name": "parse_desired_state",
+   "filePath": "sever/control/reconciler.py",
+   "lineRange": [
+    101,
+    113
+   ],
+   "summary": "Hàm parse desired state (value, worker_name, default) trong reconciler.py, tham gia đối soát trạng thái mong muốn/thực tế của worker và điều phối thay đổi.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/control/reconciler.py:WorkerControlState",
+   "type": "class",
+   "name": "WorkerControlState",
+   "filePath": "sever/control/reconciler.py",
+   "lineRange": [
+    23,
+    27
+   ],
+   "summary": "Lớp WorkerControlState trong reconciler.py với 0 phương thức, phục vụ đối soát trạng thái mong muốn/thực tế của worker và điều phối thay đổi.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/control/reconciler.py:WorkerControlReconciler",
+   "type": "class",
+   "name": "WorkerControlReconciler",
+   "filePath": "sever/control/reconciler.py",
+   "lineRange": [
+    116,
+    207
+   ],
+   "summary": "Lớp WorkerControlReconciler trong reconciler.py với 6 phương thức (__init__, read_control_state, write_control_state, build_desired_scale_map, reconcile_all_control_state), phục vụ đối soát trạng thái mong muốn/thực tế của worker và điều phối thay đổi.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen",
+    "dieu-phoi"
+   ],
+   "complexity": "moderate"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:_is_startup_sanitize_enabled",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:_is_startup_sanitize_enabled",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:_is_startup_resume_enabled",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:_is_startup_resume_enabled",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:_run_startup_steps",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:_run_startup_steps",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:_check_redis",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:_check_redis",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:initialize_runtime",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:initialize_runtime",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:shutdown_runtime",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:shutdown_runtime",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:_bilibili_periodic_refresh_loop",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:_bilibili_periodic_refresh_loop",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:lifespan",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:lifespan",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:rate_limit_middleware",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:rate_limit_middleware",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:security_headers_middleware",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:security_headers_middleware",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:ws_status",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:ws_status",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:api_key_auth_middleware",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:api_key_auth_middleware",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:get_redis",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:get_redis",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:get_blackboard",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:get_blackboard",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:get_runtime_manager",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "function:sever/api/app.py:get_runtime_manager",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/schemas.py",
+   "target": "function:sever/api/schemas.py:ok",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/schemas.py",
+   "target": "function:sever/api/schemas.py:ok",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/schemas.py",
+   "target": "class:sever/api/schemas.py:ResponseMeta",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/schemas.py",
+   "target": "class:sever/api/schemas.py:ResponseMeta",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/schemas.py",
+   "target": "class:sever/api/schemas.py:ErrorBody",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/schemas.py",
+   "target": "class:sever/api/schemas.py:ErrorBody",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/schemas.py",
+   "target": "class:sever/api/schemas.py:ApiResponse",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/schemas.py",
+   "target": "class:sever/api/schemas.py:ApiResponse",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/schemas.py",
+   "target": "class:sever/api/schemas.py:ApiErrorResponse",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/schemas.py",
+   "target": "class:sever/api/schemas.py:ApiErrorResponse",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_system_status_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_system_status_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:system_status_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:system_status_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_system_capabilities_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_system_capabilities_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_system_control_response",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_system_control_response",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_missing_worker_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_missing_worker_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_invalid_scale_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_invalid_scale_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_singleton_scale_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_singleton_scale_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_unsupported_system_action_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_unsupported_system_action_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:ensure_known_worker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:ensure_known_worker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:ensure_supported_system_action",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:ensure_supported_system_action",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:desired_scale_for_start",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:desired_scale_for_start",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:desired_state_for_scale",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:desired_state_for_scale",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:worker_start_target",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:worker_start_target",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:worker_stop_target",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:worker_stop_target",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:worker_scale_target",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:worker_scale_target",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:get_worker_detail_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:get_worker_detail_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:get_worker_detail_payload_or_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:get_worker_detail_payload_or_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:reconcile_worker_and_fetch_detail_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:reconcile_worker_and_fetch_detail_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_start_detail_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_start_detail_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_start_detail_payload_or_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_start_detail_payload_or_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_stop_detail_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_stop_detail_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_stop_detail_payload_or_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_stop_detail_payload_or_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_scale_detail_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_scale_detail_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_scale_detail_payload_or_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_worker_scale_detail_payload_or_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_system_control_response_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_system_control_response_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:system_control_response_from_payload",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:system_control_response_from_payload",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_system_control_response_payload_or_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "function:sever/api/services/system.py:build_system_control_response_payload_or_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:build_worker_control_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:build_worker_control_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:write_worker_control_fields",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:write_worker_control_fields",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:_decode_hash",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:_decode_hash",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:parse_desired_scale",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:parse_desired_scale",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:_desired_scale_error",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:_desired_scale_error",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:parse_desired_state",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "function:sever/control/reconciler.py:parse_desired_state",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "class:sever/control/reconciler.py:WorkerControlState",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "class:sever/control/reconciler.py:WorkerControlState",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "class:sever/control/reconciler.py:WorkerControlReconciler",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "class:sever/control/reconciler.py:WorkerControlReconciler",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/api/routes/__init__.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/api/routes/api.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/api/routes/crud.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/api/routes/external_upload.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/api/routes/jobs.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/api/routes/metrics.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/api/routes/short_films.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/api/routes/workers.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/api/services/profiles.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/config/activation.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/config/static.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/control/process_manager.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/control/runtime.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/core/blackboard.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/services/admin_config.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/startup/resume.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/app.py",
+   "target": "file:sever/startup/sanitize.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "file:sever/api/services/workers.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/system.py",
+   "target": "file:sever/control/registry.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "file:sever/control/registry.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/control/reconciler.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  }
+ ]
+}

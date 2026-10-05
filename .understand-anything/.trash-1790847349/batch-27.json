@@ -1,0 +1,345 @@
+{
+  "nodes": [
+    {
+      "id": "config:.env.example",
+      "type": "config",
+      "name": ".env.example",
+      "filePath": ".env.example",
+      "summary": "Tập tin cấu hình mẫu định nghĩa các biến môi trường cho Redis và dịch vụ phân tích Amplitude.",
+      "tags": [
+        "configuration",
+        "environment",
+        "redis",
+        "analytics"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:AGENTS.md",
+      "type": "document",
+      "name": "AGENTS.md",
+      "filePath": "AGENTS.md",
+      "summary": "Tài liệu hướng dẫn dành cho AI agent, định nghĩa quy chuẩn lệnh dev, cấu trúc repo, bất biến pipeline và lưu ý môi trường.",
+      "tags": [
+        "documentation",
+        "development",
+        "guidelines",
+        "entry-point"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:ARCHITECTURE.md",
+      "type": "document",
+      "name": "ARCHITECTURE.md",
+      "filePath": "ARCHITECTURE.md",
+      "summary": "Tài liệu kiến trúc tổng thể của sever-v2, mô tả miền nghiệp vụ xử lý media, triết lý overlay-only, 3 cấp độ state và thiết kế modular.",
+      "tags": [
+        "documentation",
+        "architecture",
+        "overview",
+        "system-design"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:CLAUDE.md",
+      "type": "document",
+      "name": "CLAUDE.md",
+      "filePath": "CLAUDE.md",
+      "summary": "Tài liệu hướng dẫn phát triển cho Claude Code, quy định các lệnh chạy stack, backend, frontend và nguyên tắc code.",
+      "tags": [
+        "documentation",
+        "development",
+        "claude-code",
+        "guidelines"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:DEPENDENCY_MAP.md",
+      "type": "document",
+      "name": "DEPENDENCY_MAP.md",
+      "filePath": "DEPENDENCY_MAP.md",
+      "summary": "Bản đồ phụ thuộc và luồng logic toàn diện của sever/, chi tiết hóa các tầng kiến trúc và quan hệ import giữa các module.",
+      "tags": [
+        "documentation",
+        "architecture",
+        "dependency-map",
+        "code-structure"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:REFACTOR_PIPELINE_SPEC.md",
+      "type": "document",
+      "name": "REFACTOR_PIPELINE_SPEC.md",
+      "filePath": "REFACTOR_PIPELINE_SPEC.md",
+      "summary": "Đặc tả kỹ thuật và danh sách công việc tái cấu trúc pipeline xử lý video/audio theo các trụ cột tối ưu ffmpeg filtergraph và concat copy.",
+      "tags": [
+        "documentation",
+        "specification",
+        "refactor",
+        "video-pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:dev_workers_terminal.sh",
+      "type": "file",
+      "name": "dev_workers_terminal.sh",
+      "filePath": "dev_workers_terminal.sh",
+      "summary": "Script shell khởi chạy pipeline workers và control workers trong các cửa sổ terminal riêng biệt phục vụ giám sát trực quan.",
+      "tags": [
+        "script",
+        "shell",
+        "workers",
+        "dev-tool"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:dev_workers_terminal.sh:_launch_one",
+      "type": "function",
+      "name": "_launch_one",
+      "filePath": "dev_workers_terminal.sh",
+      "lineRange": [
+        88,
+        121
+      ],
+      "summary": "Hàm shell khởi tạo một cửa sổ terminal (gnome-terminal, konsole, xfce4-terminal, xterm) để chạy một tiến trình worker cụ thể.",
+      "tags": [
+        "shell",
+        "process",
+        "terminal",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "service:docker-compose.yml",
+      "type": "service",
+      "name": "docker-compose.yml",
+      "filePath": "docker-compose.yml",
+      "summary": "Cấu hình Docker Compose để triển khai ứng dụng frontend sever-frontend trên cổng 15173 với cơ chế kiểm tra healthcheck.",
+      "tags": [
+        "orchestration",
+        "infrastructure",
+        "containerization",
+        "docker-compose"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:run.sh",
+      "type": "file",
+      "name": "run.sh",
+      "filePath": "run.sh",
+      "summary": "Script bash chính khởi động toàn bộ hệ thống phát triển cục bộ bao gồm Redis, backend FastAPI, workers và frontend Vite.",
+      "tags": [
+        "script",
+        "entry-point",
+        "shell",
+        "dev-environment"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:run.sh:_ensure_redis",
+      "type": "function",
+      "name": "_ensure_redis",
+      "filePath": "run.sh",
+      "lineRange": [
+        62,
+        82
+      ],
+      "summary": "Kiểm tra Redis đang chạy qua redis-cli hoặc kết nối TCP, tự động khởi động redis-server ngầm nếu chưa hoạt động.",
+      "tags": [
+        "shell",
+        "redis",
+        "service-check",
+        "utility"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:run.sh:_kill_port",
+      "type": "function",
+      "name": "_kill_port",
+      "filePath": "run.sh",
+      "lineRange": [
+        144,
+        157
+      ],
+      "summary": "Tìm kiếm tiến trình đang chiếm dụng cổng mạng qua lsof và giải phóng cổng bằng tín hiệu SIGTERM hoặc SIGKILL.",
+      "tags": [
+        "shell",
+        "process",
+        "port",
+        "cleanup"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:run.sh:orphan_cleanup",
+      "type": "function",
+      "name": "orphan_cleanup",
+      "filePath": "run.sh",
+      "lineRange": [
+        177,
+        199
+      ],
+      "summary": "Dọn dẹp các cửa sổ terminal cũ và tiến trình worker bị mồ côi (orphan) trước khi khởi động phiên làm việc mới.",
+      "tags": [
+        "shell",
+        "cleanup",
+        "process-management",
+        "workers"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:run.sh:cleanup",
+      "type": "function",
+      "name": "cleanup",
+      "filePath": "run.sh",
+      "lineRange": [
+        205,
+        242
+      ],
+      "summary": "Trap handler dọn dẹp các tiến trình backend, frontend và worker cùng các cửa sổ terminal khi script run.sh kết thúc.",
+      "tags": [
+        "shell",
+        "trap",
+        "cleanup",
+        "shutdown"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:run.sh:_wait_for_backend",
+      "type": "function",
+      "name": "_wait_for_backend",
+      "filePath": "run.sh",
+      "lineRange": [
+        246,
+        269
+      ],
+      "summary": "Thực hiện thăm dò HTTP lặp lại cho đến khi backend FastAPI sẵn sàng phản hồi trên cổng được cấu hình.",
+      "tags": [
+        "shell",
+        "healthcheck",
+        "polling",
+        "backend"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:sever-deep-audit-report.md",
+      "type": "document",
+      "name": "sever-deep-audit-report.md",
+      "filePath": "sever-deep-audit-report.md",
+      "summary": "Báo cáo đánh giá bảo mật và chất lượng mã nguồn toàn diện của sever-v2, liệt kê 67 phát hiện từ mức Critical đến Low.",
+      "tags": [
+        "documentation",
+        "security-audit",
+        "code-quality",
+        "bug-report"
+      ],
+      "complexity": "moderate"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:dev_workers_terminal.sh",
+      "target": "function:dev_workers_terminal.sh:_launch_one",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:run.sh",
+      "target": "function:run.sh:_ensure_redis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:run.sh",
+      "target": "function:run.sh:_kill_port",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:run.sh",
+      "target": "function:run.sh:orphan_cleanup",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:run.sh",
+      "target": "function:run.sh:cleanup",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:run.sh",
+      "target": "function:run.sh:_wait_for_backend",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "config:.env.example",
+      "target": "file:run.sh",
+      "type": "configures",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "file:dev_workers_terminal.sh",
+      "target": "file:run.sh",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:AGENTS.md",
+      "target": "file:run.sh",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:CLAUDE.md",
+      "target": "file:run.sh",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:ARCHITECTURE.md",
+      "target": "document:DEPENDENCY_MAP.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:REFACTOR_PIPELINE_SPEC.md",
+      "target": "document:ARCHITECTURE.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:sever-deep-audit-report.md",
+      "target": "document:ARCHITECTURE.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

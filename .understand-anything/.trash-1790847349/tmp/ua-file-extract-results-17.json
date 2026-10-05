@@ -1,0 +1,219 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 5,
+  "filesSkipped": [],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 5,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 5
+    }
+  },
+  "results": [
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 33,
+      "nonEmptyLines": 26,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:11:40Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 20
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 24
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 29
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 32
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:09:30Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer API 3 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 234,
+      "nonEmptyLines": 196,
+      "sections": [
+        {
+          "heading": "Handoff Report — Báo cáo Đánh giá Toàn diện Mã nguồn sever/api/ và sever/services/",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Observation (Quan sát trực tiếp)",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "A. Lỗi Logic và Cú pháp (Logic & Syntax Bugs)",
+          "level": 3,
+          "line": 7
+        },
+        {
+          "heading": "B. Vấn đề Đa luồng và Concurrency (Race Conditions & Concurrency)",
+          "level": 3,
+          "line": 72
+        },
+        {
+          "heading": "C. Rò rỉ Tài nguyên (Subprocess & Connection Leaks)",
+          "level": 3,
+          "line": 100
+        },
+        {
+          "heading": "D. Các vấn đề Hiệu năng nghiêm trọng (Performance & Blocking Loops)",
+          "level": 3,
+          "line": 129
+        },
+        {
+          "heading": "E. Không đồng bộ cấu hình (Configuration Out-of-Sync)",
+          "level": 3,
+          "line": 155
+        },
+        {
+          "heading": "F. Rò rỉ thông tin nhạy cảm và lỗ hổng bảo mật (Security & Session Leakage)",
+          "level": 3,
+          "line": 161
+        },
+        {
+          "heading": "2. Logic Chain (Chuỗi lập luận)",
+          "level": 2,
+          "line": 169
+        },
+        {
+          "heading": "3. Caveats (Các giả định & Giới hạn khảo sát)",
+          "level": 2,
+          "line": 185
+        },
+        {
+          "heading": "4. Conclusion (Kết luận & Đánh giá mức độ nghiêm trọng)",
+          "level": 2,
+          "line": 192
+        },
+        {
+          "heading": "Bảng phân loại lỗi theo mức độ nghiêm trọng",
+          "level": 3,
+          "line": 194
+        },
+        {
+          "heading": "5. Verification Method (Phương pháp xác minh)",
+          "level": 2,
+          "line": 219
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 13
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_3/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 9,
+      "nonEmptyLines": 7,
+      "sections": [
+        {
+          "heading": "Progress Report",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    }
+  ]
+}

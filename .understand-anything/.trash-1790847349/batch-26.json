@@ -1,0 +1,102 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "summary": "Tài liệu định hướng nhiệm vụ điều tra độc lập mã nguồn workers, adapters và runtime cho explorer agent 3.",
+      "tags": [
+        "documentation",
+        "task-briefing",
+        "agent",
+        "workers"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu nhiệm vụ gốc đối với explorer 3 nhằm phát hiện các sai sót logic và vi phạm quy chuẩn pipeline trong sever/workers/.",
+      "tags": [
+        "documentation",
+        "requirements",
+        "agent",
+        "task-prompt"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_3/README.md",
+      "summary": "Tài liệu chỉ dẫn không gian làm việc của Explorer Workers 3 phục vụ kiểm tra hệ thống worker.",
+      "tags": [
+        "documentation",
+        "workspace",
+        "overview"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "summary": "Báo cáo bàn giao các quan sát thực tế và phân loại lỗi trong các module worker, adapter và runtime của backend.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "bug-report",
+        "workers"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_workers_3/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_workers_3/progress.md",
+      "summary": "Ghi nhận các bước thực hiện từ phân tích mã nguồn đến ghi nhận phát hiện vào handoff.md của explorer 3.",
+      "tags": [
+        "documentation",
+        "progress-tracking",
+        "agent"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_3/ORIGINAL_REQUEST.md",
+      "type": "depends_on",
+      "direction": "forward",
+      "weight": 0.6
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_3/progress.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_3/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_workers_3/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_workers_3/BRIEFING.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

@@ -1,0 +1,1007 @@
+{
+  "nodes": [
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_does_not_crash_when_entry_is_removed_during_upload",
+      "type": "function",
+      "name": "test_upload_queue_worker_does_not_crash_when_entry_is_removed_during_upload",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1728,
+        1744
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_does_not_crash_when_entry_is_removed_during_upload xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_requeues_failed_manifest_to_pending",
+      "type": "function",
+      "name": "test_upload_queue_worker_requeues_failed_manifest_to_pending",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1748,
+        1776
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_requeues_failed_manifest_to_pending xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_requeues_stale_uploading_manifest_to_pending",
+      "type": "function",
+      "name": "test_upload_queue_worker_requeues_stale_uploading_manifest_to_pending",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1780,
+        1808
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_requeues_stale_uploading_manifest_to_pending xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_does_not_mark_fresh_uploading_manifest_failed",
+      "type": "function",
+      "name": "test_upload_queue_worker_does_not_mark_fresh_uploading_manifest_failed",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1812,
+        1837
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_does_not_mark_fresh_uploading_manifest_failed xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_skips_move_when_target_status_exists",
+      "type": "function",
+      "name": "test_upload_queue_worker_skips_move_when_target_status_exists",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1841,
+        1858
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_skips_move_when_target_status_exists xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_does_not_advance_later_series_episode_while_earlier_uploading",
+      "type": "function",
+      "name": "test_upload_queue_worker_does_not_advance_later_series_episode_while_earlier_uploading",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1862,
+        1895
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_does_not_advance_later_series_episode_while_earlier_uploading xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_marks_retry_exhausted_after_max_retries",
+      "type": "function",
+      "name": "test_recover_failed_entry_marks_retry_exhausted_after_max_retries",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1897,
+        1926
+      ],
+      "summary": "Hàm kiểm thử test_recover_failed_entry_marks_retry_exhausted_after_max_retries xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_move_conflict_is_marked_once_and_skipped_thereafter",
+      "type": "function",
+      "name": "test_move_conflict_is_marked_once_and_skipped_thereafter",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1928,
+        1974
+      ],
+      "summary": "Hàm kiểm thử test_move_conflict_is_marked_once_and_skipped_thereafter xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_cloud_schedule_respects_reserved_slots",
+      "type": "function",
+      "name": "test_upload_queue_worker_cloud_schedule_respects_reserved_slots",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        1977,
+        2020
+      ],
+      "summary": "Hàm kiểm thử test_upload_queue_worker_cloud_schedule_respects_reserved_slots xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_recover_stale_uploading_handles_missing_started_at",
+      "type": "function",
+      "name": "test_recover_stale_uploading_handles_missing_started_at",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2022,
+        2056
+      ],
+      "summary": "Hàm kiểm thử test_recover_stale_uploading_handles_missing_started_at xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_recover_stale_uploading_skips_recent_legacy_entry",
+      "type": "function",
+      "name": "test_recover_stale_uploading_skips_recent_legacy_entry",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2058,
+        2079
+      ],
+      "summary": "Hàm kiểm thử test_recover_stale_uploading_skips_recent_legacy_entry xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_set_job_upload_state_skips_terminal_status_transition",
+      "type": "function",
+      "name": "test_set_job_upload_state_skips_terminal_status_transition",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2081,
+        2105
+      ],
+      "summary": "Hàm kiểm thử test_set_job_upload_state_skips_terminal_status_transition xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_set_job_upload_state_bridges_running_status",
+      "type": "function",
+      "name": "test_set_job_upload_state_bridges_running_status",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2108,
+        2124
+      ],
+      "summary": "Hàm kiểm thử test_set_job_upload_state_bridges_running_status xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_file_waits_before_sending_to_avoid_trust_tiers_wizard",
+      "type": "function",
+      "name": "test_youtube_upload_file_waits_before_sending_to_avoid_trust_tiers_wizard",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2129,
+        2163
+      ],
+      "summary": "Hàm kiểm thử test_youtube_upload_file_waits_before_sending_to_avoid_trust_tiers_wizard xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_file_recovers_by_reopening_dialog_after_wizard",
+      "type": "function",
+      "name": "test_youtube_upload_file_recovers_by_reopening_dialog_after_wizard",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2166,
+        2190
+      ],
+      "summary": "Hàm kiểm thử test_youtube_upload_file_recovers_by_reopening_dialog_after_wizard xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_youtube_wait_for_editor_or_wizard_bails_when_wizard_present",
+      "type": "function",
+      "name": "test_youtube_wait_for_editor_or_wizard_bails_when_wizard_present",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2193,
+        2203
+      ],
+      "summary": "Hàm kiểm thử test_youtube_wait_for_editor_or_wizard_bails_when_wizard_present xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_defers_retry_to_next_schedule_slot",
+      "type": "function",
+      "name": "test_recover_failed_entry_defers_retry_to_next_schedule_slot",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2207,
+        2249
+      ],
+      "summary": "Hàm kiểm thử test_recover_failed_entry_defers_retry_to_next_schedule_slot xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_applies_backoff_for_upload_immediately",
+      "type": "function",
+      "name": "test_recover_failed_entry_applies_backoff_for_upload_immediately",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2253,
+        2277
+      ],
+      "summary": "Hàm kiểm thử test_recover_failed_entry_applies_backoff_for_upload_immediately xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_is_due_enforces_daily_quota_and_passed_slots",
+      "type": "function",
+      "name": "test_is_due_enforces_daily_quota_and_passed_slots",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2281,
+        2342
+      ],
+      "summary": "Hàm kiểm thử test_is_due_enforces_daily_quota_and_passed_slots xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_cleanup_after_upload_uses_self_base",
+      "type": "function",
+      "name": "test_cleanup_after_upload_uses_self_base",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2346,
+        2390
+      ],
+      "summary": "Hàm kiểm thử test_cleanup_after_upload_uses_self_base xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_upload_immediately_respects_retry_count",
+      "type": "function",
+      "name": "test_upload_immediately_respects_retry_count",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2393,
+        2420
+      ],
+      "summary": "Hàm kiểm thử test_upload_immediately_respects_retry_count xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_earlier_stalled_job_invokes_series_doctor",
+      "type": "function",
+      "name": "test_earlier_stalled_job_invokes_series_doctor",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2424,
+        2465
+      ],
+      "summary": "Hàm kiểm thử test_earlier_stalled_job_invokes_series_doctor xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_prepare_browser_profile_dir_refuses_when_reservation_held",
+      "type": "function",
+      "name": "test_prepare_browser_profile_dir_refuses_when_reservation_held",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2469,
+        2506
+      ],
+      "summary": "Hàm kiểm thử test_prepare_browser_profile_dir_refuses_when_reservation_held xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_prepare_browser_profile_dir_allows_own_reservation_and_cleans_stale_locks",
+      "type": "function",
+      "name": "test_prepare_browser_profile_dir_allows_own_reservation_and_cleans_stale_locks",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2509,
+        2560
+      ],
+      "summary": "Hàm kiểm thử test_prepare_browser_profile_dir_allows_own_reservation_and_cleans_stale_locks xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_prepare_browser_profile_dir_refuses_live_browser_without_reservation",
+      "type": "function",
+      "name": "test_prepare_browser_profile_dir_refuses_live_browser_without_reservation",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2563,
+        2581
+      ],
+      "summary": "Hàm kiểm thử test_prepare_browser_profile_dir_refuses_live_browser_without_reservation xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_restore_cookies_refuses_overwrite_when_wal_active",
+      "type": "function",
+      "name": "test_restore_cookies_refuses_overwrite_when_wal_active",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2584,
+        2630
+      ],
+      "summary": "Hàm kiểm thử test_restore_cookies_refuses_overwrite_when_wal_active xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_cleanup_browser_profile_locks_skips_when_browser_live",
+      "type": "function",
+      "name": "test_cleanup_browser_profile_locks_skips_when_browser_live",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2633,
+        2649
+      ],
+      "summary": "Hàm kiểm thử test_cleanup_browser_profile_locks_skips_when_browser_live xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_stale_singleton_lock_self_heals_instead_of_bricking",
+      "type": "function",
+      "name": "test_stale_singleton_lock_self_heals_instead_of_bricking",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2652,
+        2693
+      ],
+      "summary": "Hàm kiểm thử test_stale_singleton_lock_self_heals_instead_of_bricking xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_stale_singleton_with_dead_pid_is_not_busy",
+      "type": "function",
+      "name": "test_stale_singleton_with_dead_pid_is_not_busy",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2696,
+        2715
+      ],
+      "summary": "Hàm kiểm thử test_stale_singleton_with_dead_pid_is_not_busy xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_singleton_lock_with_live_pid_is_busy",
+      "type": "function",
+      "name": "test_singleton_lock_with_live_pid_is_busy",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2718,
+        2735
+      ],
+      "summary": "Hàm kiểm thử test_singleton_lock_with_live_pid_is_busy xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_zombie_pid_is_treated_as_dead",
+      "type": "function",
+      "name": "test_zombie_pid_is_treated_as_dead",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2738,
+        2773
+      ],
+      "summary": "Hàm kiểm thử test_zombie_pid_is_treated_as_dead xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_reservation_with_unknown_owner_does_not_busy_fail",
+      "type": "function",
+      "name": "test_reservation_with_unknown_owner_does_not_busy_fail",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2776,
+        2800
+      ],
+      "summary": "Hàm kiểm thử test_reservation_with_unknown_owner_does_not_busy_fail xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/tests/test_upload_queue_worker.py:test_singleton_lock_pid_parses_hostname_dash_pid",
+      "type": "function",
+      "name": "test_singleton_lock_pid_parses_hostname_dash_pid",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        2803,
+        2819
+      ],
+      "summary": "Hàm kiểm thử test_singleton_lock_pid_parses_hostname_dash_pid xác minh một hành vi cụ thể của pipeline trong test_upload_queue_worker.py.",
+      "tags": [
+        "test",
+        "validation",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookButton",
+      "type": "class",
+      "name": "_FakeFacebookButton",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        329,
+        334
+      ],
+      "summary": "Lớp _FakeFacebookButton trong test_upload_queue_worker.py với 2 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileInput",
+      "type": "class",
+      "name": "_FakeFacebookFileInput",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        337,
+        351
+      ],
+      "summary": "Lớp _FakeFacebookFileInput trong test_upload_queue_worker.py với 4 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookInputLocator",
+      "type": "class",
+      "name": "_FakeFacebookInputLocator",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        354,
+        359
+      ],
+      "summary": "Lớp _FakeFacebookInputLocator trong test_upload_queue_worker.py với 2 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileChooser",
+      "type": "class",
+      "name": "_FakeFacebookFileChooser",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        362,
+        370
+      ],
+      "summary": "Lớp _FakeFacebookFileChooser trong test_upload_queue_worker.py với 2 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookFileChooserContext",
+      "type": "class",
+      "name": "_FakeFacebookFileChooserContext",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        373,
+        381
+      ],
+      "summary": "Lớp _FakeFacebookFileChooserContext trong test_upload_queue_worker.py với 3 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookUploadPage",
+      "type": "class",
+      "name": "_FakeFacebookUploadPage",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        384,
+        396
+      ],
+      "summary": "Lớp _FakeFacebookUploadPage trong test_upload_queue_worker.py với 3 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookSessionContext",
+      "type": "class",
+      "name": "_FakeFacebookSessionContext",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        400,
+        406
+      ],
+      "summary": "Lớp _FakeFacebookSessionContext trong test_upload_queue_worker.py với 2 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookSessionPage",
+      "type": "class",
+      "name": "_FakeFacebookSessionPage",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        409,
+        416
+      ],
+      "summary": "Lớp _FakeFacebookSessionPage trong test_upload_queue_worker.py với 2 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/tests/test_upload_queue_worker.py:_FakeFacebookBrowser",
+      "type": "class",
+      "name": "_FakeFacebookBrowser",
+      "filePath": "sever/tests/test_upload_queue_worker.py",
+      "lineRange": [
+        596,
+        601
+      ],
+      "summary": "Lớp _FakeFacebookBrowser trong test_upload_queue_worker.py với 2 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "facebook",
+        "upload",
+        "helper"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_does_not_crash_when_entry_is_removed_during_upload",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_does_not_crash_when_entry_is_removed_during_upload",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_requeues_failed_manifest_to_pending",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_requeues_failed_manifest_to_pending",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_requeues_stale_uploading_manifest_to_pending",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_requeues_stale_uploading_manifest_to_pending",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_does_not_mark_fresh_uploading_manifest_failed",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_does_not_mark_fresh_uploading_manifest_failed",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_skips_move_when_target_status_exists",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_skips_move_when_target_status_exists",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_does_not_advance_later_series_episode_while_earlier_uploading",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_does_not_advance_later_series_episode_while_earlier_uploading",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_marks_retry_exhausted_after_max_retries",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_move_conflict_is_marked_once_and_skipped_thereafter",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_queue_worker_cloud_schedule_respects_reserved_slots",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_recover_stale_uploading_handles_missing_started_at",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_recover_stale_uploading_skips_recent_legacy_entry",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_set_job_upload_state_skips_terminal_status_transition",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_set_job_upload_state_bridges_running_status",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_file_waits_before_sending_to_avoid_trust_tiers_wizard",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_upload_file_recovers_by_reopening_dialog_after_wizard",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_youtube_wait_for_editor_or_wizard_bails_when_wizard_present",
+      "target": "class:sever/upload_queue/youtube_uploader.py:YouTubeManifestUploader",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_defers_retry_to_next_schedule_slot",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_defers_retry_to_next_schedule_slot",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_applies_backoff_for_upload_immediately",
+      "target": "function:sever/tests/test_upload_queue_worker.py:_write_manifest",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_recover_failed_entry_applies_backoff_for_upload_immediately",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_is_due_enforces_daily_quota_and_passed_slots",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_cleanup_after_upload_uses_self_base",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_upload_immediately_respects_retry_count",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_earlier_stalled_job_invokes_series_doctor",
+      "target": "class:sever/upload_queue/worker.py:UploadQueueWorker",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_prepare_browser_profile_dir_refuses_when_reservation_held",
+      "target": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_prepare_browser_profile_dir_allows_own_reservation_and_cleans_stale_locks",
+      "target": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_prepare_browser_profile_dir_refuses_live_browser_without_reservation",
+      "target": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_restore_cookies_refuses_overwrite_when_wal_active",
+      "target": "function:sever/upload_queue/base_agent.py:restore_cookies_if_invalid",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_cleanup_browser_profile_locks_skips_when_browser_live",
+      "target": "function:sever/upload_queue/base_agent.py:cleanup_browser_profile_locks",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_stale_singleton_lock_self_heals_instead_of_bricking",
+      "target": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_stale_singleton_with_dead_pid_is_not_busy",
+      "target": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_singleton_lock_with_live_pid_is_busy",
+      "target": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_zombie_pid_is_treated_as_dead",
+      "target": "function:sever/upload_queue/base_agent.py:_pid_alive",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_reservation_with_unknown_owner_does_not_busy_fail",
+      "target": "function:sever/upload_queue/base_agent.py:prepare_browser_profile_dir",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/tests/test_upload_queue_worker.py:test_singleton_lock_pid_parses_hostname_dash_pid",
+      "target": "function:sever/upload_queue/base_agent.py:_singleton_lock_pid",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    }
+  ]
+}

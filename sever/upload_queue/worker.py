@@ -311,6 +311,23 @@ class UploadQueueWorker(WorkerRuntimeBase):
             if entry_dir.parent.name == "failed":
                 if str(manifest.get("retry_exhausted") or "").lower() == "true":
                     continue
+
+                channel_id = str(manifest.get("channel_id") or "")
+                if channel_id == "0e171cb6":
+                    # Exclude sinh tồn channel from auto-retry
+                    continue
+
+                last_error = str(manifest.get("last_error") or manifest.get("upload_error") or "").lower()
+                auth_markers = (
+                    "is not available or account is not logged in",
+                    "not logged in",
+                    "requires login",
+                    "browser profile is not upload-ready",
+                )
+                if any(m in last_error for m in auth_markers):
+                    # Do not auto-retry on unauthenticated profiles until operator logs in
+                    continue
+
                 try:
                     retry_count = int(manifest.get("upload_retry_count", 0))
                 except (TypeError, ValueError):

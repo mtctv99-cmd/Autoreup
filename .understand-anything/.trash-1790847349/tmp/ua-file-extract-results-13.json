@@ -1,0 +1,121 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 1,
+  "filesSkipped": [
+    "fontend_v3/.dockerignore"
+  ],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 1,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 1
+    }
+  },
+  "results": [
+    {
+      "path": "fontend_v3/Dockerfile",
+      "language": "dockerfile",
+      "fileCategory": "infra",
+      "totalLines": 26,
+      "nonEmptyLines": 17,
+      "services": [
+        {
+          "name": "build",
+          "image": "node:20-alpine",
+          "ports": [],
+          "startLine": 2,
+          "endLine": 15
+        },
+        {
+          "name": "nginx",
+          "image": "nginx:1.27.4-alpine",
+          "ports": [
+            80
+          ],
+          "startLine": 16,
+          "endLine": 27
+        }
+      ],
+      "steps": [
+        {
+          "name": "FROM node:20-alpine AS build",
+          "startLine": 2,
+          "endLine": 2
+        },
+        {
+          "name": "ARG VITE_API_BASE_URL=",
+          "startLine": 4,
+          "endLine": 4
+        },
+        {
+          "name": "ENV VITE_API_BASE_URL=$VITE_API_BASE_URL",
+          "startLine": 5,
+          "endLine": 5
+        },
+        {
+          "name": "WORKDIR /app",
+          "startLine": 7,
+          "endLine": 7
+        },
+        {
+          "name": "COPY package*.json ./",
+          "startLine": 9,
+          "endLine": 9
+        },
+        {
+          "name": "RUN npm ci",
+          "startLine": 10,
+          "endLine": 10
+        },
+        {
+          "name": "COPY . .",
+          "startLine": 12,
+          "endLine": 12
+        },
+        {
+          "name": "RUN npm run build",
+          "startLine": 13,
+          "endLine": 13
+        },
+        {
+          "name": "FROM nginx:1.27.4-alpine",
+          "startLine": 16,
+          "endLine": 16
+        },
+        {
+          "name": "COPY --from=build /app/dist /usr/share/nginx/html",
+          "startLine": 19,
+          "endLine": 19
+        },
+        {
+          "name": "COPY nginx.conf /etc/nginx/conf.d/default.conf",
+          "startLine": 22,
+          "endLine": 22
+        },
+        {
+          "name": "EXPOSE 80",
+          "startLine": 24,
+          "endLine": 24
+        },
+        {
+          "name": "CMD [\"nginx\", \"-g\", \"daemon off;\"]",
+          "startLine": 26,
+          "endLine": 26
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "serviceCount": 2,
+        "stepCount": 13
+      }
+    }
+  ]
+}

@@ -1,0 +1,108 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+      "summary": "Tài liệu tóm tắt nhiệm vụ (briefing) của explorer 2 điều tra mã nguồn backend API và core services, ghi nhận mục tiêu, phát hiện chính và các quyết định kỹ thuật.",
+      "tags": [
+        "documentation",
+        "task-tracking",
+        "investigation",
+        "api"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu nhiệm vụ phân công cho explorer 2 thực hiện kiểm tra toàn diện lỗi logic, bảo mật, hiệu năng trên các routes và services.",
+      "tags": [
+        "documentation",
+        "requirements",
+        "task-tracking"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_2/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_2/README.md",
+      "summary": "Tài liệu giới thiệu không gian làm việc của Explorer 2 phục vụ đợt đánh giá chất lượng mã nguồn API và Services.",
+      "tags": [
+        "documentation",
+        "overview",
+        "entry-point"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_2/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_2/handoff.md",
+      "summary": "Báo cáo bàn giao chi tiết 14 lỗi bao gồm lỗi nghiêm trọng parse JSON LLM, mất file audio clone voice, nghẽn event loop, rò rỉ tiến trình FFmpeg và lỗ hổng path traversal.",
+      "tags": [
+        "documentation",
+        "security-audit",
+        "code-review",
+        "api"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_api_2/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_api_2/progress.md",
+      "summary": "Bảng theo dõi tiến độ công việc của explorer 2 từ khâu rà soát thư mục đến hoàn thiện báo cáo phân tích lỗi.",
+      "tags": [
+        "documentation",
+        "task-tracking",
+        "status-report"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_2/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_2/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_2/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_2/ORIGINAL_REQUEST.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_2/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_2/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_api_2/progress.md",
+      "target": "document:.agents/teamwork_preview_explorer_api_2/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

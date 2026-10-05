@@ -1,0 +1,1413 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/core/stage_readiness.py",
+      "type": "file",
+      "name": "stage_readiness.py",
+      "filePath": "sever/core/stage_readiness.py",
+      "summary": "Logic sẵn sàng stage pipeline: kiểm tra chunk/segment/overlay/final-concat, resume artifact.",
+      "tags": [
+        "service",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_ready",
+      "type": "function",
+      "name": "_ready",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        57,
+        58
+      ],
+      "summary": "Hàm nội bộ _ready hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_not_ready",
+      "type": "function",
+      "name": "_not_ready",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        61,
+        62
+      ],
+      "summary": "Hàm nội bộ _not_ready hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_has_file",
+      "type": "function",
+      "name": "_has_file",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        65,
+        66
+      ],
+      "summary": "Hàm nội bộ _has_file hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_parse_segments",
+      "type": "function",
+      "name": "_parse_segments",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        69,
+        76
+      ],
+      "summary": "Hàm nội bộ _parse_segments hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_parse_non_empty_list",
+      "type": "function",
+      "name": "_parse_non_empty_list",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        79,
+        88
+      ],
+      "summary": "Hàm nội bộ _parse_non_empty_list hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_done",
+      "type": "function",
+      "name": "_done",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        91,
+        94
+      ],
+      "summary": "Hàm nội bộ _done hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_decode_hash",
+      "type": "function",
+      "name": "_decode_hash",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        97,
+        103
+      ],
+      "summary": "Hàm nội bộ _decode_hash hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_scope_for_stage",
+      "type": "function",
+      "name": "_scope_for_stage",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        106,
+        112
+      ],
+      "summary": "Hàm nội bộ _scope_for_stage hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_fallback_target",
+      "type": "function",
+      "name": "_fallback_target",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        115,
+        127
+      ],
+      "summary": "Hàm nội bộ _fallback_target hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:build_queue_payload_for_stage",
+      "type": "function",
+      "name": "build_queue_payload_for_stage",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        130,
+        160
+      ],
+      "summary": "Hàm build_queue_payload_for_stage thực hiện một bước xử lý chính của module stage_readiness.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:choose_artifact_resume_target",
+      "type": "function",
+      "name": "choose_artifact_resume_target",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        163,
+        225
+      ],
+      "summary": "Hàm choose_artifact_resume_target thực hiện một bước xử lý chính của module stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "type": "function",
+      "name": "check_stage_readiness",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        228,
+        343
+      ],
+      "summary": "Hàm check_stage_readiness thực hiện một bước xử lý chính của module stage_readiness.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_check_chunk_stage",
+      "type": "function",
+      "name": "_check_chunk_stage",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        346,
+        359
+      ],
+      "summary": "Hàm nội bộ _check_chunk_stage hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_check_segment_stage",
+      "type": "function",
+      "name": "_check_segment_stage",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        362,
+        388
+      ],
+      "summary": "Hàm nội bộ _check_segment_stage hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "queue",
+        "pipeline",
+        "orchestration"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_check_overlay_chunk_readiness",
+      "type": "function",
+      "name": "_check_overlay_chunk_readiness",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        391,
+        446
+      ],
+      "summary": "Hàm nội bộ _check_overlay_chunk_readiness hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/core/stage_readiness.py:_check_final_concat_readiness",
+      "type": "function",
+      "name": "_check_final_concat_readiness",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        449,
+        475
+      ],
+      "summary": "Hàm nội bộ _check_final_concat_readiness hỗ trợ xử lý chi tiết bên trong stage_readiness.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/core/stage_readiness.py:StageReadiness",
+      "type": "class",
+      "name": "StageReadiness",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        30,
+        33
+      ],
+      "summary": "Lớp StageReadiness trong stage_readiness.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/stage_readiness.py:ResumeTarget",
+      "type": "class",
+      "name": "ResumeTarget",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        40,
+        45
+      ],
+      "summary": "Lớp ResumeTarget trong stage_readiness.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/stage_readiness.py:StageNotReadyError",
+      "type": "class",
+      "name": "StageNotReadyError",
+      "filePath": "sever/core/stage_readiness.py",
+      "lineRange": [
+        48,
+        54
+      ],
+      "summary": "Lớp StageNotReadyError trong stage_readiness.py với 1 phương thức, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "error-handling",
+        "exception",
+        "type-definition"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/core/stage_worker_base.py",
+      "type": "file",
+      "name": "stage_worker_base.py",
+      "filePath": "sever/core/stage_worker_base.py",
+      "summary": "Lớp cơ sở worker theo stage: tải input, validate, thực thi, persist, emit tiếp, xử lý lỗi.",
+      "tags": [
+        "service",
+        "worker",
+        "pipeline"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/core/stage_worker_base.py:_permanent_error",
+      "type": "function",
+      "name": "_permanent_error",
+      "filePath": "sever/core/stage_worker_base.py",
+      "lineRange": [
+        83,
+        94
+      ],
+      "summary": "Hàm nội bộ _permanent_error hỗ trợ xử lý chi tiết bên trong stage_worker_base.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/core/stage_worker_base.py:_parse_segment_index",
+      "type": "function",
+      "name": "_parse_segment_index",
+      "filePath": "sever/core/stage_worker_base.py",
+      "lineRange": [
+        95,
+        107
+      ],
+      "summary": "Hàm nội bộ _parse_segment_index hỗ trợ xử lý chi tiết bên trong stage_worker_base.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/stage_worker_base.py:StageCasConflict",
+      "type": "class",
+      "name": "StageCasConflict",
+      "filePath": "sever/core/stage_worker_base.py",
+      "lineRange": [
+        110,
+        115
+      ],
+      "summary": "Lớp StageCasConflict trong stage_worker_base.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/core/stage_worker_base.py:StageWorkerBase",
+      "type": "class",
+      "name": "StageWorkerBase",
+      "filePath": "sever/core/stage_worker_base.py",
+      "lineRange": [
+        118,
+        885
+      ],
+      "summary": "Lớp cơ sở cho worker từng stage của pipeline xử lý media.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/core/worker_runtime.py",
+      "type": "file",
+      "name": "worker_runtime.py",
+      "filePath": "sever/core/worker_runtime.py",
+      "summary": "Runtime worker cơ sở: vòng đời run/start/stop, tắt graceful, cài signal handler.",
+      "tags": [
+        "service",
+        "worker",
+        "runtime"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/core/worker_runtime.py:WorkerRuntimeBase",
+      "type": "class",
+      "name": "WorkerRuntimeBase",
+      "filePath": "sever/core/worker_runtime.py",
+      "lineRange": [
+        29,
+        117
+      ],
+      "summary": "Lớp runtime cơ sở quản lý vòng đời và tắt graceful của worker.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/services/overlay_render_service.py",
+      "type": "file",
+      "name": "overlay_render_service.py",
+      "filePath": "sever/services/overlay_render_service.py",
+      "summary": "Dịch vụ render overlay: lập kế hoạch TTS, mix audio, phụ đề ASS, filter logo/màu, render chunk.",
+      "tags": [
+        "service",
+        "overlay",
+        "video-rendering"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:sever/services/overlay_render_service.py:OverlayPlanEntry",
+      "type": "class",
+      "name": "OverlayPlanEntry",
+      "filePath": "sever/services/overlay_render_service.py",
+      "lineRange": [
+        26,
+        39
+      ],
+      "summary": "Lớp OverlayPlanEntry trong overlay_render_service.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/services/overlay_render_service.py:OverlayPlan",
+      "type": "class",
+      "name": "OverlayPlan",
+      "filePath": "sever/services/overlay_render_service.py",
+      "lineRange": [
+        43,
+        47
+      ],
+      "summary": "Lớp OverlayPlan trong overlay_render_service.py, đảm nhiệm một phần chức năng của module.",
+      "tags": [
+        "data-model",
+        "component",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/services/overlay_render_service.py:OverlayRenderService",
+      "type": "class",
+      "name": "OverlayRenderService",
+      "filePath": "sever/services/overlay_render_service.py",
+      "lineRange": [
+        50,
+        1754
+      ],
+      "summary": "Lớp render overlay TTS/phụ đề lên video cho từng job.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:sever/services/stt_service.py",
+      "type": "file",
+      "name": "stt_service.py",
+      "filePath": "sever/services/stt_service.py",
+      "summary": "Dịch vụ lưu/đọc segment STT dạng JSONL theo job, dùng cho pipeline phiên âm.",
+      "tags": [
+        "service",
+        "stt",
+        "storage"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "class:sever/services/stt_service.py:STTService",
+      "type": "class",
+      "name": "STTService",
+      "filePath": "sever/services/stt_service.py",
+      "lineRange": [
+        13,
+        69
+      ],
+      "summary": "Lớp lưu và đọc kết quả phân đoạn STT của job.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:sever/services/watermark_vision_service.py",
+      "type": "file",
+      "name": "watermark_vision_service.py",
+      "filePath": "sever/services/watermark_vision_service.py",
+      "summary": "Dịch vụ thị giác watermark: trích frame FFmpeg, OCR, vote/cluster vùng che, refine bằng AI.",
+      "tags": [
+        "service",
+        "watermark",
+        "computer-vision"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:sever/services/watermark_vision_service.py:detect_video_blur_regions",
+      "type": "function",
+      "name": "detect_video_blur_regions",
+      "filePath": "sever/services/watermark_vision_service.py",
+      "lineRange": [
+        30,
+        32
+      ],
+      "summary": "Hàm detect_video_blur_regions thực hiện một bước xử lý chính của module watermark_vision_service.py.",
+      "tags": [
+        "utility",
+        "helper",
+        "pipeline"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:sever/services/watermark_vision_service.py:WatermarkVisionService",
+      "type": "class",
+      "name": "WatermarkVisionService",
+      "filePath": "sever/services/watermark_vision_service.py",
+      "lineRange": [
+        35,
+        763
+      ],
+      "summary": "Lớp phát hiện vùng watermark/phụ đề cứng bằng OCR và thị giác máy.",
+      "tags": [
+        "service",
+        "pipeline",
+        "worker"
+      ],
+      "complexity": "complex"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_ready",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_ready",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_not_ready",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_not_ready",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_has_file",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_has_file",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_parse_segments",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_parse_segments",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_parse_non_empty_list",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_parse_non_empty_list",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_done",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_done",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_decode_hash",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_decode_hash",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_scope_for_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_scope_for_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_fallback_target",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_fallback_target",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:build_queue_payload_for_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:build_queue_payload_for_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:choose_artifact_resume_target",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:choose_artifact_resume_target",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_check_chunk_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_check_chunk_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_check_segment_stage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_check_segment_stage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_check_overlay_chunk_readiness",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_check_overlay_chunk_readiness",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_check_final_concat_readiness",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "function:sever/core/stage_readiness.py:_check_final_concat_readiness",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "class:sever/core/stage_readiness.py:StageReadiness",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "class:sever/core/stage_readiness.py:StageReadiness",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "class:sever/core/stage_readiness.py:ResumeTarget",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "class:sever/core/stage_readiness.py:ResumeTarget",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "class:sever/core/stage_readiness.py:StageNotReadyError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "class:sever/core/stage_readiness.py:StageNotReadyError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "file:sever/core/contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "file:sever/core/keys.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_ready",
+      "target": "class:sever/core/stage_readiness.py:StageReadiness",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_not_ready",
+      "target": "class:sever/core/stage_readiness.py:StageReadiness",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_fallback_target",
+      "target": "class:sever/core/stage_readiness.py:ResumeTarget",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_fallback_target",
+      "target": "function:sever/core/stage_readiness.py:_scope_for_stage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:build_queue_payload_for_stage",
+      "target": "function:sever/core/contracts.py:validate_queue_item",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:choose_artifact_resume_target",
+      "target": "function:sever/core/stage_readiness.py:_decode_hash",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:choose_artifact_resume_target",
+      "target": "function:sever/core/stage_readiness.py:_has_file",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:choose_artifact_resume_target",
+      "target": "class:sever/core/stage_readiness.py:ResumeTarget",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:choose_artifact_resume_target",
+      "target": "function:sever/core/stage_readiness.py:_scope_for_stage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:choose_artifact_resume_target",
+      "target": "function:sever/core/stage_readiness.py:_fallback_target",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "target": "function:sever/core/stage_readiness.py:_not_ready",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "target": "function:sever/core/stage_readiness.py:_ready",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "target": "function:sever/core/stage_readiness.py:_done",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "target": "function:sever/core/stage_readiness.py:_check_chunk_stage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "target": "function:sever/core/stage_readiness.py:_check_segment_stage",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "target": "function:sever/core/stage_readiness.py:_check_final_concat_readiness",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "target": "function:sever/core/stage_readiness.py:_check_overlay_chunk_readiness",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:check_stage_readiness",
+      "target": "function:sever/core/stage_readiness.py:_has_file",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_chunk_stage",
+      "target": "function:sever/core/stage_readiness.py:_ready",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_chunk_stage",
+      "target": "function:sever/core/stage_readiness.py:_has_file",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_chunk_stage",
+      "target": "function:sever/core/stage_readiness.py:_not_ready",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_chunk_stage",
+      "target": "function:sever/core/stage_readiness.py:_done",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_segment_stage",
+      "target": "function:sever/core/stage_readiness.py:_not_ready",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_segment_stage",
+      "target": "function:sever/core/stage_readiness.py:_ready",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_overlay_chunk_readiness",
+      "target": "function:sever/core/stage_readiness.py:_not_ready",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_overlay_chunk_readiness",
+      "target": "function:sever/core/stage_readiness.py:_done",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_overlay_chunk_readiness",
+      "target": "function:sever/core/stage_readiness.py:_has_file",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_overlay_chunk_readiness",
+      "target": "function:sever/core/stage_readiness.py:_parse_segments",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_overlay_chunk_readiness",
+      "target": "function:sever/core/stage_readiness.py:_ready",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_final_concat_readiness",
+      "target": "function:sever/core/stage_readiness.py:_not_ready",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_final_concat_readiness",
+      "target": "function:sever/core/stage_readiness.py:_done",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_final_concat_readiness",
+      "target": "function:sever/core/stage_readiness.py:_has_file",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/core/stage_readiness.py:_check_final_concat_readiness",
+      "target": "function:sever/core/stage_readiness.py:_ready",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "file:sever/tests/test_adversarial_m3_pipelining.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/core/stage_readiness.py",
+      "target": "file:sever/tests/test_e2e_pipelined_flow.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "function:sever/core/stage_worker_base.py:_permanent_error",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "function:sever/core/stage_worker_base.py:_permanent_error",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "function:sever/core/stage_worker_base.py:_parse_segment_index",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "function:sever/core/stage_worker_base.py:_parse_segment_index",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "class:sever/core/stage_worker_base.py:StageCasConflict",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "class:sever/core/stage_worker_base.py:StageCasConflict",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "class:sever/core/stage_worker_base.py:StageWorkerBase",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "class:sever/core/stage_worker_base.py:StageWorkerBase",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "file:sever/core/blackboard.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "file:sever/core/contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "file:sever/core/enums.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "file:sever/core/event_emitter.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "file:sever/core/events.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "file:sever/core/heartbeat.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "file:sever/core/inflight.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "file:sever/core/metrics.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "file:sever/core/queue_consumer.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/stage_worker_base.py",
+      "target": "file:sever/core/worker_runtime.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/worker_runtime.py",
+      "target": "class:sever/core/worker_runtime.py:WorkerRuntimeBase",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/core/worker_runtime.py",
+      "target": "class:sever/core/worker_runtime.py:WorkerRuntimeBase",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/core/worker_runtime.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/core/worker_runtime.py",
+      "target": "file:sever/tests/test_control_worker_runtime.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayPlanEntry",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayPlanEntry",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayPlan",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayPlan",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayRenderService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "class:sever/services/overlay_render_service.py:OverlayRenderService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "file:sever/core/ffmpeg.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/overlay_render_service.py",
+      "target": "file:sever/core/hwaccel.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/stt_service.py",
+      "target": "class:sever/services/stt_service.py:STTService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/stt_service.py",
+      "target": "class:sever/services/stt_service.py:STTService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "function:sever/services/watermark_vision_service.py:detect_video_blur_regions",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "function:sever/services/watermark_vision_service.py:detect_video_blur_regions",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "class:sever/services/watermark_vision_service.py:WatermarkVisionService",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "class:sever/services/watermark_vision_service.py:WatermarkVisionService",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/services/watermark_vision_service.py",
+      "target": "file:sever/core/ffmpeg.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/services/watermark_vision_service.py:detect_video_blur_regions",
+      "target": "class:sever/services/watermark_vision_service.py:WatermarkVisionService",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    }
+  ]
+}

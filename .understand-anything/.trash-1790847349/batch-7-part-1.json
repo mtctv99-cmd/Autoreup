@@ -1,0 +1,243 @@
+{
+  "nodes": [
+    {
+      "id": "file:sever/config/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "sever/config/__init__.py",
+      "summary": "Barrel cấu hình, gom và tái xuất các helper cấu hình động/tĩnh cho toàn backend.",
+      "tags": [
+        "entry-point",
+        "barrel",
+        "configuration"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:sever/config/dynamic.py",
+      "type": "file",
+      "name": "dynamic.py",
+      "filePath": "sever/config/dynamic.py",
+      "summary": "Cấu hình động đọc từ Redis/DB, cung cấp tier dùng chung, override profile Bilibili và kênh mục tiêu.",
+      "tags": [
+        "configuration",
+        "dynamic-config",
+        "redis"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/config/dynamic.py:_get_dynamic_redis",
+      "type": "function",
+      "name": "_get_dynamic_redis",
+      "filePath": "sever/config/dynamic.py",
+      "lineRange": [
+        20,
+        24
+      ],
+      "summary": "Hàm _get_dynamic_redis đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong dynamic.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/dynamic.py:get_shared_tier_configs",
+      "type": "function",
+      "name": "get_shared_tier_configs",
+      "filePath": "sever/config/dynamic.py",
+      "lineRange": [
+        27,
+        50
+      ],
+      "summary": "Hàm get_shared_tier_configs đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong dynamic.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:sever/config/dynamic.py:get_worker_bilibili_profile_override",
+      "type": "function",
+      "name": "get_worker_bilibili_profile_override",
+      "filePath": "sever/config/dynamic.py",
+      "lineRange": [
+        52,
+        68
+      ],
+      "summary": "Hàm get_worker_bilibili_profile_override đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong dynamic.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/dynamic.py:get_keep_job_output_artifacts",
+      "type": "function",
+      "name": "get_keep_job_output_artifacts",
+      "filePath": "sever/config/dynamic.py",
+      "lineRange": [
+        71,
+        80
+      ],
+      "summary": "Hàm get_keep_job_output_artifacts đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong dynamic.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:sever/config/dynamic.py:get_target_channels_for_job",
+      "type": "function",
+      "name": "get_target_channels_for_job",
+      "filePath": "sever/config/dynamic.py",
+      "lineRange": [
+        83,
+        94
+      ],
+      "summary": "Hàm get_target_channels_for_job đọc và suy ra giá trị cấu hình/đường dẫn dùng chung trong dynamic.py.",
+      "tags": [
+        "configuration",
+        "utility",
+        "helper"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:sever/config/__init__.py",
+      "target": "file:sever/config/dynamic.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/config/__init__.py",
+      "target": "file:sever/config/runtime_settings.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/config/__init__.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/config/__init__.py",
+      "target": "file:sever/tests/test_scratch_dir.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "function:sever/config/dynamic.py:_get_dynamic_redis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "function:sever/config/dynamic.py:_get_dynamic_redis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "function:sever/config/dynamic.py:get_shared_tier_configs",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "function:sever/config/dynamic.py:get_shared_tier_configs",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "function:sever/config/dynamic.py:get_worker_bilibili_profile_override",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "function:sever/config/dynamic.py:get_worker_bilibili_profile_override",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "function:sever/config/dynamic.py:get_keep_job_output_artifacts",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "function:sever/config/dynamic.py:get_keep_job_output_artifacts",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "function:sever/config/dynamic.py:get_target_channels_for_job",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1.0
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "function:sever/config/dynamic.py:get_target_channels_for_job",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "file:sever/config/runtime_settings.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:sever/config/dynamic.py",
+      "target": "file:sever/config/static.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "function:sever/config/dynamic.py:_get_dynamic_redis",
+      "target": "function:sever/config/static.py:get_redis_url",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:sever/config/dynamic.py:get_target_channels_for_job",
+      "target": "function:sever/config/dynamic.py:_get_dynamic_redis",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    }
+  ]
+}

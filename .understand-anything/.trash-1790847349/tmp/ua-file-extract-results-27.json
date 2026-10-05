@@ -1,0 +1,889 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 10,
+  "filesSkipped": [],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 10,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 10
+    }
+  },
+  "results": [
+    {
+      "path": ".env.example",
+      "language": "config",
+      "fileCategory": "config",
+      "totalLines": 8,
+      "nonEmptyLines": 7,
+      "definitions": [
+        {
+          "name": "REDIS_PASSWORD",
+          "kind": "variable",
+          "fields": [],
+          "startLine": 2,
+          "endLine": 2
+        },
+        {
+          "name": "AMPLITUDE_API_KEY",
+          "kind": "variable",
+          "fields": [],
+          "startLine": 7,
+          "endLine": 7
+        },
+        {
+          "name": "AMPLITUDE_ENABLED",
+          "kind": "variable",
+          "fields": [],
+          "startLine": 8,
+          "endLine": 8
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "definitionCount": 3
+      }
+    },
+    {
+      "path": "AGENTS.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 50,
+      "nonEmptyLines": 43,
+      "sections": [
+        {
+          "heading": "AGENTS.md",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Commands",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "Repo shape",
+          "level": 2,
+          "line": 10
+        },
+        {
+          "heading": "Pipeline invariants",
+          "level": 2,
+          "line": 18
+        },
+        {
+          "heading": "Config/env gotchas",
+          "level": 2,
+          "line": 25
+        },
+        {
+          "heading": "Testing notes",
+          "level": 2,
+          "line": 30
+        },
+        {
+          "heading": "Frontend/backend coupling",
+          "level": 2,
+          "line": 35
+        },
+        {
+          "heading": "Multi-language channel design (BẮT BUỘC ĐỌC TRƯỚC KHI SỬA)",
+          "level": 2,
+          "line": 39
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": "ARCHITECTURE.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 376,
+      "nonEmptyLines": 291,
+      "sections": [
+        {
+          "heading": "sever-v2 Architecture & Design Philosophy",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Miền nghiệp vụ (Business Domain)",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "2. Triết lý thiết kế (Design Philosophy)",
+          "level": 2,
+          "line": 21
+        },
+        {
+          "heading": "2.1. Overlay-only pipeline",
+          "level": 3,
+          "line": 23
+        },
+        {
+          "heading": "2.2. State scopes (3 cấp độ)",
+          "level": 3,
+          "line": 49
+        },
+        {
+          "heading": "2.3. Blackboard-driven architecture",
+          "level": 3,
+          "line": 61
+        },
+        {
+          "heading": "2.4. Worker responsibility boundary",
+          "level": 3,
+          "line": 78
+        },
+        {
+          "heading": "2.5. Config authority gate",
+          "level": 3,
+          "line": 98
+        },
+        {
+          "heading": "3. State machine rules",
+          "level": 2,
+          "line": 112
+        },
+        {
+          "heading": "3.1. Stage state transitions",
+          "level": 3,
+          "line": 114
+        },
+        {
+          "heading": "3.2. Job status transitions",
+          "level": 3,
+          "line": 132
+        },
+        {
+          "heading": "3.3. Startup hygiene",
+          "level": 3,
+          "line": 148
+        },
+        {
+          "heading": "3.4. Recovery model",
+          "level": 3,
+          "line": 157
+        },
+        {
+          "heading": "4. Pipeline flow chi tiết",
+          "level": 2,
+          "line": 169
+        },
+        {
+          "heading": "5. No-transcript regions",
+          "level": 2,
+          "line": 209
+        },
+        {
+          "heading": "6. Vocal removal (tính năng optional)",
+          "level": 2,
+          "line": 226
+        },
+        {
+          "heading": "7. Anti-drift rules",
+          "level": 2,
+          "line": 240
+        },
+        {
+          "heading": "Rule 1: Broken state authority",
+          "level": 3,
+          "line": 244
+        },
+        {
+          "heading": "Rule 2: Expanded worker responsibility",
+          "level": 3,
+          "line": 248
+        },
+        {
+          "heading": "Rule 3: API drift into orchestration",
+          "level": 3,
+          "line": 252
+        },
+        {
+          "heading": "Rule 4: Fragmented configuration",
+          "level": 3,
+          "line": 256
+        },
+        {
+          "heading": "Rule 5: Scope violation",
+          "level": 3,
+          "line": 260
+        },
+        {
+          "heading": "8. Testing philosophy",
+          "level": 2,
+          "line": 266
+        },
+        {
+          "heading": "Backend tests",
+          "level": 3,
+          "line": 268
+        },
+        {
+          "heading": "Frontend tests",
+          "level": 3,
+          "line": 274
+        },
+        {
+          "heading": "9. Observability",
+          "level": 2,
+          "line": 283
+        },
+        {
+          "heading": "Metrics",
+          "level": 3,
+          "line": 285
+        },
+        {
+          "heading": "Audit trail",
+          "level": 3,
+          "line": 290
+        },
+        {
+          "heading": "Health check",
+          "level": 3,
+          "line": 295
+        },
+        {
+          "heading": "10. Data model (Redis keys)",
+          "level": 2,
+          "line": 301
+        },
+        {
+          "heading": "Job",
+          "level": 3,
+          "line": 303
+        },
+        {
+          "heading": "Chunk",
+          "level": 3,
+          "line": 316
+        },
+        {
+          "heading": "Segment",
+          "level": 3,
+          "line": 324
+        },
+        {
+          "heading": "Queues",
+          "level": 3,
+          "line": 342
+        },
+        {
+          "heading": "Worker control",
+          "level": 3,
+          "line": 347
+        },
+        {
+          "heading": "Runtime (ephemeral — bị sanitize khi startup)",
+          "level": 3,
+          "line": 355
+        },
+        {
+          "heading": "11. Glossary",
+          "level": 2,
+          "line": 363
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 37
+      }
+    },
+    {
+      "path": "CLAUDE.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 122,
+      "nonEmptyLines": 85,
+      "sections": [
+        {
+          "heading": "CLAUDE.md",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Development commands",
+          "level": 2,
+          "line": 5
+        },
+        {
+          "heading": "Full local stack",
+          "level": 3,
+          "line": 9
+        },
+        {
+          "heading": "Backend",
+          "level": 3,
+          "line": 17
+        },
+        {
+          "heading": "Frontend",
+          "level": 3,
+          "line": 31
+        },
+        {
+          "heading": "Architecture overview",
+          "level": 2,
+          "line": 44
+        },
+        {
+          "heading": "Repository layout",
+          "level": 3,
+          "line": 46
+        },
+        {
+          "heading": "Backend runtime model",
+          "level": 3,
+          "line": 53
+        },
+        {
+          "heading": "Config architecture",
+          "level": 3,
+          "line": 82
+        },
+        {
+          "heading": "Worker test conventions",
+          "level": 3,
+          "line": 94
+        },
+        {
+          "heading": "Frontend architecture",
+          "level": 3,
+          "line": 103
+        },
+        {
+          "heading": "Design philosophy & business rules",
+          "level": 3,
+          "line": 113
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 12
+      }
+    },
+    {
+      "path": "DEPENDENCY_MAP.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 1068,
+      "nonEmptyLines": 935,
+      "sections": [
+        {
+          "heading": "sever/ Dependency Map & Logic Flow",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Layer Architecture & Import Direction",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "2. Core Module Dependency Graph (Who Imports Whom)",
+          "level": 2,
+          "line": 86
+        },
+        {
+          "heading": "Blackboard (the hub — most-imported module)",
+          "level": 3,
+          "line": 88
+        },
+        {
+          "heading": "Contracts (second most-imported)",
+          "level": 3,
+          "line": 116
+        },
+        {
+          "heading": "Enums (leaf — imports nothing)",
+          "level": 3,
+          "line": 135
+        },
+        {
+          "heading": "Keys (leaf — imports nothing)",
+          "level": 3,
+          "line": 154
+        },
+        {
+          "heading": "3. Pipeline Stage Logic Flow",
+          "level": 2,
+          "line": 181
+        },
+        {
+          "heading": "4. Cross-Layer Dependency Violations",
+          "level": 2,
+          "line": 300
+        },
+        {
+          "heading": "4a. services/ → api/services/ (REVERSE DEPENDENCY)",
+          "level": 3,
+          "line": 302
+        },
+        {
+          "heading": "4b. workers/ → api/services/ (REVERSE DEPENDENCY)",
+          "level": 3,
+          "line": 314
+        },
+        {
+          "heading": "4c. api/services/ → workers/ (REVERSE DEPENDENCY)",
+          "level": 3,
+          "line": 323
+        },
+        {
+          "heading": "5. data/db.py Coupling Map (28 importers)",
+          "level": 2,
+          "line": 333
+        },
+        {
+          "heading": "6. Control Flow: Worker Lifecycle",
+          "level": 2,
+          "line": 361
+        },
+        {
+          "heading": "7. State Machine Transitions",
+          "level": 2,
+          "line": 420
+        },
+        {
+          "heading": "Job Status Transitions",
+          "level": 3,
+          "line": 422
+        },
+        {
+          "heading": "Stage State Transitions",
+          "level": 3,
+          "line": 447
+        },
+        {
+          "heading": "8. Redis Key Ownership Map",
+          "level": 2,
+          "line": 459
+        },
+        {
+          "heading": "9. Config Authority Chain",
+          "level": 2,
+          "line": 490
+        },
+        {
+          "heading": "10. Adapter Layer (Thin Wrappers → Services)",
+          "level": 2,
+          "line": 515
+        },
+        {
+          "heading": "11. Circular Import Risk Map",
+          "level": 2,
+          "line": 539
+        },
+        {
+          "heading": "12. Recovery System Dependency Chain",
+          "level": 2,
+          "line": 555
+        },
+        {
+          "heading": "13. Upload Queue Flow",
+          "level": 2,
+          "line": 581
+        },
+        {
+          "heading": "14. Most-Coupled Files (by importer count)",
+          "level": 2,
+          "line": 608
+        },
+        {
+          "heading": "15. Lazy Import Map (Circular Dependency Breakers)",
+          "level": 2,
+          "line": 625
+        },
+        {
+          "heading": "16. Config Setting → Worker Mapping (Thiết lập điều khiển Worker nào)",
+          "level": 2,
+          "line": 672
+        },
+        {
+          "heading": "Config Chain Overview",
+          "level": 3,
+          "line": 674
+        },
+        {
+          "heading": "16a. `workers.BILIBILI_TIER_CONFIG` → metadata + download workers",
+          "level": 3,
+          "line": 693
+        },
+        {
+          "heading": "16b. `profiles.<id>` → TTS + render voice config",
+          "level": 3,
+          "line": 724
+        },
+        {
+          "heading": "16c. `render_profiles.<id>` → overlay, subtitle, encoder, workflow config",
+          "level": 3,
+          "line": 753
+        },
+        {
+          "heading": "16d. `workers.SHARED_TIER_CONFIGS` → translate + metadata adapters",
+          "level": 3,
+          "line": 798
+        },
+        {
+          "heading": "16e. `settings.tts_voices` → TTS engine selection",
+          "level": 3,
+          "line": 833
+        },
+        {
+          "heading": "16f. `settings.providers` → remote TTS provider config",
+          "level": 3,
+          "line": 844
+        },
+        {
+          "heading": "16g. `defaults.*` → job creation defaults",
+          "level": 3,
+          "line": 853
+        },
+        {
+          "heading": "16h. `publish.channels` → publish routing",
+          "level": 3,
+          "line": 873
+        },
+        {
+          "heading": "17. Per-Worker Config Dependency Summary",
+          "level": 2,
+          "line": 899
+        },
+        {
+          "heading": "18. Settings Change Impact Map (Ai thay đổi → Worker nào bị ảnh hưởng)",
+          "level": 2,
+          "line": 958
+        },
+        {
+          "heading": "19. Job Fields → Worker Config Chain",
+          "level": 2,
+          "line": 1001
+        },
+        {
+          "heading": "20. Segment Fields → Worker Config Chain",
+          "level": 2,
+          "line": 1046
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 39
+      }
+    },
+    {
+      "path": "REFACTOR_PIPELINE_SPEC.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 91,
+      "nonEmptyLines": 69,
+      "sections": [
+        {
+          "heading": "SYSTEM REFACTOR SPECIFICATION & IMPLEMENTATION CHECKLIST",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Overview & Architectural Vision",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "2. Core Refactor Pillars",
+          "level": 2,
+          "line": 14
+        },
+        {
+          "heading": "Pillar 1: Single-Pass Complex Filtergraph (done — was already single-pass; standardized + hwaccel)",
+          "level": 3,
+          "line": 16
+        },
+        {
+          "heading": "Pillar 2: Zero-Reencode Fast Concat (`-c copy`) (done)",
+          "level": 3,
+          "line": 21
+        },
+        {
+          "heading": "Pillar 3: RAM-Disk Temporary Scratch Space (`/dev/shm`) (done)",
+          "level": 3,
+          "line": 27
+        },
+        {
+          "heading": "Pillar 4: Hardware Acceleration Layer (iGPU / VAAPI / QSV / NVENC) (done)",
+          "level": 3,
+          "line": 33
+        },
+        {
+          "heading": "Pillar 5: PyAV / Direct C-Bindings for Audio Operations (done)",
+          "level": 3,
+          "line": 38
+        },
+        {
+          "heading": "3. Detailed Task Checklist",
+          "level": 2,
+          "line": 43
+        },
+        {
+          "heading": "Phase 1: Zero-Reencode Concat & Single-Pass Filter Pipeline",
+          "level": 3,
+          "line": 45
+        },
+        {
+          "heading": "Phase 2: In-Memory / RAM-Disk Scratch Directory (`/dev/shm`)",
+          "level": 3,
+          "line": 54
+        },
+        {
+          "heading": "Phase 3: Hardware Acceleration Abstraction Layer",
+          "level": 3,
+          "line": 63
+        },
+        {
+          "heading": "Phase 4: Native Audio Processing (PyAV Migration)",
+          "level": 3,
+          "line": 70
+        },
+        {
+          "heading": "4. Verification & Testing Protocol",
+          "level": 2,
+          "line": 77
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 14
+      }
+    },
+    {
+      "path": "dev_workers_terminal.sh",
+      "language": "shell",
+      "fileCategory": "script",
+      "totalLines": 139,
+      "nonEmptyLines": 124,
+      "functions": [
+        {
+          "name": "_launch_one",
+          "startLine": 88,
+          "endLine": 121,
+          "params": []
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 1,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "docker-compose.yml",
+      "language": "yaml",
+      "fileCategory": "infra",
+      "totalLines": 19,
+      "nonEmptyLines": 18,
+      "sections": [
+        {
+          "heading": "version",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "services",
+          "level": 1,
+          "line": 3
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 2
+      }
+    },
+    {
+      "path": "run.sh",
+      "language": "shell",
+      "fileCategory": "script",
+      "totalLines": 291,
+      "nonEmptyLines": 260,
+      "functions": [
+        {
+          "name": "_ensure_redis",
+          "startLine": 62,
+          "endLine": 82,
+          "params": []
+        },
+        {
+          "name": "_kill_port",
+          "startLine": 144,
+          "endLine": 157,
+          "params": []
+        },
+        {
+          "name": "orphan_cleanup",
+          "startLine": 177,
+          "endLine": 199,
+          "params": []
+        },
+        {
+          "name": "cleanup",
+          "startLine": 205,
+          "endLine": 242,
+          "params": []
+        },
+        {
+          "name": "_wait_for_backend",
+          "startLine": 246,
+          "endLine": 269,
+          "params": []
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 5,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever-deep-audit-report.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 159,
+      "nonEmptyLines": 125,
+      "sections": [
+        {
+          "heading": "SEVER-V2 Deep Audit Report",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Executive Summary",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "1. CRITICAL",
+          "level": 2,
+          "line": 18
+        },
+        {
+          "heading": "1.1 Non-CAS DONE/FAILED — data corruption race",
+          "level": 3,
+          "line": 20
+        },
+        {
+          "heading": "1.2 API keys plaintext SQLite, returned unredacted",
+          "level": 3,
+          "line": 26
+        },
+        {
+          "heading": "1.3 Auth disabled by default",
+          "level": 3,
+          "line": 32
+        },
+        {
+          "heading": "1.4 asyncio.run() with foreign-loop coroutine",
+          "level": 3,
+          "line": 37
+        },
+        {
+          "heading": "1.5 Voice engine cache never cleared on CRUD",
+          "level": 3,
+          "line": 41
+        },
+        {
+          "heading": "1.6 RemoteTTSEngine provider cache never cleared",
+          "level": 3,
+          "line": 45
+        },
+        {
+          "heading": "1.7 retry_count race: HINCRBY vs HSET",
+          "level": 3,
+          "line": 49
+        },
+        {
+          "heading": "2. HIGH",
+          "level": 2,
+          "line": 56
+        },
+        {
+          "heading": "3. MEDIUM (selected)",
+          "level": 2,
+          "line": 71
+        },
+        {
+          "heading": "4. LOW (selected)",
+          "level": 2,
+          "line": 84
+        },
+        {
+          "heading": "5. Security",
+          "level": 2,
+          "line": 92
+        },
+        {
+          "heading": "6. Resource Leaks",
+          "level": 2,
+          "line": 103
+        },
+        {
+          "heading": "7. Async / Threading Issues",
+          "level": 2,
+          "line": 112
+        },
+        {
+          "heading": "8. Dead Code (~450 lines removable)",
+          "level": 2,
+          "line": 124
+        },
+        {
+          "heading": "9. Data Integrity Risks",
+          "level": 2,
+          "line": 130
+        },
+        {
+          "heading": "10. Top 15 Recommendations",
+          "level": 2,
+          "line": 141
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 19
+      }
+    }
+  ]
+}

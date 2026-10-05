@@ -1,0 +1,2318 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 21,
+  "filesSkipped": [
+    "fontend_v3/.gitkeep",
+    "fontend_v3/nginx.conf",
+    "fontend_v3/src/index.css",
+    "fontend_v3/src/styles/fonts.css"
+  ],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 21,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 15,
+      "failed": 0,
+      "skipped": 6
+    }
+  },
+  "results": [
+    {
+      "path": ".agents/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 33,
+      "nonEmptyLines": 21,
+      "sections": [
+        {
+          "heading": "Original User Request",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Initial Request — 2026-06-24T16:05:26Z",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "Teamwork Project Prompt — Draft",
+          "level": 1,
+          "line": 5
+        },
+        {
+          "heading": "Requirements",
+          "level": 2,
+          "line": 12
+        },
+        {
+          "heading": "R1. Comprehensive Analysis",
+          "level": 3,
+          "line": 14
+        },
+        {
+          "heading": "R2. Unified Report Format",
+          "level": 3,
+          "line": 17
+        },
+        {
+          "heading": "R3. Exact Citations",
+          "level": 3,
+          "line": 20
+        },
+        {
+          "heading": "Acceptance Criteria",
+          "level": 2,
+          "line": 23
+        },
+        {
+          "heading": "Delivery",
+          "level": 3,
+          "line": 25
+        },
+        {
+          "heading": "Completeness",
+          "level": 3,
+          "line": 28
+        },
+        {
+          "heading": "Verifiability",
+          "level": 3,
+          "line": 32
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 11
+      }
+    },
+    {
+      "path": ".agents/sentinel/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 31,
+      "nonEmptyLines": 24,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T16:05:26Z",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 12
+        },
+        {
+          "heading": "User Context",
+          "level": 2,
+          "line": 16
+        },
+        {
+          "heading": "Project Status",
+          "level": 2,
+          "line": 21
+        },
+        {
+          "heading": "Victory Audit Status",
+          "level": 2,
+          "line": 24
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 29
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/sentinel/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 21,
+      "nonEmptyLines": 16,
+      "sections": [
+        {
+          "heading": "Handoff Report — Sentinel Initiation",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Observation",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "Logic Chain",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "Caveats",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Conclusion",
+          "level": 2,
+          "line": 17
+        },
+        {
+          "heading": "Verification Method",
+          "level": 2,
+          "line": 20
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 6
+      }
+    },
+    {
+      "path": ".serena/project.yml",
+      "language": "yaml",
+      "fileCategory": "config",
+      "totalLines": 169,
+      "nonEmptyLines": 148,
+      "sections": [
+        {
+          "heading": "project_name",
+          "level": 1,
+          "line": 2
+        },
+        {
+          "heading": "encoding",
+          "level": 1,
+          "line": 6
+        },
+        {
+          "heading": "activation_command",
+          "level": 1,
+          "line": 15
+        },
+        {
+          "heading": "activation_command_timeout",
+          "level": 1,
+          "line": 19
+        },
+        {
+          "heading": "line_ending",
+          "level": 1,
+          "line": 24
+        },
+        {
+          "heading": "language_backend",
+          "level": 1,
+          "line": 31
+        },
+        {
+          "heading": "ignore_all_files_in_gitignore",
+          "level": 1,
+          "line": 34
+        },
+        {
+          "heading": "ls_specific_settings",
+          "level": 1,
+          "line": 40
+        },
+        {
+          "heading": "ls_workspace_folders",
+          "level": 1,
+          "line": 51
+        },
+        {
+          "heading": "ls_additional_workspace_folders",
+          "level": 1,
+          "line": 63
+        },
+        {
+          "heading": "ignored_paths",
+          "level": 1,
+          "line": 75
+        },
+        {
+          "heading": "read_only",
+          "level": 1,
+          "line": 80
+        },
+        {
+          "heading": "excluded_tools",
+          "level": 1,
+          "line": 85
+        },
+        {
+          "heading": "included_optional_tools",
+          "level": 1,
+          "line": 90
+        },
+        {
+          "heading": "fixed_tools",
+          "level": 1,
+          "line": 95
+        },
+        {
+          "heading": "default_modes",
+          "level": 1,
+          "line": 105
+        },
+        {
+          "heading": "added_modes",
+          "level": 1,
+          "line": 110
+        },
+        {
+          "heading": "initial_prompt",
+          "level": 1,
+          "line": 114
+        },
+        {
+          "heading": "symbol_info_budget",
+          "level": 1,
+          "line": 120
+        },
+        {
+          "heading": "read_only_memory_patterns",
+          "level": 1,
+          "line": 124
+        },
+        {
+          "heading": "ignored_memory_patterns",
+          "level": 1,
+          "line": 132
+        },
+        {
+          "heading": "language_servers",
+          "level": 1,
+          "line": 168
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 22
+      }
+    },
+    {
+      "path": ".zcode/plans/plan-sess_aaab981e-963a-45de-8628-3308312b94cd.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 244,
+      "nonEmptyLines": 205,
+      "sections": [
+        {
+          "heading": "Implementation Plan: Fix 27 Issues",
+          "level": 2,
+          "line": 2
+        },
+        {
+          "heading": "Strategy",
+          "level": 3,
+          "line": 4
+        },
+        {
+          "heading": "Phase 1: 🔴 P0 Backend (6 critical bugs)",
+          "level": 3,
+          "line": 11
+        },
+        {
+          "heading": "1. `translation_service.py` — Remove sync Redis iscoroutine hack",
+          "level": 4,
+          "line": 13
+        },
+        {
+          "heading": "2. `publish_worker.py` — CAS fallback không overwrite terminal status",
+          "level": 4,
+          "line": 26
+        },
+        {
+          "heading": "3. `publish_worker.py` — PublishOrderBlocked handler bổ sung retry_count + event",
+          "level": 4,
+          "line": 40
+        },
+        {
+          "heading": "4. `job_init_worker.py` — None status path dùng CAS thay vì set_job_fields",
+          "level": 4,
+          "line": 49
+        },
+        {
+          "heading": "5. `observer_worker.py` — Auto-fail check CAS return value",
+          "level": 4,
+          "line": 61
+        },
+        {
+          "heading": "6. `stage_worker_base.py` — Swap inflight claim trước validate_queue_item",
+          "level": 4,
+          "line": 73
+        },
+        {
+          "heading": "7. `blackboard.py` — set_job_fields thêm transition validation khi set status",
+          "level": 4,
+          "line": 84
+        },
+        {
+          "heading": "Phase 2: 🔴 P0 Docker (2 fixes)",
+          "level": 3,
+          "line": 105
+        },
+        {
+          "heading": "8. Add `.dockerignore`",
+          "level": 4,
+          "line": 107
+        },
+        {
+          "heading": "9. Add VITE_API_BASE_URL build arg",
+          "level": 4,
+          "line": 123
+        },
+        {
+          "heading": "Phase 3: 🟡 P1 Backend (3 fixes)",
+          "level": 3,
+          "line": 134
+        },
+        {
+          "heading": "10. `publish_worker.py` CAS fallback fix đã ở Phase 1 #2",
+          "level": 4,
+          "line": 136
+        },
+        {
+          "heading": "11. `translation_service.py` async Redis fix đã ở Phase 1 #1",
+          "level": 4,
+          "line": 138
+        },
+        {
+          "heading": "12. **TranslateWorker + MetadataWorker** — tiêu chuẩn hóa per-language field naming",
+          "level": 4,
+          "line": 140
+        },
+        {
+          "heading": "13. **Thêm retry_count increment cho publish PublishOrderBlocked** — đã ở Phase 1 #3",
+          "level": 4,
+          "line": 153
+        },
+        {
+          "heading": "Phase 4: 🟡 P1 Frontend (5 fixes)",
+          "level": 3,
+          "line": 157
+        },
+        {
+          "heading": "14. **Consolidate ConfirmDialog** — dùng shared component",
+          "level": 4,
+          "line": 159
+        },
+        {
+          "heading": "15. **Remove dead code: `normalizeQueueEntryStatus`**",
+          "level": 4,
+          "line": 166
+        },
+        {
+          "heading": "16. **Remove dead code: `ProviderManager` component**",
+          "level": 4,
+          "line": 171
+        },
+        {
+          "heading": "17. **Consolidate BrowserProfile type**",
+          "level": 4,
+          "line": 176
+        },
+        {
+          "heading": "18. **Switch Playlist API calls to v2Request**",
+          "level": 4,
+          "line": 182
+        },
+        {
+          "heading": "Phase 5: 🔵 P2 Cleanup (5 fixes)",
+          "level": 3,
+          "line": 189
+        },
+        {
+          "heading": "19. **Xóa unused import check — fix confirmed imports are actually used**",
+          "level": 4,
+          "line": 191
+        },
+        {
+          "heading": "20. **ShortFilmsPage Tailwind classes → CSS variables**",
+          "level": 4,
+          "line": 194
+        },
+        {
+          "heading": "21. **Add Docker health check**",
+          "level": 4,
+          "line": 199
+        },
+        {
+          "heading": "22. **Pin Docker base image tags**",
+          "level": 4,
+          "line": 210
+        },
+        {
+          "heading": "23. **Không backend Docker file** — không cần (user confirmed backend native)",
+          "level": 4,
+          "line": 215
+        },
+        {
+          "heading": "Files Changed Summary",
+          "level": 3,
+          "line": 219
+        },
+        {
+          "heading": "Verification",
+          "level": 3,
+          "line": 241
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 32
+      }
+    },
+    {
+      "path": "fontend_v3/fix-frontend.mjs",
+      "language": "javascript",
+      "fileCategory": "code",
+      "totalLines": 60,
+      "nonEmptyLines": 51,
+      "exports": [
+        {
+          "name": "meta",
+          "line": 1,
+          "isDefault": false
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 1,
+        "functionCount": 0,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "fontend_v3/postcss.config.js",
+      "language": "javascript",
+      "fileCategory": "code",
+      "totalLines": 1,
+      "nonEmptyLines": 1,
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "fontend_v3/src/lib/extractVideoFrame.ts",
+      "language": "typescript",
+      "fileCategory": "code",
+      "totalLines": 86,
+      "nonEmptyLines": 75,
+      "functions": [
+        {
+          "name": "extractVideoFrameFromFile",
+          "startLine": 12,
+          "endLine": 86,
+          "params": [
+            "file",
+            "timeSeconds"
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "extractVideoFrameFromFile",
+          "line": 12,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "URL.createObjectURL",
+          "lineNumber": 16
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "document.createElement",
+          "lineNumber": 17
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "video.setAttribute",
+          "lineNumber": 20
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "video.setAttribute",
+          "lineNumber": 21
+        },
+        {
+          "caller": "cleanup",
+          "callee": "URL.revokeObjectURL",
+          "lineNumber": 26
+        },
+        {
+          "caller": "cleanup",
+          "callee": "video.removeAttribute",
+          "lineNumber": 27
+        },
+        {
+          "caller": "cleanup",
+          "callee": "video.load",
+          "lineNumber": 28
+        },
+        {
+          "caller": "onErr",
+          "callee": "reject",
+          "lineNumber": 33
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "resolve",
+          "lineNumber": 35
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "Number.isFinite",
+          "lineNumber": 39
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "Math.min",
+          "lineNumber": 42
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "Math.max",
+          "lineNumber": 42
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "Math.max",
+          "lineNumber": 42
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "Math.min",
+          "lineNumber": 43
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "Math.max",
+          "lineNumber": 43
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "window.setTimeout",
+          "lineNumber": 46
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "video.removeEventListener",
+          "lineNumber": 47
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "reject",
+          "lineNumber": 48
+        },
+        {
+          "caller": "onSeeked",
+          "callee": "window.clearTimeout",
+          "lineNumber": 52
+        },
+        {
+          "caller": "onSeeked",
+          "callee": "video.removeEventListener",
+          "lineNumber": 53
+        },
+        {
+          "caller": "onSeeked",
+          "callee": "resolve",
+          "lineNumber": 54
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "video.addEventListener",
+          "lineNumber": 57
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "document.createElement",
+          "lineNumber": 67
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "canvas.getContext",
+          "lineNumber": 70
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "ctx.drawImage",
+          "lineNumber": 74
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "canvas.toDataURL",
+          "lineNumber": 75
+        },
+        {
+          "caller": "extractVideoFrameFromFile",
+          "callee": "cleanup",
+          "lineNumber": 84
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 1,
+        "functionCount": 1,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "fontend_v3/src/lib/subtitleStrokePresets.ts",
+      "language": "typescript",
+      "fileCategory": "code",
+      "totalLines": 41,
+      "nonEmptyLines": 37,
+      "functions": [
+        {
+          "name": "strokePresetPx",
+          "startLine": 16,
+          "endLine": 21,
+          "params": [
+            "preset",
+            "fontSize"
+          ]
+        },
+        {
+          "name": "activeStrokePreset",
+          "startLine": 23,
+          "endLine": 41,
+          "params": [
+            "outlineWidth",
+            "fontSize"
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "STROKE_PRESETS",
+          "line": 9,
+          "isDefault": false
+        },
+        {
+          "name": "strokePresetPx",
+          "line": 16,
+          "isDefault": false
+        },
+        {
+          "name": "activeStrokePreset",
+          "line": 23,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "strokePresetPx",
+          "callee": "STROKE_PRESETS.find",
+          "lineNumber": 18
+        },
+        {
+          "caller": "strokePresetPx",
+          "callee": "Math.round",
+          "lineNumber": 20
+        },
+        {
+          "caller": "activeStrokePreset",
+          "callee": "strokePresetPx",
+          "lineNumber": 33
+        },
+        {
+          "caller": "activeStrokePreset",
+          "callee": "Math.abs",
+          "lineNumber": 34
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 3,
+        "functionCount": 2,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "fontend_v3/src/vite-env.d.ts",
+      "language": "typescript",
+      "fileCategory": "code",
+      "totalLines": 1,
+      "nonEmptyLines": 1,
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "fontend_v3/tailwind.config.js",
+      "language": "javascript",
+      "fileCategory": "code",
+      "totalLines": 35,
+      "nonEmptyLines": 35,
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "fontend_v3/vite.config.ts",
+      "language": "typescript",
+      "fileCategory": "code",
+      "totalLines": 32,
+      "nonEmptyLines": 30,
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/CLAUDE.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 113,
+      "nonEmptyLines": 79,
+      "sections": [
+        {
+          "heading": "CLAUDE.md",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Development commands",
+          "level": 2,
+          "line": 5
+        },
+        {
+          "heading": "Architecture overview",
+          "level": 2,
+          "line": 20
+        },
+        {
+          "heading": "Core runtime model",
+          "level": 3,
+          "line": 27
+        },
+        {
+          "heading": "Pipeline layout",
+          "level": 3,
+          "line": 49
+        },
+        {
+          "heading": "State and contracts",
+          "level": 3,
+          "line": 63
+        },
+        {
+          "heading": "API surface",
+          "level": 3,
+          "line": 75
+        },
+        {
+          "heading": "Watcher flow",
+          "level": 3,
+          "line": 88
+        },
+        {
+          "heading": "Recovery and observability",
+          "level": 3,
+          "line": 94
+        },
+        {
+          "heading": "Worker test conventions",
+          "level": 3,
+          "line": 106
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 10
+      }
+    },
+    {
+      "path": "sever/__init__.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 7,
+      "nonEmptyLines": 5,
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/api/__init__.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 1,
+      "nonEmptyLines": 1,
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/browser_controller/__init__.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 1,
+      "nonEmptyLines": 0,
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/core/__init__.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 1,
+      "nonEmptyLines": 1,
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/core/redis_utils.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 18,
+      "nonEmptyLines": 13,
+      "functions": [
+        {
+          "name": "check_redis_connection",
+          "startLine": 11,
+          "endLine": 18,
+          "params": [
+            "redis",
+            "url"
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "check_redis_connection",
+          "line": 11,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "check_redis_connection",
+          "callee": "redis.ping",
+          "lineNumber": 14
+        },
+        {
+          "caller": "check_redis_connection",
+          "callee": "logger.debug",
+          "lineNumber": 16
+        },
+        {
+          "caller": "check_redis_connection",
+          "callee": "RuntimeError",
+          "lineNumber": 18
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 1,
+        "functionCount": 1,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/monitoring_logger.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 74,
+      "nonEmptyLines": 63,
+      "functions": [
+        {
+          "name": "collect_snapshot",
+          "startLine": 12,
+          "endLine": 71,
+          "params": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "collect_snapshot",
+          "line": 12,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "collect_snapshot",
+          "callee": "datetime.now(timezone.utc).isoformat",
+          "lineNumber": 13
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "datetime.now",
+          "lineNumber": 13
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "aioredis.Redis",
+          "lineNumber": 15
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "r.keys",
+          "lineNumber": 18
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "r.keys",
+          "lineNumber": 21
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "r.llen",
+          "lineNumber": 24
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "r.keys",
+          "lineNumber": 29
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "r.hget",
+          "lineNumber": 34
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "status_counts.get",
+          "lineNumber": 38
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "os.path.exists",
+          "lineNumber": 43
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "upload_stats.keys",
+          "lineNumber": 44
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "os.path.join",
+          "lineNumber": 45
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "os.path.exists",
+          "lineNumber": 46
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "os.walk",
+          "lineNumber": 48
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "int",
+          "lineNumber": 55
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "time.time",
+          "lineNumber": 55
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "len",
+          "lineNumber": 56
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "open",
+          "lineNumber": 62
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "f.write",
+          "lineNumber": 63
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "json.dumps",
+          "lineNumber": 63
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "str",
+          "lineNumber": 68
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "open",
+          "lineNumber": 70
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "f.write",
+          "lineNumber": 71
+        },
+        {
+          "caller": "collect_snapshot",
+          "callee": "json.dumps",
+          "lineNumber": 71
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 1,
+        "functionCount": 1,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/observer/__init__.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 1,
+      "nonEmptyLines": 1,
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0
+      }
+    },
+    {
+      "path": "sever/services/metadata_service.py",
+      "language": "python",
+      "fileCategory": "code",
+      "totalLines": 488,
+      "nonEmptyLines": 426,
+      "functions": [
+        {
+          "name": "fetch_metadata",
+          "startLine": 49,
+          "endLine": 86,
+          "params": [
+            "video_url",
+            "cookie_path",
+            "proxy"
+          ]
+        },
+        {
+          "name": "_try_bilibili_api",
+          "startLine": 89,
+          "endLine": 146,
+          "params": [
+            "video_url"
+          ]
+        },
+        {
+          "name": "_extract_bvid",
+          "startLine": 149,
+          "endLine": 155,
+          "params": [
+            "video_url"
+          ]
+        },
+        {
+          "name": "_parse_cookie_file",
+          "startLine": 158,
+          "endLine": 185,
+          "params": [
+            "cookie_path"
+          ]
+        },
+        {
+          "name": "_try_bilibili_html",
+          "startLine": 188,
+          "endLine": 253,
+          "params": [
+            "video_url",
+            "cookie_path"
+          ]
+        },
+        {
+          "name": "_try_bbdown_info",
+          "startLine": 256,
+          "endLine": 336,
+          "params": [
+            "video_url",
+            "cookie_path"
+          ]
+        },
+        {
+          "name": "_try_ytdlp",
+          "startLine": 339,
+          "endLine": 393,
+          "params": [
+            "video_url",
+            "cookie_path",
+            "proxy"
+          ]
+        },
+        {
+          "name": "_try_browser_scraper",
+          "startLine": 396,
+          "endLine": 426,
+          "params": [
+            "video_url"
+          ]
+        },
+        {
+          "name": "resolve_cookie_path",
+          "startLine": 429,
+          "endLine": 449,
+          "params": [
+            "platform",
+            "profile_name"
+          ]
+        },
+        {
+          "name": "download_thumbnail",
+          "startLine": 452,
+          "endLine": 488,
+          "params": [
+            "thumbnail_url",
+            "output_dir"
+          ]
+        }
+      ],
+      "classes": [
+        {
+          "name": "MetadataResult",
+          "startLine": 25,
+          "endLine": 46,
+          "methods": [
+            "__init__"
+          ],
+          "properties": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "MetadataResult",
+          "line": 25,
+          "isDefault": false
+        },
+        {
+          "name": "fetch_metadata",
+          "line": 49,
+          "isDefault": false
+        },
+        {
+          "name": "_try_bilibili_api",
+          "line": 89,
+          "isDefault": false
+        },
+        {
+          "name": "_extract_bvid",
+          "line": 149,
+          "isDefault": false
+        },
+        {
+          "name": "_parse_cookie_file",
+          "line": 158,
+          "isDefault": false
+        },
+        {
+          "name": "_try_bilibili_html",
+          "line": 188,
+          "isDefault": false
+        },
+        {
+          "name": "_try_bbdown_info",
+          "line": 256,
+          "isDefault": false
+        },
+        {
+          "name": "_try_ytdlp",
+          "line": 339,
+          "isDefault": false
+        },
+        {
+          "name": "_try_browser_scraper",
+          "line": 396,
+          "isDefault": false
+        },
+        {
+          "name": "resolve_cookie_path",
+          "line": 429,
+          "isDefault": false
+        },
+        {
+          "name": "download_thumbnail",
+          "line": 452,
+          "isDefault": false
+        }
+      ],
+      "callGraph": [
+        {
+          "caller": "fetch_metadata",
+          "callee": "_try_bilibili_api",
+          "lineNumber": 64
+        },
+        {
+          "caller": "fetch_metadata",
+          "callee": "_try_bilibili_html",
+          "lineNumber": 68
+        },
+        {
+          "caller": "fetch_metadata",
+          "callee": "_try_bbdown_info",
+          "lineNumber": 72
+        },
+        {
+          "caller": "fetch_metadata",
+          "callee": "_try_ytdlp",
+          "lineNumber": 77
+        },
+        {
+          "caller": "fetch_metadata",
+          "callee": "_try_browser_scraper",
+          "lineNumber": 82
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "_extract_bvid",
+          "lineNumber": 91
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "urlparse_lib.urlencode",
+          "lineNumber": 95
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "aiohttp.ClientSession",
+          "lineNumber": 103
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "session.get",
+          "lineNumber": 104
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "logger.warning",
+          "lineNumber": 106
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "resp.json",
+          "lineNumber": 108
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "logger.warning",
+          "lineNumber": 110
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "payload.get",
+          "lineNumber": 113
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "logger.warning",
+          "lineNumber": 115
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "isinstance",
+          "lineNumber": 116
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "payload.get",
+          "lineNumber": 116
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "logger.warning",
+          "lineNumber": 117
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "payload.get",
+          "lineNumber": 117
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "logger.info",
+          "lineNumber": 121
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "int",
+          "lineNumber": 126
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "info.get",
+          "lineNumber": 126
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "urlparse_lib.parse_qs",
+          "lineNumber": 128
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "urlparse_lib.urlparse",
+          "lineNumber": 128
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "int",
+          "lineNumber": 129
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "qs.get",
+          "lineNumber": 129
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "info.get",
+          "lineNumber": 130
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "int",
+          "lineNumber": 132
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "page.get",
+          "lineNumber": 132
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "page.get",
+          "lineNumber": 133
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "int",
+          "lineNumber": 134
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "int",
+          "lineNumber": 135
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "MetadataResult",
+          "lineNumber": 138
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "info.get",
+          "lineNumber": 139
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "info.get",
+          "lineNumber": 143
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "(info.get(\"owner\") or {}).get",
+          "lineNumber": 144
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "info.get",
+          "lineNumber": 144
+        },
+        {
+          "caller": "_try_bilibili_api",
+          "callee": "info.get",
+          "lineNumber": 145
+        },
+        {
+          "caller": "_extract_bvid",
+          "callee": "video_url.split(\"/video/\", 1)[1].split(\"/\", 1)[0].split",
+          "lineNumber": 151
+        },
+        {
+          "caller": "_extract_bvid",
+          "callee": "video_url.split(\"/video/\", 1)[1].split",
+          "lineNumber": 151
+        },
+        {
+          "caller": "_extract_bvid",
+          "callee": "video_url.split",
+          "lineNumber": 151
+        },
+        {
+          "caller": "_extract_bvid",
+          "callee": "candidate.startswith",
+          "lineNumber": 152
+        },
+        {
+          "caller": "_extract_bvid",
+          "callee": "re.search",
+          "lineNumber": 154
+        },
+        {
+          "caller": "_extract_bvid",
+          "callee": "match.group",
+          "lineNumber": 155
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "Path(cookie_path).exists",
+          "lineNumber": 159
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "Path",
+          "lineNumber": 159
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "Path(cookie_path).read_text",
+          "lineNumber": 163
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "Path",
+          "lineNumber": 163
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "json.loads",
+          "lineNumber": 165
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "isinstance",
+          "lineNumber": 166
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "isinstance",
+          "lineNumber": 168
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "item.get",
+          "lineNumber": 168
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "str",
+          "lineNumber": 169
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "item.get",
+          "lineNumber": 169
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "isinstance",
+          "lineNumber": 170
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "isinstance",
+          "lineNumber": 170
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "payload.get",
+          "lineNumber": 170
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "isinstance",
+          "lineNumber": 172
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "item.get",
+          "lineNumber": 172
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "str",
+          "lineNumber": 173
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "item.get",
+          "lineNumber": 173
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "content.splitlines",
+          "lineNumber": 177
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "line.startswith",
+          "lineNumber": 178
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "line.strip",
+          "lineNumber": 178
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "line.strip().split",
+          "lineNumber": 180
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "line.strip",
+          "lineNumber": 180
+        },
+        {
+          "caller": "_parse_cookie_file",
+          "callee": "len",
+          "lineNumber": 181
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "_extract_bvid",
+          "lineNumber": 193
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "_parse_cookie_file",
+          "lineNumber": 198
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "httpx.AsyncClient",
+          "lineNumber": 205
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "client.get",
+          "lineNumber": 206
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "logger.warning",
+          "lineNumber": 208
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "re.search",
+          "lineNumber": 212
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "logger.warning",
+          "lineNumber": 214
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "json.loads",
+          "lineNumber": 217
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "match.group",
+          "lineNumber": 217
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "state.get",
+          "lineNumber": 218
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "isinstance",
+          "lineNumber": 219
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "logger.warning",
+          "lineNumber": 220
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "int",
+          "lineNumber": 223
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "info.get",
+          "lineNumber": 223
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "info.get",
+          "lineNumber": 224
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "urlparse_lib.parse_qs",
+          "lineNumber": 228
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "urlparse_lib.urlparse",
+          "lineNumber": 228
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "int",
+          "lineNumber": 229
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "qs.get",
+          "lineNumber": 229
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "info.get",
+          "lineNumber": 230
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "int",
+          "lineNumber": 232
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "page.get",
+          "lineNumber": 232
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "page.get",
+          "lineNumber": 233
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "int",
+          "lineNumber": 234
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "int",
+          "lineNumber": 235
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "page.get",
+          "lineNumber": 236
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "len",
+          "lineNumber": 237
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "logger.info",
+          "lineNumber": 241
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "MetadataResult",
+          "lineNumber": 242
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "info.get",
+          "lineNumber": 247
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "(info.get(\"owner\") or {}).get",
+          "lineNumber": 248
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "info.get",
+          "lineNumber": 248
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "info.get",
+          "lineNumber": 249
+        },
+        {
+          "caller": "_try_bilibili_html",
+          "callee": "logger.warning",
+          "lineNumber": 252
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "_extract_bvid",
+          "lineNumber": 258
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "get_tools_dir",
+          "lineNumber": 263
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "bbdown_path.exists",
+          "lineNumber": 264
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "get_tools_dir",
+          "lineNumber": 265
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "bbdown_path.exists",
+          "lineNumber": 266
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "Path(cookie_file).exists",
+          "lineNumber": 271
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "Path",
+          "lineNumber": 271
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "default_candidate.exists",
+          "lineNumber": 273
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "str",
+          "lineNumber": 274
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "_to_cookie_header",
+          "lineNumber": 275
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "str",
+          "lineNumber": 277
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "cmd.extend",
+          "lineNumber": 279
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "asyncio.create_subprocess_exec",
+          "lineNumber": 282
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "asyncio.wait_for",
+          "lineNumber": 287
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "proc.communicate",
+          "lineNumber": 287
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "stdout.decode",
+          "lineNumber": 289
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "re.search",
+          "lineNumber": 290
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "title_match.group(1).strip",
+          "lineNumber": 291
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "title_match.group",
+          "lineNumber": 291
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "re.search",
+          "lineNumber": 292
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "uploader_match.group(1).strip",
+          "lineNumber": 293
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "uploader_match.group",
+          "lineNumber": 293
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "urlparse_lib.parse_qs",
+          "lineNumber": 298
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "urlparse_lib.urlparse",
+          "lineNumber": 298
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "int",
+          "lineNumber": 299
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "qs.get",
+          "lineNumber": 299
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "re.search",
+          "lineNumber": 303
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "part_match.group(1).strip",
+          "lineNumber": 305
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "part_match.group",
+          "lineNumber": 305
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "part_match.group(2).strip",
+          "lineNumber": 306
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "part_match.group",
+          "lineNumber": 306
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "re.search",
+          "lineNumber": 308
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "re.search",
+          "lineNumber": 309
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "re.search",
+          "lineNumber": 310
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "int",
+          "lineNumber": 312
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "h_m.group",
+          "lineNumber": 312
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "int",
+          "lineNumber": 314
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "m_m.group",
+          "lineNumber": 314
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "int",
+          "lineNumber": 316
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "s_m.group",
+          "lineNumber": 316
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "str",
+          "lineNumber": 318
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "logger.info",
+          "lineNumber": 324
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "MetadataResult",
+          "lineNumber": 325
+        },
+        {
+          "caller": "_try_bbdown_info",
+          "callee": "logger.warning",
+          "lineNumber": 335
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "get_tools_dir",
+          "lineNumber": 344
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "str",
+          "lineNumber": 345
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "local_ytdlp.exists",
+          "lineNumber": 345
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "Path(cookie_path).exists",
+          "lineNumber": 347
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "Path",
+          "lineNumber": 347
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "cmd.extend",
+          "lineNumber": 348
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "cmd.extend",
+          "lineNumber": 350
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "cmd.append",
+          "lineNumber": 351
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "asyncio.create_subprocess_exec",
+          "lineNumber": 354
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "asyncio.wait_for",
+          "lineNumber": 360
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "proc.communicate",
+          "lineNumber": 360
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "proc.kill",
+          "lineNumber": 364
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "proc.wait",
+          "lineNumber": 365
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "proc.kill",
+          "lineNumber": 372
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "proc.wait",
+          "lineNumber": 373
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "stdout.decode().strip().split",
+          "lineNumber": 377
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "stdout.decode().strip",
+          "lineNumber": 377
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "stdout.decode",
+          "lineNumber": 377
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "json.loads",
+          "lineNumber": 378
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "MetadataResult",
+          "lineNumber": 379
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "data.get",
+          "lineNumber": 380
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "data.get",
+          "lineNumber": 381
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "data.get",
+          "lineNumber": 383
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "data.get",
+          "lineNumber": 384
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "data.get",
+          "lineNumber": 385
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "data.get",
+          "lineNumber": 386
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "logger.warning",
+          "lineNumber": 388
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "logger.warning",
+          "lineNumber": 390
+        },
+        {
+          "caller": "_try_ytdlp",
+          "callee": "logger.warning",
+          "lineNumber": 392
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "str",
+          "lineNumber": 407
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "BilibiliScraper",
+          "lineNumber": 408
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "asyncio.to_thread",
+          "lineNumber": 409
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "metadata.get",
+          "lineNumber": 410
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "logger.info",
+          "lineNumber": 411
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "MetadataResult",
+          "lineNumber": 412
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "metadata.get",
+          "lineNumber": 413
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "video_url.split(\"/\")[-1].split",
+          "lineNumber": 414
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "video_url.split",
+          "lineNumber": 414
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "metadata.get",
+          "lineNumber": 417
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "metadata.get",
+          "lineNumber": 418
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "metadata.get",
+          "lineNumber": 419
+        },
+        {
+          "caller": "_try_browser_scraper",
+          "callee": "logger.warning",
+          "lineNumber": 425
+        },
+        {
+          "caller": "resolve_cookie_path",
+          "callee": "path.exists",
+          "lineNumber": 445
+        },
+        {
+          "caller": "resolve_cookie_path",
+          "callee": "logger.debug",
+          "lineNumber": 446
+        },
+        {
+          "caller": "resolve_cookie_path",
+          "callee": "str",
+          "lineNumber": 447
+        },
+        {
+          "caller": "resolve_cookie_path",
+          "callee": "logger.warning",
+          "lineNumber": 448
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "thumbnail_url.startswith",
+          "lineNumber": 465
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "str",
+          "lineNumber": 468
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "Path",
+          "lineNumber": 468
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "aiohttp.ClientSession",
+          "lineNumber": 476
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "session.get",
+          "lineNumber": 477
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "aiohttp.ClientTimeout",
+          "lineNumber": 478
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "resp.read",
+          "lineNumber": 481
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "open",
+          "lineNumber": 482
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "f.write",
+          "lineNumber": 483
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "logger.info",
+          "lineNumber": 484
+        },
+        {
+          "caller": "download_thumbnail",
+          "callee": "logger.warning",
+          "lineNumber": 487
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 11,
+        "functionCount": 10,
+        "classCount": 1
+      }
+    }
+  ]
+}

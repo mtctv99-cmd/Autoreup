@@ -1,0 +1,104 @@
+{
+  "nodes": [
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_1/README.md",
+      "type": "document",
+      "name": "README.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_1/README.md",
+      "summary": "Tài liệu giới thiệu không gian làm việc của Explorer 1 cho Milestone 2, phụ trách rà soát mã nguồn thư mục sever/core.",
+      "tags": [
+        "documentation",
+        "workspace",
+        "code-review",
+        "core-audit"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+      "type": "document",
+      "name": "BRIEFING.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+      "summary": "Chỉ dẫn nhiệm vụ và các quy tắc điều tra của Explorer Core 1 khi kiểm tra tính đúng đắn logic của sever/core.",
+      "tags": [
+        "documentation",
+        "briefing",
+        "agent-mission",
+        "audit-guidelines"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md",
+      "type": "document",
+      "name": "ORIGINAL_REQUEST.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md",
+      "summary": "Yêu cầu giao việc ban đầu cho Explorer Core 1 để phát hiện lỗi logic, race condition và vấn đề hiệu năng trong sever/core.",
+      "tags": [
+        "documentation",
+        "task-request",
+        "audit-scope",
+        "specification"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_1/handoff.md",
+      "type": "document",
+      "name": "handoff.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_1/handoff.md",
+      "summary": "Báo cáo đánh giá toàn diện mã nguồn sever/core, phân tích các lỗi nghiêm trọng về manual retry, key routing, race condition và hiệu năng Redis.",
+      "tags": [
+        "documentation",
+        "audit-report",
+        "bug-report",
+        "core-architecture"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "document:.agents/teamwork_preview_explorer_core_1/progress.md",
+      "type": "document",
+      "name": "progress.md",
+      "filePath": ".agents/teamwork_preview_explorer_core_1/progress.md",
+      "summary": "Nhật ký theo dõi các mốc hoàn thành công việc rà soát sever/core của Explorer Core 1 cho đến khi xuất bản handoff.md.",
+      "tags": [
+        "documentation",
+        "progress-tracking",
+        "milestone",
+        "status-log"
+      ],
+      "complexity": "simple"
+    }
+  ],
+  "edges": [
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_1/README.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_1/ORIGINAL_REQUEST.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_1/handoff.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_1/BRIEFING.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:.agents/teamwork_preview_explorer_core_1/progress.md",
+      "target": "document:.agents/teamwork_preview_explorer_core_1/handoff.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    }
+  ]
+}

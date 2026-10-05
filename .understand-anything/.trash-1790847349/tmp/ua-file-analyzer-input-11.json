@@ -1,0 +1,69 @@
+{
+  "projectRoot": "C:/Users/MaiThanhChu/Desktop/reup/Autoreup",
+  "batchFiles": [
+    {
+      "path": "sever/services/thumbnail_service.py",
+      "language": "python",
+      "sizeLines": 492,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/services/thumbnail_vision_service.py",
+      "language": "python",
+      "sizeLines": 183,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/telemetry/client.py",
+      "language": "python",
+      "sizeLines": 117,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_telemetry.py",
+      "language": "python",
+      "sizeLines": 105,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/tests/test_thumbnail_service.py",
+      "language": "python",
+      "sizeLines": 241,
+      "fileCategory": "code"
+    },
+    {
+      "path": "sever/workers/publish_worker.py",
+      "language": "python",
+      "sizeLines": 622,
+      "fileCategory": "code"
+    }
+  ],
+  "batchImportData": {
+    "sever/services/thumbnail_service.py": [],
+    "sever/services/thumbnail_vision_service.py": [
+      "sever/config/dynamic.py",
+      "sever/services/thumbnail_service.py"
+    ],
+    "sever/telemetry/client.py": [],
+    "sever/tests/test_telemetry.py": [
+      "sever/telemetry/client.py"
+    ],
+    "sever/tests/test_thumbnail_service.py": [
+      "sever/services/thumbnail_service.py"
+    ],
+    "sever/workers/publish_worker.py": [
+      "sever/core/enums.py",
+      "sever/core/ffmpeg.py",
+      "sever/core/keys.py",
+      "sever/core/stage_worker_base.py",
+      "sever/core/transitions.py",
+      "sever/data/db.py",
+      "sever/services/publish_service.py",
+      "sever/services/thumbnail_service.py",
+      "sever/services/thumbnail_vision_service.py",
+      "sever/telemetry/client.py",
+      "sever/workers/final_concat_worker.py",
+      "sever/workers/publish_bridge.py"
+    ]
+  }
+}

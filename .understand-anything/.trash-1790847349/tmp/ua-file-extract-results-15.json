@@ -1,0 +1,269 @@
+{
+  "scriptCompleted": true,
+  "filesAnalyzed": 5,
+  "filesSkipped": [],
+  "filesUnreadable": [],
+  "analysisOutcomes": {
+    "structure": {
+      "succeeded": 5,
+      "failed": 0
+    },
+    "callGraph": {
+      "succeeded": 0,
+      "failed": 0,
+      "skipped": 5
+    }
+  },
+  "results": [
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/BRIEFING.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 33,
+      "nonEmptyLines": 26,
+      "sections": [
+        {
+          "heading": "BRIEFING — 2026-06-24T23:14:00+07:00",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "Mission",
+          "level": 2,
+          "line": 3
+        },
+        {
+          "heading": "🔒 My Identity",
+          "level": 2,
+          "line": 6
+        },
+        {
+          "heading": "🔒 Key Constraints",
+          "level": 2,
+          "line": 13
+        },
+        {
+          "heading": "Current Parent",
+          "level": 2,
+          "line": 19
+        },
+        {
+          "heading": "Investigation State",
+          "level": 2,
+          "line": 23
+        },
+        {
+          "heading": "Key Decisions Made",
+          "level": 2,
+          "line": 28
+        },
+        {
+          "heading": "Artifact Index",
+          "level": 2,
+          "line": 32
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 8
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/ORIGINAL_REQUEST.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 11,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "2026-06-24T16:09:30Z",
+          "level": 2,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/README.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 2,
+      "nonEmptyLines": 2,
+      "sections": [
+        {
+          "heading": "Explorer API 1 Workspace",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/handoff.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 287,
+      "nonEmptyLines": 251,
+      "sections": [
+        {
+          "heading": "Handoff Report — Báo cáo đánh giá logic và an toàn API & Services",
+          "level": 1,
+          "line": 1
+        },
+        {
+          "heading": "1. Observation (Quan sát trực tiếp)",
+          "level": 2,
+          "line": 7
+        },
+        {
+          "heading": "1.1. Lỗi bỏ quên dữ liệu giọng đọc và mặc định công nghệ đã bị loại bỏ (F5)",
+          "level": 3,
+          "line": 11
+        },
+        {
+          "heading": "1.2. Lỗi phân tách phản hồi LLM từ OpenAI-compatible APIs",
+          "level": 3,
+          "line": 38
+        },
+        {
+          "heading": "1.3. Lỗi quét và tải tất cả dữ liệu (Full SCAN) của Watcher Service",
+          "level": 3,
+          "line": 52
+        },
+        {
+          "heading": "1.4. Lỗi lặp và quét Redis quy mô lớn trong Jobs API",
+          "level": 3,
+          "line": 65
+        },
+        {
+          "heading": "1.5. Lỗi rò rỉ tiến trình (Zombie Processes) khi timeout hoặc exception",
+          "level": 3,
+          "line": 77
+        },
+        {
+          "heading": "1.6. Lỗi so khớp sai đối tượng hàm thay vì gọi hàm trong Rate Limiter Middleware",
+          "level": 3,
+          "line": 96
+        },
+        {
+          "heading": "1.7. Rò rỉ bộ nhớ ở Rate Limiter Store",
+          "level": 3,
+          "line": 108
+        },
+        {
+          "heading": "1.8. Lỗi giải mã cookie cũ và không khớp thuật toán mã hóa",
+          "level": 3,
+          "line": 120
+        },
+        {
+          "heading": "1.9. Thiếu cờ `allow_private` trong thiết lập kiểm tra tier dịch vụ",
+          "level": 3,
+          "line": 133
+        },
+        {
+          "heading": "1.10. Rò rỉ tên biến và lỗi NameError tiềm ẩn trong Artifacts Service",
+          "level": 3,
+          "line": 141
+        },
+        {
+          "heading": "1.11. Lộ lọt thông tin cấu trúc thư mục qua danh sách Artifacts (Directory Traversal)",
+          "level": 3,
+          "line": 152
+        },
+        {
+          "heading": "1.12. Rò rỉ key phụ trong Redis khi xóa Short Film",
+          "level": 3,
+          "line": 164
+        },
+        {
+          "heading": "1.13. Race Condition trong giải phóng session lease của TikTok TTS",
+          "level": 3,
+          "line": 179
+        },
+        {
+          "heading": "2. Logic Chain (Chuỗi suy luận logic)",
+          "level": 2,
+          "line": 195
+        },
+        {
+          "heading": "3. Caveats (Các điểm lưu ý / Giới hạn điều tra)",
+          "level": 2,
+          "line": 206
+        },
+        {
+          "heading": "4. Conclusion (Kết luận chi tiết & Phân loại lỗi)",
+          "level": 2,
+          "line": 213
+        },
+        {
+          "heading": "🔴 Critical (Nghiêm trọng - Gây hỏng tính năng cốt lõi / Crash hệ thống)",
+          "level": 3,
+          "line": 217
+        },
+        {
+          "heading": "🟠 High (Cao - Vấn đề hiệu năng nghiêm trọng / Sai sót logic nghiệp vụ lớn)",
+          "level": 3,
+          "line": 222
+        },
+        {
+          "heading": "🟡 Medium (Trung bình - Rò rỉ tài nguyên / Lỗi logic cục bộ / Race Condition)",
+          "level": 3,
+          "line": 233
+        },
+        {
+          "heading": "🔵 Low (Thấp - Lỗi xử lý ngoại lệ phụ / Lỗi hiển thị)",
+          "level": 3,
+          "line": 257
+        },
+        {
+          "heading": "5. Verification Method (Phương pháp xác minh)",
+          "level": 2,
+          "line": 270
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 23
+      }
+    },
+    {
+      "path": ".agents/teamwork_preview_explorer_api_1/progress.md",
+      "language": "markdown",
+      "fileCategory": "docs",
+      "totalLines": 12,
+      "nonEmptyLines": 10,
+      "sections": [
+        {
+          "heading": "Progress Status",
+          "level": 1,
+          "line": 1
+        }
+      ],
+      "metrics": {
+        "importCount": 0,
+        "exportCount": 0,
+        "functionCount": 0,
+        "classCount": 0,
+        "sectionCount": 1
+      }
+    }
+  ]
+}

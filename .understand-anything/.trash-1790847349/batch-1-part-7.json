@@ -1,0 +1,1268 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/api/routes/jobs.py",
+   "type": "file",
+   "name": "jobs.py",
+   "filePath": "sever/api/routes/jobs.py",
+   "summary": "Endpoint truy vấn và điều khiển job xử lý media. Định nghĩa chính: CreateJobRequest, JobResponse, JobDetailResponse, AuditTrailResponse, _get_redis, create_job. Job endpoints for the sever API. Routes: POST /jobs — create a new job GET /jobs/{job_id} — get full job state GET /jobs/{job_id}/audit — get audit trail",
+   "tags": [
+    "api-handler",
+    "dinh-tuyen",
+    "cong-viec"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/routes/jobs.py:_get_redis",
+   "type": "function",
+   "name": "_get_redis",
+   "filePath": "sever/api/routes/jobs.py",
+   "lineRange": [
+    77,
+    80
+   ],
+   "summary": "Hàm  get redis trong jobs.py, tham gia endpoint truy vấn và điều khiển job xử lý media.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/jobs.py:create_job",
+   "type": "function",
+   "name": "create_job",
+   "filePath": "sever/api/routes/jobs.py",
+   "lineRange": [
+    89,
+    102
+   ],
+   "summary": "Hàm create job (body, redis) trong jobs.py, tham gia endpoint truy vấn và điều khiển job xử lý media.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/jobs.py:get_job",
+   "type": "function",
+   "name": "get_job",
+   "filePath": "sever/api/routes/jobs.py",
+   "lineRange": [
+    106,
+    117
+   ],
+   "summary": "Hàm get job (job_id, redis) trong jobs.py, tham gia endpoint truy vấn và điều khiển job xử lý media.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/routes/jobs.py:get_job_audit",
+   "type": "function",
+   "name": "get_job_audit",
+   "filePath": "sever/api/routes/jobs.py",
+   "lineRange": [
+    121,
+    135
+   ],
+   "summary": "Hàm get job audit (job_id, redis) trong jobs.py, tham gia endpoint truy vấn và điều khiển job xử lý media.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/jobs.py:CreateJobRequest",
+   "type": "class",
+   "name": "CreateJobRequest",
+   "filePath": "sever/api/routes/jobs.py",
+   "lineRange": [
+    37,
+    39
+   ],
+   "summary": "Lớp CreateJobRequest trong jobs.py với 0 phương thức, phục vụ endpoint truy vấn và điều khiển job xử lý media.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/jobs.py:JobResponse",
+   "type": "class",
+   "name": "JobResponse",
+   "filePath": "sever/api/routes/jobs.py",
+   "lineRange": [
+    42,
+    45
+   ],
+   "summary": "Lớp JobResponse trong jobs.py với 0 phương thức, phục vụ endpoint truy vấn và điều khiển job xử lý media.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/jobs.py:JobDetailResponse",
+   "type": "class",
+   "name": "JobDetailResponse",
+   "filePath": "sever/api/routes/jobs.py",
+   "lineRange": [
+    48,
+    57
+   ],
+   "summary": "Lớp JobDetailResponse trong jobs.py với 0 phương thức, phục vụ endpoint truy vấn và điều khiển job xử lý media.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/routes/jobs.py:AuditTrailResponse",
+   "type": "class",
+   "name": "AuditTrailResponse",
+   "filePath": "sever/api/routes/jobs.py",
+   "lineRange": [
+    60,
+    69
+   ],
+   "summary": "Lớp AuditTrailResponse trong jobs.py với 0 phương thức, phục vụ endpoint truy vấn và điều khiển job xử lý media.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/logs.py",
+   "type": "file",
+   "name": "logs.py",
+   "filePath": "sever/api/services/logs.py",
+   "summary": "Service đọc nhật ký hệ thống phục vụ API. Định nghĩa chính: LogService. LRANGE is inclusive, and we want most recent logs first if possible, but the standard log viewer usually expects chronological order. We store chronological (RPUSH), so we read the",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "giam-sat",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/api/services/logs.py:LogService",
+   "type": "class",
+   "name": "LogService",
+   "filePath": "sever/api/services/logs.py",
+   "lineRange": [
+    14,
+    59
+   ],
+   "summary": "Lớp LogService trong logs.py với 3 phương thức (__init__, append_log, get_logs), phục vụ service đọc nhật ký hệ thống phục vụ api.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "quan-trac"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/config/activation.py",
+   "type": "file",
+   "name": "activation.py",
+   "filePath": "sever/config/activation.py",
+   "summary": "Quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime. Định nghĩa chính: ConfigChangeType, ConfigActivationRecord, ConfigVersionHistory, _ensure_config_dir, get_config_history_path, get_config_active_path. Config activation storage, rollback/version persistence, and audit emission. Implements the declared config policy contract for activation storage, rollback expectations, and audit",
+   "tags": [
+    "configuration",
+    "cau-hinh",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/config/activation.py:_ensure_config_dir",
+   "type": "function",
+   "name": "_ensure_config_dir",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    46,
+    54
+   ],
+   "summary": "Hàm  ensure config dir trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/activation.py:get_config_history_path",
+   "type": "function",
+   "name": "get_config_history_path",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    84,
+    86
+   ],
+   "summary": "Hàm get config history path trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/activation.py:get_config_active_path",
+   "type": "function",
+   "name": "get_config_active_path",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    89,
+    91
+   ],
+   "summary": "Hàm get config active path trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/activation.py:_snapshot_checksum",
+   "type": "function",
+   "name": "_snapshot_checksum",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    94,
+    96
+   ],
+   "summary": "Hàm  snapshot checksum (snapshot) trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/activation.py:_load_history",
+   "type": "function",
+   "name": "_load_history",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    99,
+    125
+   ],
+   "summary": "Hàm  load history trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/config/activation.py:_save_history",
+   "type": "function",
+   "name": "_save_history",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    128,
+    151
+   ],
+   "summary": "Hàm  save history (history) trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/activation.py:_load_active",
+   "type": "function",
+   "name": "_load_active",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    154,
+    163
+   ],
+   "summary": "Hàm  load active trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/activation.py:_save_active",
+   "type": "function",
+   "name": "_save_active",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    166,
+    172
+   ],
+   "summary": "Hàm  save active (active) trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/activation.py:activate_config",
+   "type": "function",
+   "name": "activate_config",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    175,
+    234
+   ],
+   "summary": "Hàm activate config (config_class, snapshot, source, schema_version, actor) trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/config/activation.py:rollback_config",
+   "type": "function",
+   "name": "rollback_config",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    237,
+    281
+   ],
+   "summary": "Hàm rollback config (config_class, target_version_id) trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/config/activation.py:get_active_config",
+   "type": "function",
+   "name": "get_active_config",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    284,
+    295
+   ],
+   "summary": "Hàm get active config (config_class) trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/activation.py:get_config_history",
+   "type": "function",
+   "name": "get_config_history",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    298,
+    316
+   ],
+   "summary": "Hàm get config history (config_class, limit) trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/config/activation.py:emit_config_audit",
+   "type": "function",
+   "name": "emit_config_audit",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    319,
+    342
+   ],
+   "summary": "Hàm emit config audit (action, config_class, version_id, source) trong activation.py, tham gia quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/activation.py:ConfigChangeType",
+   "type": "class",
+   "name": "ConfigChangeType",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    58,
+    62
+   ],
+   "summary": "Lớp ConfigChangeType trong activation.py với 0 phương thức, phục vụ quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/activation.py:ConfigActivationRecord",
+   "type": "class",
+   "name": "ConfigActivationRecord",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    66,
+    75
+   ],
+   "summary": "Lớp ConfigActivationRecord trong activation.py với 0 phương thức, phục vụ quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/config/activation.py:ConfigVersionHistory",
+   "type": "class",
+   "name": "ConfigVersionHistory",
+   "filePath": "sever/config/activation.py",
+   "lineRange": [
+    79,
+    81
+   ],
+   "summary": "Lớp ConfigVersionHistory trong activation.py với 0 phương thức, phục vụ quản lý chế độ kích hoạt và chính sách dự phòng của cấu hình runtime.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/runtime.py",
+   "type": "file",
+   "name": "runtime.py",
+   "filePath": "sever/runtime.py",
+   "summary": "Điểm vào runtime, khởi động API và các worker nền của hệ thống. Định nghĩa chính: SupervisorLoop, _SafeRotatingFileHandler, _validate_supervisor_interval, reconcile_from_control_state, _check_redis_connection, run_supervisor.",
+   "tags": [
+    "entry-point",
+    "khoi-dong",
+    "backend"
+   ],
+   "complexity": "complex"
+  },
+  {
+   "id": "function:sever/runtime.py:_validate_supervisor_interval",
+   "type": "function",
+   "name": "_validate_supervisor_interval",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    29,
+    31
+   ],
+   "summary": "Hàm  validate supervisor interval (interval_seconds) trong runtime.py, tham gia điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "kiem-chung-du-lieu"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/runtime.py:reconcile_from_control_state",
+   "type": "function",
+   "name": "reconcile_from_control_state",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    52,
+    53
+   ],
+   "summary": "Hàm reconcile from control state (runtime_manager, redis) trong runtime.py, tham gia điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "dieu-phoi"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/runtime.py:_check_redis_connection",
+   "type": "function",
+   "name": "_check_redis_connection",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    56,
+    65
+   ],
+   "summary": "Hàm  check redis connection (redis, url) trong runtime.py, tham gia điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/runtime.py:run_supervisor",
+   "type": "function",
+   "name": "run_supervisor",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    68,
+    93
+   ],
+   "summary": "Hàm run supervisor (interval_seconds, once, redis_url) trong runtime.py, tham gia điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/runtime.py:build_api_server",
+   "type": "function",
+   "name": "build_api_server",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    96,
+    105
+   ],
+   "summary": "Hàm build api server (host, port) trong runtime.py, tham gia điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/runtime.py:run_api",
+   "type": "function",
+   "name": "run_api",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    108,
+    110
+   ],
+   "summary": "Hàm run api (host, port) trong runtime.py, tham gia điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/runtime.py:run_worker",
+   "type": "function",
+   "name": "run_worker",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    113,
+    133
+   ],
+   "summary": "Hàm run worker (worker_name, redis_url) trong runtime.py, tham gia điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/runtime.py:run_stack",
+   "type": "function",
+   "name": "run_stack",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    136,
+    168
+   ],
+   "summary": "Hàm run stack (host, port, interval_seconds) trong runtime.py, tham gia điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/runtime.py:_setup_logging",
+   "type": "function",
+   "name": "_setup_logging",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    190,
+    217
+   ],
+   "summary": "Hàm  setup logging (log_dir) trong runtime.py, tham gia điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "quan-trac"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/runtime.py:main",
+   "type": "function",
+   "name": "main",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    220,
+    242
+   ],
+   "summary": "Hàm main trong runtime.py, tham gia điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/runtime.py:SupervisorLoop",
+   "type": "class",
+   "name": "SupervisorLoop",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    34,
+    49
+   ],
+   "summary": "Lớp SupervisorLoop trong runtime.py với 3 phương thức (__init__, run, stop), phục vụ điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/runtime.py:_SafeRotatingFileHandler",
+   "type": "class",
+   "name": "_SafeRotatingFileHandler",
+   "filePath": "sever/runtime.py",
+   "lineRange": [
+    171,
+    187
+   ],
+   "summary": "Lớp _SafeRotatingFileHandler trong runtime.py với 1 phương thức (doRollover), phục vụ điểm vào runtime, khởi động api và các worker nền của hệ thống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "function:sever/api/routes/jobs.py:_get_redis",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "function:sever/api/routes/jobs.py:_get_redis",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "function:sever/api/routes/jobs.py:create_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "function:sever/api/routes/jobs.py:create_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "function:sever/api/routes/jobs.py:get_job",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "function:sever/api/routes/jobs.py:get_job",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "function:sever/api/routes/jobs.py:get_job_audit",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "function:sever/api/routes/jobs.py:get_job_audit",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "class:sever/api/routes/jobs.py:CreateJobRequest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "class:sever/api/routes/jobs.py:CreateJobRequest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "class:sever/api/routes/jobs.py:JobResponse",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "class:sever/api/routes/jobs.py:JobResponse",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "class:sever/api/routes/jobs.py:JobDetailResponse",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "class:sever/api/routes/jobs.py:JobDetailResponse",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "class:sever/api/routes/jobs.py:AuditTrailResponse",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "class:sever/api/routes/jobs.py:AuditTrailResponse",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/logs.py",
+   "target": "class:sever/api/services/logs.py:LogService",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/logs.py",
+   "target": "class:sever/api/services/logs.py:LogService",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_ensure_config_dir",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_ensure_config_dir",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:get_config_history_path",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:get_config_history_path",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:get_config_active_path",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:get_config_active_path",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_snapshot_checksum",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_snapshot_checksum",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_load_history",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_load_history",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_save_history",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_save_history",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_load_active",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_load_active",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_save_active",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:_save_active",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:activate_config",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:activate_config",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:rollback_config",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:rollback_config",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:get_active_config",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:get_active_config",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:get_config_history",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:get_config_history",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:emit_config_audit",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "function:sever/config/activation.py:emit_config_audit",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "class:sever/config/activation.py:ConfigChangeType",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "class:sever/config/activation.py:ConfigChangeType",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "class:sever/config/activation.py:ConfigActivationRecord",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "class:sever/config/activation.py:ConfigActivationRecord",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "class:sever/config/activation.py:ConfigVersionHistory",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "class:sever/config/activation.py:ConfigVersionHistory",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:_validate_supervisor_interval",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:_validate_supervisor_interval",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:reconcile_from_control_state",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:reconcile_from_control_state",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:_check_redis_connection",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:_check_redis_connection",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:run_supervisor",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:run_supervisor",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:build_api_server",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:build_api_server",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:run_api",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:run_api",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:run_worker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:run_worker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:run_stack",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:run_stack",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:_setup_logging",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:_setup_logging",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:main",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "function:sever/runtime.py:main",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "class:sever/runtime.py:SupervisorLoop",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "class:sever/runtime.py:SupervisorLoop",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "class:sever/runtime.py:_SafeRotatingFileHandler",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "class:sever/runtime.py:_SafeRotatingFileHandler",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "file:sever/api/routes/api.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/routes/jobs.py",
+   "target": "file:sever/api/services/jobs.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/api/services/logs.py",
+   "target": "file:sever/core/keys.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/config/activation.py",
+   "target": "file:sever/config/runtime_settings.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "file:sever/api/app.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "file:sever/config/static.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "file:sever/control/factory.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  },
+  {
+   "source": "file:sever/runtime.py",
+   "target": "file:sever/control/reconciler.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  }
+ ]
+}

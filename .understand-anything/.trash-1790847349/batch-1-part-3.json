@@ -1,0 +1,597 @@
+{
+ "nodes": [
+  {
+   "id": "file:sever/api/routes/__init__.py",
+   "type": "file",
+   "name": "__init__.py",
+   "filePath": "sever/api/routes/__init__.py",
+   "summary": "Gói router API, tập hợp các module định tuyến con. API route modules: jobs, workers, metrics.",
+   "tags": [
+    "api-handler",
+    "dinh-tuyen",
+    "barrel",
+    "goi-python"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/__init__.py",
+   "type": "file",
+   "name": "__init__.py",
+   "filePath": "sever/api/services/__init__.py",
+   "summary": "Gói service API, đánh dấu package Python.",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "barrel",
+    "goi-python"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/api/services/upload_queue.py",
+   "type": "file",
+   "name": "upload_queue.py",
+   "filePath": "sever/api/services/upload_queue.py",
+   "summary": "Service hàng đợi đăng tải đa nền tảng. Định nghĩa chính: _load_profile_names, _resolve_channel_name, _manifest_dirs, _read_manifest, _uploaded_video_url, _channel_url. Fallback: channel_id with first 8 chars",
+   "tags": [
+    "service",
+    "lop-dich-vu",
+    "dang-tai",
+    "nen-tang"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:_load_profile_names",
+   "type": "function",
+   "name": "_load_profile_names",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    14,
+    24
+   ],
+   "summary": "Hàm  load profile names trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "cau-hinh"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:_resolve_channel_name",
+   "type": "function",
+   "name": "_resolve_channel_name",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    26,
+    48
+   ],
+   "summary": "Hàm  resolve channel name (manifest) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:_manifest_dirs",
+   "type": "function",
+   "name": "_manifest_dirs",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    51,
+    63
+   ],
+   "summary": "Hàm  manifest dirs (base_dir) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:_read_manifest",
+   "type": "function",
+   "name": "_read_manifest",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    66,
+    67
+   ],
+   "summary": "Hàm  read manifest (path) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:_uploaded_video_url",
+   "type": "function",
+   "name": "_uploaded_video_url",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    70,
+    85
+   ],
+   "summary": "Hàm  uploaded video url (manifest) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:_channel_url",
+   "type": "function",
+   "name": "_channel_url",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    88,
+    96
+   ],
+   "summary": "Hàm  channel url (manifest) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:read_upload_queue_entries",
+   "type": "function",
+   "name": "read_upload_queue_entries",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    99,
+    129
+   ],
+   "summary": "Hàm read upload queue entries (base_dir) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:read_upload_queue_stats",
+   "type": "function",
+   "name": "read_upload_queue_stats",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    132,
+    136
+   ],
+   "summary": "Hàm read upload queue stats (base_dir) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:find_upload_queue_entry",
+   "type": "function",
+   "name": "find_upload_queue_entry",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    139,
+    143
+   ],
+   "summary": "Hàm find upload queue entry (channel_id, job_id, base_dir) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:_rename_entry_no_replace",
+   "type": "function",
+   "name": "_rename_entry_no_replace",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    146,
+    161
+   ],
+   "summary": "Hàm  rename entry no replace (source, target) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:move_upload_queue_entry",
+   "type": "function",
+   "name": "move_upload_queue_entry",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    164,
+    178
+   ],
+   "summary": "Hàm move upload queue entry (channel_id, job_id, target_status, base_dir) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/api/services/upload_queue.py:delete_upload_queue_entry",
+   "type": "function",
+   "name": "delete_upload_queue_entry",
+   "filePath": "sever/api/services/upload_queue.py",
+   "lineRange": [
+    181,
+    188
+   ],
+   "summary": "Hàm delete upload queue entry (channel_id, job_id, base_dir) trong upload_queue.py, tham gia service hàng đợi đăng tải đa nền tảng.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "file:sever/control/registry.py",
+   "type": "file",
+   "name": "registry.py",
+   "filePath": "sever/control/registry.py",
+   "summary": "Registry tiến trình worker, theo dõi PID và trạng thái sống. Định nghĩa chính: WorkerTypeDefinition, SingletonScaleViolation, get_worker_type_definition, is_singleton_worker, enforce_singleton_scale.",
+   "tags": [
+    "dieu-phoi",
+    "runtime",
+    "backend"
+   ],
+   "complexity": "moderate"
+  },
+  {
+   "id": "function:sever/control/registry.py:get_worker_type_definition",
+   "type": "function",
+   "name": "get_worker_type_definition",
+   "filePath": "sever/control/registry.py",
+   "lineRange": [
+    48,
+    52
+   ],
+   "summary": "Hàm get worker type definition (worker_name) trong registry.py, tham gia registry tiến trình worker, theo dõi pid và trạng thái sống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "api-handler",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/control/registry.py:is_singleton_worker",
+   "type": "function",
+   "name": "is_singleton_worker",
+   "filePath": "sever/control/registry.py",
+   "lineRange": [
+    55,
+    58
+   ],
+   "summary": "Hàm is singleton worker (worker_name) trong registry.py, tham gia registry tiến trình worker, theo dõi pid và trạng thái sống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "function:sever/control/registry.py:enforce_singleton_scale",
+   "type": "function",
+   "name": "enforce_singleton_scale",
+   "filePath": "sever/control/registry.py",
+   "lineRange": [
+    76,
+    79
+   ],
+   "summary": "Hàm enforce singleton scale (worker_name, desired_scale) trong registry.py, tham gia registry tiến trình worker, theo dõi pid và trạng thái sống.",
+   "tags": [
+    "ham",
+    "xu-ly",
+    "backend"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/control/registry.py:WorkerTypeDefinition",
+   "type": "class",
+   "name": "WorkerTypeDefinition",
+   "filePath": "sever/control/registry.py",
+   "lineRange": [
+    9,
+    21
+   ],
+   "summary": "Lớp WorkerTypeDefinition trong registry.py với 0 phương thức, phục vụ registry tiến trình worker, theo dõi pid và trạng thái sống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "tac-vu-nen"
+   ],
+   "complexity": "simple"
+  },
+  {
+   "id": "class:sever/control/registry.py:SingletonScaleViolation",
+   "type": "class",
+   "name": "SingletonScaleViolation",
+   "filePath": "sever/control/registry.py",
+   "lineRange": [
+    61,
+    73
+   ],
+   "summary": "Lớp SingletonScaleViolation trong registry.py với 1 phương thức (__init__), phục vụ registry tiến trình worker, theo dõi pid và trạng thái sống.",
+   "tags": [
+    "lop",
+    "mo-hinh",
+    "backend"
+   ],
+   "complexity": "simple"
+  }
+ ],
+ "edges": [
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_load_profile_names",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_load_profile_names",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_resolve_channel_name",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_resolve_channel_name",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_manifest_dirs",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_manifest_dirs",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_read_manifest",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_read_manifest",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_uploaded_video_url",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_uploaded_video_url",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_channel_url",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_channel_url",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:read_upload_queue_entries",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:read_upload_queue_entries",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:read_upload_queue_stats",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:read_upload_queue_stats",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:find_upload_queue_entry",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:find_upload_queue_entry",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_rename_entry_no_replace",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:_rename_entry_no_replace",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:move_upload_queue_entry",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:move_upload_queue_entry",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:delete_upload_queue_entry",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/api/services/upload_queue.py",
+   "target": "function:sever/api/services/upload_queue.py:delete_upload_queue_entry",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "function:sever/control/registry.py:get_worker_type_definition",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "function:sever/control/registry.py:get_worker_type_definition",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "function:sever/control/registry.py:is_singleton_worker",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "function:sever/control/registry.py:is_singleton_worker",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "function:sever/control/registry.py:enforce_singleton_scale",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "function:sever/control/registry.py:enforce_singleton_scale",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "class:sever/control/registry.py:WorkerTypeDefinition",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "class:sever/control/registry.py:WorkerTypeDefinition",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "class:sever/control/registry.py:SingletonScaleViolation",
+   "type": "contains",
+   "direction": "forward",
+   "weight": 1
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "class:sever/control/registry.py:SingletonScaleViolation",
+   "type": "exports",
+   "direction": "forward",
+   "weight": 0.8
+  },
+  {
+   "source": "file:sever/control/registry.py",
+   "target": "file:sever/config/static.py",
+   "type": "imports",
+   "direction": "forward",
+   "weight": 0.7
+  }
+ ]
+}
