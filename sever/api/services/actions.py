@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
 import redis.asyncio as aioredis
+
+logger = logging.getLogger(__name__)
 
 from sever.api.services.system import desired_state_for_scale
 from sever.control.reconciler import WorkerControlReconciler
@@ -143,7 +146,9 @@ async def _reactivate_dependent_series_jobs(blackboard: BlackboardClient, parent
     """Find and reactivate jobs that were blocked waiting on parent_job_id."""
     try:
         active_and_all = await blackboard.redis_client.keys("job:*")
-        job_ids = [k.decode().split(":")[1] for k in active_and_all if k.decode().count(":") == 1]
+        def _to_str(k: Any) -> str:
+            return k.decode("utf-8", errors="ignore") if isinstance(k, bytes) else str(k)
+        job_ids = [_to_str(k).split(":")[1] for k in active_and_all if _to_str(k).count(":") == 1]
         for jid in job_ids:
             if jid == parent_job_id:
                 continue
