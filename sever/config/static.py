@@ -195,7 +195,7 @@ def get_cookies_dir() -> Path:
 
 
 _DEFAULT_OUTPUT_DIR = "/media/reup/output2"
-_DEFAULT_SPILLOVER_DIR = "/media/reup/Data_sv4/SVRV/sever_v2/output"
+_DEFAULT_SPILLOVER_DIR = "/media/reup/output1"
 _DEFAULT_DISK_SPILLOVER_THRESHOLD = 0.75
 
 

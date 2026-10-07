@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import shutil
 import sqlite3
 import time
@@ -421,6 +422,137 @@ def cookies_wal_active(profile_path: str | Path) -> bool:
     return False
 
 
+# ---------------------------------------------------------------------------
+# Channel display-name auto-discovery
+# ---------------------------------------------------------------------------
+# The browser_profiles.name column starts as whatever the operator typed when
+# adding the profile. During each 12h session refresh the profile is already
+# logged in inside headless Chromium, so we visit the platform's own "me"
+# page and read the authoritative display name, then persist it to SQLite
+# (name + config.display_name) and re-project it to Redis so the web UI and
+# workers all see the corrected name.
+
+_GENERIC_NAME_FALLBACKS = {"", "youtube", "tiktok", "facebook", "login", "home", "feed"}
+
+_TITLE_SUFFIXES = (" - YouTube", " | TikTok", " ｜ TikTok", " | Facebook", " ｜ Facebook")
+
+
+def _clean_channel_name(raw: object) -> str | None:
+    """Normalise a scraped display name; None when it is not a usable name."""
+    if not raw:
+        return None
+    name = re.sub(r"\s+", " ", str(raw)).strip()
+    if not name or len(name) > 100:
+        return None
+    lowered = name.lower()
+    for suffix in _TITLE_SUFFIXES:
+        if lowered.endswith(suffix.lower()):
+            name = name[: -len(suffix)].strip(" -｜|")
+            lowered = name.lower()
+            break
+    if not name or lowered in _GENERIC_NAME_FALLBACKS:
+        return None
+    return name
+
+
+def _parse_tiktok_profile_title(title: str | None) -> str | None:
+    """TikTok profile <title>: 'Nickname (@handle) ｜ TikTok' → 'Nickname'."""
+    if not title:
+        return None
+    match = re.match(r"^(.*?)\s*\(@[^)]+\)\s*(?:[|｜].*)?$", title)
+    return match.group(1) if match else None
+
+
+async def _extract_channel_display_name(page: object, platform: str) -> str | None:
+    """Navigate the signed-in profile to its own channel page and scrape the name.
+
+    Every failure path returns None — the refresh cycle must never turn a
+    naming hiccup into a session failure.
+    """
+    plat = platform.lower()
+    try:
+        if plat == "youtube":
+            # youtube.com/@me redirects to the signed-in channel's own page;
+            # og:title there is the bare channel name.
+            await page.goto("https://www.youtube.com/@me", wait_until="load", timeout=30000)
+            await page.wait_for_timeout(1500)
+            if "/@" not in page.url:
+                return None
+            raw = await page.evaluate(
+                "document.querySelector('meta[property=\"og:title\"]')?.content"
+                " || document.querySelector('#page-header h1, ytd-channel-name #text, #channel-title')?.textContent"
+            )
+            if not raw:
+                raw = await page.title()
+            return _clean_channel_name(raw)
+        if plat == "tiktok":
+            await page.goto("https://www.tiktok.com/@me", wait_until="load", timeout=30000)
+            await page.wait_for_timeout(1500)
+            if "login" in page.url:
+                return None
+            raw = await page.evaluate(
+                "document.querySelector('h1[data-e2e=\"user-title\"], h2[data-e2e=\"user-title\"]')?.textContent"
+            )
+            if not raw:
+                raw = _parse_tiktok_profile_title(await page.title())
+            return _clean_channel_name(raw)
+        if plat == "facebook":
+            # Login profiles only — page profiles share the parent dir, so
+            # facebook.com/me resolves to the personal account, not the page.
+            await page.goto("https://www.facebook.com/me", wait_until="load", timeout=30000)
+            await page.wait_for_timeout(1500)
+            if "login" in page.url or "checkpoint" in page.url:
+                return None
+            raw = await page.evaluate("document.querySelector('meta[property=\"og:title\"]')?.content")
+            if not raw:
+                raw = await page.title()
+            return _clean_channel_name(raw)
+    except Exception as exc:
+        logger.debug("display-name extraction failed for %s: %s", platform, exc)
+    return None
+
+
+async def _sync_browser_profile_projection(profile_id: str) -> None:
+    """Re-project the renamed profile to Redis (best-effort, never raises)."""
+    try:
+        from sever.config.dynamic import _get_dynamic_redis
+        from sever.services.admin_config import AdminConfigService
+
+        service = AdminConfigService(redis=_get_dynamic_redis())
+        await service.project_browser_profile(profile_id)
+    except Exception as exc:
+        logger.debug("display-name: redis projection skipped for %s: %s", profile_id, exc)
+
+
+async def _persist_channel_display_name(profile_id: str, platform: str, display_name: str) -> bool:
+    """Write the scraped name into browser_profiles (SQLite + Redis projection)."""
+    from sever.data.db import BrowserProfilesDB
+
+    record = BrowserProfilesDB.get(profile_id)
+    if not record:
+        return False
+    cfg = dict(record.get("config") or {})
+    if platform.lower() == "facebook" and cfg.get("facebook_role") == "page":
+        return False
+
+    old_name = str(record.get("name") or "")
+    if cfg.get("display_name") and old_name != cfg.get("display_name"):
+        # Operator renamed the profile after the last auto-update — keep it.
+        logger.debug(
+            "display-name: %s manually renamed (%r != auto %r) — keeping operator name",
+            profile_id, old_name, cfg.get("display_name"),
+        )
+        return False
+
+    cfg["display_name"] = display_name
+    cfg["display_name_updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    if display_name != old_name:
+        logger.info("display-name: %s (%s) renamed %r -> %r", profile_id, platform, old_name, display_name)
+    BrowserProfilesDB.update(profile_id, name=display_name, config=cfg)
+    await _sync_browser_profile_projection(profile_id)
+    return True
+
+
 async def refresh_profile_session(platform: str, profile_id: str, profile_path: str | None = None) -> bool:
     """Proactively ping platform studio in headless mode to renew session tokens
     and create automatic backup of the working cookie database.
@@ -542,6 +674,16 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                                 logger.info("refresh_profile_session: active DB exists but rejected by server; manual login required for %s", profile_id)
                         except Exception as rb_exc:
                             logger.warning("refresh_profile_session: failed legacy recovery for %s: %s", cookie_db, rb_exc)
+
+                if is_valid:
+                    # Backup is done — navigating elsewhere can no longer tear it.
+                    try:
+                        display_name = await _extract_channel_display_name(page, platform)
+                        if display_name:
+                            await _persist_channel_display_name(profile_id, platform, display_name)
+                    except Exception as dn_exc:
+                        logger.debug("refresh_profile_session: display-name update skipped for %s: %s", profile_id, dn_exc)
+
                 return is_valid
             finally:
                 await context.close()
