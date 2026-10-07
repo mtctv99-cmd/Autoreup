@@ -41,8 +41,11 @@ async def enqueue_manual_retry(
                 stage = st
                 break
         if not stage:
-            # Fallback to recovery_terminal_stage or download
+            # Fallback to recovery_terminal_stage or download. Normalize
+            # suffixed stage keys (e.g. publish:th) back to base stage.
             stage = job_data.get("recovery_terminal_stage") or "download"
+            if ":" in stage:
+                stage = stage.split(":", 1)[0]
 
     if not item_id:
         item_id = job_id
