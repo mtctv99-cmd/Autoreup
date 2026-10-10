@@ -69,6 +69,21 @@ class BrowserProfileProcessManager:
         if browser is None:
             raise RuntimeError("Không tìm thấy Chrome/Chromium trên máy để mở browser profile")
 
+        env = dict(os.environ)
+        if not env.get("DISPLAY"):
+            for cand in (":1", ":0", ":99"):
+                if os.path.exists(f"/tmp/.X11-unix/X{cand.lstrip(":")}"):
+                    env["DISPLAY"] = cand
+                    break
+        if not env.get("XAUTHORITY"):
+            for xp in (
+                f"/run/user/{os.getuid()}/gdm/Xauthority",
+                os.path.expanduser("~/.Xauthority"),
+            ):
+                if os.path.exists(xp):
+                    env["XAUTHORITY"] = xp
+                    break
+
         process = subprocess.Popen(
             [
                 browser,
@@ -82,6 +97,7 @@ class BrowserProfileProcessManager:
                 "--new-window",
                 url,
             ],
+            env=env,
             start_new_session=True,
         )
         self._processes[profile_id] = process
