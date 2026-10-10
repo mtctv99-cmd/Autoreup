@@ -442,6 +442,7 @@ def _clean_channel_name(raw: object) -> str | None:
     if not raw:
         return None
     name = re.sub(r"\s+", " ", str(raw)).strip()
+    name = re.sub(r"^\(\d+\+?\)\s*", "", name).strip()
     if not name or len(name) > 100:
         return None
     lowered = name.lower()
@@ -451,6 +452,8 @@ def _clean_channel_name(raw: object) -> str | None:
             lowered = name.lower()
             break
     if not name or lowered in _GENERIC_NAME_FALLBACKS:
+        return None
+    if not any(c.isalnum() for c in name):
         return None
     return name
 
@@ -622,7 +625,13 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
             page = context.pages[0] if context.pages else await context.new_page()
             try:
                 await page.goto(target_url, wait_until="load", timeout=30000)
-                await page.wait_for_timeout(3000)
+                for _ in range(8):
+                    curr = page.url.lower()
+                    if platform == "youtube" and "accounts.google.com" in curr and "passive=true" in curr:
+                        await page.wait_for_timeout(1000)
+                    else:
+                        break
+                await page.wait_for_timeout(2000)
                 curr = page.url.lower()
                 is_valid = True
                 if platform == "tiktok":

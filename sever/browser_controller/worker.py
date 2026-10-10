@@ -148,6 +148,7 @@ class BrowserControllerWorker(WorkerRuntimeBase):
     async def run(self) -> None:
         self._running = True
         self._periodic_task = asyncio.create_task(self._periodic_session_refresh_loop())
+        self._reaper_task = asyncio.create_task(self._periodic_reaper_loop())
         while self._running:
             try:
                 item = await self.redis.blpop(browser_controller_commands_key(), timeout=1)
@@ -184,8 +185,36 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             # Sleep 12 hours (43200 seconds)
             await asyncio.sleep(12 * 3600)
 
+    async def _periodic_reaper_loop(self) -> None:
+        """Poll tracked Chrome processes every 3s, reap dead processes, and sync Redis states."""
+        while self._running:
+            try:
+                for profile_id, proc in list(self._manager._processes.items()):
+                    if proc.poll() is not None:
+                        self._manager._processes.pop(profile_id, None)
+                        key = browser_profile_key(profile_id)
+                        await self.redis.hset(
+                            key,
+                            mapping={
+                                "browser_state": "stopped",
+                                "browser_pid": "",
+                                "browser_last_seen_at": str(time.time()),
+                            },
+                        )
+                        logger.info("browser_controller: profile %s process exited (code %s)", profile_id, proc.returncode)
+            except Exception as exc:
+                logger.debug("browser_controller: reaper error: %s", exc)
+            await asyncio.sleep(3)
+
     async def stop(self) -> None:
         await super().stop()
+        if hasattr(self, "_reaper_task") and self._reaper_task is not None:
+            self._reaper_task.cancel()
+            try:
+                await self._reaper_task
+            except asyncio.CancelledError:
+                pass
+            self._reaper_task = None
         if hasattr(self, "_periodic_task") and self._periodic_task is not None:
             self._periodic_task.cancel()
             try:
