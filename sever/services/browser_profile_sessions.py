@@ -71,7 +71,7 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
         return False
 
 
-def _is_backup_too_old(bak: Path, max_age_seconds: float = 86400 * 2) -> bool:
+def _is_backup_too_old(bak: Path, max_age_seconds: float = 86400 * 30) -> bool:
     """Return True if backup cookie file does not exist or was modified longer ago than max_age_seconds."""
     if not bak.exists():
         logger.debug("browser_profile_sessions: backup %s not found", bak)
@@ -600,6 +600,21 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
     backup_db = pdir_path / "Default" / "Cookies.last_valid.bak"
     legacy_bak = pdir_path / "Default" / "Cookies.Cookies.bak"
 
+    # ponytail: For YouTube, active sessions stay valid for months unless
+    # challenged by anti-bot checks. Headless pinging every 12h triggers Google
+    # bot detection and destroys valid sessions. Verify on-disk SQLite DB first.
+    if platform.lower() == "youtube":
+        if _is_cookie_db_valid(cookie_db, "youtube"):
+            if not cookies_wal_active(pdir_path):
+                shutil.copy2(cookie_db, backup_db)
+                logger.info("refresh_profile_session: preserved valid youtube session from local DB for %s", profile_id)
+            return True
+        elif not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, "youtube"):
+            if not cookies_wal_active(pdir_path):
+                shutil.copy2(backup_db, cookie_db)
+                logger.info("refresh_profile_session: restored youtube session from valid backup for %s", profile_id)
+            return True
+
     url_map = {
         "tiktok": "https://www.tiktok.com/tiktokstudio/content",
         "youtube": "https://studio.youtube.com",
@@ -668,7 +683,7 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                             "refresh_profile_session: Cookies-wal active for %s — skip failed-refresh rollback",
                             profile_id,
                         )
-                    elif not _is_backup_too_old(backup_db, 86400 * 2) and _is_cookie_db_valid(backup_db, platform):
+                    elif not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, platform):
                         try:
                             if not cookie_db.exists() or cookie_db.stat().st_size < 1024:
                                 shutil.copy2(backup_db, cookie_db)
@@ -677,7 +692,7 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                                 logger.info("refresh_profile_session: active DB exists but rejected by server; manual login required for %s", profile_id)
                         except Exception as rb_exc:
                             logger.warning("refresh_profile_session: failed rollback for %s: %s", cookie_db, rb_exc)
-                    elif not _is_backup_too_old(legacy_bak, 86400 * 2) and _is_cookie_db_valid(legacy_bak, platform):
+                    elif not _is_backup_too_old(legacy_bak, 86400 * 30) and _is_cookie_db_valid(legacy_bak, platform):
                         try:
                             if not cookie_db.exists() or cookie_db.stat().st_size < 1024:
                                 shutil.copy2(legacy_bak, cookie_db)
@@ -705,13 +720,13 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
         # Rollback copies a backup over the active Cookies DB — only safe when
         # no live browser (and no non-empty WAL) is attached to the profile.
         if not cookies_wal_active(pdir_path):
-            if not _is_backup_too_old(backup_db, 86400 * 2) and _is_cookie_db_valid(backup_db, platform):
+            if not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, platform):
                 try:
                     shutil.copy2(backup_db, cookie_db)
                     logger.info("refresh_profile_session: rolled back %s from valid backup after exception", cookie_db)
                 except Exception:
                     pass
-            elif not _is_backup_too_old(legacy_bak, 86400 * 2) and _is_cookie_db_valid(legacy_bak, platform):
+            elif not _is_backup_too_old(legacy_bak, 86400 * 30) and _is_cookie_db_valid(legacy_bak, platform):
                 try:
                     shutil.copy2(legacy_bak, cookie_db)
                     logger.info("refresh_profile_session: recovered %s from legacy backup after exception", cookie_db)

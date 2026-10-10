@@ -202,6 +202,23 @@ class BrowserControllerWorker(WorkerRuntimeBase):
                             },
                         )
                         logger.info("browser_controller: profile %s process exited (code %s)", profile_id, proc.returncode)
+                        # Auto-backup cookies upon browser exit if valid and quiesced
+                        try:
+                            import sqlite3
+                            pdir = Path(f"data/browser_profiles/{profile_id}")
+                            cdb = pdir / "Default" / "Cookies"
+                            bdb = pdir / "Default" / "Cookies.last_valid.bak"
+                            if cdb.exists() and not cookies_wal_active(pdir):
+                                conn = sqlite3.connect(f"file:{cdb}?mode=ro", uri=True)
+                                row = conn.execute(
+                                    "SELECT 1 FROM cookies WHERE (host_key LIKE '%youtube%' AND name = 'LOGIN_INFO') OR (host_key LIKE '%google%' AND name IN ('SID', 'SAPISID')) OR (host_key LIKE '%tiktok%' AND name = 'sessionid') OR (host_key LIKE '%facebook%' AND name = 'c_user') LIMIT 1"
+                                ).fetchone()
+                                conn.close()
+                                if row:
+                                    shutil.copy2(cdb, bdb)
+                                    logger.info("browser_controller: auto-backed up cookies for %s upon browser exit", profile_id)
+                        except Exception as bkp_exc:
+                            logger.debug("browser_controller: reaper cookie backup error for %s: %s", profile_id, bkp_exc)
             except Exception as exc:
                 logger.debug("browser_controller: reaper error: %s", exc)
             await asyncio.sleep(3)
