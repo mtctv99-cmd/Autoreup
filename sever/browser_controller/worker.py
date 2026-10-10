@@ -27,6 +27,32 @@ logger = logging.getLogger(__name__)
 BROWSER_RESERVATION_TTL_SECONDS = 30 * 60
 
 
+def _ensure_display_env() -> None:
+    """Inject DISPLAY and XAUTHORITY into os.environ for headed Chrome if missing."""
+    import os as _real_os
+    env = getattr(_real_os, "environ", None)
+    if env is None:
+        return
+    if not env.get("DISPLAY"):
+        for cand in (":1", ":0", ":99"):
+            if _real_os.path.exists("/tmp/.X11-unix/X" + cand[1:]):
+                env["DISPLAY"] = cand
+                break
+    if not env.get("XAUTHORITY"):
+        getuid = getattr(_real_os, "getuid", None)
+        candidates = []
+        if callable(getuid):
+            try:
+                candidates.append(f"/run/user/{getuid()}/gdm/Xauthority")
+            except OSError:
+                pass
+        candidates.append(_real_os.path.expanduser("~/.Xauthority"))
+        for xp in candidates:
+            if _real_os.path.exists(xp):
+                env["XAUTHORITY"] = xp
+                break
+
+
 class BrowserProfileProcessManager:
     def __init__(self) -> None:
         self._processes: dict[str, subprocess.Popen] = {}
@@ -69,21 +95,7 @@ class BrowserProfileProcessManager:
         if browser is None:
             raise RuntimeError("Không tìm thấy Chrome/Chromium trên máy để mở browser profile")
 
-        env = dict(os.environ)
-        if not env.get("DISPLAY"):
-            for cand in (":1", ":0", ":99"):
-                if os.path.exists(f"/tmp/.X11-unix/X{cand.lstrip(":")}"):
-                    env["DISPLAY"] = cand
-                    break
-        if not env.get("XAUTHORITY"):
-            for xp in (
-                f"/run/user/{os.getuid()}/gdm/Xauthority",
-                os.path.expanduser("~/.Xauthority"),
-            ):
-                if os.path.exists(xp):
-                    env["XAUTHORITY"] = xp
-                    break
-
+        _ensure_display_env()
         process = subprocess.Popen(
             [
                 browser,
@@ -97,7 +109,6 @@ class BrowserProfileProcessManager:
                 "--new-window",
                 url,
             ],
-            env=env,
             start_new_session=True,
         )
         self._processes[profile_id] = process
