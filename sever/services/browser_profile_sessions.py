@@ -578,6 +578,10 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
 
     pdir = profile_path or f"data/browser_profiles/{profile_id}"
     pdir_path = Path(pdir)
+    if not pdir_path.exists() and not pdir_path.is_absolute():
+        alt = Path(__file__).resolve().parents[2] / pdir
+        if alt.exists():
+            pdir_path = alt
     if not pdir_path.exists():
         return False
 
