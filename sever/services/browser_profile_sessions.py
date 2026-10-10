@@ -432,7 +432,7 @@ def cookies_wal_active(profile_path: str | Path) -> bool:
 # (name + config.display_name) and re-project it to Redis so the web UI and
 # workers all see the corrected name.
 
-_GENERIC_NAME_FALLBACKS = {"", "youtube", "tiktok", "facebook", "login", "home", "feed"}
+_GENERIC_NAME_FALLBACKS = {"", "youtube", "tiktok", "facebook", "login", "home", "feed", "404 not found", "not found", "404"}
 
 _TITLE_SUFFIXES = (" - YouTube", " | TikTok", " ｜ TikTok", " | Facebook", " ｜ Facebook")
 
