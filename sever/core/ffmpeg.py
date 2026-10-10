@@ -487,7 +487,9 @@ class FFmpegRunner:
         cmd.extend(["-filter:a", ",".join(a_filter)])
         cmd.extend(["-c:v", encoder, "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", output_path])
 
-        await self._run_command(cmd, timeout=600)
+        duration = await self.get_duration(input_path)
+        calc_timeout = max(600, int(duration * 2.0)) if duration > 0 else 1800
+        await self._run_command(cmd, timeout=calc_timeout)
         return True
 
     async def apply_video_speed(self, input_path: str, output_path: str, speed: float, start_time: float = 0.0) -> bool:
@@ -606,7 +608,18 @@ class FFmpegRunner:
             "-c:a", "copy",
             output_path,
         ]
-        await self._run_command(cmd, timeout=600)
+        calc_timeout = 600
+        try:
+            total_dur = 0.0
+            for p in paths:
+                d = await self.get_duration(p)
+                if d > 0:
+                    total_dur += d
+            if total_dur > 0:
+                calc_timeout = max(600, int(total_dur * 1.5))
+        except Exception:
+            calc_timeout = 1800
+        await self._run_command(cmd, timeout=calc_timeout)
 
     async def _faststart(self, path: str) -> None:
         """Move moov atom to file head so it can be streamed.

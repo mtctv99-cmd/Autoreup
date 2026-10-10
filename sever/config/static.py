@@ -521,6 +521,36 @@ def ensure_scratch_dir() -> Path:
             continue
     return scratch
 
+_SCRATCH_PATTERNS = ("sever-concat-*", "sever-finalspeed-*", "sever-silence-*", "sever-tts-mix-*")
+
+
+def cleanup_stale_scratch_files(max_age_seconds: float = 86400) -> int:
+    """Remove stale sever intermediate files; returns removed count."""
+    # ponytail: 24h ceiling, lower to 6h when pipeline stable
+    try:
+        scratch = get_scratch_dir()
+    except OSError:
+        return 0
+    now = time.time()
+    removed = 0
+    for pattern in _SCRATCH_PATTERNS:
+        try:
+            entries = list(scratch.glob(pattern))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if not entry.is_file():
+                    continue
+                if now - entry.stat().st_mtime > max_age_seconds:
+                    entry.unlink(missing_ok=True)
+                    removed += 1
+            except OSError:
+                continue
+    if removed:
+        logger.info("cleanup_stale_scratch_files: removed %d files from %s", removed, scratch)
+    return removed
+
 
 def use_docker_browsers() -> bool:
     return get_bool_env("USE_DOCKER_BROWSERS", False)

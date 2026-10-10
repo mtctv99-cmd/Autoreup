@@ -207,6 +207,12 @@ class PipelineObserverWorker(WorkerRuntimeBase):
             except Exception as exc:  # noqa: BLE001
                 logger.error("cleanup_failed_jobs error: %s", exc, exc_info=True)
 
+            try:
+                from sever.config.static import cleanup_stale_scratch_files
+                await asyncio.to_thread(cleanup_stale_scratch_files)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("cleanup_stale_scratch_files error: %s", exc, exc_info=True)
+
             await asyncio.sleep(self._scan_interval)
 
         logger.info("PipelineObserverWorker stopped")

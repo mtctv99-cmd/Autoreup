@@ -116,26 +116,36 @@ class FinalConcatWorker(StageWorkerBase):
         # the moov atom.  Paths containing non-ASCII characters (Vietnamese, CJK)
         # can trigger "Unable to re-open ... output file for shifting data" with
         # static FFmpeg builds.  Encode to a temp path, then rename.
-        tmp_output = str(Path(get_scratch_dir()) / f"sever-concat-{uuid.uuid4().hex}.mp4")
-        success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, tmp_output, reencode=False)
-        if not success:
-            raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
+        tmp_output = str(Path(get_scratch_dir()) / f"sever-concat-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
+        tmp_speed: str | None = None
+        try:
+            success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, tmp_output, reencode=False)
+            if not success:
+                raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
 
-        # Áp dụng final_speed cấu hình trên channel đích nếu khác 1.0
-        final_speed = await self._resolve_final_speed(stage_input.job_id, language=stage_input.language)
-        if abs(final_speed - 1.0) > 0.001:
-            tmp_speed = str(Path(get_scratch_dir()) / f"sever-finalspeed-{uuid.uuid4().hex}.mp4")
-            speed_ok = await self._ffmpeg.apply_speed(tmp_output, final_speed, tmp_speed)
-            if speed_ok and Path(tmp_speed).exists():
-                try:
-                    Path(tmp_output).unlink(missing_ok=True)
-                except Exception:
-                    pass
-                tmp_output = tmp_speed
-            else:
-                logger.warning("final_concat: apply_speed %s failed for %s, keeping unadjusted", final_speed, stage_input.job_id)
+            # Ap dung final_speed cau hinh tren channel dich neu khac 1.0
+            final_speed = await self._resolve_final_speed(stage_input.job_id, language=stage_input.language)
+            if abs(final_speed - 1.0) > 0.001:
+                tmp_speed = str(Path(get_scratch_dir()) / f"sever-finalspeed-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
+                speed_ok = await self._ffmpeg.apply_speed(tmp_output, final_speed, tmp_speed)
+                if speed_ok and Path(tmp_speed).exists():
+                    try:
+                        Path(tmp_output).unlink(missing_ok=True)
+                    except Exception:
+                        pass
+                    tmp_output = tmp_speed
+                else:
+                    logger.warning("final_concat: apply_speed %s failed for %s, keeping unadjusted", final_speed, stage_input.job_id)
 
-        shutil.move(tmp_output, stage_input.output_path)
+            shutil.move(tmp_output, stage_input.output_path)
+            tmp_output = ""
+        finally:
+            for p in (tmp_output, tmp_speed):
+                if p:
+                    try:
+                        Path(p).unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
         full_series_path = ""
         if stage_input.content_type == "short_film" and stage_input.series_key:

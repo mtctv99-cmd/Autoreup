@@ -180,7 +180,19 @@ async def _clear_recovery_terminal_fields(
         "recovery_terminal",
         "recovery_terminal_stage",
         "recovery_terminal_reason",
+        "series_doctor_attempts",
+        "series_doctor_tried_clean",
+        "series_doctor_stage",
+        "series_doctor_last_action",
     )
+    # Clear series doctor attempt counters in Redis strings
+    try:
+        await blackboard.redis_client.delete(
+            f"series:doctor:attempts:{job_id}",
+            f"series:doctor:cooldown:{job_id}",
+        )
+    except Exception:
+        pass
     if segment_index is not None and chunk_index is not None:
         await blackboard.clear_segment_fields(job_id, chunk_index, segment_index, fields)
         return
