@@ -142,14 +142,40 @@ async def enqueue_manual_retry(
     return {"status": "queued", "job_id": job_id, "stage": target.stage}
 
 
+# Hard cap so one manual retry can never fan out into hundreds of
+# reactivations and re-flood download/audio_chunk after a backlog.
+_MAX_DEPENDENT_REACTIVATIONS = 10
+_MAX_DEPENDENT_SCAN_KEYS = 500
+
+
 async def _reactivate_dependent_series_jobs(blackboard: BlackboardClient, parent_job_id: str) -> None:
-    """Find and reactivate jobs that were blocked waiting on parent_job_id."""
+    """Find and reactivate jobs that were blocked waiting on parent_job_id.
+
+    Only runs when the parent is actually DONE (completed/uploaded/
+    ready_for_upload): reactivating dependents while the parent is still
+    running/failed just makes them fail again and amplifies a retry storm.
+    Uses SCAN (not KEYS) to avoid blocking Redis on large datasets.
+    """
     try:
-        active_and_all = await blackboard.redis_client.keys("job:*")
-        def _to_str(k: Any) -> str:
-            return k.decode("utf-8", errors="ignore") if isinstance(k, bytes) else str(k)
-        job_ids = [_to_str(k).split(":")[1] for k in active_and_all if _to_str(k).count(":") == 1]
-        for jid in job_ids:
+        parent_status = await blackboard.get_job_status(parent_job_id)
+        if parent_status not in {JobStatus.COMPLETED, JobStatus.UPLOADED, JobStatus.READY_FOR_UPLOAD}:
+            logger.info(
+                "Skipping dependent reactivation for %s: parent status=%s (not done)",
+                parent_job_id, parent_status,
+            )
+            return
+        reactivated = 0
+        scanned = 0
+        async for key in blackboard.redis_client.scan_iter(match="job:*", count=100):
+            scanned += 1
+            if scanned > _MAX_DEPENDENT_SCAN_KEYS or reactivated >= _MAX_DEPENDENT_REACTIVATIONS:
+                break
+            def _to_str(k: Any) -> str:
+                return k.decode("utf-8", errors="ignore") if isinstance(k, bytes) else str(k)
+            text = _to_str(key)
+            if text.count(":") != 1:
+                continue
+            jid = text.split(":")[1]
             if jid == parent_job_id:
                 continue
             fields = await blackboard.get_job_fields(jid)
@@ -164,7 +190,13 @@ async def _reactivate_dependent_series_jobs(blackboard: BlackboardClient, parent
                         "waiting_for_dependency": "true",
                         "waiting_for_job_id": parent_job_id,
                     })
+                    reactivated += 1
                     logger.info("Auto-reactivated dependent series job %s waiting on %s", jid, parent_job_id)
+        if reactivated >= _MAX_DEPENDENT_REACTIVATIONS:
+            logger.warning(
+                "Dependent reactivation for %s capped at %d; remainder left for manual retry",
+                parent_job_id, _MAX_DEPENDENT_REACTIVATIONS,
+            )
     except Exception as exc:
         logger.warning("Failed to auto-reactivate dependent series jobs for %s: %s", parent_job_id, exc)
 

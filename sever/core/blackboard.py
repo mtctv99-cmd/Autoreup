@@ -729,7 +729,11 @@ class BlackboardClient:
     async def append_audit_record(self, record: AuditTrailRecord) -> int:
         """Append *record* to the owning job audit list and return new length."""
         key = audit_key(record.job_id)
-        length = await self._redis.rpush(key, record.to_json())
+        pipe = self._redis.pipeline()
+        pipe.rpush(key, record.to_json())
+        pipe.ltrim(key, -1000, -1)
+        res = await pipe.execute()
+        length = res[0]
         logger.debug(
             "audit appended: job=%s stage=%s decision=%s actor=%s",
             record.job_id,

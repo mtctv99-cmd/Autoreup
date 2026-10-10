@@ -117,6 +117,11 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (SERIES_DOCTOR_PATH, "heal_series_blocker", None, "set"),
     (SERIES_DOCTOR_PATH, "heal_series_blocker", None, "delete"),
     (SERIES_DOCTOR_PATH, "heal_series_blocker", None, "hset"),
+    # Ephemeral NVENC encoder-slot lock (SET NX + TTL, same class as the
+    # recovery/sanitize/resume locks above). FFmpegRunner owns it because it
+    # is constructed without a BlackboardClient in every worker; the lock
+    # holds no workflow state, only caps concurrent hardware sessions.
+    (REPO_ROOT / "core" / "ffmpeg.py", "_acquire_nvenc_slot", "FFmpegRunner", "set"),
 }
 _MUTATION_METHODS = {
     "delete",
@@ -160,7 +165,7 @@ def _python_paths() -> tuple[Path, ...]:
 
 
 def _parse(path: Path) -> ast.Module:
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     _ParentAnnotator().visit(tree)
     return tree
 

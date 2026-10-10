@@ -86,6 +86,22 @@ class _FakeRedis:
                 removed += 1
         return removed
 
+    async def scan_iter(self, match: str = "*", count: int = 100):
+        import fnmatch
+        for key in list(self._hashes.keys()):
+            if fnmatch.fnmatch(key, match):
+                yield key.encode() if isinstance(key, str) else key
+
+    async def ltrim(self, key: str, start: int, stop: int) -> bool:
+        lst = self._lists.get(key, [])
+        if not lst:
+            return True
+        if stop == -1:
+            self._lists[key] = lst[start:] if start < 0 else lst[start:]
+        else:
+            self._lists[key] = lst[start : stop + 1]
+        return True
+
     async def type(self, key: str):
         self._purge_if_expired(key)
         if key in self._hashes:
@@ -354,6 +370,10 @@ class _FakePipeline:
         self._commands.append(("lrem", (key, str(count), value)))
         return self
 
+    def ltrim(self, key: str, start: int, stop: int):
+        self._commands.append(("ltrim", (key, start, stop)))
+        return self
+
     def rpush(self, key: str, *values: str):
         self._commands.append(("rpush", (key, *values)))
         return self
@@ -384,6 +404,9 @@ class _FakePipeline:
             if name == "lrem":
                 key, count, value = args
                 results.append(self._redis._lrem_sync(key, int(count), value))
+            elif name == "ltrim":
+                key, start, stop = args
+                results.append(await self._redis.ltrim(key, start, stop))
             elif name == "rpush":
                 key, *values = args
                 results.append(await self._redis.rpush(key, *values))

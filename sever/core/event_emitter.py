@@ -39,7 +39,13 @@ class EventEmitter:
     async def emit(self, event: PipelineEvent) -> None:
         """Publish a PipelineEvent to the Redis Stream via ``XADD``."""
         payload = event.to_dict()
-        await self._redis.xadd(self._stream_key, payload, maxlen=100000, approximate=True)
+        maxlen = 20000
+        try:
+            from sever.config.static import _get_positive_int_env
+            maxlen = _get_positive_int_env("SEVER_EVENTS_STREAM_MAXLEN", 20000)
+        except Exception:
+            maxlen = 20000
+        await self._redis.xadd(self._stream_key, payload, maxlen=maxlen, approximate=True)
         logger.debug(
             "event emitted: stream=%s stage=%s status=%s job_id=%s",
             self._stream_key, event.stage, event.status, event.job_id,

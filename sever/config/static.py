@@ -474,6 +474,12 @@ def get_render_gpu() -> str:
 _SCRATCH_MIN_FREE_BYTES = 512 * 1024 * 1024
 _STALE_SCRATCH_AGE_SECONDS = 3600
 
+# Legacy RAM-disk scratch (pre-OOM-fix default). Kept only so the periodic
+# cleanup can drain it; new intermediates must NOT be written here because
+# /dev/shm is capped (32G on prod) and a full shm OOMs the whole box while
+# _scratch_usable() flips get_scratch_dir() elsewhere, hiding the garbage.
+_LEGACY_SHM_SCRATCH = Path("/dev/shm/sever_v2/tmp")
+
 
 def _scratch_usable(path: Path) -> bool:
     try:
@@ -488,9 +494,12 @@ def _scratch_usable(path: Path) -> bool:
 def get_scratch_dir() -> Path:
     """Return the ephemeral scratch dir for intermediate media files.
 
-    Prefers ``SEVER_SCRATCH_DIR``, then ``/dev/shm`` (RAM disk) when writable
-    with enough free space, then the system temp dir. Callers must only use it
-    for short-lived intermediates; long-lived artifacts stay in ``output_dir``.
+    Disk-first: ``SEVER_SCRATCH_DIR`` override, else the OS temp dir (disk,
+    not RAM). ``/dev/shm`` is only used when explicitly opted in via
+    ``SEVER_SCRATCH_ALLOW_SHM=true`` — it capped prod at 32G and OOMed the
+    box (Oct 2026: 11 stale concat/finalspeed files filled shm 100%).
+    Callers must only use it for short-lived intermediates; long-lived
+    artifacts stay in ``output_dir``.
     """
     override = os.getenv("SEVER_SCRATCH_DIR", "").strip()
     if override:
@@ -498,9 +507,11 @@ def get_scratch_dir() -> Path:
         if _scratch_usable(candidate):
             return candidate
         logger.warning("get_scratch_dir: SEVER_SCRATCH_DIR=%s not usable; ignoring", override)
-    shm = Path("/dev/shm/sever_v2/tmp")
-    if _scratch_usable(shm):
-        return shm
+    if get_bool_env("SEVER_SCRATCH_ALLOW_SHM", False):
+        shm = _LEGACY_SHM_SCRATCH
+        if _scratch_usable(shm):
+            return shm
+        logger.warning("get_scratch_dir: shm opt-in set but %s not usable; using disk", shm)
     fallback = Path(tempfile.gettempdir()) / "sever_v2" / "tmp"
     fallback.mkdir(parents=True, exist_ok=True)
     return fallback
@@ -522,33 +533,62 @@ def ensure_scratch_dir() -> Path:
     return scratch
 
 _SCRATCH_PATTERNS = ("sever-concat-*", "sever-finalspeed-*", "sever-silence-*", "sever-tts-mix-*")
+_SCRATCH_DIR_PATTERNS = ("sever-overlay-*",)
 
 
-def cleanup_stale_scratch_files(max_age_seconds: float = 86400) -> int:
-    """Remove stale sever intermediate files; returns removed count."""
-    # ponytail: 24h ceiling, lower to 6h when pipeline stable
-    try:
-        scratch = get_scratch_dir()
-    except OSError:
-        return 0
-    now = time.time()
+def _cleanup_scratch_dir(scratch: Path, now: float, max_age_seconds: float) -> int:
+    """Remove stale files/dirs in one scratch dir; returns removed count."""
     removed = 0
-    for pattern in _SCRATCH_PATTERNS:
+    patterns = list(_SCRATCH_PATTERNS) + list(_SCRATCH_DIR_PATTERNS)
+    for pattern in patterns:
         try:
             entries = list(scratch.glob(pattern))
         except OSError:
             continue
         for entry in entries:
             try:
-                if not entry.is_file():
-                    continue
                 if now - entry.stat().st_mtime > max_age_seconds:
-                    entry.unlink(missing_ok=True)
+                    if entry.is_dir():
+                        shutil.rmtree(entry, ignore_errors=True)
+                    else:
+                        entry.unlink(missing_ok=True)
                     removed += 1
             except OSError:
                 continue
+    return removed
+
+
+def cleanup_stale_scratch_files(max_age_seconds: float = 7200) -> int:
+    """Remove stale sever intermediate files AND overlay dirs; returns removed count.
+
+    Always drains the legacy ``/dev/shm`` scratch too — even when it is full
+    (and therefore not ``_scratch_usable``), otherwise its orphans are never
+    cleaned and shm stays at 100% forever. Default TTL 2h (was 24h).
+    """
+    now = time.time()
+    removed = 0
+    seen: set[str] = set()
+    candidates: list[Path] = []
+    try:
+        candidates.append(get_scratch_dir())
+    except OSError:
+        pass
+    # Absolute legacy path on purpose: never resolve via get_scratch_dir(),
+    # which points elsewhere exactly when shm is full.
+    candidates.append(_LEGACY_SHM_SCRATCH)
+    for scratch in candidates:
+        key = str(scratch)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if not scratch.is_dir():
+                continue
+            removed += _cleanup_scratch_dir(scratch, now, max_age_seconds)
+        except OSError:
+            continue
     if removed:
-        logger.info("cleanup_stale_scratch_files: removed %d files from %s", removed, scratch)
+        logger.info("cleanup_stale_scratch_files: removed %d stale entries", removed)
     return removed
 
 

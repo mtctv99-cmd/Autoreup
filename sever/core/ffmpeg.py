@@ -7,6 +7,7 @@ import platform
 import re
 import shutil
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -17,15 +18,83 @@ from sever.core.hwaccel import build_encode_flags, detect_hwaccel, normalize_pre
 
 logger = logging.getLogger(__name__)
 
+# Hard ceiling for derived ffmpeg timeouts. duration*2 for 6-8h sources would
+# otherwise pin workers/GPU for half a day; jobs longer than this need manual
+# handling, not silent multi-hour occupation after a retry storm.
+_FFMPEG_MAX_TIMEOUT = 7200  # 2h
+# Per-process cap on concurrent full-file speed renders. Cross-process
+# bounding is via download worker scale; this stops one worker stacking
+# overlapping apply_speed runs against itself.
+_APPLY_SPEED_SEMA = asyncio.Semaphore(2)
+
 class FFmpegRunner:
     """Core FFmpeg operations wrapper with GPU support."""
 
-    def __init__(self, ffmpeg_path: str | None = None, ffprobe_path: str | None = None):
+    def __init__(self, ffmpeg_path: str | None = None, ffprobe_path: str | None = None, redis: Any | None = None):
         self.ffmpeg_path = ffmpeg_path or self._default_binary("ffmpeg")
         self.ffprobe_path = ffprobe_path or self._default_binary("ffprobe")
         self.hwaccel = detect_hwaccel(self.ffmpeg_path, get_hwaccel_mode())
         self.encoder = self.hwaccel.encoder
         self.use_gpu = self.hwaccel.use_gpu
+        self._redis = redis
+
+    async def _get_redis(self) -> Any:
+        if self._redis is not None:
+            return self._redis
+        try:
+            import redis.asyncio as aioredis
+            from sever.config.static import get_redis_url
+            self._redis = aioredis.from_url(get_redis_url(), decode_responses=True)
+            return self._redis
+        except Exception:
+            return None
+
+    async def _acquire_nvenc_slot(self, ttl: int = 7200, max_wait: float = 30.0) -> tuple[int | None, str | None]:
+        redis = await self._get_redis()
+        if redis is None:
+            return None, None
+
+        try:
+            raw_max = os.getenv("SEVER_MAX_NVENC_SESSIONS", "3")
+            max_slots = max(1, int(raw_max))
+        except (ValueError, TypeError):
+            max_slots = 3
+
+        token = uuid.uuid4().hex
+        start_time = time.time()
+
+        while time.time() - start_time < max_wait:
+            for slot_id in range(1, max_slots + 1):
+                key = f"ffmpeg_nvenc:slot:{slot_id}"
+                try:
+                    acquired = await redis.set(key, token, nx=True, ex=ttl)
+                    if acquired:
+                        return slot_id, token
+                except Exception as exc:
+                    logger.warning("Redis NVENC lock acquire error: %s", exc)
+                    return None, None
+            await asyncio.sleep(0.5)
+
+        return None, None
+
+    async def _release_nvenc_slot(self, slot_id: int | None, token: str | None) -> None:
+        if slot_id is None or token is None:
+            return
+        redis = await self._get_redis()
+        if redis is None:
+            return
+        key = f"ffmpeg_nvenc:slot:{slot_id}"
+        lua = """
+        if redis.call('get', KEYS[1]) == ARGV[1] then
+            return redis.call('del', KEYS[1])
+        else
+            return 0
+        end
+        """
+        try:
+            await redis.eval(lua, 1, key, token)
+        except Exception as exc:
+            logger.warning("Redis NVENC lock release error for slot %s: %s", slot_id, exc)
 
     @staticmethod
     def _default_binary(name: str) -> str:
@@ -53,6 +122,34 @@ class FFmpegRunner:
         stops growing and no stream activity occurs for `stall_timeout` seconds,
         the process is considered stalled and terminated.
         """
+        # If NVENC encoder is used in cmd, cap concurrency via global Redis slot lock.
+        is_nvenc = any(c in cmd for c in ("h264_nvenc", "hevc_nvenc", "nvenc"))
+        slot_id = None
+        token = None
+        if is_nvenc:
+            ttl = int(timeout or _FFMPEG_MAX_TIMEOUT)
+            slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=30.0)
+            if slot_id is None and token is None:
+                # Check if we failed because max slots reached (or Redis unreachable)
+                logger.warning(
+                    "NVENC capacity limit reached or slot unavailable. Falling back to CPU libx264 encoding."
+                )
+                cpu_cmd = self._rewrite_to_cpu_cmd(cmd)
+                return await self._run_command(cpu_cmd, timeout=timeout, stall_timeout=stall_timeout, **kwargs)
+
+        try:
+            return await self._execute_subprocess(cmd, timeout=timeout, stall_timeout=stall_timeout, **kwargs)
+        finally:
+            if slot_id is not None and token is not None:
+                await self._release_nvenc_slot(slot_id, token)
+
+    async def _execute_subprocess(
+        self,
+        cmd: List[str],
+        timeout: Optional[float] = None,
+        stall_timeout: Optional[float] = None,
+        **kwargs: Any,
+    ) -> Tuple[bytes, bytes]:
         resolved_stall_timeout = stall_timeout if stall_timeout is not None else 90.0
         output_path: Optional[Path] = None
         if len(cmd) > 1 and not cmd[-1].startswith("-") and cmd[-1] != "-":
@@ -489,7 +586,9 @@ class FFmpegRunner:
 
         duration = await self.get_duration(input_path)
         calc_timeout = max(600, int(duration * 2.0)) if duration > 0 else 1800
-        await self._run_command(cmd, timeout=calc_timeout)
+        calc_timeout = min(calc_timeout, _FFMPEG_MAX_TIMEOUT)
+        async with _APPLY_SPEED_SEMA:
+            await self._run_command(cmd, timeout=calc_timeout)
         return True
 
     async def apply_video_speed(self, input_path: str, output_path: str, speed: float, start_time: float = 0.0) -> bool:
@@ -619,6 +718,7 @@ class FFmpegRunner:
                 calc_timeout = max(600, int(total_dur * 1.5))
         except Exception:
             calc_timeout = 1800
+        calc_timeout = min(calc_timeout, _FFMPEG_MAX_TIMEOUT)
         await self._run_command(cmd, timeout=calc_timeout)
 
     async def _faststart(self, path: str) -> None:

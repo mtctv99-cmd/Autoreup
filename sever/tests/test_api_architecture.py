@@ -65,7 +65,7 @@ class _ParentAnnotator(ast.NodeVisitor):
 
 def _parse(path: Path) -> ast.Module | None:
     try:
-        tree = ast.parse(path.read_text())
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         _ParentAnnotator().visit(tree)
         return tree
     except FileNotFoundError:

@@ -11,7 +11,7 @@ from typing import Optional
 import numpy as np
 
 from sever.config.static import resolve_ffmpeg_path
-from sever.core.audio_native import decode_audio, write_wav
+from sever.core.audio_native import av_audio_duration, decode_audio, write_wav
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import StageState
 
@@ -21,6 +21,11 @@ _TARGET_CHUNK_DURATION = 300  # 5 minutes
 _SPLIT_TOLERANCE = 30         # ±30 seconds
 _MIN_SILENCE_LEN_MS = 500     # 500ms minimum silence
 _SILENCE_THRESH_OFFSET = 16   # dB below average
+
+# Full-file numpy decode costs ~4 bytes/sample (float32): an 8h source is
+# ~1.8G RAM per job. Above this duration, skip silence detection and split
+# on fixed intervals with streaming ffmpeg extraction (low, bounded RAM).
+_MAX_FULL_DECODE_SECONDS = 7200  # 2h
 
 class AudioChunkService:
     def __init__(self, blackboard: BlackboardClient | None = None):
@@ -38,6 +43,27 @@ class AudioChunkService:
         os.makedirs(output_dir, exist_ok=True)
 
         audio_path = await self._resolve_audio_source(video_path, vocals_path, output_dir)
+
+        source_duration = await asyncio.to_thread(self._probe_duration, audio_path)
+        if source_duration > _MAX_FULL_DECODE_SECONDS:
+            # Long-file path: fixed-interval boundaries + streaming per-chunk
+            # ffmpeg extraction. Never loads the whole audio into numpy.
+            logger.warning(
+                "audio_chunk_service: job_id=%s duration=%.1fs exceeds %ds; "
+                "using low-RAM fixed-interval split (no silence detection)",
+                job_id, source_duration, _MAX_FULL_DECODE_SECONDS,
+            )
+            split_points = self._fixed_split_points(source_duration)
+            chunk_paths = await self._split_audio_chunks_ffmpeg(audio_path, split_points, output_dir)
+            video_source_path = background_video_path if background_video_path and Path(background_video_path).exists() else video_path
+            video_chunk_paths = await self._split_video_chunks(video_source_path, split_points, output_dir)
+            return {
+                "num_chunks": len(split_points) - 1,
+                "chunk_paths": chunk_paths,
+                "split_points": split_points,
+                "video_chunk_paths": video_chunk_paths,
+                "total_duration": source_duration,
+            }
 
         audio, sample_rate = await asyncio.to_thread(decode_audio, audio_path)
         total_duration = audio.shape[0] / sample_rate
@@ -260,6 +286,60 @@ class AudioChunkService:
         if split_points[-1] < total_duration:
             split_points.append(total_duration)
         return split_points
+
+    @staticmethod
+    def _probe_duration(audio_path: str) -> float:
+        """Best-effort source duration in seconds; 0.0 when unreadable."""
+        try:
+            return float(av_audio_duration(audio_path))
+        except Exception:
+            return 0.0
+
+    @staticmethod
+    def _fixed_split_points(total_duration: float) -> list[float]:
+        """Even ~5-minute boundaries without silence detection (long files)."""
+        points = [0.0]
+        pos = 0.0
+        while pos + _TARGET_CHUNK_DURATION < total_duration:
+            pos += _TARGET_CHUNK_DURATION
+            points.append(pos)
+        if points[-1] < total_duration:
+            points.append(total_duration)
+        return points
+
+    async def _split_audio_chunks_ffmpeg(
+        self, audio_path: str, split_points: list[float], output_dir: str
+    ) -> list[str]:
+        """Extract wav chunks via ffmpeg seeking (streaming, bounded RAM)."""
+        paths = []
+        for i in range(len(split_points) - 1):
+            start = split_points[i]
+            duration = split_points[i + 1] - split_points[i]
+            chunk_path = os.path.join(output_dir, f"audio_chunk_{i}.wav")
+            cmd = [
+                self._ffmpeg_command(), "-y",
+                "-ss", f"{start:.3f}", "-t", f"{duration:.3f}",
+                "-i", str(audio_path),
+                "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
+                chunk_path,
+            ]
+            proc = await asyncio.create_subprocess_exec(
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            )
+            try:
+                _, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
+            except Exception:
+                if proc.returncode is None:
+                    try:
+                        proc.kill()
+                        await proc.wait()
+                    except Exception:
+                        pass
+                raise
+            if proc.returncode != 0:
+                raise RuntimeError(f"FFmpeg audio chunk error: chunk {i}: {stderr.decode(errors='replace')}")
+            paths.append(chunk_path)
+        return paths
 
     def _split_audio_chunks(self, audio: np.ndarray, sample_rate: int, split_points: list[float], output_dir: str) -> list[str]:
         paths = []
