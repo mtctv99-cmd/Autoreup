@@ -704,13 +704,9 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                             logger.warning("refresh_profile_session: failed legacy recovery for %s: %s", cookie_db, rb_exc)
 
                 if is_valid:
-                    # Backup is done — navigating elsewhere can no longer tear it.
-                    try:
-                        display_name = await _extract_channel_display_name(page, platform)
-                        if display_name:
-                            await _persist_channel_display_name(profile_id, platform, display_name)
-                    except Exception as dn_exc:
-                        logger.debug("refresh_profile_session: display-name update skipped for %s: %s", profile_id, dn_exc)
+                    # ponytail: Do not let headless scrape override operator-assigned profile names
+                    # because @me landing pages can capture trending feed titles or 404s.
+                    pass
 
                 return is_valid
             finally:
