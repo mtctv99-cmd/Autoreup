@@ -1115,11 +1115,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
         return False
 
     async def _process_entry(self, pending_dir: Path) -> bool:
-        # Write uploading_started_at BEFORE move so crash between move and
-        # manifest update doesn't orphan an unmarked entry in uploading/
-        # (stale recovery would see no timestamp + fresh mtime → 2h deadlock).
-        # Only write when missing so repeated call on move-conflict is idempotent.
         pre_manifest_path = pending_dir / "manifest.json"
+        if not pre_manifest_path.is_file():
+            return False
         pre_manifest = self._read_manifest(pending_dir)
 
         # Reserve the browser profile BEFORE moving to uploading/. A busy

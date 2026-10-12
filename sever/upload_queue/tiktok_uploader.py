@@ -99,6 +99,8 @@ class TikTokManifestUploader(BaseAgentUploader):
                         and detected.lower() not in {"", "none", "none detected", "unknown", "null", "n/a", "not found"}
                         and "not found" not in detected.lower()
                         and "no channel" not in detected.lower()
+                        and "not visible" not in detected.lower()
+                        and "creator center" not in detected.lower()
                         and expected_channel.lower() not in detected.lower()
                         and detected.lower() not in expected_channel.lower()
                     )
