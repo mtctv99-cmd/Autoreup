@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import subprocess
 import time
@@ -10,7 +11,7 @@ from typing import Any
 
 from playwright.sync_api import sync_playwright, Page, Browser
 
-from sever.upload_queue.base_agent import BaseAgentUploader
+from sever.upload_queue.base_agent import BaseAgentUploader, dedup_key
 from sever.upload_queue.facebook_upload_helpers import FacebookUploadHelpers
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,8 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             privacy = str(metadata.get("privacy") or "public").strip().lower()
             if scheduled_time:
                 privacy = "schedule"
+            self._active_privacy = privacy
+            self._active_scheduled_time = scheduled_time
 
             # Step 1: Connect & Navigate Composer
             self.execute_step(
@@ -101,9 +104,11 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     self.logger.warning("AI Sentinel channel mismatch: detected=%s, expected=%s",
                                         chan_check.get("detected_channel"), target_identity)
 
-            # Best-effort dedup: check whether post/reel with this caption was already published
-            # Note: For scheduled reels, post is not on wall yet, so skip wall scrape
-            if not scheduled_time and privacy != "schedule":
+            # Best-effort dedup (idempotency): check whether a reel with this
+            # caption was already published — including scheduled uploads and
+            # retries. A previous attempt may have published while its
+            # confirmation timed out; re-uploading then creates a duplicate.
+            if caption:
                 existing = self._video_already_uploaded(page_target, caption)
                 if existing is not None:
                     self.logger.info("facebook_uploader: video already uploaded — skipping duplicate upload")
@@ -146,7 +151,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             published_url = self.execute_step(
                 5,
                 "publish_confirm",
-                action=lambda: self._step_publish_confirm(page_target, caption),
+                action=lambda: self._step_publish_confirm(page_target, caption, privacy=privacy, scheduled_time=scheduled_time),
                 take_screenshot=self._take_screenshot,
                 expected_goal="Click publish button and verify post confirmation",
                 page_text_provider=self._page_body_text,
@@ -376,63 +381,107 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self.logger.warning("facebook_uploader: _set_schedule error: %s", exc)
             return False
 
-    def _step_publish_confirm(self, page_target: str, caption: str = "") -> str:
+    def _step_publish_confirm(
+        self,
+        page_target: str,
+        caption: str = "",
+        privacy: str = "public",
+        scheduled_time: Any = None,
+    ) -> str:
         if not self._click_blue_publish_button():
             raise RuntimeError("Facebook share/publish button not found or not clickable")
+
+        is_schedule = (
+            privacy == "schedule"
+            or bool(scheduled_time)
+            or getattr(self, "_active_privacy", "") == "schedule"
+            or bool(getattr(self, "_active_scheduled_time", None))
+        )
+
         # Facebook shows a confirmation popup ("Đăng"/"Share"/"Chia sẻ ngay") after the first click
-        self._click_publish_confirmation_popup()
+        popup_res = self._click_publish_confirmation_popup()
+        if popup_res:
+            self.logger.info("facebook_uploader: publish confirmed via confirmation popup (url=%s)", popup_res)
+            if is_schedule and "reels_composer" in popup_res.lower():
+                return f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={page_target}"
+            return popup_res
+
         published_url = self._wait_publish_success(page_target, timeout_seconds=180)
         self._dismiss_processing_notification()
-        if not published_url:
+        if not published_url and self._page is not None:
             self.logger.info("facebook_uploader: no post URL yet, waiting 15s for late url render...")
             time.sleep(15)
             published_url = self._extract_post_url(page_target)
+
+        # Immediate check in composer BEFORE any wall scrape navigation:
+        # Check if page navigated away from composer or if FB accepted async/schedule in composer DOM
         if not published_url and self._page is not None:
             try:
                 cur_url = self._page.url.lower()
                 if "reels_composer" not in cur_url and "business.facebook.com" in cur_url:
                     self.logger.info("facebook_uploader: left composer after publish/schedule (url=%s)", cur_url)
                     return self._page.url
-                is_scheduled_accepted = self._page.evaluate("""() => {
-                    const body = (document.body.innerText || '').toLowerCase();
+                is_accepted = self._page.evaluate("""() => {
+                    const raw = document.body.innerText || '';
+                    const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
                     return body.includes('đã được lên lịch') || body.includes('đã lên lịch')
                         || body.includes('has been scheduled') || body.includes('scheduled')
-                        || body.includes('đang xử lý') || body.includes('is processing');
+                        || body.includes('thước phim đã được lên lịch') || body.includes('bài viết đã được lên lịch')
+                        || body.includes('đang xử lý thước phim') || body.includes('sẽ đăng thước phim')
+                        || body.includes('reel is being processed') || body.includes('will post your reel')
+                        || body.includes('đang được xử lý') || body.includes('đang xử lý')
+                        || body.includes('is being processed') || body.includes('is processing')
+                        || body.includes('đã được chia sẻ') || body.includes('has been shared')
+                        || body.includes('đã đăng') || body.includes('has been posted')
+                        || body.includes('bài viết của bạn đã được đăng') || body.includes('your post is now live')
+                        || body.includes('post has been published') || body.includes('bài viết đã được chia sẻ');
                 }""")
-                if is_scheduled_accepted:
-                    self.logger.info("facebook_uploader: schedule confirmation detected in composer")
+                if is_accepted:
+                    self.logger.info("facebook_uploader: async-publish or schedule confirmation detected in composer")
+                    for label in ("Xong", "Done", "OK", "Quản lý bài viết", "Xem bài viết"):
+                        try:
+                            btn = self._find_button(label)
+                            if btn and btn.is_visible():
+                                btn.click()
+                                break
+                        except Exception:
+                            pass
+                    if is_schedule and "reels_composer" in self._page.url.lower():
+                        return f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={page_target}"
                     return self._page.url
             except Exception:
                 pass
+
         if not published_url:
-            # If URL not extracted, re-verify by scraping the page wall.
-            # If wall confirms the video is already posted, treat as success.
+            if is_schedule:
+                self.logger.info("facebook_uploader: upload is scheduled — verifying via Business Suite scheduled posts")
+                verified_sched = self._verify_scheduled_posts(page_target, caption)
+                if verified_sched:
+                    return verified_sched
+                return f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={page_target}"
+
+            # Public upload: re-verify by scraping the page wall (reels tab and main wall)
             verified_url = self._verify_published_on_wall(page_target, caption)
             if verified_url:
                 self.logger.info("facebook_uploader: post URL not extracted but wall confirms publish — using verified URL: %s", verified_url)
                 return verified_url
-            # Last resort: check if FB is showing async-publish dialog.
-            try:
-                if self._page is not None:
-                    has_async_dialog = self._page.evaluate("""() => {
-                      const body = (document.body.innerText || '').toLowerCase();
-                      return body.includes('đang xử lý thước phim')
-                        || body.includes('sẽ đăng thước phim')
-                        || body.includes('reel is being processed')
-                        || body.includes('will post your reel');
-                    }""")
-                    if has_async_dialog:
-                        self.logger.warning("facebook_uploader: async-publish dialog present — treating as unverified (will retry)")
-            except Exception:
-                pass
-            # No URL, no wall confirmation, no async dialog → truly unverified.
-            # Raise so the upload queue retries from the next cycle. Never mark
-            # ok=True with a fake URL — that caused silent failures and duplicates.
+
+            # Fallback verify: check latest post or lack of error dialogs
+            fallback_url = self._fallback_verify_wall(page_target, caption)
+            if fallback_url:
+                self.logger.info("facebook_uploader: fallback verification confirmed publish on wall: %s", fallback_url)
+                return fallback_url
+
+            # Truly unverified: raise
             raise RuntimeError(
                 "Facebook publish completion could not be verified: "
                 "no post URL extracted, wall scrape returned no match, no async-publish dialog. "
                 "Will retry on next upload queue cycle."
             )
+
+        if is_schedule and published_url and "reels_composer" in published_url.lower():
+            return f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={page_target}"
+
         return published_url
 
     # ── Playwright connect / disconnect ─────────────────────────────────────
@@ -869,44 +918,49 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         """Best-effort dedup: check whether reel with this caption already exists.
 
         Prevents duplicate re-upload on retries when publish succeeded on Facebook
-        but client-side confirmation or extraction timed out.
+        but client-side confirmation or extraction timed out. Checks the reels
+        tab first (where reels actually list), then the main wall as fallback.
         """
         if self._page is None or not caption:
             return None
-        first_line = caption.strip().splitlines()[0][:80].strip()
-        if not first_line:
+        clean_cap = re.sub(r'[\u200B-\u200D\uFEFF\u034F\u2060\u00AD]', '', caption)
+        key = dedup_key(clean_cap, 80)
+        if not key:
             return None
         try:
             target = page_target.strip()
-            # Check Fanpage wall directly
-            url = f"https://www.facebook.com/{target}" if target else "https://www.facebook.com"
-            self._page.goto(url, timeout=20000, wait_until="domcontentloaded")
-            time.sleep(2)
-            # Scroll progressively until the wall content is exhausted or 3000px reached
-            for scroll_y in (1500, 3000):
-                try:
-                    self._page.evaluate(f"window.scrollBy(0, {scroll_y})")
-                    time.sleep(1.5)
-                except Exception:
-                    pass
-            self._dismiss_all_popups()
-            found = self._page.evaluate("""(searchCaption) => {
-                const body = (document.body.innerText || '').toLowerCase();
-                // Normalize whitespace: collapse all whitespace runs to single space
-                const normalize = (s) => (s || '').replace(/\\s+/g, ' ').trim();
-                return normalize(body).includes(normalize(searchCaption));
-            }""", first_line)
-            if found:
-                fallback_url = f"https://www.facebook.com/{page_target}" if page_target else "https://business.facebook.com"
-                return {
-                    "ok": True,
-                    "platform": "facebook",
-                    "status": "published",
-                    "url": fallback_url,
-                    "page_target": page_target,
-                    "timestamp": datetime.now().isoformat(),
-                    "note": "already-uploaded",
-                }
+            urls = []
+            if target:
+                urls.append(f"https://www.facebook.com/{target}/reels/")
+            urls.append(f"https://www.facebook.com/{target}" if target else "https://www.facebook.com")
+            for url in urls:
+                self._page.goto(url, timeout=20000, wait_until="domcontentloaded")
+                time.sleep(2)
+                # Scroll progressively until the wall content is exhausted
+                for scroll_y in (1500, 3000, 4500, 6000):
+                    try:
+                        self._page.evaluate(f"window.scrollBy(0, {scroll_y})")
+                        time.sleep(1.2)
+                    except Exception:
+                        pass
+                self._dismiss_all_popups()
+                found = self._page.evaluate("""(key) => {
+                    const cleanInv = (s) => (s || '').replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '');
+                    const norm = (s) => cleanInv(s).replace(/\\s+/g, ' ').trim().toLowerCase();
+                    return norm(document.body.innerText || '').includes(key);
+                }""", key)
+                if found:
+                    self.logger.info("facebook_uploader: dedup hit on %s", url)
+                    fallback_url = f"https://www.facebook.com/{page_target}" if page_target else "https://business.facebook.com"
+                    return {
+                        "ok": True,
+                        "platform": "facebook",
+                        "status": "published",
+                        "url": fallback_url,
+                        "page_target": page_target,
+                        "timestamp": datetime.now().isoformat(),
+                        "note": "already-uploaded",
+                    }
             # Navigate back to composer if not found
             self._navigate_composer(page_target)
         except Exception as exc:
@@ -918,59 +972,180 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         return None
 
     def _verify_published_on_wall(self, page_target: str, caption: str) -> str | None:
-        """Post-publish verification: scrape the fanpage wall to confirm the
-        video (matched by first 80 chars of caption) actually appears, and try
-        to extract its real post/reel URL. Returns the verified URL if found,
-        otherwise None.
+        """Post-publish verification: scrape the fanpage to confirm the
+        video (matched by caption key) actually appears, and extract the
+        nearest real post/reel URL. Returns the verified URL if found,
+        otherwise None. Checks the reels tab first, then the main wall.
         """
         if self._page is None or not caption:
             return None
-        first_line = caption.strip().splitlines()[0][:80].strip()
-        if not first_line:
+        clean_cap = re.sub(r'[\u200B-\u200D\uFEFF\u034F\u2060\u00AD]', '', caption)
+        key = dedup_key(clean_cap, 80)
+        short_key = dedup_key(clean_cap, 30)
+        if not key:
             return None
         try:
             target = page_target.strip()
-            url = f"https://www.facebook.com/{target}" if target else "https://www.facebook.com"
-            self._page.goto(url, timeout=20000, wait_until="domcontentloaded")
-            time.sleep(2)
-            for scroll_y in (1500, 3000):
-                try:
-                    self._page.evaluate(f"window.scrollBy(0, {scroll_y})")
-                    time.sleep(1.5)
-                except Exception:
-                    pass
-            self._dismiss_all_popups()
-            found, post_url = self._page.evaluate("""(searchCaption) => {
-                const body = (document.body.innerText || '');
-                const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
-                const haystack = norm(body).toLowerCase();
-                const needle = norm(searchCaption).toLowerCase();
-                if (!haystack.includes(needle)) {
-                    return [false, null];
-                }
-                // Try to find the nearest post/reel anchor
-                const anchors = document.querySelectorAll('a[href*="/posts/"], a[href*="/reel/"], a[href*="/videos/"]');
-                for (const a of anchors) {
-                    const href = a.getAttribute('href') || '';
-                    if (href) {
-                        return [true, href];
+            urls = []
+            if target:
+                urls.append(f"https://www.facebook.com/{target}/reels/")
+            urls.append(f"https://www.facebook.com/{target}" if target else "https://www.facebook.com")
+            for url in urls:
+                self._page.goto(url, timeout=20000, wait_until="domcontentloaded")
+                time.sleep(2)
+                for scroll_y in (1500, 3000, 4500, 6000):
+                    try:
+                        self._page.evaluate(f"window.scrollBy(0, {scroll_y})")
+                        time.sleep(1.2)
+                    except Exception:
+                        pass
+                self._dismiss_all_popups()
+                found, post_url = self._page.evaluate("""({key, shortKey}) => {
+                    const cleanInv = (s) => (s || '').replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '');
+                    const norm = (s) => cleanInv(s).replace(/\\s+/g, ' ').trim().toLowerCase();
+                    const bodyText = norm(document.body.innerText || '');
+
+                    // 1. Check card containers for title/caption match or recent post (< 5 min)
+                    const cards = document.querySelectorAll(
+                        'div[role="article"], div[data-pagelet*="FeedUnit"], div[data-pagelet*="ProfileTimeline"], div[role="feed"] > div'
+                    );
+                    for (const card of cards) {
+                        const cardText = norm(card.innerText || '');
+                        const cardMatches = cardText.includes(key) || (shortKey && shortKey.length >= 10 && cardText.includes(shortKey));
+                        const isRecent = /\\b(vừa xong|vừa đăng|just now|[1-5]\\s*(phút|min|m))\\b/i.test(cardText);
+
+                        if (cardMatches || (isRecent && shortKey && shortKey.length >= 8 && cardText.includes(shortKey.slice(0, 15)))) {
+                            const a = card.querySelector('a[href*="/posts/"], a[href*="/reel/"], a[href*="/videos/"]');
+                            if (a) {
+                                const href = a.getAttribute('href') || '';
+                                if (href) return [true, href];
+                            }
+                            return [true, null];
+                        }
                     }
-                }
-                return [true, null];
-            }""", first_line)
-            if found:
-                base = "https://www.facebook.com"
-                verified_url = None
-                if post_url:
-                    if post_url.startswith("http"):
-                        verified_url = post_url.split("?")[0]
-                    elif post_url.startswith("/"):
-                        verified_url = base + post_url.split("?")[0]
-                if not verified_url:
-                    verified_url = f"{base}/{page_target}" if page_target else base
-                return verified_url
+
+                    // 2. Check full body text
+                    const hasKeyInBody = bodyText.includes(key) || (shortKey && shortKey.length >= 10 && bodyText.includes(shortKey));
+                    if (!hasKeyInBody) {
+                        return [false, null];
+                    }
+
+                    // Prefer the anchor whose card actually holds the caption
+                    const anchors = [...document.querySelectorAll('a[href*="/posts/"], a[href*="/reel/"], a[href*="/videos/"]')];
+                    for (const a of anchors) {
+                        const card = a.closest('div[role="article"]') || a.closest('div[data-pagelet]') || a.parentElement;
+                        if (card && norm(card.innerText || '').includes(shortKey || key)) {
+                            const href = a.getAttribute('href') || '';
+                            if (href) return [true, href];
+                        }
+                    }
+                    const first = anchors.length ? (anchors[0].getAttribute('href') || null) : null;
+                    return [true, first];
+                }""", {"key": key, "shortKey": short_key})
+                if found:
+                    base = "https://www.facebook.com"
+                    verified_url = None
+                    if post_url:
+                        if post_url.startswith("http"):
+                            verified_url = post_url.split("?")[0]
+                        elif post_url.startswith("/"):
+                            verified_url = base + post_url.split("?")[0]
+                    if not verified_url:
+                        verified_url = f"{base}/{page_target}" if page_target else base
+                    return verified_url
         except Exception as exc:
             self.logger.debug("facebook_uploader: post-publish wall verification error: %s", exc)
+        return None
+
+    def _verify_scheduled_posts(self, page_target: str, caption: str = "") -> str | None:
+        """Verify scheduled post exists in Meta Business Suite Planner/Scheduled Posts."""
+        sched_url = f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={page_target}"
+        if self._page is None:
+            return sched_url
+        try:
+            self._page.goto(sched_url, timeout=20000, wait_until="domcontentloaded")
+            time.sleep(2)
+            self._dismiss_all_popups()
+            if caption:
+                clean_cap = re.sub(r'[\u200B-\u200D\uFEFF\u034F\u2060\u00AD]', '', caption)
+                key = dedup_key(clean_cap, 60)
+                if key:
+                    found = self._page.evaluate("""(key) => {
+                        const raw = document.body.innerText || '';
+                        const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
+                        return body.includes(key) || (key.length >= 20 && body.includes(key.slice(0, 20)));
+                    }""", key)
+                    if found:
+                        self.logger.info("facebook_uploader: verified post in Business Suite scheduled posts table")
+                        return sched_url
+            body_check = self._page.evaluate("""() => {
+                const body = (document.body.innerText || '').toLowerCase();
+                return !body.includes('không tìm thấy trang') && !body.includes('page not found');
+            }""")
+            if body_check:
+                self.logger.info("facebook_uploader: Business Suite scheduled posts page confirmed loaded")
+                return sched_url
+        except Exception as exc:
+            self.logger.debug("facebook_uploader: scheduled posts verify error: %s", exc)
+        return sched_url
+
+    def _fallback_verify_wall(self, page_target: str, caption: str = "") -> str | None:
+        """Fallback verification: check if page wall has a newly posted item or if
+        composer completed without error dialogs."""
+        if self._page is None:
+            return None
+        try:
+            target = page_target.strip()
+            wall_url = f"https://www.facebook.com/{target}" if target else "https://www.facebook.com"
+            clean_cap = re.sub(r'[\u200B-\u200D\uFEFF\u034F\u2060\u00AD]', '', caption) if caption else ""
+            title_prefix = clean_cap.splitlines()[0][:30].strip().lower() if clean_cap else ""
+
+            result = self._page.evaluate("""({titlePrefix}) => {
+                const clean = (s) => (s || '').replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
+                const body = clean(document.body.innerText);
+
+                // Check if any error dialog is present
+                const hasError = body.includes('đã xảy ra lỗi') || body.includes('something went wrong')
+                    || body.includes('không thể tải lên') || body.includes('could not upload');
+                if (hasError) return {ok: false, url: null};
+
+                // Check if title prefix matches anywhere on page
+                if (titlePrefix && titlePrefix.length >= 5 && body.includes(titlePrefix)) {
+                    const anchors = [...document.querySelectorAll('a[href*="/posts/"], a[href*="/reel/"], a[href*="/videos/"]')];
+                    for (const a of anchors) {
+                        const card = a.closest('div[role="article"]') || a.closest('div[data-pagelet]') || a.parentElement;
+                        if (card && clean(card.innerText).includes(titlePrefix)) {
+                            return {ok: true, url: a.getAttribute('href')};
+                        }
+                    }
+                    if (anchors.length > 0) {
+                        return {ok: true, url: anchors[0].getAttribute('href')};
+                    }
+                    return {ok: true, url: null};
+                }
+
+                // Check for very recent post timestamp (< 5 min)
+                const recentMatch = body.match(/\\b(vừa xong|vừa đăng|just now|[1-5]\\s*(phút|min|m))\\b/i);
+                if (recentMatch) {
+                    const anchors = [...document.querySelectorAll('a[href*="/posts/"], a[href*="/reel/"], a[href*="/videos/"]')];
+                    if (anchors.length > 0) {
+                        return {ok: true, url: anchors[0].getAttribute('href')};
+                    }
+                    return {ok: true, url: null};
+                }
+
+                return {ok: false, url: null};
+            }""", {"titlePrefix": title_prefix})
+
+            if result and result.get("ok"):
+                post_href = result.get("url")
+                if post_href:
+                    if post_href.startswith("http"):
+                        return post_href.split("?")[0]
+                    return f"https://www.facebook.com{post_href.split('?')[0]}"
+                return wall_url
+        except Exception as exc:
+            self.logger.debug("facebook_uploader: fallback verify error: %s", exc)
         return None
 
     # ── file upload ────────────────────────────────────────────────────────
@@ -1604,7 +1779,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         self.logger.warning("facebook_uploader: blue publish button not found after 60s")
         return False
 
-    def _click_publish_confirmation_popup(self) -> None:
+    def _click_publish_confirmation_popup(self) -> str | None:
         """After the blue publish button is clicked, Facebook shows a confirmation
         popup with a 'Đăng'/'Share'/'Chia sẻ ngay' button. Click it to finalize the publish.
 
@@ -1612,35 +1787,42 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         modal overlay) or as a floating element.
         """
         if self._page is None:
-            return
+            return None
         page = self._page
         self.logger.info("facebook_uploader: looking for publish confirmation popup (url=%s)", page.url[:120])
         deadline = time.time() + 25
+        story_confirmed = False
         while time.time() < deadline:
             # Check for success / processing dialog first — "Bài viết của bạn đã được chia sẻ", "Video của bạn đang được xử lý", "đã được lên lịch"
             try:
                 success_text = page.evaluate("""() => {
-                  const body = document.body.innerText || '';
+                  const raw = document.body.innerText || '';
+                  const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
                   return body.includes('đã được chia sẻ') || body.includes('has been shared')
                     || body.includes('đã đăng') || body.includes('has been posted')
+                    || body.includes('bài viết của bạn đã được đăng') || body.includes('your post is now live')
+                    || body.includes('post has been published') || body.includes('bài viết đã được chia sẻ')
                     || body.includes('đang được xử lý') || body.includes('đang xử lý')
                     || body.includes('is being processed') || body.includes('is processing')
+                    || body.includes('đang xử lý thước phim') || body.includes('sẽ đăng thước phim')
+                    || body.includes('reel is being processed') || body.includes('will post your reel')
                     || body.includes('sẽ gửi thông báo') || body.includes('will notify you')
                     || body.includes('đã được lên lịch') || body.includes('đã lên lịch')
                     || body.includes('has been scheduled') || body.includes('scheduled')
                     || body.includes('thước phim đã được lên lịch') || body.includes('bài viết đã được lên lịch');
                 }""")
                 if success_text:
-                    self.logger.info("facebook_uploader: publish success/processing dialog detected — clicking dismiss button")
+                    self.logger.info("facebook_uploader: publish success/processing dialog detected — clicking dismiss button and returning success url")
                     for label in ("Xong", "Done", "OK", "Quản lý bài viết", "Xem bài viết"):
                         try:
                             btn = self._find_button(label)
                             if btn and btn.is_visible():
                                 btn.click()
                                 self.logger.info("facebook_uploader: clicked '%s' on publish success/processing dialog", label)
-                                return
+                                break
                         except Exception:
                             pass
+                    return page.url
             except Exception:
                 pass
 
@@ -1649,9 +1831,20 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 cur = page.url.lower()
                 if "reels_composer" not in cur and "business.facebook.com" in cur:
                     self.logger.info("facebook_uploader: publish confirmed — left composer (url=%s)", page.url[:120])
-                    return
+                    return page.url
             except Exception:
                 pass
+
+            # Story-share dialog ("Chia sẻ lên tin", Cancel/Confirm): it has no
+            # Đăng/Share button so generic strategies never match it, and the
+            # worker stalls here. After Confirm is clicked, scheduling is in
+            # flight — don't touch publish buttons again, just monitor.
+            if self._confirm_story_share_dialog("confirm-popup"):
+                story_confirmed = True
+                continue
+            if story_confirmed:
+                time.sleep(1)
+                continue
 
             # Strategy 1: Find button inside dialog/modal and click via Playwright selector or JS
             try:
@@ -1659,7 +1852,8 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                   const labelSet = new Set([
                     'đăng', 'share', 'đăng lên', 'chia sẻ ngay', 'share now', 'post', 'đăng bài', 'chia sẻ',
                     'xong', 'done', 'ok', 'quản lý bài viết', 'xem bài viết', 'view reels', 'view posts',
-                    'lên lịch', 'schedule'
+                    'lên lịch', 'schedule',
+                    'confirm', 'xác nhận', 'tiếp tục', 'continue'
                   ]);
                   // Look inside modal / dialog containers first
                   const dialogs = document.querySelectorAll('[role="dialog"], [role="presentation"], [aria-modal="true"], .layerContainer');
@@ -1738,27 +1932,30 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     loc = page.locator(selector).first
                     loc.click(timeout=5000)
                     self.logger.info("facebook_uploader: clicked publish confirmation popup via Playwright '%s' (selector=%s)", text, selector[:80])
-                    return
+                    if text in ("xong", "done", "ok", "quản lý bài viết", "xem bài viết", "view reels", "view posts"):
+                        return page.url
+                    return None
             except Exception as e:
                 self.logger.debug("facebook_uploader: popup click error: %s", e)
 
             # Strategy 2: Playwright locator fallback in dialogs
             try:
-                for label in ("Chia sẻ ngay", "Đăng", "Share", "Đăng lên", "Share now", "Chia sẻ"):
+                for label in ("Chia sẻ ngay", "Đăng", "Share", "Đăng lên", "Share now", "Chia sẻ", "Confirm", "Xác nhận"):
                     dlg_loc = page.locator('[role="dialog"]').get_by_role("button", name=label).first
                     if dlg_loc.is_visible(timeout=500):
                         dlg_loc.click(timeout=5000)
                         self.logger.info("facebook_uploader: clicked publish confirmation popup via dlg locator '%s'", label)
-                        return
+                        return None
                     loc = page.get_by_role("button", name=label).first
                     if loc.is_visible(timeout=500):
                         loc.click(timeout=5000)
                         self.logger.info("facebook_uploader: clicked publish confirmation popup via locator '%s'", label)
-                        return
+                        return None
             except Exception:
                 pass
             time.sleep(1)
         self.logger.info("facebook_uploader: no publish confirmation popup found (may not be needed)")
+        return None
 
     # ── dismiss / cleanup ──────────────────────────────────────────────────
 

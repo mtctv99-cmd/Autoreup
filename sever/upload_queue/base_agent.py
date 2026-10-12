@@ -209,6 +209,23 @@ def cleanup_browser_profile_locks(profile_path: Path) -> None:
                 pass
 
 
+def dedup_key(text: str, length: int = 60) -> str:
+    """Normalized caption/title prefix for cross-uploader idempotency checks.
+
+    First line, whitespace collapsed, lowercased, truncated. Wall listings
+    truncate captions and rows virtualize, so exact full-text matching misses
+    real duplicates — prefix matching is the reliable signal.
+    """
+    if not text:
+        return ""
+    lines = str(text).strip().splitlines()
+    if not lines:
+        return ""
+    first = lines[0].strip()
+    collapsed = " ".join(first.split())
+    return collapsed[:length].strip().lower()
+
+
 def restore_cookies_if_invalid(
     profile_path: Path,
     platform: str,

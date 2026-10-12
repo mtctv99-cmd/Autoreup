@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+
+from sever.upload_queue.facebook_uploader import FacebookManifestUploader
+
+
+def test_click_publish_confirmation_popup_detects_scheduled_and_returns_url() -> None:
+    uploader = FacebookManifestUploader("profile")
+
+    class FakePage:
+        url = "https://business.facebook.com/latest/reels_composer/?asset_id=61565768766719"
+
+        def evaluate(self, script: str) -> bool:
+            if "đã được lên lịch" in script:
+                return True
+            return False
+
+    uploader._page = FakePage()  # type: ignore[assignment]
+    uploader._find_button = lambda *labels: None  # type: ignore[method-assign]
+    uploader._confirm_story_share_dialog = lambda *a: False  # type: ignore[method-assign]
+
+    res = uploader._click_publish_confirmation_popup()
+    assert res == FakePage.url
+
+
+def test_click_publish_confirmation_popup_detects_processing_and_returns_url() -> None:
+    uploader = FacebookManifestUploader("profile")
+
+    class FakePage:
+        url = "https://business.facebook.com/latest/reels_composer/?asset_id=61565768766719"
+
+        def evaluate(self, script: str) -> bool:
+            if "đang xử lý thước phim" in script:
+                return True
+            return False
+
+    uploader._page = FakePage()  # type: ignore[assignment]
+    uploader._find_button = lambda *labels: None  # type: ignore[method-assign]
+    uploader._confirm_story_share_dialog = lambda *a: False  # type: ignore[method-assign]
+
+    res = uploader._click_publish_confirmation_popup()
+    assert res == FakePage.url
+
+
+def test_wait_publish_success_returns_url_on_schedule_dialog() -> None:
+    uploader = FacebookManifestUploader("profile")
+
+    class FakeBtn:
+        def __init__(self, label: str) -> None:
+            self.label = label
+            self.clicked = False
+
+        def is_visible(self) -> bool:
+            return True
+
+        def click(self) -> None:
+            self.clicked = True
+
+    btn = FakeBtn("Xong")
+
+    class FakePage:
+        url = "https://business.facebook.com/latest/reels_composer/?asset_id=61565768766719"
+
+        def evaluate(self, script: str) -> str | None:
+            if "đã được lên lịch" in script:
+                return "success"
+            return None
+
+    uploader._page = FakePage()  # type: ignore[assignment]
+    uploader._extract_post_url = lambda target: None  # type: ignore[method-assign]
+    uploader._find_button = lambda *labels: btn  # type: ignore[method-assign]
+    uploader._confirm_story_share_dialog = lambda *a: False  # type: ignore[method-assign]
+
+    res = uploader._wait_publish_success("61565768766719", timeout_seconds=2)
+    assert res == FakePage.url
+    assert btn.clicked is True
+
+
+def test_step_publish_confirm_scheduled_does_not_scrape_wall() -> None:
+    uploader = FacebookManifestUploader("profile")
+    wall_scraped = False
+
+    def fake_verify_wall(target: str, caption: str) -> str | None:
+        nonlocal wall_scraped
+        wall_scraped = True
+        return None
+
+    uploader._click_blue_publish_button = lambda: True  # type: ignore[method-assign]
+    uploader._click_publish_confirmation_popup = lambda: None  # type: ignore[method-assign]
+    uploader._wait_publish_success = lambda target, timeout_seconds: None  # type: ignore[method-assign]
+    uploader._dismiss_processing_notification = lambda: None  # type: ignore[method-assign]
+    uploader._verify_published_on_wall = fake_verify_wall  # type: ignore[method-assign]
+    uploader._page = None  # type: ignore[assignment]
+
+    sched_res = uploader._step_publish_confirm(
+        page_target="61565768766719",
+        caption="Sample caption",
+        privacy="schedule",
+        scheduled_time="18:00",
+    )
+
+    assert wall_scraped is False
+    assert sched_res == "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61565768766719"
+
+
+def test_step_publish_confirm_scheduled_maps_composer_url_to_scheduled_posts() -> None:
+    uploader = FacebookManifestUploader("profile")
+
+    class FakePage:
+        url = "https://business.facebook.com/latest/reels_composer/?asset_id=61565768766719"
+
+    uploader._page = FakePage()  # type: ignore[assignment]
+    uploader._click_blue_publish_button = lambda: True  # type: ignore[method-assign]
+    uploader._click_publish_confirmation_popup = lambda: FakePage.url  # type: ignore[method-assign]
+
+    sched_res = uploader._step_publish_confirm(
+        page_target="61565768766719",
+        caption="Sample caption",
+        privacy="schedule",
+        scheduled_time="18:00",
+    )
+
+    assert sched_res == "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61565768766719"
+
+
+def test_step_publish_confirm_detects_composer_accepted_dialog_before_wall() -> None:
+    uploader = FacebookManifestUploader("profile")
+    wall_scraped = False
+
+    def fake_verify_wall(target: str, caption: str) -> str | None:
+        nonlocal wall_scraped
+        wall_scraped = True
+        return None
+
+    class FakePage:
+        url = "https://business.facebook.com/latest/reels_composer/?asset_id=123"
+
+        def evaluate(self, script: str) -> bool:
+            if "đang xử lý thước phim" in script or "đã được lên lịch" in script:
+                return True
+            return False
+
+    uploader._page = FakePage()  # type: ignore[assignment]
+    uploader._click_blue_publish_button = lambda: True  # type: ignore[method-assign]
+    uploader._click_publish_confirmation_popup = lambda: None  # type: ignore[method-assign]
+    uploader._wait_publish_success = lambda target, timeout_seconds: None  # type: ignore[method-assign]
+    uploader._dismiss_processing_notification = lambda: None  # type: ignore[method-assign]
+    uploader._extract_post_url = lambda target: None  # type: ignore[method-assign]
+    uploader._verify_published_on_wall = fake_verify_wall  # type: ignore[method-assign]
+
+    res = uploader._step_publish_confirm(page_target="123", caption="Test caption")
+    assert res == FakePage.url
+    assert wall_scraped is False
+
+
+def test_fallback_verify_wall_matches_recent_post() -> None:
+    uploader = FacebookManifestUploader("profile")
+
+    class FakeWallPage:
+        url = "https://www.facebook.com/123"
+
+        def evaluate(self, script: str, arg: Any = None) -> dict[str, Any]:
+            return {"ok": True, "url": "https://www.facebook.com/reel/999888777?s=xyz"}
+
+    uploader._page = FakeWallPage()  # type: ignore[assignment]
+
+    verified = uploader._fallback_verify_wall("123", "Video title\u200b with zero-width space")
+    assert verified == "https://www.facebook.com/reel/999888777"
+
+
+def test_verify_published_on_wall_extracts_reel_url() -> None:
+    uploader = FacebookManifestUploader("profile")
+
+    class FakeWallPage:
+        def __init__(self) -> None:
+            self.visited: list[str] = []
+
+        def goto(self, url: str, timeout: int = 0, wait_until: str = "") -> None:
+            self.visited.append(url)
+
+        def evaluate(self, script: str, arg: Any = None) -> Any:
+            if "scrollBy" in script:
+                return None
+            return [True, "https://www.facebook.com/reel/1122334455?s=share"]
+
+    fake_page = FakeWallPage()
+    uploader._page = fake_page  # type: ignore[assignment]
+    uploader._dismiss_all_popups = lambda: None  # type: ignore[method-assign]
+
+    caption = "Thước phim mới\u200b cực hấp dẫn\ufeff #trend"
+    verified = uploader._verify_published_on_wall("fanpage123", caption)
+
+    assert verified == "https://www.facebook.com/reel/1122334455"
+    assert "https://www.facebook.com/fanpage123/reels/" in fake_page.visited[0]
+
+
+def test_verify_scheduled_posts_returns_scheduled_posts_url() -> None:
+    uploader = FacebookManifestUploader("profile")
+
+    class FakeSchedPage:
+        def __init__(self) -> None:
+            self.visited: list[str] = []
+
+        def goto(self, url: str, timeout: int = 0, wait_until: str = "") -> None:
+            self.visited.append(url)
+
+        def evaluate(self, script: str, arg: Any = None) -> Any:
+            return True
+
+    fake_page = FakeSchedPage()
+    uploader._page = fake_page  # type: ignore[assignment]
+    uploader._dismiss_all_popups = lambda: None  # type: ignore[method-assign]
+
+    sched_url = uploader._verify_scheduled_posts("61565768766719", "Caption here")
+    assert sched_url == "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61565768766719"
+    assert "scheduled_posts?asset_id=61565768766719" in fake_page.visited[0]

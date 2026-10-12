@@ -11,7 +11,7 @@ from typing import Any
 from DrissionPage import ChromiumOptions, ChromiumPage
 
 from sever.config.static import get_browser_headless_mode, get_upload_agent_enabled
-from sever.upload_queue.base_agent import BaseAgentUploader
+from sever.upload_queue.base_agent import BaseAgentUploader, dedup_key
 
 logger = logging.getLogger(__name__)
 
@@ -502,6 +502,19 @@ class TikTokManifestUploader(BaseAgentUploader):
             return False
         time.sleep(5)
         self._dismiss_all_popups()
+        # Scroll so cards below the fold (and lazy-loaded descriptions) render.
+        for _ in range(4):
+            try:
+                self.page.run_js("window.scrollBy(0, 1200)")
+                time.sleep(1.2)
+            except Exception:
+                break
+        self._dismiss_all_popups()
+        # Match on a normalized prefix: cards truncate long descriptions, so
+        # exact full-caption matching misses real duplicates.
+        key = dedup_key(caption, 60)
+        if not key:
+            return False
         target = self._target()
         already_exists = False
         for selector in (
@@ -520,11 +533,15 @@ class TikTokManifestUploader(BaseAgentUploader):
                     text = str(getattr(item, "text", "") or "").strip()
                 except Exception:
                     continue
-                if text and (text == caption or caption in text):
+                norm = " ".join(text.split()).lower()
+                if norm and (norm == caption.strip().lower() or key in norm):
                     already_exists = True
                     break
             if already_exists:
                 break
+
+        if already_exists:
+            self.logger.info("TikTok dedup: caption already on content list — skipping re-upload")
 
         # If not uploaded yet, navigate back to upload page so subsequent upload steps succeed!
         if not already_exists:

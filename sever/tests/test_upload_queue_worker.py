@@ -1894,36 +1894,85 @@ async def test_upload_queue_worker_does_not_advance_later_series_episode_while_e
     assert uploads == []
     assert (base / "channel-1" / "pending" / "episode-2_final" / "manifest.json").exists()
 
-def test_recover_failed_entry_marks_retry_exhausted_after_max_retries(tmp_path: Path) -> None:
-    """Entries past _MAX_UPLOAD_RETRY_COUNT should mark themselves once and stay quiet.
+def test_failed_entry_retries_forever_never_auto_exhausted(tmp_path: Path) -> None:
+    """Upload failures are worker-side, never video errors — retry is unlimited.
 
-    Regression for the spam loop documented in roadmap §3 vấn đề #3:
-    repeated polls used to log "exceeded max retry count" every cycle.
+    The worker must never auto-park an entry with retry_exhausted, no matter
+    how high upload_retry_count gets. That flag is a manual operator control
+    only. The count keeps incrementing for observability.
     """
-    from sever.upload_queue.worker import UploadQueueWorker, _MAX_UPLOAD_RETRY_COUNT
+    from sever.upload_queue.worker import UploadQueueWorker
 
     redis = _FakeRedis()
-    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
 
-    failed_dir = tmp_path / "uq" / "channel-x" / "failed" / "job-1_final"
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        return {"ok": False, "error": "worker popup stuck"}
+
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    failed_dir = base / "channel-x" / "failed" / "job-1_final"
     failed_dir.mkdir(parents=True)
     manifest = {
         "job_id": "job-1",
         "platform": "tiktok",
         "channel_id": "channel-x",
-        "upload_retry_count": str(_MAX_UPLOAD_RETRY_COUNT),
+        "upload_retry_count": "25",
+    }
+    (failed_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    # Cycle 1: recovered failed/ -> pending/, count +1, never parked.
+    # (Phase 2 works from the start-of-cycle snapshot, so the recovered
+    # entry is attempted next cycle, not the same one.)
+    asyncio.run(worker.process_once())
+    pending_manifest = base / "channel-x" / "pending" / "job-1_final" / "manifest.json"
+    assert pending_manifest.exists()
+    written = json.loads(pending_manifest.read_text(encoding="utf-8"))
+    assert written.get("retry_exhausted") != "true"
+    assert written.get("upload_retry_count") == "26"
+
+    # Cycle 2: attempted (fake fails) -> back in failed/, still not parked.
+    asyncio.run(worker.process_once())
+    failed_manifest = base / "channel-x" / "failed" / "job-1_final" / "manifest.json"
+    assert failed_manifest.exists()
+    written2 = json.loads(failed_manifest.read_text(encoding="utf-8"))
+    assert written2.get("retry_exhausted") != "true"
+    assert written2.get("upload_retry_count") == "26"
+
+    # Cycle 3: retries again instead of going quiet.
+    asyncio.run(worker.process_once())
+    assert pending_manifest.exists()
+    written3 = json.loads(pending_manifest.read_text(encoding="utf-8"))
+    assert written3.get("retry_exhausted") != "true"
+    assert written3.get("upload_retry_count") == "27"
+
+
+def test_manual_retry_exhausted_flag_still_parks_entry(tmp_path: Path) -> None:
+    """An operator-set retry_exhausted flag keeps shelving the entry."""
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+
+    async def fake_upload(manifest: dict[str, object]) -> dict[str, object]:
+        raise AssertionError("parked entry must not be attempted")
+
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+
+    failed_dir = base / "channel-x" / "failed" / "job-1_final"
+    failed_dir.mkdir(parents=True)
+    manifest = {
+        "job_id": "job-1",
+        "platform": "tiktok",
+        "channel_id": "channel-x",
+        "upload_retry_count": "99",
+        "retry_exhausted": "true",
     }
     (failed_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     asyncio.run(worker.process_once())
-    written = json.loads((failed_dir / "manifest.json").read_text(encoding="utf-8"))
-    assert written.get("retry_exhausted") == "true"
-
-    # Run again; manifest must not be rewritten or re-classified.
-    mtime_before = (failed_dir / "manifest.json").stat().st_mtime_ns
-    asyncio.run(worker.process_once())
-    mtime_after = (failed_dir / "manifest.json").stat().st_mtime_ns
-    assert mtime_before == mtime_after
+    assert (failed_dir / "manifest.json").exists()
+    assert not (base / "channel-x" / "pending" / "job-1_final").exists()
 
 def test_move_conflict_is_marked_once_and_skipped_thereafter(tmp_path: Path) -> None:
     """When the uploading/ slot is occupied, the worker should warn once and skip silently.

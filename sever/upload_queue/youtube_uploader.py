@@ -12,7 +12,7 @@ from typing import Any
 from DrissionPage import ChromiumOptions, ChromiumPage
 from sever.config.static import get_youtube_headless_mode
 
-from sever.upload_queue.base_agent import BaseAgentUploader
+from sever.upload_queue.base_agent import BaseAgentUploader, dedup_key
 from sever.upload_queue.youtube_upload_helpers import YouTubeUploadHelpers
 
 logger = logging.getLogger(__name__)
@@ -496,22 +496,38 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         except Exception:
             self.logger.debug("YouTube dedup: could not navigate to videos list")
             return None
-        # Let the list render, then search the exact title within ytcp-video rows.
+        # Scroll so virtualized rows below the fold render; a just-published
+        # (still processing) video often sits outside the first viewport.
+        for _ in range(4):
+            try:
+                self.page.run_js("window.scrollBy(0, 1200)")
+                time.sleep(1.2)
+            except Exception:
+                break
+        # Match on a normalized prefix: rows truncate long titles, so an
+        # exact full-title match misses real duplicates.
+        key = dedup_key(title, 60)
+        if not key:
+            return None
+        # Let the list render, then search the key within ytcp-video rows.
         script = r"""
         return (() => {
-            const title = arguments[0];
+            const key = arguments[0];
             let row = null;
             for (const node of document.querySelectorAll('ytcp-video-row, ytcp-video, ytcp-video-list-item')) {
                 const text = (node.innerText || node.textContent || '');
-                if (text.includes(title)) { row = node; break; }
+                if (text.toLowerCase().includes(key)) { row = node; break; }
             }
-            if (!row) return null;
+            if (!row) {
+                if ((document.body.innerText || '').toLowerCase().includes(key)) return 'page';
+                return null;
+            }
             const match = (row.innerText || '').match(/(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=([\w-]+)|youtu\.be\/([\w-]+))/);
             return match ? `https://youtu.be/${match[1] || match[2]}` : 'row';
         })()
         """
         try:
-            found = self.page.run_js(script, title)
+            found = self.page.run_js(script, key)
         except Exception:
             self.logger.debug("YouTube dedup: videos list check failed")
             return None

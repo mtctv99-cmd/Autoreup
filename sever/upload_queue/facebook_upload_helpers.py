@@ -12,6 +12,53 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+_STORY_DIALOG_MARKERS = (
+    "Chia sẻ lên tin trên Facebook",
+    "Share to your story on Facebook",
+    "Luôn chia sẻ tin",
+)
+
+# Pure-JS scan+click for the story-share dialog. Uses el.click() directly so
+# overlay coverage / React re-render timing can't block it the way Playwright
+# actionability checks (loc.click without force) can.
+_STORY_DIALOG_CLICK_JS = """() => {
+  const markers = ['chia sẻ lên tin trên facebook', 'share to your story on facebook', 'luôn chia sẻ tin'];
+  const confirmLabels = ['confirm', 'xác nhận'];
+  const out = {dialogFound: false, buttons: [], clicked: null};
+  const dialogs = document.querySelectorAll('[role="dialog"], [role="presentation"], [aria-modal="true"]');
+  for (const dlg of dialogs) {
+    const dt = (dlg.innerText || '').toLowerCase();
+    let isStory = false;
+    for (const m of markers) { if (dt.includes(m)) { isStory = true; break; } }
+    if (!isStory) continue;
+    out.dialogFound = true;
+    const btns = dlg.querySelectorAll('div[role="button"], button, [role="button"]');
+    for (const el of btns) {
+      const t = (el.innerText || '').trim();
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      out.buttons.push(t);
+      const tl = t.toLowerCase();
+      let isConfirm = false;
+      for (const c of confirmLabels) { if (tl === c) { isConfirm = true; break; } }
+      if (!isConfirm) continue;
+      try { el.scrollIntoView({block: 'center'}); } catch (e) {}
+      try { el.click(); } catch (e) {}
+      out.clicked = t;
+      break;
+    }
+    break;
+  }
+  return out;
+}"""
+
+_STORY_DIALOG_CLOSED_JS = """() => {
+  const body = (document.body.innerText || '');
+  return !(body.includes('Chia sẻ lên tin trên Facebook')
+    || body.includes('Share to your story on Facebook')
+    || body.includes('Luôn chia sẻ tin'));
+}"""
+
 
 class FacebookUploadHelpers:
     """Mixin providing general DOM / Playwright helpers for Facebook upload.
@@ -95,6 +142,87 @@ class FacebookUploadHelpers:
                 btn.click(force=True)
             except Exception:
                 pass
+
+    def _confirm_story_share_dialog(self, where: str) -> bool:
+        """Click Confirm on FB's 'Chia sẻ lên tin' story-share dialog.
+
+        Returns True when the dialog is present on any page (click attempted
+        or not), False when no story dialog exists. Callers should skip
+        generic publish-button clicks while this returns True — scheduling
+        is in flight after Confirm, and re-clicking the blue button could
+        double-submit it.
+        """
+        pages: list[Any] = []
+        primary = getattr(self, "_page", None)
+        if primary is not None:
+            pages.append(primary)
+        try:
+            ctx = getattr(self, "_context", None)
+            if ctx is not None:
+                for p in ctx.pages:
+                    if p is not primary:
+                        pages.append(p)
+        except Exception:
+            pass
+        for pg in pages:
+            try:
+                res = pg.evaluate(_STORY_DIALOG_CLICK_JS)
+            except Exception as exc:
+                self.logger.debug(
+                    "facebook_uploader: story-dialog scan failed (%s): %s", where, exc
+                )
+                continue
+            if not res or not res.get("dialogFound"):
+                continue
+            buttons = res.get("buttons") or []
+            self.logger.info(
+                "facebook_uploader: story-share dialog present (%s), dialog buttons=%s",
+                where, buttons[:10],
+            )
+            if res.get("clicked"):
+                self.logger.info(
+                    "facebook_uploader: JS-clicked '%s' on share-to-story dialog (%s)",
+                    res["clicked"], where,
+                )
+                time.sleep(2)
+                try:
+                    closed = pg.evaluate(_STORY_DIALOG_CLOSED_JS)
+                except Exception:
+                    closed = False
+                self.logger.info(
+                    "facebook_uploader: story-share dialog closed=%s (%s)", closed, where
+                )
+                return True
+            # Dialog present but JS found no clickable Confirm — force-click fallback.
+            for label in ("Confirm", "Xác nhận"):
+                for scope in ("dialog", "page"):
+                    try:
+                        if scope == "dialog":
+                            loc = pg.locator('[role="dialog"]').get_by_role(
+                                "button", name=label
+                            ).first
+                        else:
+                            loc = pg.get_by_role("button", name=label).first
+                        if loc.is_visible(timeout=500):
+                            loc.click(timeout=3000, force=True)
+                            self.logger.info(
+                                "facebook_uploader: force-clicked '%s' on share-to-story dialog (%s/%s)",
+                                label, where, scope,
+                            )
+                            time.sleep(2)
+                            return True
+                    except Exception as exc:
+                        self.logger.debug(
+                            "facebook_uploader: story force-click '%s' failed (%s/%s): %s",
+                            label, where, scope, exc,
+                        )
+                        continue
+            self.logger.warning(
+                "facebook_uploader: story-share dialog present but Confirm not clickable (%s)",
+                where,
+            )
+            return True
+        return False
 
     def _dismiss_processing_notification(self) -> None:
         """Dismiss non-cancelling popups around publish.
@@ -197,21 +325,33 @@ class FacebookUploadHelpers:
             except Exception:
                 pass
 
+            # "Chia sẻ lên tin" story-share dialog blocks publish until
+            # Confirm is clicked (JS click bypasses overlay coverage).
+            # Generic _dismiss_all_popups never touches it.
+            self._confirm_story_share_dialog("publish-wait")
+
             # Check for success / processing dialog — "Bài viết của bạn đã được chia sẻ", "Video của bạn đang được xử lý"
             try:
-                success = page.evaluate("""() => {
-                  const body = document.body.innerText || '';
-                  return body.includes('đã được chia sẻ') || body.includes('has been shared')
+                dlg_status = page.evaluate("""() => {
+                  const raw = document.body.innerText || '';
+                  const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
+                  const isSuccess = body.includes('đã được chia sẻ') || body.includes('has been shared')
                     || body.includes('đã đăng') || body.includes('has been posted')
-                    || body.includes('đang được xử lý') || body.includes('đang xử lý')
-                    || body.includes('is being processed') || body.includes('is processing')
-                    || body.includes('sẽ gửi thông báo') || body.includes('will notify you')
+                    || body.includes('bài viết của bạn đã được đăng') || body.includes('your post is now live')
+                    || body.includes('post has been published') || body.includes('bài viết đã được chia sẻ')
                     || body.includes('sẵn sàng để xem') || body.includes('ready to view')
                     || body.includes('đã được lên lịch') || body.includes('đã lên lịch')
-                    || body.includes('has been scheduled') || body.includes('scheduled');
+                    || body.includes('has been scheduled') || body.includes('scheduled')
+                    || body.includes('thước phim đã được lên lịch') || body.includes('bài viết đã được lên lịch');
+                  const isProcessing = body.includes('đang được xử lý') || body.includes('đang xử lý')
+                    || body.includes('is being processed') || body.includes('is processing')
+                    || body.includes('sẽ gửi thông báo') || body.includes('will notify you');
+                  if (isSuccess) return 'success';
+                  if (isProcessing) return 'processing';
+                  return null;
                 }""")
-                if success:
-                    self.logger.info("facebook_uploader: success/processing dialog detected")
+                if dlg_status:
+                    self.logger.info("facebook_uploader: %s dialog detected", dlg_status)
                     # Dismiss the dialog with confirm-family buttons only —
                     # Đóng/Close cancels an in-flight publish (see
                     # _dismiss_publish_popups). Keep polling afterwards:
@@ -222,10 +362,15 @@ class FacebookUploadHelpers:
                             btn = self._find_button(label)
                             if btn and btn.is_visible():
                                 btn.click()
-                                self.logger.info("facebook_uploader: clicked '%s' button on success/processing dialog", label)
+                                self.logger.info("facebook_uploader: clicked '%s' button on %s dialog", label, dlg_status)
                                 break
                         except Exception:
                             pass
+                    if dlg_status == "success":
+                        post_url = self._extract_post_url(page_target)
+                        if post_url:
+                            return post_url
+                        return page.url
                     time.sleep(2)
             except Exception:
                 pass

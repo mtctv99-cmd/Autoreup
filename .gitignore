@@ -103,3 +103,7 @@ sever_v2_audit.html
 .serena/
 .zcode/
 debug_*.json
+
+# One-off operator FB deleter scripts
+fb_*
+

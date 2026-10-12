@@ -29,7 +29,7 @@ from sever.services.upload_schedule import (
     _schedule_timezone,
     _slot_times,
     calculate_daily_quota,
-    next_slot_after,
+    next_free_slot_after,
 )
 from sever.telemetry.client import track
 from sever.upload_queue.facebook_uploader import FacebookManifestUploader
@@ -39,7 +39,15 @@ from sever.upload_queue.youtube_uploader import YouTubeManifestUploader
 logger = logging.getLogger(__name__)
 
 STALE_UPLOADING_TIMEOUT_SECONDS = 2 * 60 * 60
-_MAX_UPLOAD_RETRY_COUNT = 5
+SERIES_BLOCK_WARN_SECONDS = 6 * 60 * 60
+# Warn when a series episode stays blocked by an earlier episode longer than
+# this. The block itself is intentional (order must never break), but an
+# auth-paused or long-failing earlier episode stalls the whole series, and the
+# operator wants to know instead of discovering it days later.
+# Upload failures are worker-side (browser/popup/network), not video errors,
+# so retries are UNLIMITED — no video is ever dropped for failing. There is no
+# max retry count: `upload_retry_count` only counts for observability, and
+# `retry_exhausted` is a MANUAL operator flag (set by hand to shelve an entry).
 _DONE_ENTRY_MAX_AGE_SECONDS = 7 * 86400    # 7 days
 _FAILED_ENTRY_MAX_AGE_SECONDS = 3 * 86400   # 3 days
 _MIN_FREE_DISK_PERCENT = 2
@@ -272,6 +280,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._active_reservation_tokens: dict[str, str] = {}
         self._max_concurrent_uploads = get_max_concurrent_uploads()
         self._upload_semaphore: asyncio.Semaphore | None = None
+        # Series-block watch: key -> first cycle the block was seen. Warns once
+        # per key when the block outlives SERIES_BLOCK_WARN_SECONDS; keys are
+        # forgotten as soon as the entry is no longer blocked.
+        self._series_block_first_seen: dict[tuple[str, str, str], datetime] = {}
+        self._series_block_warned: set[tuple[str, str, str]] = set()
 
     async def run(self) -> None:
         self._running = True
@@ -297,6 +310,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 continue
 
         # Phase 1: Recovery and Busy detection
+        # retry_taken tracks deferred slots assigned to recovered entries this
+        # cycle, per channel, so two failed siblings never land on one hour.
+        retry_taken: dict[str, set[str]] = {}
         for entry_dir, manifest in manifests:
             channel_id = str(manifest.get("channel_id") or entry_dir.parent.parent.name)
 
@@ -310,6 +326,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
             if entry_dir.parent.name == "failed":
                 if str(manifest.get("retry_exhausted") or "").lower() == "true":
+                    # Manual park flag set by an operator — leave shelved.
                     continue
 
                 channel_id = str(manifest.get("channel_id") or "")
@@ -317,37 +334,17 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     # Exclude sinh tồn channel from auto-retry
                     continue
 
-                last_error = str(manifest.get("last_error") or manifest.get("upload_error") or "").lower()
-                auth_markers = (
-                    "is not available or account is not logged in",
-                    "not logged in",
-                    "requires login",
-                    "browser profile is not upload-ready",
-                )
-                if any(m in last_error for m in auth_markers):
-                    # Do not auto-retry on unauthenticated profiles until operator logs in
-                    continue
-
-                try:
-                    retry_count = int(manifest.get("upload_retry_count", 0))
-                except (TypeError, ValueError):
-                    retry_count = 0
-                if retry_count >= _MAX_UPLOAD_RETRY_COUNT:
-                    manifest["retry_exhausted"] = "true"
-                    try:
-                        (entry_dir / "manifest.json").write_text(
-                            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-                        )
-                    except OSError:
-                        pass
-                    continue
-                if self._recover_failed_entry(entry_dir, manifest):
+                # Unlimited retry: worker-side failures must never drop a video.
+                taken = retry_taken.setdefault(channel_id or "default", set())
+                if self._recover_failed_entry(entry_dir, manifest, taken):
                     processed += 1
                 continue
 
         # Phase 2: Process Pending — collect one eligible entry per channel,
         # sorted strictly by scheduled_time ASC (earliest first), then episode_number ASC.
         # This guarantees upload order NEVER leapfrogs (không nhảy cóc) schedule or episodes.
+        # Phase 2 intentionally works from the start-of-cycle snapshot so entries
+        # recovered in Phase 1 are attempted on the next cycle, not the same one.
         from collections import defaultdict
 
         channel_pending: dict[str, list[tuple[Path, dict[str, Any]]]] = defaultdict(list)
@@ -381,6 +378,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return (sched_dt, ep_val, created_dt)
 
         pending_dirs: list[Path] = []
+        blocked_keys: set[tuple[str, str, str]] = set()
         for channel_id, entries in channel_pending.items():
             # Sort: earliest scheduled date first, then lowest episode number first, then FIFO
             entries.sort(key=_pending_sort_key)
@@ -392,6 +390,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     continue
 
                 if await self._has_unready_earlier_manifest(manifest, entry_dirs):
+                    series_key = str(manifest.get("series_key") or "")
+                    ep_raw = manifest.get("episode_number")
+                    key = (channel_id, series_key, str(ep_raw))
+                    blocked_keys.add(key)
+                    self._watch_series_block(key)
                     logger.debug(
                         "upload_queue: blocked by earlier episode — chan=%s series=%s ep=%s",
                         channel_id,
@@ -403,6 +406,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 pending_dirs.append(entry_dir)
                 busy_channels.add(channel_id)
                 break
+        self._prune_series_block_watch(blocked_keys)
 
         if self._upload_semaphore is None:
             self._upload_semaphore = asyncio.Semaphore(self._max_concurrent_uploads)
@@ -612,9 +616,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return False
         manifest["last_error"] = "stale uploading recovered, requeued to pending"
         manifest.pop("uploading_started_at", None)
-        # Spend a retry slot when the entry actually moves, like
-        # ``_recover_failed_entry`` — an upload that keeps dying mid-flight
-        # (OOM / CDP hang) must exhaust retries instead of looping forever.
+        # Keep counting retries for observability. Retries are unlimited
+        # (worker-side failures must never drop a video), so this only
+        # records how many times the entry cycled — it never parks the entry.
         try:
             retry_count = int(manifest.get("upload_retry_count", 0))
         except (TypeError, ValueError):
@@ -635,10 +639,87 @@ class UploadQueueWorker(WorkerRuntimeBase):
             self._move_entry(pending_dir, "failed")
             return False
         manifest["status"] = "pending"
+        # Defer retry to next free slot like _recover_failed_entry so a stale
+        # entry with past scheduled_time does not spin every cycle.
+        if manifest.get("upload_immediately") is not True:
+            try:
+                retry_count = int(manifest.get("upload_retry_count", 0))
+            except (TypeError, ValueError):
+                retry_count = 0
+            _ = retry_count
+            next_slot = next_free_slot_after(
+                manifest.get("upload_window") or manifest.get("schedule"),
+                datetime.now(tz=timezone.utc),
+                self._channel_held_slots(
+                    str(manifest.get("channel_id") or ""),
+                    None,
+                    exclude_dir_name=pending_dir.name,
+                ),
+            )
+            if next_slot:
+                manifest["scheduled_time"] = next_slot
         (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         return True
 
-    def _recover_failed_entry(self, entry_dir: Path, manifest: dict[str, Any]) -> bool:
+    def _channel_held_slots(
+        self,
+        channel_id: str,
+        extra: set[str] | None = None,
+        exclude_dir_name: str | None = None,
+    ) -> set[str]:
+        """Collect scheduled_time slots held by same-channel pending/uploading entries.
+
+        ``extra`` (slots assigned to siblings earlier in this cycle) is merged
+        in. ``exclude_dir_name`` skips one entry dir (the entry being recovered
+        itself — its stale slot must not block its own deferral). Returned as
+        ISO strings; comparison/normalization happens inside
+        :func:`next_free_slot_after`.
+        """
+        taken: set[str] = set(extra or ())
+        if not channel_id or not self._base.exists():
+            return taken
+        now_utc = datetime.now(tz=timezone.utc)
+        for status in ("pending", "uploading"):
+            for manifest_path in self._base.glob(f"{channel_id}/{status}/*/manifest.json"):
+                if exclude_dir_name and manifest_path.parent.name == exclude_dir_name:
+                    continue
+                try:
+                    other = json.loads(manifest_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                slot = other.get("scheduled_time")
+                if slot:
+                    taken.add(str(slot))
+        # done/ entries with FUTURE slots still occupy that hour on the
+        # platform (cloud schedule uploads now, publishes later) — a retry
+        # must not double-book it. Past done/ slots are history, skip them.
+        for manifest_path in self._base.glob(f"{channel_id}/done/*/manifest.json"):
+            try:
+                other = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            slot = other.get("scheduled_time")
+            if not slot:
+                continue
+            instant = _parse_datetime(slot)
+            if instant is not None and instant >= now_utc:
+                taken.add(str(slot))
+        return taken
+
+    def _recover_failed_entry(
+        self,
+        entry_dir: Path,
+        manifest: dict[str, Any],
+        taken_slots: set[str] | None = None,
+    ) -> bool:
+        """Move a failed entry back to pending with its retry slot deferred.
+
+        ``taken_slots`` holds ISO slot strings already assigned to sibling
+        entries recovered earlier in the same cycle — the deferred slot avoids
+        those plus every slot held by same-channel pending/uploading entries,
+        so retries never double-book an hour another video already holds.
+        The chosen slot is added back into ``taken_slots`` for the next sibling.
+        """
         try:
             retry_count = int(manifest.get("upload_retry_count", 0))
         except (TypeError, ValueError):
@@ -652,25 +733,147 @@ class UploadQueueWorker(WorkerRuntimeBase):
         manifest["upload_retry_count"] = str(retry_count + 1)
         # Defer the retry to the next valid schedule slot instead of retrying
         # immediately. A failed upload keeps its (now past) ``scheduled_time``,
-        # so without this the worker would re-attempt every ~10s and burn the
-        # whole retry budget within a minute. Scheduled uploads should instead
-        # wait for the next allowed window; ``upload_immediately`` jobs use
-        # backoff delay to prevent instant retry exhaustion.
-        if manifest.get("upload_immediately") is not True:
-            next_slot = next_slot_after(
+        # so without this the worker would re-attempt every ~10s. Scheduled
+        # uploads wait for the next allowed window; ``upload_immediately``
+        # jobs use backoff delay instead.
+        last_err = str(manifest.get("last_error") or manifest.get("upload_error") or "").lower()
+        auth_markers = (
+            "is not available or account is not logged in",
+            "not logged in",
+            "requires login",
+            "browser profile is not upload-ready",
+        )
+        is_auth_err = any(m in last_err for m in auth_markers)
+
+        if manifest.get("upload_immediately") is not True and (manifest.get("upload_window") or manifest.get("schedule")):
+            search_after = datetime.now(tz=timezone.utc)
+            if is_auth_err:
+                search_after += timedelta(minutes=30)
+            next_slot = next_free_slot_after(
                 manifest.get("upload_window") or manifest.get("schedule"),
-                datetime.now(tz=timezone.utc),
+                search_after,
+                self._channel_held_slots(
+                    str(manifest.get("channel_id") or ""),
+                    taken_slots,
+                    exclude_dir_name=pending_dir.name,
+                ),
             )
             if next_slot:
                 manifest["scheduled_time"] = next_slot
+                if taken_slots is not None:
+                    taken_slots.add(next_slot)
         else:
-            delay_sec = min(180 * retry_count, 1800)
-            if delay_sec > 0:
-                manifest["scheduled_time"] = (
-                    datetime.now(tz=timezone.utc) + timedelta(seconds=delay_sec)
-                ).isoformat()
+            delay_sec = min(180 * max(1, retry_count), 1800)
+            if is_auth_err:
+                delay_sec = max(delay_sec, 1800)
+            manifest["scheduled_time"] = (
+                datetime.now(tz=timezone.utc) + timedelta(seconds=delay_sec)
+            ).isoformat()
         (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._shift_same_channel_pending(
+            str(manifest.get("channel_id") or ""),
+            exclude_dir_name=pending_dir.name,
+            anchor=manifest.get("scheduled_time"),
+            window=manifest.get("upload_window") or manifest.get("schedule"),
+        )
         return True
+
+    def _shift_same_channel_pending(
+        self,
+        channel_id: str,
+        *,
+        exclude_dir_name: str | None = None,
+        anchor: Any = None,
+        window: Any = None,
+    ) -> int:
+        """Push same-channel pending entries behind a recovered retry.
+
+        A failed upload keeps its slot intent when it recovers, so siblings
+        still queued ahead of the retry would upload out of order or collide
+        on the same hour. Entries with ``scheduled_time`` at or before the
+        retry anchor move to the next free slot after it, chained in order.
+        Returns the number of entries shifted.
+        """
+        if not channel_id or not self._base.exists():
+            return 0
+        anchor_dt = _parse_datetime(anchor) if anchor else None
+        if anchor_dt is None:
+            anchor_dt = datetime.now(tz=timezone.utc)
+        cursor = anchor_dt
+        taken = self._channel_held_slots(channel_id, None, exclude_dir_name=None)
+        shifted = 0
+        pending_paths = sorted(self._base.glob(f"{channel_id}/pending/*/manifest.json"))
+        for manifest_path in pending_paths:
+            if exclude_dir_name and manifest_path.parent.name == exclude_dir_name:
+                continue
+            try:
+                other = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if other.get("upload_immediately") is True:
+                continue
+            slot_dt = _parse_datetime(other.get("scheduled_time"))
+            if slot_dt is None or slot_dt > anchor_dt:
+                continue
+            win = other.get("upload_window") or other.get("schedule") or window
+            # ponytail: sibling chain uses the recovered entry's window as
+            # fallback; per-entry windows already win. Upgrade path is an
+            # explicit per-channel default window when manifests lack one.
+            next_slot = next_free_slot_after(win, cursor, taken)
+            if not next_slot:
+                continue
+            other["scheduled_time"] = next_slot
+            try:
+                manifest_path.write_text(json.dumps(other, ensure_ascii=False, indent=2), encoding="utf-8")
+            except (OSError, ValueError):
+                continue
+            taken.add(next_slot)
+            slot_dt = _parse_datetime(next_slot)
+            if slot_dt is not None:
+                cursor = slot_dt
+            shifted += 1
+        if shifted:
+            logger.info("upload_queue: shifted %d pending entries behind retry — chan=%s", shifted, channel_id)
+        return shifted
+
+    def _series_block_state(self) -> tuple[dict[tuple[str, str, str], datetime], set[tuple[str, str, str]]]:
+        """Lazy block-watch state (tolerates __new__-constructed workers in tests)."""
+        first_seen = getattr(self, "_series_block_first_seen", None)
+        if first_seen is None:
+            first_seen = {}
+            self._series_block_first_seen = first_seen
+        warned = getattr(self, "_series_block_warned", None)
+        if warned is None:
+            warned = set()
+            self._series_block_warned = warned
+        return first_seen, warned
+
+    def _watch_series_block(self, key: tuple[str, str, str]) -> None:
+        """Warn once when a series episode stays blocked past the threshold."""
+        first_seen, warned = self._series_block_state()
+        now = datetime.now(tz=timezone.utc)
+        if key not in first_seen:
+            first_seen[key] = now
+            return
+        if key in warned:
+            return
+        if (now - first_seen[key]).total_seconds() >= SERIES_BLOCK_WARN_SECONDS:
+            warned.add(key)
+            logger.warning(
+                "upload_queue: series episode blocked by earlier episode for %dh — "
+                "chan=%s series=%s ep=%s. Earlier episode may be auth-paused or "
+                "failing; park it (retry_exhausted) to release ordering, or fix "
+                "the worker issue.",
+                SERIES_BLOCK_WARN_SECONDS // 3600, key[0], key[1], key[2],
+            )
+
+    def _prune_series_block_watch(self, still_blocked: set[tuple[str, str, str]]) -> None:
+        """Forget block tracking for entries that are no longer blocked."""
+        first_seen, warned = self._series_block_state()
+        for key in list(first_seen):
+            if key not in still_blocked:
+                first_seen.pop(key, None)
+                warned.discard(key)
 
     async def _has_unready_earlier_manifest(
         self,
@@ -690,8 +893,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
         if not series_key or episode_number is None:
             return False
 
-        # Build current manifest dicts from directory paths.
-        manifests = [(d, self._read_manifest(d)) for d in entry_dirs if (d / "manifest.json").is_file()]
+        # Build current manifest dicts fresh from disk (not stale snapshot).
+        current_dirs = self._active_entry_dirs()
+        manifests = [(d, self._read_manifest(d)) for d in current_dirs if (d / "manifest.json").is_file()]
 
         # 1. Check filesystem manifests for earlier episodes not yet done.
         # This applies universally: if Ep 1 and Ep 2 are both in the queue for the same

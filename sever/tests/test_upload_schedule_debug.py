@@ -13,6 +13,7 @@ import pytest
 from sever.services.publish_service import PublishService
 from sever.services.upload_schedule import (
     default_upload_schedule,
+    next_free_slot_after,
     next_slot_after,
     normalize_upload_schedule,
 )
@@ -258,6 +259,275 @@ def test_failed_scheduled_job_defers_to_next_slot(isolated_queue: Path, fake_red
     assert new_dt > datetime.now(tz=timezone.utc)
 
 
+def test_next_free_slot_after_skips_taken_slots() -> None:
+    """Retry defer phải né slot đã có người, kể cả khác định dạng ISO cùng thời điểm."""
+    tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    schedule = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    after = datetime(2026, 9, 14, 8, 0, tzinfo=tz)  # thứ Hai
+    slot_10 = datetime(2026, 9, 14, 10, 0, tzinfo=tz)
+    slot_18 = datetime(2026, 9, 14, 18, 0, tzinfo=tz)
+
+    assert next_free_slot_after(schedule, after, [slot_10.isoformat()]) == slot_18.isoformat()
+    # Cùng thời điểm nhưng viết dạng UTC — vẫn phải né
+    taken_utc = [datetime(2026, 9, 14, 3, 0, tzinfo=timezone.utc).isoformat()]
+    assert next_free_slot_after(schedule, after, taken_utc) == slot_18.isoformat()
+    # Không né gì — slot đầu tiên như next_slot_after
+    assert next_free_slot_after(schedule, after, None) == slot_10.isoformat()
+    # Cả ngày đầy — trả None khi giới hạn search_days=1
+    both = [slot_10.isoformat(), slot_18.isoformat()]
+    assert next_free_slot_after(schedule, after, both, search_days=1) is None
+
+
+def test_scheduled_slots_counts_failed_entries(isolated_queue: Path) -> None:
+    """Chia slot mới phải tính cả failed/ (trừ entry park tay)."""
+    service = PublishService(upload_queue_base=str(isolated_queue))
+    tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    now = datetime(2026, 9, 14, 8, 0, tzinfo=tz)
+    schedule = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 10,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    slot_10 = datetime(2026, 9, 14, 10, 0, tzinfo=tz).isoformat()
+    slot_18 = datetime(2026, 9, 14, 18, 0, tzinfo=tz).isoformat()
+
+    pend = isolated_queue / "chan_x" / "pending" / "job-1"
+    pend.mkdir(parents=True)
+    (pend / "manifest.json").write_text(json.dumps({"scheduled_time": slot_10}))
+    (pend / "video.mp4").write_bytes(b"x")
+    fail = isolated_queue / "chan_x" / "failed" / "job-0"
+    fail.mkdir(parents=True)
+    (fail / "manifest.json").write_text(json.dumps({"scheduled_time": slot_18}))
+    (fail / "video.mp4").write_bytes(b"x")
+
+    # Cả 2 slot hôm nay đều có người (pending + failed) -> nhảy sang hôm sau
+    assert service._next_scheduled_time("chan_x", schedule, now) == \
+        datetime(2026, 9, 15, 10, 0, tzinfo=tz).isoformat()
+
+    # Entry failed park tay thì slot của nó được coi là trống
+    (fail / "manifest.json").write_text(json.dumps({"scheduled_time": slot_18, "retry_exhausted": "true"}))
+    assert service._next_scheduled_time("chan_x", schedule, now) == slot_18
+
+
+def test_recover_failed_entry_defers_to_free_slot(isolated_queue: Path, fake_redis: _FakeRedis) -> None:
+    """Recover entry fail phải né slot pending cùng kênh đang giữ."""
+    from sever.services.upload_schedule import next_slot_after as _nsa
+
+    worker = UploadQueueWorker(redis=fake_redis, upload_queue_base=isolated_queue)
+    now_utc = datetime.now(tz=timezone.utc)
+    schedule = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 10,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    first_free = _nsa(schedule, now_utc)
+    assert first_free is not None
+
+    sib = isolated_queue / "chan_r" / "pending" / "sib_final"
+    sib.mkdir(parents=True)
+    (sib / "manifest.json").write_text(json.dumps({"scheduled_time": first_free}))
+    (sib / "video.mp4").write_bytes(b"x")
+
+    failed_dir = isolated_queue / "chan_r" / "failed" / "job-9_final"
+    failed_dir.mkdir(parents=True)
+    (failed_dir / "video.mp4").write_bytes(b"x")
+    manifest = {
+        "job_id": "job-9",
+        "channel_id": "chan_r",
+        "platform": "youtube",
+        "status": "failed",
+        "scheduled_time": "2020-01-01T10:00:00+07:00",
+        "upload_window": schedule,
+        "upload_retry_count": "0",
+    }
+    (failed_dir / "manifest.json").write_text(json.dumps(manifest))
+
+    assert worker._recover_failed_entry(failed_dir, manifest) is True
+    recovered = json.loads(
+        (isolated_queue / "chan_r" / "pending" / "job-9_final" / "manifest.json").read_text()
+    )
+    assert recovered["scheduled_time"] != first_free
+    assert datetime.fromisoformat(recovered["scheduled_time"]) > now_utc
+
+
+@pytest.mark.asyncio
+async def test_same_cycle_failed_siblings_get_distinct_slots(
+    isolated_queue: Path, fake_redis: _FakeRedis
+) -> None:
+    """2 entry fail cùng kênh recover cùng cycle phải nhận 2 slot khác nhau."""
+    async def fake_upload(manifest: dict) -> dict:
+        return {"ok": False, "error": "boom"}
+
+    worker = UploadQueueWorker(
+        redis=fake_redis, upload_queue_base=isolated_queue, uploader=fake_upload
+    )
+    schedule = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 10,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    for job in ("job-a", "job-b"):
+        d = isolated_queue / "chan_s" / "failed" / f"{job}_final"
+        d.mkdir(parents=True)
+        (d / "video.mp4").write_bytes(b"x")
+        (d / "manifest.json").write_text(json.dumps({
+            "job_id": job,
+            "channel_id": "chan_s",
+            "platform": "youtube",
+            "status": "failed",
+            "scheduled_time": "2020-01-01T10:00:00+07:00",
+            "upload_window": schedule,
+            "upload_retry_count": "0",
+        }))
+
+    await worker.process_once()
+
+    slots = set()
+    for status in ("pending", "failed", "uploading"):
+        for mf in (isolated_queue / "chan_s" / status).glob("*/manifest.json"):
+            m = json.loads(mf.read_text())
+            if m.get("scheduled_time"):
+                slots.add(m["scheduled_time"])
+    assert len(slots) == 2, f"sibling retries must hold distinct slots, got {slots}"
+
+
+def test_realign_series_slots_sorts_by_instant_not_string(isolated_queue: Path) -> None:
+    """Realign phải sort slot theo thời điểm, không theo chuỗi ISO.
+
+    '17:00+00:00' < '23:00+07:00' dạng chuỗi nhưng thực tế muộn hơn
+    (17:00Z > 16:00Z) — sort chuỗi xếp sai thứ tự tập.
+    """
+    service = PublishService(upload_queue_base=str(isolated_queue))
+    pend = isolated_queue / "chan_m" / "pending" / "ep-1"
+    pend.mkdir(parents=True)
+    (pend / "manifest.json").write_text(json.dumps({
+        "series_key": "s1", "episode_number": 1,
+        "scheduled_time": "2026-09-15T18:00:00+00:00",  # = 18:00Z
+    }))
+    (pend / "video.mp4").write_bytes(b"x")
+
+    result = service._realign_series_slots(
+        "chan_m", "s1", "2026-09-15T23:00:00+07:00", 2  # = 16:00Z, sớm hơn ep1
+    )
+    # ep2 (16:00Z) phải nhận slot sớm, ep1 (18:00Z) bị đẩy sang slot muộn
+    assert result == "2026-09-15T18:00:00+00:00"
+    ep1 = json.loads((pend / "manifest.json").read_text())
+    assert ep1["scheduled_time"] == "2026-09-15T23:00:00+07:00"
+
+
+def test_scheduled_slots_prunes_past_slots(isolated_queue: Path) -> None:
+    """Slot quá khứ không được chiếm chỗ — video mới vẫn lấy slot hôm nay."""
+    service = PublishService(upload_queue_base=str(isolated_queue))
+    tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    now = datetime(2026, 9, 14, 8, 0, tzinfo=tz)
+    schedule = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 10,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    old = isolated_queue / "chan_p" / "failed" / "job-old"
+    old.mkdir(parents=True)
+    (old / "manifest.json").write_text(json.dumps({"scheduled_time": "2020-01-01T10:00:00+07:00"}))
+    (old / "video.mp4").write_bytes(b"x")
+
+    assert service._next_scheduled_time("chan_p", schedule, now) == \
+        datetime(2026, 9, 14, 10, 0, tzinfo=tz).isoformat()
+
+
+def test_recover_avoids_future_done_slot(isolated_queue: Path, fake_redis: _FakeRedis) -> None:
+    """Retry phải né slot tương lai mà done/ đang giữ trên platform."""
+    from sever.services.upload_schedule import next_slot_after as _nsa
+
+    worker = UploadQueueWorker(redis=fake_redis, upload_queue_base=isolated_queue)
+    now_utc = datetime.now(tz=timezone.utc)
+    schedule = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 10,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    held = _nsa(schedule, now_utc)
+    assert held is not None
+    done = isolated_queue / "chan_d" / "done" / "job-done_final"
+    done.mkdir(parents=True)
+    (done / "manifest.json").write_text(json.dumps({"scheduled_time": held}))
+    (done / "video.mp4").write_bytes(b"x")
+
+    failed_dir = isolated_queue / "chan_d" / "failed" / "job-9_final"
+    failed_dir.mkdir(parents=True)
+    (failed_dir / "video.mp4").write_bytes(b"x")
+    manifest = {
+        "job_id": "job-9", "channel_id": "chan_d", "platform": "youtube",
+        "status": "failed", "scheduled_time": "2020-01-01T10:00:00+07:00",
+        "upload_window": schedule, "upload_retry_count": "0",
+    }
+    (failed_dir / "manifest.json").write_text(json.dumps(manifest))
+
+    assert worker._recover_failed_entry(failed_dir, manifest) is True
+    recovered = json.loads(
+        (isolated_queue / "chan_d" / "pending" / "job-9_final" / "manifest.json").read_text()
+    )
+    assert recovered["scheduled_time"] != held
+    assert datetime.fromisoformat(recovered["scheduled_time"]) > datetime.fromisoformat(held)
+
+
+@pytest.mark.asyncio
+async def test_series_block_warns_after_threshold(
+    isolated_queue: Path, fake_redis: _FakeRedis, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Tập bị chặn quá ngưỡng phải log warning 1 lần để operator thấy."""
+
+    async def fake_upload(manifest: dict) -> dict:
+        raise AssertionError("blocked entry must not upload")
+
+    worker = UploadQueueWorker(
+        redis=fake_redis, upload_queue_base=isolated_queue, uploader=fake_upload
+    )
+    ep1 = isolated_queue / "chan_b" / "failed" / "ep-1_final"
+    ep1.mkdir(parents=True)
+    # Auth-paused: Phase 1 leaves it in failed/ (waits for operator login),
+    # so ep2 stays blocked by it — the exact production stall scenario.
+    (ep1 / "manifest.json").write_text(json.dumps({
+        "job_id": "ep-1", "channel_id": "chan_b", "series_key": "s1",
+        "episode_number": 1, "status": "failed", "platform": "youtube",
+        "last_error": "YouTube Studio is not available or account is not logged in",
+    }))
+    ep2 = isolated_queue / "chan_b" / "pending" / "ep-2_final"
+    ep2.mkdir(parents=True)
+    (ep2 / "manifest.json").write_text(json.dumps({
+        "job_id": "ep-2", "channel_id": "chan_b", "series_key": "s1",
+        "episode_number": 2, "status": "pending", "platform": "youtube",
+    }))
+    # Giả vờ đã kẹt 7h
+    worker._series_block_first_seen[("chan_b", "s1", "2")] = \
+        datetime.now(tz=timezone.utc) - timedelta(hours=7)
+
+    import logging as _logging
+    with caplog.at_level(_logging.WARNING, logger="sever.upload_queue.worker"):
+        await worker.process_once()
+    assert any("blocked by earlier episode for 6h" in r.message for r in caplog.records)
+
+    # Chạy lại — không spam warning lần 2
+    caplog.clear()
+    with caplog.at_level(_logging.WARNING, logger="sever.upload_queue.worker"):
+        await worker.process_once()
+    assert not any("blocked by earlier episode for 6h" in r.message for r in caplog.records)
+
+
 @pytest.mark.asyncio
 async def test_process_once_lifecycle_with_mock_uploader(isolated_queue: Path, fake_redis: _FakeRedis) -> None:
     """End-to-end process_once: job chưa tới giờ không chạy, đúng giờ chạy mock uploader và chuyển done/."""
@@ -327,4 +597,61 @@ async def test_process_once_lifecycle_with_mock_uploader(isolated_queue: Path, f
     done_manifest = json.loads((done_dir / "manifest.json").read_text())
     assert done_manifest["status"] == "done"
     assert done_manifest["upload_result"]["video_id"] == "test1234"
+
+
+def test_recover_failed_entry_shifts_same_channel_pending(
+    isolated_queue: Path, fake_redis: _FakeRedis
+) -> None:
+    """Retry fail phải lùi cả queue cùng kênh ra sau, giữ đủ slot khác nhau.
+
+    Entry failed recover nhận slot trống đầu tiên; các pending cùng kênh có
+    lịch cũ hơn hoặc bằng phải dãn ra sau theo chuỗi, không đè slot nhau.
+    """
+    worker = UploadQueueWorker(redis=fake_redis, upload_queue_base=isolated_queue)
+    now_utc = datetime.now(tz=timezone.utc)
+    schedule = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 10,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    first_free = next_free_slot_after(schedule, now_utc, None)
+    assert first_free is not None
+    first_dt = datetime.fromisoformat(first_free)
+
+    sib = isolated_queue / "chan_shift" / "pending" / "sib_final"
+    sib.mkdir(parents=True)
+    (sib / "video.mp4").write_bytes(b"x")
+    (sib / "manifest.json").write_text(json.dumps({
+        "job_id": "sib",
+        "channel_id": "chan_shift",
+        "status": "pending",
+        "scheduled_time": first_free,
+        "upload_window": schedule,
+    }))
+
+    failed_dir = isolated_queue / "chan_shift" / "failed" / "job-9_final"
+    failed_dir.mkdir(parents=True)
+    (failed_dir / "video.mp4").write_bytes(b"x")
+    manifest = {
+        "job_id": "job-9",
+        "channel_id": "chan_shift",
+        "platform": "youtube",
+        "status": "failed",
+        "scheduled_time": "2020-01-01T10:00:00+07:00",
+        "upload_window": schedule,
+        "upload_retry_count": "0",
+        "last_error": "worker popup stuck",
+    }
+    (failed_dir / "manifest.json").write_text(json.dumps(manifest))
+
+    assert worker._recover_failed_entry(failed_dir, manifest) is True
+    recovered = json.loads(
+        (isolated_queue / "chan_shift" / "pending" / "job-9_final" / "manifest.json").read_text()
+    )
+    moved_sib = json.loads((sib / "manifest.json").read_text())
+    assert datetime.fromisoformat(recovered["scheduled_time"]) > now_utc
+    assert datetime.fromisoformat(moved_sib["scheduled_time"]) > first_dt
+    assert moved_sib["scheduled_time"] != recovered["scheduled_time"]
 

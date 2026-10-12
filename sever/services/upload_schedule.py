@@ -127,6 +127,76 @@ def _allowed_weekdays(schedule: dict[str, Any]) -> set[int]:
     return allowed or set(range(7))
 
 
+def _iter_candidate_slots(
+    schedule: dict[str, Any] | None,
+    after: datetime,
+    *,
+    search_days: int = 21,
+):
+    """Yield valid slot datetimes (in the schedule timezone) strictly after ``after``.
+
+    Honors ``times``, weekly ``days`` and ``timezone``. Shared iterator behind
+    :func:`next_slot_after` and :func:`next_free_slot_after` so both agree on
+    what a valid slot is.
+    """
+    schedule = normalize_upload_schedule(schedule)
+    slot_times = _slot_times(schedule)
+    if not slot_times:
+        return
+    tz = _schedule_timezone(schedule)
+    local_after = after.astimezone(tz) if after.tzinfo else after.replace(tzinfo=timezone.utc).astimezone(tz)
+    allowed_weekdays = _allowed_weekdays(schedule)
+    for day_offset in range(search_days):
+        day = local_after.date() + timedelta(days=day_offset)
+        if day.weekday() not in allowed_weekdays:
+            continue
+        for slot in slot_times:
+            candidate = datetime.combine(day, slot, tzinfo=tz)
+            if candidate > local_after:
+                yield candidate
+
+
+def _to_utc_instant(value: Any) -> datetime | None:
+    """Normalize a datetime or ISO string to a UTC instant for slot comparison."""
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        try:
+            dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def next_free_slot_after(
+    schedule: dict[str, Any] | None,
+    after: datetime,
+    taken: Any = None,
+    *,
+    search_days: int = 21,
+) -> str | None:
+    """Return the next valid slot strictly after ``after`` not in ``taken``.
+
+    ``taken`` is a collection of datetimes or ISO strings already reserved
+    (e.g. slots held by same-channel pending entries). Used to defer a failed
+    upload without double-booking a slot another video already holds.
+    Returns an ISO 8601 timestamp (schedule timezone) or ``None``.
+    """
+    taken_instants = set()
+    if taken:
+        for item in taken:
+            instant = _to_utc_instant(item)
+            if instant is not None:
+                taken_instants.add(instant)
+    for candidate in _iter_candidate_slots(schedule, after, search_days=search_days):
+        if candidate.astimezone(timezone.utc) in taken_instants:
+            continue
+        return candidate.isoformat()
+    return None
+
+
 def next_slot_after(
     schedule: dict[str, Any] | None,
     after: datetime,
@@ -140,19 +210,6 @@ def next_slot_after(
     usable slot times. Used to push a failed upload to the next allowed window
     instead of retrying immediately.
     """
-    schedule = normalize_upload_schedule(schedule)
-    slot_times = _slot_times(schedule)
-    if not slot_times:
-        return None
-    tz = _schedule_timezone(schedule)
-    local_after = after.astimezone(tz) if after.tzinfo else after.replace(tzinfo=timezone.utc).astimezone(tz)
-    allowed_weekdays = _allowed_weekdays(schedule)
-    for day_offset in range(search_days):
-        day = local_after.date() + timedelta(days=day_offset)
-        if day.weekday() not in allowed_weekdays:
-            continue
-        for slot in slot_times:
-            candidate = datetime.combine(day, slot, tzinfo=tz)
-            if candidate > local_after:
-                return candidate.isoformat()
+    for candidate in _iter_candidate_slots(schedule, after, search_days=search_days):
+        return candidate.isoformat()
     return None

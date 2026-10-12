@@ -4,12 +4,16 @@ import json
 import logging
 import shutil
 import subprocess
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sever.services.upload_schedule import _allowed_weekdays, calculate_daily_quota
+from sever.services.upload_schedule import (
+    _allowed_weekdays,
+    _schedule_timezone,
+    _slot_times,
+    calculate_daily_quota,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -207,7 +211,7 @@ class PublishService:
             if earlier_slot and earlier_slot >= min_candidate_time:
                 min_candidate_time = earlier_slot
 
-        scheduled_slots = self._scheduled_slots(channel_id, tz)
+        scheduled_slots = self._scheduled_slots(channel_id, tz, not_before=min_candidate_time)
         scheduled_counts: dict[str, int] = {}
         for scheduled_at in scheduled_slots:
             day = scheduled_at.date().isoformat()
@@ -272,8 +276,16 @@ class PublishService:
         all_items = [(episode_number, assigned_slot_iso, None, None)]
         all_items.extend(pending_items)
 
+        def _slot_instant(item: tuple) -> datetime:
+            instant = _parse_slot_instant(item[1])
+            # Unparseable slots sort last — never silently misorder episodes.
+            return instant if instant is not None else datetime.max.replace(tzinfo=timezone.utc)
+
         sorted_by_ep = sorted(all_items, key=lambda x: x[0])
-        sorted_by_sched = sorted(all_items, key=lambda x: x[1])
+        # NB: sort by parsed instant, NOT by ISO string — string order breaks
+        # when offsets mix ("17:00+00:00" < "23:00+07:00" as strings, but the
+        # latter instant is earlier).
+        sorted_by_sched = sorted(all_items, key=_slot_instant)
 
         if [x[0] for x in sorted_by_ep] == [x[0] for x in sorted_by_sched]:
             return assigned_slot_iso
@@ -340,13 +352,32 @@ class PublishService:
                     latest = local_dt
         return latest
 
-    def _scheduled_slots(self, channel_id: str, tz: timezone) -> set[datetime]:
+    def _scheduled_slots(
+        self,
+        channel_id: str,
+        tz: timezone,
+        not_before: datetime | None = None,
+    ) -> set[datetime]:
         slots: set[datetime] = set()
-        for status in ("pending", "uploading", "done"):
+        # failed/ counts too: a failed entry keeps its slot, and a new video
+        # must not be stacked onto it (the failed entry will retry into a
+        # nearby slot). Manually-parked entries (retry_exhausted) are shelved
+        # for good — their stale slots stay available.
+        # Slots older than the search start are pruned: candidates are always
+        # > not_before, so history can never match and would only bloat the
+        # set over time. not_before defaults to wall-clock now.
+        if not_before is None:
+            not_before = datetime.now(tz=tz)
+        elif not_before.tzinfo is None:
+            not_before = not_before.replace(tzinfo=timezone.utc)
+        cutoff = not_before.astimezone(tz).date()
+        for status in ("pending", "uploading", "done", "failed"):
             for manifest_path in self.base_dir.glob(f"{channel_id}/{status}/*/manifest.json"):
                 try:
                     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
+                    continue
+                if status == "failed" and str(manifest.get("retry_exhausted") or "").lower() == "true":
                     continue
                 scheduled_time = (
                     manifest.get("scheduled_time")
@@ -361,24 +392,18 @@ class PublishService:
                     continue
                 if scheduled_at.tzinfo is None:
                     scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+                if scheduled_at.astimezone(tz).date() < cutoff:
+                    continue
                 slots.add(scheduled_at.astimezone(tz))
         return slots
 
 
-def _slot_times(upload_window: dict) -> list[time]:
-    parsed: list[time] = []
-    for raw in upload_window.get("times") or []:
-        try:
-            hour, minute = str(raw).split(":", 1)
-            parsed.append(time(int(hour), int(minute)))
-        except (TypeError, ValueError):
-            continue
-    return sorted(parsed)
-
-
-def _schedule_timezone(upload_window: dict) -> timezone:
-    name = str(upload_window.get("timezone") or "Asia/Ho_Chi_Minh")
+def _parse_slot_instant(value: object) -> datetime | None:
+    """Parse an ISO slot string to a UTC instant; None when unparseable."""
     try:
-        return ZoneInfo(name)
-    except ZoneInfoNotFoundError:
-        return timezone.utc
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
