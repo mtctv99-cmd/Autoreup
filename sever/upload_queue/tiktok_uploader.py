@@ -129,6 +129,29 @@ class TikTokManifestUploader(BaseAgentUploader):
                     "timestamp": datetime.now().isoformat(),
                 }
 
+            # Guard: TikTok does not support long videos (> 10 minutes)
+            try:
+                import subprocess
+                probe = subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", video_path],
+                    capture_output=True, text=True, timeout=10
+                )
+                v_dur = float(probe.stdout.strip()) if probe.returncode == 0 else 0.0
+                if v_dur > 600.0:
+                    self.logger.warning(
+                        "TikTok upload: video duration %.1fs exceeds TikTok 10-minute limit — skipping upload",
+                        v_dur,
+                    )
+                    return {
+                        "ok": True,
+                        "platform": "tiktok",
+                        "status": "skipped",
+                        "note": f"duration {v_dur:.1f}s exceeds TikTok 10m limit",
+                        "timestamp": datetime.now().isoformat(),
+                    }
+            except Exception as probe_err:
+                self.logger.debug("TikTok upload: duration probe failed: %s", probe_err)
+
             # Step 2: Upload File
             self.execute_step(
                 2,

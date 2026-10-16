@@ -250,6 +250,18 @@ class PublishWorker(StageWorkerBase):
             return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs, language=stage_input.language)
 
         for channel_id, target in targets:
+            platform = self._target_platform(target, stage_input)
+            if platform == "tiktok":
+                try:
+                    dur = await self._ffmpeg.get_duration(stage_input.video_path)
+                    if dur > 600.0:
+                        logger.warning(
+                            "publish_worker: skipping TikTok target %s for job %s — video duration %.1fs exceeds TikTok 10m limit",
+                            channel_id, stage_input.job_id, dur
+                        )
+                        continue
+                except Exception as dur_exc:
+                    logger.debug("publish_worker: duration probe error for %s: %s", stage_input.video_path, dur_exc)
             published_dirs.append(await self._write_manifest_for_target(stage_input, channel_id, target))
 
         return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs, language=stage_input.language)
