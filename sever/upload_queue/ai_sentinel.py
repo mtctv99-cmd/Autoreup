@@ -248,12 +248,13 @@ Goal: "{expected_goal}"
 
 Examine the screenshot and page text:
 1. Did the goal succeed, or is an obstacle (popup, survey, cookie modal, policy warning, draft dialog) blocking?
-2. If blocked, identify the exact action to clear the obstacle:
-   - "DISMISS" (click close/got it/skip/tiếp tục/bỏ qua/hủy)
+2. CRITICAL AUTH RULE: If the screen is an authentication screen, login page, account chooser, session expired dialog, or account removal dialog (accounts.google.com, sign in, đã đăng xuất, xác minh danh tính, checkpoint, phone verification, remove account), DO NOT DISMISS OR CLICK CANCEL/HỦY. You MUST return status "FATAL" and action "ERROR".
+3. If blocked by a harmless popup, identify the exact action to clear the obstacle:
+   - "DISMISS" (click close/got it/skip/tiếp tục/bỏ qua — NEVER dismiss auth dialogs)
    - "KEYPRESS" (press Escape or Enter to close popup)
    - "QUOTA_EXCEEDED" (daily upload limit reached, account must pause until tomorrow)
    - "WAIT" (upload or processing bar is still actively moving)
-   - "ERROR" (fatal account suspension, copyright block)
+   - "ERROR" (fatal account suspension, copyright block, login/auth required)
    - "PROCEED" (screen is clean, proceed with original action)
 
 Return ONLY a JSON object:
@@ -269,9 +270,41 @@ Return ONLY a JSON object:
 Page text excerpt:
 {page_text[:12000]}
 """
+        low = page_text.lower()
+        auth_signals = (
+            "accounts.google.com",
+            "đã đăng xuất",
+            "signed out",
+            "xác minh danh tính",
+            "verify it's you",
+            "xác thực tài khoản",
+            "xóa tài khoản",
+            "xoá tài khoản",
+            "remove account",
+            "facebook.com/login",
+            "login.php",
+            "two-factor",
+            "2-factor",
+            "checkpoint",
+            "security check",
+        )
+        if any(sig in low for sig in auth_signals):
+            return {
+                "status": "FATAL",
+                "action": "ERROR",
+                "target_button_text": None,
+                "key_to_press": None,
+                "is_quota_exhausted": False,
+                "reason": "Authentication required / account verification dialog — dismissing prohibited",
+            }
+
         res = await self._call_model(prompt, screenshot_path, force_vision=bool(screenshot_path))
         if res and "status" in res and "action" in res:
-            low = page_text.lower()
+            if any(sig in low for sig in auth_signals):
+                res["status"] = "FATAL"
+                res["action"] = "ERROR"
+                res["target_button_text"] = None
+                return res
             if any(q in low for q in ("upload limit reached", "giới hạn số video tải lên", "tải lên quá số lượng cho phép")):
                 res["is_quota_exhausted"] = True
                 if res.get("action") not in ("QUOTA_EXCEEDED", "ERROR"):
@@ -279,7 +312,15 @@ Page text excerpt:
             return res
 
         # Deterministic fallback
-        low = page_text.lower()
+        if any(sig in low for sig in auth_signals):
+            return {
+                "status": "FATAL",
+                "action": "ERROR",
+                "target_button_text": None,
+                "key_to_press": None,
+                "is_quota_exhausted": False,
+                "reason": "Deterministic match: Authentication required / account verification dialog",
+            }
         if any(q in low for q in ("upload limit reached", "giới hạn số video tải lên", "tải lên quá số lượng cho phép")):
             return {
                 "status": "FATAL",

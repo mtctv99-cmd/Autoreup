@@ -128,16 +128,24 @@ class FinalConcatWorker(StageWorkerBase):
             final_speed = await self._resolve_final_speed(stage_input.job_id, language=stage_input.language)
             if abs(final_speed - 1.0) > 0.001:
                 tmp_speed = str(Path(get_scratch_dir()) / f"sever-finalspeed-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
-                speed_ok = await self._ffmpeg.apply_speed(tmp_concat, final_speed, tmp_speed)
-                if speed_ok and Path(tmp_speed).exists():
-                    try:
-                        Path(tmp_concat).unlink(missing_ok=True)
-                    except Exception:
-                        pass
-                    tmp_concat = None
-                    target_src = tmp_speed
-                else:
-                    logger.warning("final_concat: apply_speed %s failed for %s, keeping unadjusted", final_speed, stage_input.job_id)
+                try:
+                    speed_ok = await self._ffmpeg.apply_speed(tmp_concat, final_speed, tmp_speed)
+                    if speed_ok and Path(tmp_speed).exists():
+                        try:
+                            Path(tmp_concat).unlink(missing_ok=True)
+                        except Exception:
+                            pass
+                        tmp_concat = None
+                        target_src = tmp_speed
+                    else:
+                        logger.warning("final_concat: apply_speed %s failed for %s, keeping unadjusted", final_speed, stage_input.job_id)
+                except Exception as exc:
+                    logger.warning(
+                        "final_concat: apply_speed %s encountered error (%s) for %s, keeping unadjusted video",
+                        final_speed,
+                        exc,
+                        stage_input.job_id,
+                    )
 
             if target_src and Path(target_src).exists():
                 shutil.move(target_src, stage_input.output_path)

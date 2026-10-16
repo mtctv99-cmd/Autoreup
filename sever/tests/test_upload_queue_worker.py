@@ -225,6 +225,17 @@ def test_facebook_uploader_requires_page_target(tmp_path: Path) -> None:
     assert "Facebook Page Target is required" in result["error"]
 
 
+def test_facebook_uploader_requires_page_name(tmp_path: Path) -> None:
+    video_path = tmp_path / "video.mp4"
+    video_path.write_bytes(b"video")
+    uploader = FacebookManifestUploader(str(tmp_path / "profile"))
+
+    result = uploader.upload(str(video_path), {"page_target": "428356633693202", "caption": "Caption text"})
+
+    assert result["ok"] is False
+    assert "Facebook Page Name is required" in result["error"]
+
+
 def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     video_path = tmp_path / "video.mp4"
     video_path.write_bytes(b"video")
@@ -232,7 +243,7 @@ def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPat
     calls: list[object] = []
 
     monkeypatch.setattr(uploader, "_ensure_page", lambda: calls.append("connect"))
-    monkeypatch.setattr(uploader, "_navigate_composer", lambda page_target: calls.append(("composer", page_target)) or True)
+    monkeypatch.setattr(uploader, "_navigate_composer", lambda page_target, page_name="": calls.append(("composer", page_target)) or True)
     monkeypatch.setattr(uploader, "_current_video_matches", lambda path: calls.append(("video_matches", path)) or False)
     monkeypatch.setattr(uploader, "_upload_file", lambda path: calls.append(("file", path)) or True)
     monkeypatch.setattr(uploader, "_wait_upload_ready", lambda: calls.append("wait_upload"))
@@ -245,7 +256,7 @@ def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(uploader, "_dismiss_processing_notification", lambda: calls.append("dismiss_processing"))
     monkeypatch.setattr(uploader, "_disconnect", lambda: calls.append("disconnect"))
 
-    result = uploader.upload(str(video_path), {"page_target": "428356633693202", "caption": "Caption text", "hashtags": ["tag1", "#tag2"]})
+    result = uploader.upload(str(video_path), {"page_target": "428356633693202", "page_name": "Test Page", "caption": "Caption text", "hashtags": ["tag1", "#tag2"]})
 
     assert result["ok"] is True
     assert result["status"] == "published"

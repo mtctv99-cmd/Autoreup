@@ -29,7 +29,7 @@ const navItems: NavItem[] = [
   { icon: Globe, label: 'Browser IDs', to: '/browser-identities' },
 ];
 
-function Header() {
+function Header({ lostLoginCount }: { lostLoginCount?: number }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
 
@@ -87,6 +87,11 @@ function Header() {
                       weight={isActive ? 'fill' : 'regular'}
                     />
                     <span className="relative z-10">{item.label}</span>
+                    {item.to === '/browser-identities' && (lostLoginCount ?? 0) > 0 && (
+                      <span className="relative z-10 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white animate-pulse shadow-xs">
+                        {lostLoginCount}
+                      </span>
+                    )}
                   </>
                 )}
               </NavLink>
@@ -136,6 +141,11 @@ function Header() {
                 >
                   <item.icon size={16} weight="regular" />
                   <span>{item.label}</span>
+                  {item.to === '/browser-identities' && (lostLoginCount ?? 0) > 0 && (
+                    <span className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white animate-pulse">
+                      {lostLoginCount}
+                    </span>
+                  )}
                 </NavLink>
               ))}
             </div>

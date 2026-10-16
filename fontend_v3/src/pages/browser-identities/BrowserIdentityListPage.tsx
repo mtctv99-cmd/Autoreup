@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Card, Button, Badge, SkeletonPanel, EmptyState, PageHeader } from "../../components/ui";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
+import { cn, getLanguageFlag } from "../../lib/utils";
 import {
   Globe,
   Plus,
@@ -12,6 +13,7 @@ import {
   QrCode,
   X,
   CheckSquare,
+  AlertCircle,
 } from "../../lib/icons";
 import {
   getBrowserProfiles,
@@ -28,6 +30,7 @@ import {
 import type { BrowserProfile, FacebookPageCandidate, VoiceItem } from "../../lib/types";
 import type { BrowserProfileType } from "./types";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import { BilibiliLoginCard } from "../../components/BilibiliLoginCard";
 
 /* ── BrowserIdentityListPage ── */
 function BrowserIdentityListPage() {
@@ -228,6 +231,17 @@ function BrowserIdentityListPage() {
     (p) => p.platform?.toLowerCase() === "facebook" && p.facebook_role === "login",
   );
 
+  const isProfileLostLogin = useCallback((p: BrowserProfile) => {
+    return (
+      p.login_required === true ||
+      p.cookies_valid === false ||
+      p.health === "bad" ||
+      Boolean(p.last_auth_error)
+    );
+  }, []);
+
+  const lostLoginProfiles = profiles.filter(isProfileLostLogin);
+
   const toggleFbPage = useCallback((index: number) => {
     setFbSelected((prev) => {
       const next = new Set(prev);
@@ -280,6 +294,35 @@ function BrowserIdentityListPage() {
         </div>
       )}
 
+      {/* Lost login banner */}
+      {lostLoginProfiles.length > 0 && (
+        <div className="rounded-xl border-2 border-rose-500/50 bg-rose-500/10 p-4 text-rose-900 shadow-xs dark:bg-rose-950/30 dark:text-rose-100">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="rounded-lg bg-rose-600 p-2 text-white shadow-xs">
+                <AlertCircle className="h-5 w-5 animate-pulse" />
+              </span>
+              <div>
+                <h4 className="text-sm font-bold text-rose-700 dark:text-rose-300">
+                  Phát hiện {lostLoginProfiles.length} kênh bị mất đăng nhập hoặc hết hạn phiên làm việc!
+                </h4>
+                <p className="mt-0.5 text-xs text-rose-600/90 dark:text-rose-300/80">
+                  Các video đang lên lịch upload lên các kênh này sẽ bị hoãn retry. Vui lòng bấm nút [🔑 Đăng nhập lại ngay] trên từng kênh để mở trình duyệt và đăng nhập.
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shrink-0 shadow-xs"
+              onClick={() => setSelectedPlatform(selectedPlatform === "lost_login" ? null : "lost_login")}
+            >
+              {selectedPlatform === "lost_login" ? "Hiện tất cả kênh" : `Lọc ${lostLoginProfiles.length} kênh lỗi`}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Stats & Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
@@ -294,6 +337,20 @@ function BrowserIdentityListPage() {
           >
             Total: {profiles.length}
           </button>
+          {lostLoginProfiles.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelectedPlatform(selectedPlatform === "lost_login" ? null : "lost_login")}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold shadow-xs transition-all cursor-pointer ${
+                selectedPlatform === "lost_login"
+                  ? "border-rose-600 bg-rose-600 text-white ring-2 ring-rose-600/30"
+                  : "border-rose-500/60 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 dark:text-rose-400"
+              }`}
+            >
+              <span className="h-2 w-2 rounded-full bg-rose-500 animate-ping" />
+              🚨 Cần login ({lostLoginProfiles.length})
+            </button>
+          )}
           {Object.entries(platformCounts).map(([platform, count]) => {
             const isSelected = selectedPlatform === platform;
             return (
@@ -358,16 +415,17 @@ function BrowserIdentityListPage() {
                 className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">Auto (video language)</option>
-                <option value="vi">Vietnamese</option>
-                <option value="th">Thai</option>
-                <option value="en">English</option>
-                <option value="id">Indonesian</option>
-                <option value="ms">Malay</option>
-                <option value="km">Cambodian</option>
-                <option value="lo">Lao</option>
-                <option value="hi">Hindi</option>
-                <option value="ja">Japanese</option>
-                <option value="ko">Korean</option>
+                <option value="vi">🇻🇳 Tiếng Việt (Vietnamese)</option>
+                <option value="th">🇹🇭 Tiếng Thái (Thai)</option>
+                <option value="km">🇰🇭 Tiếng Khmer (Cambodian)</option>
+                <option value="zh">🇨🇳 Tiếng Trung (Chinese)</option>
+                <option value="en">🇺🇸 Tiếng Anh (English)</option>
+                <option value="id">🇮🇩 Tiếng Indo (Indonesian)</option>
+                <option value="ms">🇲🇾 Tiếng Mã Lai (Malay)</option>
+                <option value="lo">🇱🇦 Tiếng Lào (Lao)</option>
+                <option value="hi">🇮🇳 Tiếng Hindi</option>
+                <option value="ja">🇯🇵 Tiếng Nhật (Japanese)</option>
+                <option value="ko">🇰🇷 Tiếng Hàn (Korean)</option>
               </select>
             </div>
             <div>
@@ -476,14 +534,16 @@ function BrowserIdentityListPage() {
         <div className="space-y-6">
           {['tiktok', 'facebook', 'youtube', 'other']
             .filter((platformKey) => {
-              if (!selectedPlatform) return true;
+              if (!selectedPlatform || selectedPlatform === 'lost_login') return true;
               return platformKey === selectedPlatform.toLowerCase();
             })
             .map((platformKey) => {
             const groupProfiles = profiles.filter((p) => {
               const plat = (p.platform || '').toLowerCase();
-              if (platformKey === 'other') return !['tiktok', 'facebook', 'youtube'].includes(plat);
-              return plat === platformKey;
+              const matchesPlat = platformKey === 'other' ? !['tiktok', 'facebook', 'youtube'].includes(plat) : plat === platformKey;
+              if (!matchesPlat) return false;
+              if (selectedPlatform === 'lost_login') return isProfileLostLogin(p);
+              return true;
             });
             if (groupProfiles.length === 0) return null;
 
@@ -505,23 +565,67 @@ function BrowserIdentityListPage() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {groupProfiles.map((profile) => (
-                    <Card key={profile.id} inset className="space-y-3 border-border/90 hover:border-primary/40 transition-all shadow-xs">
+                  {groupProfiles.map((profile) => {
+                    const isLost = isProfileLostLogin(profile);
+                    const langInfo = getLanguageFlag(profile.language);
+                    return (
+                    <Card
+                      key={profile.id}
+                      inset
+                      className={cn(
+                        "space-y-3 transition-all shadow-xs",
+                        isLost
+                          ? "border-2 border-rose-500 bg-rose-50/40 dark:bg-rose-950/20 ring-2 ring-rose-500/30 shadow-md shadow-rose-500/10"
+                          : "border-border/90 hover:border-primary/40"
+                      )}
+                    >
                       {/* Header */}
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2.5">
                           <PlatformIcon platform={profile.platform ?? ''} size="lg" />
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-content truncate max-w-[200px]" title={profile.name || profile.id}>
-                              {profile.name || profile.id.slice(0, 12)}
-                            </p>
-                            {profile.platform && (
-                              <p className="text-[10px] text-content-muted uppercase font-mono">{profile.platform}</p>
-                            )}
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-base select-none shrink-0" title={`${langInfo.name} (${langInfo.code})`}>
+                                {langInfo.flag}
+                              </span>
+                              <p className="text-sm font-semibold text-content truncate max-w-[170px]" title={profile.name || profile.id}>
+                                {profile.name || profile.id.slice(0, 12)}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              {profile.platform && (
+                                <p className="text-[10px] text-content-muted uppercase font-mono">{profile.platform}</p>
+                              )}
+                              <span className="text-[10px] text-content-subtle font-mono">• {langInfo.code}</span>
+                            </div>
                           </div>
                         </div>
-                        <Badge status={profile.type ?? "upload"} />
+                        <div className="flex items-center gap-1.5">
+                          {isLost && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs animate-pulse">
+                              🚨 MẤT LOGIN
+                            </span>
+                          )}
+                          <Badge status={profile.type ?? "upload"} />
+                        </div>
                       </div>
+
+                      {/* Lost login warning alert */}
+                      {isLost && (
+                        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-800 dark:text-rose-200">
+                          <div className="flex items-start gap-2">
+                            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
+                            <div>
+                              <p className="font-bold text-xs text-rose-700 dark:text-rose-300">
+                                Chưa đăng nhập / Phiên hết hạn!
+                              </p>
+                              <p className="text-[11px] text-rose-600/90 dark:text-rose-300/80 line-clamp-2 mt-0.5">
+                                {profile.last_auth_error || "YouTube Studio / TikTok không khả dụng hoặc tài khoản chưa đăng nhập."}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Tags */}
                       {profile.tags && profile.tags.length > 0 && (
@@ -547,9 +651,11 @@ function BrowserIdentityListPage() {
                       {/* Details */}
                       <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                         {profile.language && (
-                          <div className="rounded bg-surface-muted px-2 py-1">
-                            <span className="text-content-subtle">Language: </span>
+                          <div className="rounded bg-surface-muted px-2 py-1 flex items-center gap-1.5">
+                            <span className="text-content-subtle">Lang: </span>
+                            <span className="text-xs">{langInfo.flag}</span>
                             <span className="font-semibold text-content uppercase">{profile.language}</span>
+                            <span className="text-[10px] text-content-muted truncate">({langInfo.name})</span>
                           </div>
                         )}
                         {profile.health && (
@@ -620,14 +726,26 @@ function BrowserIdentityListPage() {
                           <Globe weight="bold" className="h-3 w-3" />
                           Edit
                         </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleOpen(profile.id)}
-                        >
-                          <ExternalLink weight="bold" className="h-3 w-3" />
-                          Open
-                        </Button>
+                        {isLost ? (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => handleOpen(profile.id)}
+                            className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-xs animate-pulse flex items-center gap-1.5"
+                          >
+                            <ExternalLink weight="bold" className="h-3 w-3" />
+                            🔑 Đăng nhập lại ngay
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => handleOpen(profile.id)}
+                          >
+                            <ExternalLink weight="bold" className="h-3 w-3" />
+                            Open
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -639,7 +757,8 @@ function BrowserIdentityListPage() {
                         </Button>
                       </div>
                     </Card>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -730,35 +849,8 @@ function BrowserIdentityListPage() {
         </Card>
       )}
 
-      {/* Bilibili QR section */}
-      {bilibiliProfiles.length > 0 && (
-        <Card inset className="space-y-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-muted">
-              <QrCode weight="bold" className="h-4 w-4 text-content-subtle" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-content">Bilibili QR Code Login</h3>
-              <p className="text-[10px] text-content-muted">
-                Scan QR code to authenticate Bilibili browser profiles
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {bilibiliProfiles.map((p) => (
-              <Button
-                key={p.id}
-                variant="secondary"
-                size="sm"
-                onClick={() => handleOpen(p.id)}
-              >
-                <QrCode weight="bold" className="h-3.5 w-3.5" />
-                {p.name || p.id.slice(0, 8)}
-              </Button>
-            ))}
-          </div>
-        </Card>
-      )}
+      {/* Bilibili Login Card (QR Code scan & Cookie import cho Crawler / Workers) */}
+      <BilibiliLoginCard />
 
       {/* Delete confirm */}
       <ConfirmDialog

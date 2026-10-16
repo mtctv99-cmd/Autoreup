@@ -100,11 +100,12 @@ class BrowserProfileProcessManager:
             [
                 browser,
                 f"--user-data-dir={profile_path}",
+                "--profile-directory=Default",
+                "--no-profile-picker",
                 f"--remote-debugging-port={devtools_port}",
                 "--remote-allow-origins=*",
                 "--disable-dev-shm-usage",
                 "--disable-features=LockProfileCookieDatabase",
-                "--password-store=basic",
                 "--no-first-run",
                 "--new-window",
                 url,
@@ -273,7 +274,25 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         reserved_by = self._decode(state.get(b"browser_reserved_by", "")) if state else ""
         reservation_key = f"{browser_profile_key(profile_id)}:reserved_by"
         reserved_token = await self._redis_value(reservation_key)
-        if reserved_by or reserved_token:
+
+        # Allow open if the reservation is held by the same requester (e.g. upload_queue)
+        requester = str(command.get("requested_by") or "")
+        cmd_id = str(command.get("command_id") or "")
+        job_id = str(command.get("job_id") or "")
+        holder = reserved_token or reserved_by
+        is_our_reservation = False
+        if holder:
+            holder_prefix = holder.split(":", 1)[0]
+            if requester == "upload_queue":
+                is_our_reservation = True
+            elif requester and (requester == holder or requester == holder_prefix):
+                is_our_reservation = True
+            elif cmd_id and cmd_id.startswith(holder_prefix):
+                is_our_reservation = True
+            elif job_id and (job_id == holder_prefix or holder.startswith(job_id)):
+                is_our_reservation = True
+
+        if (reserved_by or reserved_token) and not is_our_reservation:
             await self.redis.hset(
                 key,
                 mapping={

@@ -331,8 +331,6 @@ class TikTokManifestUploader(BaseAgentUploader):
         options.set_argument("--no-default-browser-check")
         options.set_argument("--no-sandbox")
         options.set_argument("--disable-dev-shm-usage")
-        options.set_argument("--password-store=basic")
-        options.set_password_to_keyring(False) if hasattr(options, "set_password_to_keyring") else None
         options.set_local_port(_find_free_port())
         if get_browser_headless_mode():
             options.headless(True)

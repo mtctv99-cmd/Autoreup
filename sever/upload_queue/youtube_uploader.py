@@ -55,7 +55,7 @@ CHANNEL_NAME_ALIASES: dict[str, list[str]] = {
 
 
 class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
-    studio_url = "https://studio.youtube.com"
+    studio_url = "https://studio.youtube.com/?approve_browser_access=true"
 
     def __init__(
         self,
@@ -98,7 +98,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             channel_id = str(metadata.get("channel_id") or "").strip()
             target_ucid = str(metadata.get("channel_ucid") or "").strip() or KNOWN_CHANNEL_UCIDS.get(channel_id, "")
             # Always open root studio; avoid direct /channel/UCID navigation which causes 404/Oops on brand accounts
-            self.studio_url = "https://studio.youtube.com"
+            self.studio_url = "https://studio.youtube.com/?approve_browser_access=true"
 
             # Step 1: Open Studio & Verify Auth
             self.execute_step(
@@ -410,8 +410,8 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         options.set_argument("--no-default-browser-check")
         options.set_argument("--no-sandbox")
         options.set_argument("--disable-dev-shm-usage")
-        options.set_argument("--password-store=basic")
-        options.set_user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.181 Safari/537.36")
+        options.set_argument("--no-profile-picker")
+        options.set_argument("--profile-directory=Default")
         options.set_local_port(_find_free_port())
         if get_youtube_headless_mode():
             options.headless(True)
@@ -450,10 +450,14 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                     self.logger.debug("Google SSO passive handshake in progress: %s", current_url[:100])
                     time.sleep(2)
                     continue
-                # Interactive login form displayed (true sign-in required)
+                # Interactive login form or signed-out state displayed
+                body_low = self._page_body_text().lower()
+                if any(m in body_low for m in ("đã đăng xuất", "signed out", "chọn tài khoản", "choose an account", "xác minh danh tính")):
+                    self.logger.error("YouTube profile session is signed out at accounts.google.com: %s", current_url)
+                    return False
                 login_input = self._find(("#identifierId", "input[type='email']"), timeout=1)
                 if login_input and getattr(getattr(login_input, "states", None), "is_displayed", False):
-                    time.sleep(3)
+                    time.sleep(2)
                     current_url = str(getattr(self.page, "url", "") or "").lower()
                     if "accounts.google.com" in current_url and "passive=true" not in current_url:
                         self.logger.error("YouTube profile session expired or redirected to sign-in: %s", current_url)
@@ -465,9 +469,43 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                 return False
             # Dismiss onboarding / welcome modal ("Chào mừng bạn đến với YouTube Studio") if present
             self._dismiss_welcome_popup()
+
+            # Dismiss unsupported browser warning screen if present
+            bypass_link = self._find(
+                (
+                    "xpath://a[contains(@href, 'approve_browser_access')]",
+                    "text:Chuyển thẳng đến YouTube Studio",
+                    "text:Continue to YouTube Studio",
+                ),
+                timeout=0.5,
+            )
+            if bypass_link and getattr(getattr(bypass_link, "states", None), "is_displayed", True):
+                try:
+                    self.logger.info("Found unsupported browser gate, clicking direct access link...")
+                    bypass_link.click()
+                    time.sleep(3)
+                except Exception:
+                    pass
+
             if "studio.youtube.com" in current_url:
-                create_btn = self._find(("ytcp-button#create-icon", "#create-icon", "@aria-label=Create", "@aria-label=Tạo", "@aria-label=Tải lên"), timeout=1)
-                if create_btn and getattr(getattr(create_btn, "states", None), "is_displayed", True):
+                create_btn = self._find((
+                    "ytcp-button#create-icon",
+                    "#create-icon",
+                    "@aria-label=Create",
+                    "@aria-label=Tạo",
+                    "@aria-label=Tải lên",
+                    "tag:button@@aria-label=Tạo",
+                    "tag:button@@aria-label=Create",
+                    "xpath://button[contains(@aria-label, 'Tạo') or contains(@aria-label, 'Create') or contains(., 'Tạo') or contains(., 'Create')]",
+                    "text:Tạo",
+                    "text:Create",
+                ), timeout=1)
+                is_dashboard = (
+                    "/channel/" in current_url
+                    or "Trang tổng quan" in getattr(self.page, "title", "")
+                    or "dashboard" in getattr(self.page, "title", "").lower()
+                )
+                if (create_btn and getattr(getattr(create_btn, "states", None), "is_displayed", True)) or is_dashboard:
                     # Auto-save fresh valid session on successful Studio load
                     try:
                         import shutil
@@ -571,7 +609,12 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         create_selectors = (
             "@aria-label=Tạo",
             "@aria-label=Create",
+            "tag:button@@aria-label=Tạo",
+            "tag:button@@aria-label=Create",
             "xpath://button[@aria-label='Tạo' or @aria-label='Create']",
+            "xpath://button[contains(@aria-label, 'Tạo') or contains(@aria-label, 'Create') or contains(., 'Tạo') or contains(., 'Create')]",
+            "text:Tạo",
+            "text:Create",
             "ytcp-button#create-icon",
             "#create-icon",
         )

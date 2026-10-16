@@ -316,6 +316,16 @@ class YouTubeUploadHelpers:
         """Find and click a button matching text to dismiss an obstacle."""
         if not self.page or not button_text:
             return False
+        # Do not auto-click dismiss/cancel on auth, sign-in, or account verification dialogs
+        current_url = str(getattr(self.page, "url", "") or "").lower()
+        if "accounts.google.com" in current_url:
+            self.logger.warning("YouTube: refusing to dismiss '%s' on accounts.google.com auth screen", button_text)
+            return False
+        body_text = self._page_body_text().lower()
+        auth_signals = ("đã đăng xuất", "đăng nhập", "xác minh danh tính", "xóa tài khoản", "xoá tài khoản", "verify it's you", "sign in")
+        if any(s in body_text for s in auth_signals) and button_text.strip().lower() in ("hủy", "huỷ", "cancel", "close", "đóng"):
+            self.logger.warning("YouTube: refusing to dismiss '%s' on auth/verification screen", button_text)
+            return False
         try:
             btn = self.page.ele(f"text:{button_text}", timeout=1.0)
             if btn:

@@ -42,8 +42,7 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
                 row = conn.execute(
                     """
                     SELECT 1 FROM cookies
-                    WHERE ((host_key LIKE '%youtube%' AND name = 'LOGIN_INFO')
-                        OR (host_key LIKE '%google%' AND name IN ('SID', 'SAPISID')))
+                    WHERE host_key LIKE '%youtube%' AND name = 'LOGIN_INFO'
                       AND (expires_utc > ? OR expires_utc = 0)
                       AND (length(value) > 0 OR length(encrypted_value) > 0)
                     LIMIT 1
@@ -381,14 +380,27 @@ def _decrypt_chrome_cookie(encrypted_value: bytes) -> str | None:
 
 
 def _profile_browser_in_use(profile_id: str) -> bool:
-    """True when a browser is already bound to this profile's devtools port.
+    """True when a browser is already bound to this profile's devtools port or reserved in Redis.
 
-    A live port means either an interactive session opened via the controller
+    A live port or active reservation means either an interactive session opened via the controller
     or an upload in flight — touching the profile dir in that state would let
     a second Chromium instance bind the same user-data-dir and corrupt the
     cookie database.
     """
     import socket
+
+    try:
+        import redis as _sync_redis
+        from sever.config.static import get_redis_url
+        from sever.core.keys import browser_profile_key
+        r = _sync_redis.Redis.from_url(get_redis_url(), socket_connect_timeout=1, socket_timeout=1)
+        if r.exists(f"{browser_profile_key(profile_id)}:reserved_by"):
+            return True
+        h_res = r.hget(browser_profile_key(profile_id), "browser_reserved_by")
+        if h_res and h_res.decode("utf-8", "ignore").strip():
+            return True
+    except Exception:
+        pass
 
     port = browser_profile_devtools_port(profile_id)
     try:
@@ -632,7 +644,6 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                     "--disable-blink-features=AutomationControlled",
                     "--no-sandbox",
                     "--disable-dev-shm-usage",
-                    "--password-store=basic",
                     "--disable-features=LockProfileCookieDatabase",
                 ],
                 "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.181 Safari/537.36",

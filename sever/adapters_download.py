@@ -16,7 +16,7 @@ try:
 except ImportError:  # pragma: no cover - exercised through _download_browser error path
     DrissionPageNetworkStrategy = None  # type: ignore[assignment]
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _COOKIES_DIR = _PROJECT_ROOT / "data" / "cookies"
 _MIN_VIDEO_DURATION = 5  # minimum seconds — Bilibili short can be 5s
 

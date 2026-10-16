@@ -558,6 +558,16 @@ class FacebookUploadHelpers:
         """Find and click a button matching text to dismiss an obstacle."""
         if not self._page or not button_text:
             return False
+        # Do not dismiss/cancel on login, checkpoint, or security verification screens
+        current_url = str(getattr(self._page, "url", "") or "").lower()
+        if any(auth_host in current_url for auth_host in ("login.php", "checkpoint", "/login/")):
+            self.logger.warning("Facebook: refusing to dismiss '%s' on auth/login screen: %s", button_text, current_url)
+            return False
+        body_text = self._page_body_text().lower()
+        auth_signals = ("checkpoint", "xác nhận danh tính", "bảo vệ tài khoản", "đăng nhập", "log in", "two-factor", "xác thực")
+        if any(s in body_text for s in auth_signals) and button_text.strip().lower() in ("hủy", "huỷ", "cancel", "close", "đóng"):
+            self.logger.warning("Facebook: refusing to dismiss '%s' on account auth/checkpoint screen", button_text)
+            return False
         btn = self._find_button(button_text)
         if btn:
             try:

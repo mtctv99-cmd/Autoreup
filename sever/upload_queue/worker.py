@@ -39,6 +39,7 @@ from sever.upload_queue.youtube_uploader import YouTubeManifestUploader
 logger = logging.getLogger(__name__)
 
 STALE_UPLOADING_TIMEOUT_SECONDS = 2 * 60 * 60
+_MAX_UPLOAD_RETRY_COUNT = 5
 SERIES_BLOCK_WARN_SECONDS = 6 * 60 * 60
 # Warn when a series episode stays blocked by an earlier episode longer than
 # this. The block itself is intentional (order must never break), but an
@@ -334,7 +335,32 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     # Exclude sinh tồn channel from auto-retry
                     continue
 
-                # Unlimited retry: worker-side failures must never drop a video.
+                last_error = str(manifest.get("last_error") or manifest.get("upload_error") or "").lower()
+                auth_markers = (
+                    "is not available or account is not logged in",
+                    "not logged in",
+                    "requires login",
+                    "browser profile is not upload-ready",
+                    "account is logged out",
+                )
+                if any(m in last_error for m in auth_markers):
+                    # Do not auto-retry on unauthenticated profiles until operator logs in
+                    continue
+
+                try:
+                    retry_count = int(manifest.get("upload_retry_count", 0))
+                except (TypeError, ValueError):
+                    retry_count = 0
+                if retry_count >= _MAX_UPLOAD_RETRY_COUNT:
+                    manifest["retry_exhausted"] = "true"
+                    try:
+                        (entry_dir / "manifest.json").write_text(
+                            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+                        )
+                    except OSError:
+                        pass
+                    continue
+
                 taken = retry_taken.setdefault(channel_id or "default", set())
                 if self._recover_failed_entry(entry_dir, manifest, taken):
                     processed += 1
@@ -543,6 +569,16 @@ class UploadQueueWorker(WorkerRuntimeBase):
         if due_at.tzinfo is None:
             due_at = due_at.replace(tzinfo=timezone.utc)
 
+        try:
+            retry_count = int(manifest.get("upload_retry_count", 0) or 0)
+        except (TypeError, ValueError):
+            retry_count = 0
+
+        # Khi retry (retry_count > 0), bắt buộc chặn due_at > now kể cả khi use_cloud_schedule=True
+        # để tôn trọng thời gian giãn cách retry (backoff)
+        if retry_count > 0 and due_at > now:
+            return False
+
         platform = str(manifest.get("platform") or "").lower()
         use_cloud_schedule = manifest.get("cloud_schedule", True) if platform in ("youtube", "facebook", "tiktok") else bool(manifest.get("cloud_schedule", False))
 
@@ -744,6 +780,26 @@ class UploadQueueWorker(WorkerRuntimeBase):
             "browser profile is not upload-ready",
         )
         is_auth_err = any(m in last_err for m in auth_markers)
+        if is_auth_err and manifest.get("channel_id") and self._redis:
+            try:
+                cid = str(manifest.get("channel_id"))
+                coro = self._redis.hset(
+                    f"sv2:profiles:browser:{cid}",
+                    mapping={
+                        "login_required": "1",
+                        "cookies_valid": "0",
+                        "health": "bad",
+                        "last_auth_error": last_err,
+                    },
+                )
+                if inspect.isawaitable(coro):
+                    try:
+                        loop = asyncio.get_running_loop()
+                        loop.create_task(coro)
+                    except RuntimeError:
+                        asyncio.run(coro)
+            except Exception:
+                pass
 
         if manifest.get("upload_immediately") is not True and (manifest.get("upload_window") or manifest.get("schedule")):
             search_after = datetime.now(tz=timezone.utc)
@@ -1264,6 +1320,29 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return False
         self._write_result(final_dir, result)
         await self._set_job_upload_state(manifest, "failed", result)
+        err_msg = str(result.get("error") or result.get("message") or "").lower()
+        auth_markers = (
+            "is not available or account is not logged in",
+            "not logged in",
+            "requires login",
+            "browser profile is not upload-ready",
+            "account is logged out",
+        )
+        if any(m in err_msg for m in auth_markers):
+            cid = str(manifest.get("channel_id") or "")
+            if cid and self._redis:
+                try:
+                    await self._redis.hset(
+                        f"sv2:profiles:browser:{cid}",
+                        mapping={
+                            "login_required": "1",
+                            "cookies_valid": "0",
+                            "health": "bad",
+                            "last_auth_error": err_msg[:500],
+                        },
+                    )
+                except Exception as exc:
+                    logger.debug("Failed setting login_required in redis: %s", exc)
         await track("upload.failed", {
             "job_id": str(manifest.get("job_id") or ""),
             "platform": str(manifest.get("platform") or ""),

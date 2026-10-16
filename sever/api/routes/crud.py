@@ -975,6 +975,55 @@ def _create_linked_tiktok_tts_account(profile_id: str, request: dict) -> int | N
 @router.get("/profiles/browser")
 async def list_browser_profiles(type: Optional[str] = None) -> dict:
     profiles = _admin_config_service().list_browser_profiles(type_filter=type)
+    
+    # Real-time scan upload_queue for channels with active login/auth failures
+    try:
+        from sever.services.browser_profile_sessions import _is_cookie_db_valid
+        from sever.config.static import get_data_dir
+        uq_base = get_data_dir() / "upload_queue"
+        auth_markers = (
+            "is not available or account is not logged in",
+            "not logged in",
+            "requires login",
+            "browser profile is not upload-ready",
+            "account is logged out",
+        )
+        auth_errors_by_channel = {}
+        if uq_base.exists():
+            for m_path in uq_base.glob("*/failed/*/manifest.json"):
+                try:
+                    m = json.loads(m_path.read_text(encoding="utf-8"))
+                    last_err = str(m.get("last_error") or m.get("upload_error") or "").strip()
+                    if any(marker in last_err.lower() for marker in auth_markers):
+                        cid = m_path.parent.parent.parent.name
+                        if cid not in auth_errors_by_channel:
+                            auth_errors_by_channel[cid] = last_err
+                except Exception:
+                    pass
+
+        for p in profiles:
+            cid = str(p.get("id") or "")
+            plat = str(p.get("platform") or "").lower()
+            pdir_str = p.get("profile_path") or p.get("path") or f"data/browser_profiles/{cid}"
+            pdir = Path(pdir_str)
+            if not pdir.is_absolute():
+                pdir = get_data_dir().parent / pdir_str
+                if not pdir.exists():
+                    pdir = Path(pdir_str)
+            cookie_db = pdir / "Default" / "Cookies"
+
+            if _is_cookie_db_valid(cookie_db, plat):
+                p["login_required"] = False
+                p["cookies_valid"] = True
+                p["health"] = "healthy"
+            elif cid in auth_errors_by_channel:
+                p["login_required"] = True
+                p["cookies_valid"] = False
+                p["health"] = "bad"
+                p["last_auth_error"] = auth_errors_by_channel[cid]
+    except Exception:
+        pass
+
     profiles = sorted(profiles, key=lambda profile: profile.get("name", ""))
     upload_profiles = [profile for profile in profiles if profile.get("type") == "upload"]
     system_profiles = [profile for profile in profiles if profile.get("type") == "system"]

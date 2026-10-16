@@ -126,7 +126,22 @@ def _profile_browser_locked(profile_path: Path) -> bool:
     except Exception:
         pass
     pid = _singleton_lock_pid(profile_path)
-    return pid is not None and _pid_alive(pid)
+    if pid is None or not _pid_alive(pid):
+        return False
+    try:
+        import psutil
+        import time as _time
+        proc = psutil.Process(pid)
+        cmd = " ".join(proc.cmdline() or [])
+        # Headed browser (user interactive session) must never be killed
+        if "--headless" not in cmd:
+            return True
+        # Headless Chrome < 3 minutes old might be an active in-flight step
+        if _time.time() - proc.create_time() < 180:
+            return True
+    except Exception:
+        return True
+    return False
 
 
 def prepare_browser_profile_dir(
@@ -192,6 +207,12 @@ def prepare_browser_profile_dir(
                 os.remove(target)
             except Exception:
                 pass
+
+    try:
+        from sever.browser_controller.worker import _ensure_display_env
+        _ensure_display_env()
+    except Exception:
+        pass
 
 
 def cleanup_browser_profile_locks(profile_path: Path) -> None:

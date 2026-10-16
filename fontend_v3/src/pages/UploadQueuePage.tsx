@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Card, Button, SkeletonTable, EmptyState,
 } from "../components/ui";
 import { PlatformIcon } from "../components/ui/PlatformIcon";
+import { getLanguageFlag } from "../lib/utils";
 import {
   UploadCloud, RefreshCw, ExternalLink, Trash2,
   Search, X, CheckSquare, Filter, CaretDown, CaretUp,
@@ -258,6 +259,37 @@ export function UploadQueuePage() {
   const [entries, setEntries] = useState<EnrichedEntry[]>([]);
   const [stats, setStats] = useState<QueueStats>({});
   const [uploadProfiles, setUploadProfiles] = useState<UploadProfile[]>([]);
+
+  const channelProfileMap = useMemo(() => {
+    const map: Record<string, UploadProfile> = {};
+    for (const p of uploadProfiles) {
+      if (p.id) map[p.id] = p;
+    }
+    return map;
+  }, [uploadProfiles]);
+
+  const getChannelLangInfo = useCallback((channelId?: string, channelName?: string, sourcePath?: string) => {
+    if (channelId && channelProfileMap[channelId]?.language) {
+      return getLanguageFlag(channelProfileMap[channelId].language);
+    }
+    if (sourcePath) {
+      const match = sourcePath.match(/_([a-z]{2})\.(mp4|mkv)$/i);
+      if (match) {
+        return getLanguageFlag(match[1]);
+      }
+    }
+    const nameLower = (channelName || "").toLowerCase();
+    if (nameLower.includes("thái") || nameLower.includes("thai") || nameLower.includes("thailan")) {
+      return getLanguageFlag("th");
+    }
+    if (nameLower.includes("khmer") || nameLower.includes("campuchia") || nameLower.includes("cambodia") || nameLower.includes("bili")) {
+      return getLanguageFlag("km");
+    }
+    if (nameLower.includes("trung") || nameLower.includes("china")) {
+      return getLanguageFlag("zh");
+    }
+    return getLanguageFlag("vi");
+  }, [channelProfileMap]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -427,8 +459,12 @@ export function UploadQueuePage() {
       if (!ch || seen.has(ch)) return false;
       seen.add(ch);
       return true;
-    }).map((e) => ({ label: e.channel_name || e.channel_id || "?", value: e.channel_name || e.channel_id || "" }));
-  }, [entries]);
+    }).map((e) => {
+      const lang = getChannelLangInfo(e.channel_id, e.channel_name, (e as any).source_video_path || e.video_path);
+      const name = e.channel_name || e.channel_id || "?";
+      return { label: `${lang.flag} ${name}`, value: e.channel_name || e.channel_id || "" };
+    });
+  }, [entries, getChannelLangInfo]);
 
   const summary = useMemo(() => {
     let local = 0;
@@ -446,6 +482,34 @@ export function UploadQueuePage() {
     const totalAll = entries.length;
     return { totalAll, local, cloud, publicCount, failed };
   }, [entries]);
+
+  const isAuthErrorEntry = useCallback((e: QueueEntry) => {
+    const norm = (e as any).normalizedStatus || e.status;
+    if (norm === "done") return false;
+    if (e.channel_id && channelProfileMap[e.channel_id]) {
+      const p = channelProfileMap[e.channel_id];
+      if (p.login_required === false && p.cookies_valid === true) {
+        return false;
+      }
+    }
+    const err = `${e.last_error || ""} ${e.upload_error || ""} ${typeof e.upload_result === "object" && e.upload_result ? (e.upload_result as any).error || "" : ""}`.toLowerCase();
+    return (
+      err.includes("not logged in") ||
+      err.includes("requires login") ||
+      err.includes("is not available or account is not logged in") ||
+      err.includes("browser profile is not upload-ready")
+    );
+  }, [channelProfileMap]);
+
+  const authFailedEntries = useMemo(() => entries.filter(isAuthErrorEntry), [entries, isAuthErrorEntry]);
+  const authFailedCount = authFailedEntries.length;
+  const authFailedChannelNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const e of authFailedEntries) {
+      names.add(e.channel_name || e.channel_id || "Kênh");
+    }
+    return Array.from(names);
+  }, [authFailedEntries]);
 
   /* Find Next Up entries (earliest scheduled pending upload per channel) */
   const nextUpJobIds = useMemo(() => {
@@ -817,7 +881,10 @@ export function UploadQueuePage() {
             {entry.channel_id && (
               <div className="space-y-0.5">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-content-muted block">Channel ID</span>
-                <span className="font-mono text-content select-all font-medium">{entry.channel_id}</span>
+                <span className="font-mono text-content select-all font-medium flex items-center gap-1.5">
+                  <span>{getChannelLangInfo(entry.channel_id, entry.channel_name, (entry as any).source_video_path || entry.video_path).flag}</span>
+                  <span>{entry.channel_id}</span>
+                </span>
               </div>
             )}
             {entry.source_url && (
@@ -875,12 +942,16 @@ export function UploadQueuePage() {
     const isExpanded = expandedRow === rowId;
     const statusStyle = getQueueStatusStyle(entry);
     const isNextUp = Boolean(entry.job_id && nextUpJobIds.has(entry.job_id));
+    const isAuthErr = isAuthErrorEntry(entry);
+    const langInfo = getChannelLangInfo(entry.channel_id, entry.channel_name, (entry as any).source_video_path || entry.video_path);
 
     return (
       <Fragment key={rowId}>
         <tr className={`border-b border-border transition-all duration-150 last:border-0 group ${statusStyle.row} ${
           isSelected ? "bg-primary/10" : ""
-        } ${isNextUp ? "bg-amber-500/[0.05] dark:bg-amber-500/[0.08]" : ""}`}
+        } ${isNextUp ? "bg-amber-500/[0.05] dark:bg-amber-500/[0.08]" : ""} ${
+          isAuthErr ? "bg-rose-500/[0.06] dark:bg-rose-500/[0.1] border-rose-500/30" : ""
+        }`}
           onContextMenu={(e) => showContext(e, entry)}>
           {/* Bulk checkbox */}
           {bulkMode && (
@@ -899,6 +970,11 @@ export function UploadQueuePage() {
               />
               <div className="flex flex-col min-w-0 max-w-[360px]">
                 <div className="flex items-center gap-1.5 flex-wrap">
+                  {isAuthErr && (
+                    <span className="shrink-0 bg-rose-600 text-white px-1.5 py-0.5 rounded text-[9px] font-bold shadow-xs animate-pulse">
+                      🚨 MẤT LOGIN
+                    </span>
+                  )}
                   {entry.episode_number != null && (
                     <span className="shrink-0 bg-primary/15 border border-primary/25 px-1.5 py-0.5 rounded text-[9px] font-bold text-primary">
                       EP {entry.episode_number}
@@ -941,6 +1017,9 @@ export function UploadQueuePage() {
           {/* Channel */}
           <td className="px-3 py-2">
             <div className="flex items-center gap-1.5 max-w-[170px]">
+              <span className="text-sm select-none shrink-0" title={`${langInfo.name} (${langInfo.code})`}>
+                {langInfo.flag}
+              </span>
               <PlatformIcon platform={entry.platform ?? ""} size="sm" />
               <span className="truncate text-xs font-semibold text-content" title={entry.channel_name || entry.channel_id}>
                 {entry.channel_name && entry.channel_name !== entry.channel_id
@@ -1328,11 +1407,12 @@ export function UploadQueuePage() {
                           {Object.values(g.channelMap).map((ch) => {
                             const isOverQuota = ch.total > 2;
                             const isExactQuota = ch.total === 2;
+                            const chLang = getChannelLangInfo(undefined, ch.channelName);
 
                             return (
                               <span
                                 key={ch.channelName}
-                                className={`rounded-md px-2 py-0.5 text-[9px] font-semibold border ${
+                                className={`rounded-md px-2 py-0.5 text-[9px] font-semibold border flex items-center gap-1 ${
                                   isOverQuota
                                     ? "bg-rose-500/10 text-rose-600 border-rose-500/30"
                                     : isExactQuota
@@ -1341,7 +1421,8 @@ export function UploadQueuePage() {
                                 }`}
                                 title={`${ch.channelName}: ${ch.done} đã xong, ${ch.pending} chờ đăng (Tổng ${ch.total})`}
                               >
-                                {truncate(ch.channelName, 18)}: {ch.total}/2 video {isOverQuota ? "⚠️" : ""}
+                                <span>{chLang.flag}</span>
+                                <span>{truncate(ch.channelName, 18)}: {ch.total}/2 video {isOverQuota ? "⚠️" : ""}</span>
                               </span>
                             );
                           })}
@@ -1527,6 +1608,28 @@ export function UploadQueuePage() {
           )}
         </AnimatePresence>
 
+        {/* ── Auth Failure Alert ── */}
+        {authFailedCount > 0 && (
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-xl border-2 border-rose-500/50 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200 shadow-xs">
+            <div className="flex items-center gap-2 overflow-hidden">
+              <span className="flex h-2 w-2 rounded-full bg-rose-500 animate-ping shrink-0" />
+              <span className="font-bold text-rose-700 dark:text-rose-300">
+                ⚠️ Có {authFailedCount} video bị hoãn upload do kênh mất login:
+              </span>
+              <span className="truncate opacity-90 font-medium">
+                {authFailedChannelNames.join(", ")}
+              </span>
+            </div>
+            <Link
+              to="/browser-identities"
+              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-rose-700 transition-all"
+            >
+              <span>Mở Browser IDs đăng nhập lại</span>
+              <span>→</span>
+            </Link>
+          </div>
+        )}
+
         {/* ── Date Timeline Strip (Rendered when in Date View) ── */}
         {viewMode === "date" && renderDateTimelineStrip()}
       </div>
@@ -1645,6 +1748,7 @@ export function UploadQueuePage() {
                   const isFb = (p.platform || "").toLowerCase() === "facebook";
                   const hasTarget = !isFb || Boolean(p.facebook_role || p.fanpage_ready);
                   const sel = selectedChannels.includes(p.id);
+                  const pLang = getLanguageFlag(p.language);
                   return (
                     <button key={p.id} type="button"
                       onClick={() => hasTarget && toggleChannel(p.id)} disabled={!hasTarget}
@@ -1656,7 +1760,10 @@ export function UploadQueuePage() {
                             : "border-border bg-surface hover:border-primary/40 hover:shadow-xs"
                       }`}>
                       {sel && <span className="absolute right-2.5 top-2.5 text-primary"><CheckSquare weight="fill" className="h-4 w-4" /></span>}
-                      <span className="font-bold text-content text-xs">{p.name || p.id}</span>
+                      <span className="font-bold text-content text-xs flex items-center gap-1.5">
+                        <span className="select-none">{pLang.flag}</span>
+                        <span>{p.name || p.id}</span>
+                      </span>
                       {p.facebook_role && <span className="text-[10px] text-content-muted font-medium">{p.facebook_role}</span>}
                       {!hasTarget && <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">Chưa cấu hình trang đích</span>}
                     </button>

@@ -128,7 +128,8 @@ class FFmpegRunner:
         token = None
         if is_nvenc:
             ttl = int(timeout or _FFMPEG_MAX_TIMEOUT)
-            slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=30.0)
+            max_nvenc_wait = 300.0 if (timeout and timeout > 3600) else 30.0
+            slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=max_nvenc_wait)
             if slot_id is None and token is None:
                 # Check if we failed because max slots reached (or Redis unreachable)
                 logger.warning(
@@ -586,7 +587,10 @@ class FFmpegRunner:
 
         duration = await self.get_duration(input_path)
         calc_timeout = max(600, int(duration * 2.0)) if duration > 0 else 1800
-        calc_timeout = min(calc_timeout, _FFMPEG_MAX_TIMEOUT)
+        if duration <= 3600:
+            calc_timeout = min(calc_timeout, _FFMPEG_MAX_TIMEOUT)
+        else:
+            calc_timeout = max(calc_timeout, int(duration * 1.5))
         async with _APPLY_SPEED_SEMA:
             await self._run_command(cmd, timeout=calc_timeout)
         return True

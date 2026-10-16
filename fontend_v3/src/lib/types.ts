@@ -87,6 +87,8 @@ export interface BrowserProfile {
   schedule?: { times?: string[]; max_per_day?: number } | null;
   health?: string;
   cookies_valid?: boolean;
+  login_required?: boolean;
+  last_auth_error?: string;
   last_login?: string;
   group_name?: string;
   channel_name?: string;
