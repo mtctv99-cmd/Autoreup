@@ -129,9 +129,16 @@ class FFmpegRunner:
         if is_nvenc:
             ttl = int(timeout or _FFMPEG_MAX_TIMEOUT)
             max_nvenc_wait = 300.0 if (timeout and timeout > 3600) else 30.0
-            slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=max_nvenc_wait)
+            slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=300.0)
             if slot_id is None and token is None:
-                # Check if we failed because max slots reached (or Redis unreachable)
+                # Wait longer rather than immediately falling back to CPU which destroys host performance
+                logger.warning("NVENC busy after 300s wait. Retrying slot acquisition for 300s more...")
+                slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=300.0)
+            if slot_id is None and token is None:
+                # Check environment flag before allowing CPU fallback (default: wait/fail to protect CPU)
+                allow_cpu = os.getenv("SEVER_ALLOW_FFMPEG_CPU_FALLBACK", "false").lower() in ("true", "1")
+                if not allow_cpu:
+                    raise FFmpegError("NVENC capacity limit reached (all slots busy) and SEVER_ALLOW_FFMPEG_CPU_FALLBACK is disabled. Job will retry when GPU slot is freed.")
                 logger.warning(
                     "NVENC capacity limit reached or slot unavailable. Falling back to CPU libx264 encoding."
                 )
@@ -280,6 +287,10 @@ class FFmpegRunner:
                 "Invalid device",
             )
             if any(marker.lower() in err_msg.lower() for marker in hw_error_markers) and any(c in cmd for c in ("h264_nvenc", "h264_vaapi", "h264_qsv", "-hwaccel")):
+                allow_cpu = os.getenv("SEVER_ALLOW_FFMPEG_CPU_FALLBACK", "false").lower() in ("true", "1")
+                if not allow_cpu:
+                    logger.error("FFmpeg hardware encoder error (NVENC/HW OOM or session limit). CPU fallback disabled by policy to prevent host starvation:\n%s", err_msg)
+                    raise FFmpegError(f"Hardware encoder failed ({err_msg}). CPU fallback disabled; deferring for GPU retry.")
                 logger.warning(
                     "FFmpeg hardware encoder error detected. Retrying with CPU libx264 fallback:\n%s",
                     err_msg,
