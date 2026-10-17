@@ -170,10 +170,12 @@ def prepare_browser_profile_dir(
 
     profile_id = profile_path.name
     holder = _redis_reservation_held(redis_client, profile_id)
+    own_reservation = False
     if holder and owner_hint:
         ours = holder.split(":", 1)[0] == owner_hint.split(":", 1)[0]
         if not ours:
             raise RuntimeError(f"Browser profile busy (reserved by {holder}): {profile_id}")
+        own_reservation = True
     elif holder:
         log.warning(
             "prepare_browser_profile_dir: %s reserved by %s but caller has no owner_hint — "
@@ -181,7 +183,19 @@ def prepare_browser_profile_dir(
             profile_id, holder,
         )
     if _profile_browser_locked(profile_path):
-        raise RuntimeError(f"Browser profile busy (live browser on {profile_id})")
+        # When we hold the reservation ourselves, _profile_browser_in_use
+        # returns True because of our own Redis key — not a real browser.
+        # Re-check with only the SingletonLock PID (skip Redis reservation).
+        if own_reservation:
+            pid = _singleton_lock_pid(profile_path)
+            if pid is not None and _pid_alive(pid):
+                raise RuntimeError(f"Browser profile busy (live browser on {profile_id})")
+            log.debug(
+                "prepare_browser_profile_dir: %s locked by own reservation — proceeding",
+                profile_id,
+            )
+        else:
+            raise RuntimeError(f"Browser profile busy (live browser on {profile_id})")
 
     # Only reached when profile is free: terminate leftover chrome procs on it.
     try:
