@@ -17,7 +17,7 @@ from sever.upload_queue.facebook_upload_helpers import FacebookUploadHelpers
 logger = logging.getLogger(__name__)
 
 CAPTION_LIMIT = 2200
-CDP_SELENIUM_UPLOAD_THRESHOLD_BYTES = 50 * 1024 * 1024
+CDP_SELENIUM_UPLOAD_THRESHOLD_BYTES = 0
 
 BUSINESS_REELS_COMPOSER_URL = "https://business.facebook.com/latest/reels_composer/"
 
@@ -1481,9 +1481,13 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         try:
             fc_info.value.set_files(str(file_path))
         except Exception as exc:
-            if "Cannot transfer files larger than 50Mb" not in str(exc):
-                raise
-            return self._upload_file_with_selenium(str(file_path))
+            err_str = str(exc)
+            if "Cannot transfer files larger than 50Mb" in err_str:
+                return self._upload_file_with_selenium(str(file_path))
+            if self._devtools_port is not None:
+                self.logger.warning("facebook_uploader: set_files failed (%s), retrying with CDP file chooser", exc)
+                return self._select_file_with_cdp_file_chooser(str(file_path), btn.click)
+            raise
         self.logger.info("facebook_uploader: file set via file chooser %s", file_path.name)
         return True
 
