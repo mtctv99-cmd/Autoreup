@@ -581,7 +581,7 @@ class PublishWorker(StageWorkerBase):
                 await self._blackboard.redis_client.zrem(zkey, job_id)
                 continue
             status = str(job_data.get("status") or "").lower()
-            if status in ("cancelled", "deleted"):
+            if status in ("cancelled", "deleted", "failed", "upload_failed"):
                 await self._blackboard.redis_client.zrem(zkey, job_id)
                 continue
             if (
