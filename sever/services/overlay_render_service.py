@@ -1406,23 +1406,22 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 x1 = min(width, int(xs.max()) + 1 + _PAD)
                 static_rois.append((s_time, e_time, m, y0, y1, x0, x1))
 
-            # ── Resolve encoder candidates with automatic CPU fallback ───
-            # Primary: NVENC dynamically assigned across RTX 3080 & RTX 3060 Ti.
-            # Secondary: libx264 ultrafast in case consumer driver NVENC session limit is reached.
+            # ── Resolve encoder candidates with multi-GPU NVENC failover + CPU fallback ───
+            # Primary: Best NVENC GPU (dynamically selected based on VRAM/load).
+            # Secondary: Alternate NVENC GPU (e.g. GPU 1 if GPU 0 OOMs, or vice versa).
+            # Final: libx264 ultrafast in case consumer driver NVENC session limit is reached on all GPUs.
             from sever.core.hwaccel import _encoder_available
             encoders_to_try: list[tuple[str, list[str]]] = []
-            if self._ffmpeg.use_gpu and "nvenc" in self._ffmpeg.encoder:
+            if (self._ffmpeg.use_gpu and "nvenc" in self._ffmpeg.encoder) or _encoder_available(self._ffmpeg.ffmpeg_path, "h264_nvenc"):
                 encoder = "h264_nvenc"
-                gpu_idx = self._ffmpeg.hwaccel.resolve_gpu_index()
-                enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=gpu_idx))
-                encoders_to_try.append((encoder, enc_flags))
-            elif _encoder_available(self._ffmpeg.ffmpeg_path, "h264_nvenc"):
-                encoder = "h264_nvenc"
-                gpu_idx = self._ffmpeg.hwaccel.resolve_gpu_index()
-                enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=gpu_idx))
-                encoders_to_try.append((encoder, enc_flags))
+                best_gpu = self._ffmpeg.hwaccel.resolve_gpu_index()
+                alt_gpu = 0 if best_gpu == 1 else 1
+                enc_flags_best = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=best_gpu))
+                encoders_to_try.append((encoder, enc_flags_best))
+                enc_flags_alt = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=alt_gpu))
+                encoders_to_try.append((encoder, enc_flags_alt))
             
-            # Always ensure libx264 ultrafast is available as fallback
+            # Always ensure libx264 ultrafast is available as final fallback
             encoders_to_try.append(("libx264", ["-preset", "ultrafast", "-crf", "18"]))
 
             import tempfile

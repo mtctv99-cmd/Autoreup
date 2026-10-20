@@ -74,11 +74,11 @@ def pick_best_nvenc_gpu(fallback: int = 0) -> int:
                     except ValueError:
                         continue
             # Allow both GPU 0 (RTX 3080) and GPU 1 (RTX 3060 Ti) to share NVENC load.
-            # Require at least 600 MB free VRAM on GPU 0 so NVENC init never hits CUDA OOM.
+            # Require at least 1200 MB free VRAM on GPU 0 so NVENC init never hits CUDA OOM.
             # Require at least 1500 MB free VRAM on GPU 1 so STT is never starved.
             render_candidates = [
                 c for c in candidates
-                if (c[0] == 0 and c[1] >= 600.0) or (c[0] == 1 and c[1] >= 1500.0)
+                if (c[0] == 0 and c[1] >= 1200.0) or (c[0] == 1 and c[1] >= 1500.0)
             ]
             if render_candidates:
                 # Prefer GPU with more free VRAM if one is critically low (<1GB)
