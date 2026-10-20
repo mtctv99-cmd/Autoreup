@@ -105,16 +105,38 @@ class OverlayChunkWorker(StageWorkerBase):
         if total_segments == 0:
             total_segments = len(json.loads(chunk_data.get("segments") or "[]"))
 
+        fallback_segments_map: dict[int, dict[str, Any]] = {}
+        raw_ts = chunk_data.get(f"translated_segments:{language}") or chunk_data.get("translated_segments")
+        if raw_ts:
+            try:
+                for s_item in json.loads(raw_ts):
+                    if isinstance(s_item, dict) and "index" in s_item:
+                        fallback_segments_map[int(s_item["index"])] = s_item
+            except Exception:
+                pass
+
         segments: list[dict[str, Any]] = []
         for segment_index in range(total_segments):
             segment_data = await self._blackboard.get_segment_fields(job_id, chunk_index, segment_index)
+            fb_seg = fallback_segments_map.get(segment_index) or {}
+
             tts_path = segment_data.get(audio_path_field, "")
-            tts_duration_ms = float(segment_data.get(duration_field, 0.0))
+            if not tts_path:
+                candidate_audio = Path(output_dir) / "tts" / f"chunk_{chunk_index}" / f"seg_{segment_index}_{language}.mp3"
+                if candidate_audio.exists() and candidate_audio.stat().st_size > 0:
+                    tts_path = str(candidate_audio)
+
             if tts_path and not Path(tts_path).exists():
                 tts_path = ""
 
-            raw_s = float(segment_data["start_ms"]) if "start_ms" in segment_data else float(segment_data.get("start", 0.0)) * 1000.0
-            raw_e = float(segment_data["end_ms"]) if "end_ms" in segment_data else float(segment_data.get("end", 0.0)) * 1000.0
+            tts_duration_ms = float(segment_data.get(duration_field, 0.0))
+            if tts_duration_ms <= 0 and tts_path:
+                raw_s_fb = float(fb_seg.get("start_ms") if "start_ms" in fb_seg else float(fb_seg.get("start", 0.0)) * 1000.0)
+                raw_e_fb = float(fb_seg.get("end_ms") if "end_ms" in fb_seg else float(fb_seg.get("end", 0.0)) * 1000.0)
+                tts_duration_ms = max(500.0, raw_e_fb - raw_s_fb)
+
+            raw_s = float(segment_data.get("start_ms") or (float(segment_data.get("start", 0.0)) * 1000.0) or (float(fb_seg.get("start", 0.0)) * 1000.0))
+            raw_e = float(segment_data.get("end_ms") or (float(segment_data.get("end", 0.0)) * 1000.0) or (float(fb_seg.get("end", 0.0)) * 1000.0))
             # STT/translate timestamps are ALWAYS chunk-relative: each audio
             # chunk is transcribed independently from t=0 and translate
             # persists those values unchanged. Never subtract chunk_start_ms
@@ -125,8 +147,15 @@ class OverlayChunkWorker(StageWorkerBase):
             abs_start_ms = min(max(0.0, raw_s), chunk_duration_ms)
             abs_end_ms = min(max(0.0, raw_e), chunk_duration_ms)
 
+            trans_text = str(
+                segment_data.get(translated_field)
+                or segment_data.get("translated")
+                or fb_seg.get(translated_field)
+                or fb_seg.get("translated")
+                or ""
+            ).strip()
+
             if not tts_path or tts_duration_ms <= 0:
-                trans_text = str(segment_data.get(translated_field) or segment_data.get("translated") or "").strip()
                 if not trans_text:
                     raise ValueError(
                         f"Thiếu bản dịch: segment {segment_index} chunk {chunk_index} lang={language}"
@@ -145,7 +174,7 @@ class OverlayChunkWorker(StageWorkerBase):
                     "abs_end_ms": abs_end_ms,
                     "tts_path": tts_path,
                     "tts_duration_ms": tts_duration_ms,
-                    "translated_text": segment_data.get(translated_field) or segment_data.get("translated") or segment_data.get("text", ""),
+                    "translated_text": trans_text or segment_data.get("text", "") or fb_seg.get("text", ""),
                     "chunk_index": chunk_index,
                     "segment_index": segment_index,
                 }
