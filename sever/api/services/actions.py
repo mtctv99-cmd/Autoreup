@@ -254,6 +254,9 @@ async def cancel_job(redis: aioredis.Redis, *, job_id: str) -> dict[str, str]:
         return {"job_id": job_id, "status": current_status.value}
 
     await blackboard.set_job_status(job_id, current_status, JobStatus.CANCELLED)
+    # ponytail: drain queue items on cancel; workers also drop terminal items via _job_is_terminal
+    from sever.api.services.jobs import _remove_queue_payloads
+    await _remove_queue_payloads(redis, job_id)
     now = datetime.now(tz=timezone.utc).isoformat()
     await blackboard.set_job_fields(job_id, {"updated_at": now})
 

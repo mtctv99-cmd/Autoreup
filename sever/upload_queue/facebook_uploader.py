@@ -93,6 +93,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
         try:
             path = Path(video_path)
+            self._active_video_size_bytes = path.stat().st_size
             page_target = str(metadata.get("page_target") or "").strip()
             page_name = str(metadata.get("page_name") or metadata.get("channel_name") or "").strip()
             # HARD GUARD 2: Enforce Input Integrity — Both page_target (ID) and page_name (Name) are mandatory
@@ -453,7 +454,14 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 return f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={page_target}"
             return popup_res
 
-        published_url = self._wait_publish_success(page_target, timeout_seconds=180)
+        file_size = int(getattr(self, "_active_video_size_bytes", 0) or 0)
+        publish_timeout = 600 if file_size > 500 * 1024 * 1024 else 180
+        if publish_timeout > 180:
+            self.logger.info(
+                "facebook_uploader: large video (%d MB), allowing %ds for publish confirmation",
+                file_size // (1024 * 1024), publish_timeout,
+            )
+        published_url = self._wait_publish_success(page_target, timeout_seconds=publish_timeout)
         self._dismiss_processing_notification()
         if not published_url and self._page is not None:
             self.logger.info("facebook_uploader: no post URL yet, waiting 15s for late url render...")

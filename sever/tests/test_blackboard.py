@@ -223,14 +223,19 @@ class _FakeRedis:
         self._purge_if_expired(key)
         values = self._lists.get(key, [])
         original_len = len(values)
+        val_str = value.decode("utf-8", errors="ignore") if isinstance(value, bytes) else str(value)
+        def _match(item):
+            item_str = item.decode("utf-8", errors="ignore") if isinstance(item, bytes) else str(item)
+            return item_str == val_str
+
         if count == 0:
-            self._lists[key] = [item for item in values if item != value]
+            self._lists[key] = [item for item in values if not _match(item)]
         else:
             remaining = abs(count)
             iterable = range(len(values)) if count > 0 else range(len(values) - 1, -1, -1)
             indexes: set[int] = set()
             for index in iterable:
-                if values[index] == value and remaining > 0:
+                if _match(values[index]) and remaining > 0:
                     indexes.add(index)
                     remaining -= 1
             self._lists[key] = [item for index, item in enumerate(values) if index not in indexes]
@@ -326,8 +331,9 @@ class _FakeRedis:
         target = self._sets.get(key, set())
         removed = 0
         for value in values:
-            if value in target:
-                target.remove(value)
+            v = value.decode("utf-8", errors="ignore") if isinstance(value, bytes) else str(value)
+            if v in target:
+                target.remove(v)
                 removed += 1
         return removed
 
