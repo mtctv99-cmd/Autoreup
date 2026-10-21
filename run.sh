@@ -48,6 +48,8 @@ if [[ -f "$ENV_FILE" ]]; then
   set +a
 fi
 
+export SEVER_ALLOW_FFMPEG_CPU_FALLBACK="${SEVER_ALLOW_FFMPEG_CPU_FALLBACK:-false}"
+
 REDIS_HOST="${REDIS_HOST:-127.0.0.1}"
 REDIS_PORT="${REDIS_PORT:-6379}"
 REDIS_DB="${REDIS_DB:-0}"
@@ -72,7 +74,7 @@ _ensure_redis() {
     exit 1
   fi
   echo "Starting Redis on $REDIS_HOST:$REDIS_PORT ..."
-  "$REDIS_SERVER_BIN" --daemonize yes --port "$REDIS_PORT" --bind "$REDIS_HOST" 2>&1
+  "$REDIS_SERVER_BIN" --daemonize yes --port "$REDIS_PORT" --bind "$REDIS_HOST" --maxmemory 8gb --maxmemory-policy noeviction 2>&1
   sleep 1
   if [[ -n "$REDIS_CLI_BIN" && -x "$REDIS_CLI_BIN" ]] && ! "$REDIS_CLI_BIN" -h "$REDIS_HOST" -p "$REDIS_PORT" ping &>/dev/null; then
     echo "ERROR: Failed to start Redis on $REDIS_HOST:$REDIS_PORT" >&2

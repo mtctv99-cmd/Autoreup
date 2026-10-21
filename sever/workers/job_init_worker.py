@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from sever.config.static import get_max_active_pipeline_jobs
+from sever.config.static import get_max_active_pipeline_jobs, get_pipeline_job_timeout
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.keys import pipeline_active_jobs_key
 from sever.core.stage_worker_base import StageWorkerBase
@@ -98,11 +98,7 @@ class JobInitWorker(StageWorkerBase):
                 return max(1, int(val.decode() if isinstance(val, bytes) else val))
         except Exception:
             pass
-        raw = os.getenv("SEVER_PIPELINE_JOB_TIMEOUT", str(DEFAULT_JOB_TIMEOUT_SECONDS)).strip()
-        try:
-            return max(1, int(raw))
-        except (ValueError, TypeError):
-            return DEFAULT_JOB_TIMEOUT_SECONDS
+        return get_pipeline_job_timeout(default=DEFAULT_JOB_TIMEOUT_SECONDS)
 
     async def _count_active_pipeline_jobs(self) -> int:
         # ponytail: active job count uses Redis set with self-healing prune; upgrade to distributed semaphore if worker scales > 1

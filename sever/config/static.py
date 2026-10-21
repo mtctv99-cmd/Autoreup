@@ -449,6 +449,15 @@ def get_max_active_pipeline_jobs() -> int:
         return 10
 
 
+def get_pipeline_job_timeout(default: int = 1800) -> int:
+    """Return pipeline job timeout in seconds (default 1800)."""
+    raw = os.getenv("SEVER_PIPELINE_JOB_TIMEOUT", str(default)).strip()
+    try:
+        return max(1, int(raw))
+    except (ValueError, TypeError):
+        return default
+
+
 def get_models_dir() -> Path:
     return get_data_dir() / "models"
 
@@ -469,6 +478,24 @@ def get_render_gpu() -> str:
     """Return SEVER_RENDER_GPU or CUDA_VISIBLE_DEVICES setting (default 'auto')."""
     raw = os.getenv("SEVER_RENDER_GPU") or os.getenv("CUDA_VISIBLE_DEVICES", "auto")
     return raw.strip() if raw else "auto"
+
+
+def get_allow_ffmpeg_cpu_fallback() -> bool:
+    """Return whether FFmpeg should fallback to CPU libx264 when GPU hardware encoder fails.
+
+    Default is False to prevent CPU starvation and 500% CPU spikes across workers.
+    """
+    raw = os.getenv("SEVER_ALLOW_FFMPEG_CPU_FALLBACK", "false").strip().lower()
+    return raw in ("true", "1", "yes")
+
+
+def get_max_nvenc_sessions() -> int:
+    """Return maximum concurrent NVENC sessions allowed per GPU (env: SEVER_MAX_NVENC_SESSIONS)."""
+    raw = os.getenv("SEVER_MAX_NVENC_SESSIONS", "4").strip()
+    try:
+        return max(1, int(raw))
+    except (ValueError, TypeError):
+        return 4
 
 
 _SCRATCH_MIN_FREE_BYTES = 512 * 1024 * 1024
