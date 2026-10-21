@@ -269,7 +269,25 @@ class TranslateWorker(StageWorkerBase):
                 if not result.success:
                     raise RuntimeError(f"translation_failed for lang={lang}: {result.error}")
 
-                # Batch completed successfully and verified: safely emit completed segments to queue:tts
+                # Check if result is degraded (contains passthrough or untranslated Chinese text)
+                has_degraded = getattr(result, "is_degraded", False) or any(
+                    (s.tier_used == "passthrough") or (lang != "zh" and re.search(r"[一-鿿]", s.translated or ""))
+                    for s in result.segments
+                )
+                if has_degraded:
+                    logger.warning(
+                        "translate_worker: chunk %d contains passthrough or untranslated Chinese text! Marking job %s as translation_degraded.",
+                        ci, stage_input.job_id,
+                    )
+                    await self._blackboard.set_job_fields(
+                        stage_input.job_id,
+                        {
+                            "translation_degraded": "true",
+                            "degraded_reason": f"chunk {ci} has untranslated passthrough or Chinese text for language {lang}",
+                        },
+                    )
+
+                # Batch completed and verified: safely emit completed segments to queue:tts
                 await self._persist_segments(
                     stage_input.job_id, ci, result.segments, language=current_lang, emit_tts=True,
                 )

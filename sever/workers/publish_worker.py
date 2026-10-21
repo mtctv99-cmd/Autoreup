@@ -212,6 +212,14 @@ class PublishWorker(StageWorkerBase):
                 f"no target_channels configured for job {stage_input.job_id} — "
                 "configure publish channels before uploading"
             )
+
+        job_data = await self._blackboard.get_job_fields(stage_input.job_id)
+        if str(job_data.get("translation_degraded", "")).lower() in ("true", "1", "yes"):
+            reason = job_data.get("degraded_reason", "contains untranslated Chinese text or passthrough segments")
+            raise RuntimeError(
+                f"Publish blocked: job {stage_input.job_id} is marked translation_degraded ({reason}). "
+                "Automatic publishing of untranslated/corrupt content is prohibited."
+            )
         target_id, target_episode = await self._find_unready_earlier_series_episode(stage_input)
         if target_id is not None:
             blocker = PublishOrderBlocked(
@@ -581,7 +589,7 @@ class PublishWorker(StageWorkerBase):
                 await self._blackboard.redis_client.zrem(zkey, job_id)
                 continue
             status = str(job_data.get("status") or "").lower()
-            if status in ("cancelled", "deleted", "failed", "upload_failed"):
+            if status in ("cancelled", "deleted"):
                 await self._blackboard.redis_client.zrem(zkey, job_id)
                 continue
             if (

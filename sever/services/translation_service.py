@@ -45,6 +45,7 @@ class TranslationResult:
     success: bool = True
     error: Optional[str] = None
     tier_used: Optional[str] = None
+    is_degraded: bool = False
 
 # --- Dynamic Prompt Builders ---------------------------------------------------
 
@@ -442,21 +443,28 @@ class TranslationService:
             
             pending = [s for s in batch.segments if s.index not in all_translated_map]
 
-        # If all LLM tiers failed, do not use low-quality Google Translate fallback.
-        # Fail the batch so the pipeline worker/recovery can retry later.
+        # If all LLM tiers failed, do not use low-quality Google Translate or silent passthrough.
+        # Reject the batch with success=False and empty segments so recovery/retry can take over.
         if pending:
             logger.warning(
-                "translation_service: all %d LLM tiers exhausted; %d segments remaining untranslated (Google fallback disabled)",
+                "translation_service: all %d LLM tiers exhausted; %d segments remaining untranslated (passthrough strictly blocked)",
                 len(self.tiers), len(pending)
+            )
+            return TranslationResult(
+                segments=[],
+                success=False,
+                error=f"all translation tiers exhausted; {len(pending)} segments remaining",
+                tier_used="multi",
+                is_degraded=True,
             )
 
         final_results = sorted(all_translated_map.values(), key=lambda x: x.index)
-        
         return TranslationResult(
             segments=final_results,
-            success=len(final_results) == len(batch.segments),
-            error=f"all translation tiers exhausted; {len(pending)} segments remaining" if pending else None,
-            tier_used="multi"
+            success=True,
+            error=None,
+            tier_used="multi",
+            is_degraded=False,
         )
 
     async def _is_tier_cooling(self, tier_name: str) -> bool:
