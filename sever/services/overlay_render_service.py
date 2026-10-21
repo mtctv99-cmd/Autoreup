@@ -1011,7 +1011,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             # intentionally unused. On failure raise so the stage fails and
             # worker retry/rollback takes over instead of shipping
             # watermark/subs untouched.
-            telea_regions = [r for r in blur_regions if isinstance(r, dict)]
+            inpaint_engine = str(render_config.get("inpaint_engine", "telea")).lower()
+            blur_dict_regions = [r for r in blur_regions if isinstance(r, dict)]
+            delogo_regions: list[dict[str, Any]] = []
+            telea_regions: list[dict[str, Any]] = []
+
+            for r in blur_dict_regions:
+                mode = str(r.get("inpaint_mode") or r.get("inpaint_type") or inpaint_engine).lower()
+                if mode == "delogo":
+                    delogo_regions.append(r)
+                else:
+                    telea_regions.append(r)
+
             render_source_video = source_video
             if telea_regions:
                 inpainted_path = str(temp_dir / "inpainted_source.mp4")
@@ -1029,6 +1040,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             vis_parts: list[str] = []
             video_label_in = "[0:v]"
             video_label_out = "[vbase]"
+
+            # Native FFmpeg delogo filter on input video (single-pass native filter, zero extra encode)
+            if delogo_regions and src_w > 0 and src_h > 0:
+                delogo_filters = []
+                for dr in delogo_regions:
+                    dx = max(0, int(dr.get("x", 0)))
+                    dy = max(0, int(dr.get("y", 0)))
+                    dw = max(1, int(dr.get("w", 0)))
+                    dh = max(1, int(dr.get("h", 0)))
+                    if dx + dw <= src_w and dy + dh <= src_h:
+                        delogo_filters.append(f"delogo=x={dx}:y={dy}:w={dw}:h={dh}:band=1")
+                if delogo_filters:
+                    vis_parts.append(f"{video_label_in}{','.join(delogo_filters)}[v_delogo]")
+                    video_label_in = "[v_delogo]"
 
             # Step 5b: Reframe (zoom + crop + flip), optionally with a blurred background fill.
             manual_crop = self._manual_crop_filter(render_config)
@@ -1407,28 +1432,35 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 static_rois.append((s_time, e_time, m, y0, y1, x0, x1))
 
             # ── Resolve encoder candidates with multi-GPU NVENC failover + CPU fallback ───
-            # Primary: Best NVENC GPU (dynamically selected based on VRAM/load).
-            # Secondary: Alternate NVENC GPU (e.g. GPU 1 if GPU 0 OOMs, or vice versa).
-            # Final: libx264 ultrafast in case consumer driver NVENC session limit is reached on all GPUs.
-            from sever.core.hwaccel import _encoder_available
-            encoders_to_try: list[tuple[str, list[str]]] = []
+            # Primary: NVENC GPUs with sufficient VRAM (checked dynamically).
+            # Secondary: libx264 ultrafast only if allowed by policy or no GPU available.
+            from sever.config.static import get_allow_ffmpeg_cpu_fallback
+            from sever.core.hwaccel import _encoder_available, get_nvenc_candidate_gpus
+            encoders_to_try: list[tuple[str, list[str], int | None]] = []
             if (self._ffmpeg.use_gpu and "nvenc" in self._ffmpeg.encoder) or _encoder_available(self._ffmpeg.ffmpeg_path, "h264_nvenc"):
                 encoder = "h264_nvenc"
-                best_gpu = self._ffmpeg.hwaccel.resolve_gpu_index()
-                alt_gpu = 0 if best_gpu == 1 else 1
-                enc_flags_best = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=best_gpu))
-                encoders_to_try.append((encoder, enc_flags_best))
-                enc_flags_alt = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=alt_gpu))
-                encoders_to_try.append((encoder, enc_flags_alt))
-            
-            # Always ensure libx264 ultrafast is available as final fallback
-            encoders_to_try.append(("libx264", ["-preset", "ultrafast", "-crf", "18"]))
+                for g in get_nvenc_candidate_gpus(fallback=1):
+                    enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=g))
+                    encoders_to_try.append((encoder, enc_flags, g))
+
+            if get_allow_ffmpeg_cpu_fallback() or not encoders_to_try:
+                encoders_to_try.append(("libx264", ["-preset", "ultrafast", "-crf", "18"], None))
 
             import tempfile
 
-            for attempt_idx, (cur_encoder, cur_flags) in enumerate(encoders_to_try):
+            for attempt_idx, (cur_encoder, cur_flags, cur_gpu) in enumerate(encoders_to_try):
+                slot_id = None
+                token = None
+                if "nvenc" in cur_encoder:
+                    slot_id, token = await self._ffmpeg._acquire_nvenc_slot(ttl=1200, max_wait=15.0, gpu_index=cur_gpu)
+                    if slot_id is None and token is None:
+                        logger.warning("overlay_render: Telea NVENC slot busy on GPU %s; trying next candidate", cur_gpu)
+                        continue
+
                 cap = cv2.VideoCapture(source_video)
                 if not cap.isOpened():
+                    if slot_id is not None and token is not None:
+                        await self._ffmpeg._release_nvenc_slot(slot_id, token, gpu_index=cur_gpu)
                     return False
 
                 pipe_cmd = [
@@ -1572,6 +1604,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         cur_encoder, ffmpeg_proc.returncode, stderr_out,
                     )
                 finally:
+                    if slot_id is not None and token is not None:
+                        await self._ffmpeg._release_nvenc_slot(slot_id, token, gpu_index=cur_gpu)
                     try:
                         stderr_file.close()
                     except Exception:

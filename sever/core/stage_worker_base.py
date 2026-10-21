@@ -627,6 +627,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 return
 
     async def _job_is_terminal(self, job_id: str) -> bool:
+        # ponytail: status lookup only; add full cascade check if corrupt jobs reappear
         fields = await self._blackboard.get_job_fields(job_id)
         return fields.get("status") in TERMINAL_JOB_STATUSES
 
@@ -742,6 +743,19 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 )
                 return
 
+            # Check if artifact already completed and exists on disk.
+            # If valid artifact exists on disk, reconcile state to DONE to prevent expensive re-rendering.
+            if await self._check_valid_artifact_on_disk(item):
+                logger.info(
+                    "_mark_stage_done: valid artifact exists on disk for job %s stage %s item_id=%s; reconciling state %s -> DONE",
+                    job_id, self.stage, item.get("item_id", "unknown"), current,
+                )
+                forced = await self._blackboard.cas_stage_state_for_item(
+                    item, self.stage, current, StageState.DONE,
+                )
+                if forced:
+                    return
+
             # A lost DONE CAS means the state was rolled back by recovery or a
             # racing duplicate owns the stage. Reporting success anyway leaves
             # the durable state diverged and recovery later re-runs completed
@@ -751,6 +765,41 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 f"_mark_stage_done CAS failed for job {job_id} stage {self.stage} "
                 f"item_id={item.get('item_id', 'unknown')}"
             )
+
+    async def _check_valid_artifact_on_disk(self, item: dict) -> bool:
+        """Check if stage artifact already exists on disk and is valid (>1024 bytes)."""
+        job_id = item.get("job_id", "")
+        if not job_id:
+            return False
+        try:
+            chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
+            segment_index = _parse_segment_index(item)
+
+            path_candidates: list[str] = []
+            if chunk_index is not None:
+                chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
+                for k, v in chunk_data.items():
+                    if isinstance(v, str) and ("_path" in k or k.endswith("_video")) and (v.startswith("/") or (len(v) > 2 and v[1] == ":")):
+                        path_candidates.append(v)
+            elif segment_index is not None:
+                seg_data = await self._blackboard.get_segment_fields(job_id, segment_index)
+                for k, v in seg_data.items():
+                    if isinstance(v, str) and ("_path" in k or "audio" in k) and (v.startswith("/") or (len(v) > 2 and v[1] == ":")):
+                        path_candidates.append(v)
+            else:
+                job_data = await self._blackboard.get_job_fields(job_id)
+                for k in ("final_video_path", "video_path", "audio_path"):
+                    val = job_data.get(k)
+                    if isinstance(val, str) and (val.startswith("/") or (len(val) > 2 and val[1] == ":")):
+                        path_candidates.append(val)
+
+            for p in path_candidates:
+                path_obj = Path(p)
+                if path_obj.exists() and path_obj.stat().st_size > 1024:
+                    return True
+        except Exception as exc:
+            logger.debug("_check_valid_artifact_on_disk error: %s", exc)
+        return False
 
     async def _mark_stage_failed(self, item: dict) -> None:
         job_id = item["job_id"]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -53,9 +54,10 @@ class OverlayChunkWorker(StageWorkerBase):
         # Force NVENC if available, avoiding VAAPI or CPU fallback.
         if service is None:
             runner = FFmpegRunner()
-            from sever.core.hwaccel import _encoder_available, HWAccelConfig
+            from sever.core.hwaccel import _encoder_available, HWAccelConfig, pick_best_nvenc_gpu
             if _encoder_available(runner.ffmpeg_path, "h264_nvenc"):
-                runner.hwaccel = HWAccelConfig.for_encoder("h264_nvenc", gpu_index=0)
+                best_gpu = pick_best_nvenc_gpu(fallback=1)
+                runner.hwaccel = HWAccelConfig.for_encoder("h264_nvenc", gpu_index=best_gpu)
                 runner.encoder = "h264_nvenc"
                 runner.use_gpu = True
             service = OverlayRenderService(ffmpeg_runner=runner)
@@ -280,6 +282,49 @@ class OverlayChunkWorker(StageWorkerBase):
                 stage_input.job_id, stage_input.chunk_index,
             )
         render_config = await self._prepare_dynamic_subtitle_regions(stage_input)
+
+        # Safe cache reuse: check output exists (>1MB) and matches content fingerprint
+        src_path = Path(source_video)
+        fingerprint = None
+        if src_path.exists():
+            src_stat = src_path.stat()
+            cfg_repr = json.dumps(render_config, sort_keys=True, default=str)
+            raw_fp = f"{source_video}:{src_stat.st_mtime_ns}:{src_stat.st_size}:{len(stage_input.segments)}:{cfg_repr}"
+            fingerprint = hashlib.sha256(raw_fp.encode("utf-8")).hexdigest()
+
+        fingerprint_file = output_path.with_name(f"{output_path.name}.fp")
+        if (
+            output_path.exists()
+            and output_path.stat().st_size > 1024 * 1024
+            and fingerprint
+            and fingerprint_file.exists()
+        ):
+            try:
+                cached_fp = fingerprint_file.read_text(encoding="utf-8").strip()
+                if cached_fp == fingerprint:
+                    logger.info(
+                        "overlay_chunk: safe cache hit for job %s chunk %d; skipping render",
+                        stage_input.job_id,
+                        stage_input.chunk_index,
+                    )
+                    return OverlayChunkOutput(
+                        job_id=stage_input.job_id,
+                        chunk_index=stage_input.chunk_index,
+                        output_path=stage_input.output_path,
+                        duration_ms=stage_input.duration_ms,
+                        language=stage_input.language,
+                    )
+            except Exception as exc:
+                logger.debug("overlay_chunk: fingerprint read error: %s", exc)
+
+        # Dynamically refresh best GPU for render pass so it doesn't stay hardcoded
+        if hasattr(self._service, "_ffmpeg") and getattr(self._service._ffmpeg, "use_gpu", False):
+            from sever.core.hwaccel import HWAccelConfig, pick_best_nvenc_gpu
+            chosen_gpu = pick_best_nvenc_gpu(fallback=1)
+            self._service._ffmpeg.hwaccel = HWAccelConfig.for_encoder(
+                self._service._ffmpeg.encoder, gpu_index=chosen_gpu
+            )
+
         try:
             success = await self._service._render_single_pass(
                 source_video,
@@ -291,6 +336,11 @@ class OverlayChunkWorker(StageWorkerBase):
             if not success:
                 raise RuntimeError(f"Overlay chunk render failed for job {stage_input.job_id} chunk {stage_input.chunk_index}")
             os.replace(temp_output_path, stage_input.output_path)
+            if fingerprint:
+                try:
+                    fingerprint_file.write_text(fingerprint, encoding="utf-8")
+                except Exception:
+                    pass
         finally:
             Path(temp_output_path).unlink(missing_ok=True)
         return OverlayChunkOutput(

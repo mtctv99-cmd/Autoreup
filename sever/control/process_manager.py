@@ -201,8 +201,8 @@ class ProcessWorkerManager:
             env.setdefault("SEVER_HWACCEL", "nvenc")
             env.setdefault("SEVER_FFMPEG_PATH", "/usr/bin/ffmpeg")
         elif worker_name == "stt":
-            # Assign STT strictly to GPU 1 (RTX 3060 Ti)
-            env["STT_DEVICE"] = os.getenv("STT_DEVICE", "cuda:1")
+            # Run STT on CPU by default to keep GPU 1 100% dedicated to NVENC video encoding
+            env["STT_DEVICE"] = os.getenv("STT_DEVICE", "cpu")
 
         python_bin = self._resolve_python()
         cmd = [python_bin, "-m", "sever.runtime", "worker", worker_name]
