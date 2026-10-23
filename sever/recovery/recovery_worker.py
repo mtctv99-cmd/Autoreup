@@ -91,6 +91,10 @@ class RecoveryWorker(WorkerRuntimeBase):
         self._queue_cache: dict[str, set[str]] = {}
         self._active_jobs: set[str] = set()
         self._all_jobs: set[str] = set()
+        # Watchdogs: the heartbeat thread keeps reporting "alive" even when the
+        # scan loop is wedged inside a probe, so bound both levels.
+        self._scan_timeout = 180.0
+        self._candidate_timeout = 60.0
 
     def _cached_job_is_active(self, job_id: str) -> bool:
         return job_id in self._active_jobs
@@ -189,7 +193,12 @@ class RecoveryWorker(WorkerRuntimeBase):
                 continue
 
             try:
-                candidates = await self.scan_blackboard()
+                # A single stuck probe (ffprobe on a huge file, a wedged
+                # subprocess) used to freeze the whole loop for hours while the
+                # heartbeat kept reporting the worker alive. Bound every cycle.
+                candidates = await asyncio.wait_for(
+                    self.scan_blackboard(), timeout=self._scan_timeout,
+                )
                 logger.debug("RecoveryWorker scan found %d candidates", len(candidates))
 
                 cycle_counts: dict[str, int] = {
@@ -216,7 +225,10 @@ class RecoveryWorker(WorkerRuntimeBase):
                             )
                             continue
 
-                        clf_input = await self._build_classifier_input(candidate)
+                        clf_input = await asyncio.wait_for(
+                            self._build_classifier_input(candidate),
+                            timeout=self._candidate_timeout,
+                        )
                         decision = classify(clf_input)
                         self._bump_decision_counter(decision.decision_type, cycle_counts)
                         await recovery_executor.execute_decision(
@@ -225,6 +237,12 @@ class RecoveryWorker(WorkerRuntimeBase):
                             self._event_emitter,
                             decision,
                             candidate,
+                        )
+                    except asyncio.TimeoutError:
+                        cycle_counts["errors"] += 1
+                        logger.warning(
+                            "RecoveryWorker: candidate %s timed out after %.0fs — skipping this cycle",
+                            candidate.item_id, self._candidate_timeout,
                         )
                     except Exception as exc:  # noqa: BLE001
                         cycle_counts["errors"] += 1
@@ -254,7 +272,12 @@ class RecoveryWorker(WorkerRuntimeBase):
                 )
 
                 try:
-                    await self._reconcile_series_stalls()
+                    await asyncio.wait_for(
+                        self._reconcile_series_stalls(),
+                        timeout=self._candidate_timeout,
+                    )
+                except asyncio.TimeoutError:
+                    logger.warning("RecoveryWorker: series reconcile timed out after %.0fs", self._candidate_timeout)
                 except Exception as exc:
                     logger.warning("RecoveryWorker: reconcile series stalls failed: %s", exc)
             except Exception as exc:  # noqa: BLE001
@@ -416,9 +439,22 @@ class RecoveryWorker(WorkerRuntimeBase):
                 results = await pipe.execute()
                 for ck, d in zip(active_batch, results):
                     vals = [v.decode() if v else "" for v in d]
-                    # Include if any state is failed, retry_scheduled, running, or queue_state is queued
+                    # Include if any state is failed, retry_scheduled, running,
+                    # or queue_state is queued.
                     dominated = {"done", "pending", "none", ""}
                     if any(v not in dominated for v in vals):
+                        chunk_candidates_keys.append(ck)
+                        continue
+                    # A stage sitting at "pending" with no queue item is exactly
+                    # the queue-gap case. The old filter dropped it, so a chunk
+                    # whose only unfinished stage was pending could never be
+                    # rescued and the job sat until the stuck monitor fired.
+                    queue_state = vals[_CHUNK_FILTER_FIELDS.index("queue_state")]
+                    stage_states = [
+                        vals[i] for i, name in enumerate(_CHUNK_FILTER_FIELDS)
+                        if name not in {"queue_state", "runtime_state"}
+                    ]
+                    if queue_state != "queued" and "pending" in stage_states:
                         chunk_candidates_keys.append(ck)
             else:
                 chunk_candidates_keys.extend(active_batch)
