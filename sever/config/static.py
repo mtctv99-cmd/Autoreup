@@ -491,11 +491,11 @@ def get_allow_ffmpeg_cpu_fallback() -> bool:
 
 def get_max_nvenc_sessions() -> int:
     """Return maximum concurrent NVENC sessions allowed per GPU (env: SEVER_MAX_NVENC_SESSIONS)."""
-    raw = os.getenv("SEVER_MAX_NVENC_SESSIONS", "4").strip()
+    raw = os.getenv("SEVER_MAX_NVENC_SESSIONS", "8").strip()
     try:
         return max(1, int(raw))
     except (ValueError, TypeError):
-        return 4
+        return 8
 
 
 _SCRATCH_MIN_FREE_BYTES = 512 * 1024 * 1024
@@ -628,11 +628,15 @@ def get_bilibili_profile_name() -> str:
 
 
 def get_browser_headless_mode() -> bool:
-    return get_bool_env("HEADLESS_MODE", True)
+    # Default to a visible browser: headless Chromium trips TikTok/Google
+    # bot detection and gets stored sessions revoked (2026-10-22: all TikTok
+    # profiles were logged out while their cookie backups stayed valid).
+    # Set HEADLESS_MODE=true to force headless.
+    return get_bool_env("HEADLESS_MODE", False)
 
 
 def get_youtube_headless_mode() -> bool:
-    return get_bool_env("YOUTUBE_HEADLESS_MODE", True)
+    return get_bool_env("YOUTUBE_HEADLESS_MODE", False)
 
 
 def get_upload_agent_enabled() -> bool:
@@ -741,11 +745,11 @@ def get_allow_tts_silent_fallback() -> bool:
 
 def get_max_escalation_count() -> int:
     """Return maximum escalation attempts allowed before terminal job failure."""
-    raw = os.getenv("SEVER_MAX_ESCALATION_COUNT", "20").strip()
+    raw = os.getenv("SEVER_MAX_ESCALATION_COUNT", "1000").strip()
     try:
         return int(raw)
     except ValueError:
-        return 20
+        return 1000
 
 
 _OMNI_TTS_DEFAULT_BASE_URL = "http://localhost:18080"
@@ -775,3 +779,16 @@ def get_piper_voices_dir() -> str:
     Each voice resolves to ``{dir}/{name}/{name}.onnx`` or ``{dir}/{name}.onnx``.
     """
     return os.getenv("PIPER_VOICES_DIR", "").strip() or _PIPER_VOICES_DIR_DEFAULT
+
+
+def get_tiktok_max_video_seconds() -> float:
+    """Return the maximum video duration allowed for TikTok uploads.
+
+    TikTok rejects Reels longer than 10 minutes; a render longer than this is
+    skipped for that channel instead of failing the whole upload cycle.
+    """
+    raw = _get_str_env("SEVER_TIKTOK_MAX_VIDEO_SECONDS", "600").strip()
+    try:
+        return max(1.0, float(raw))
+    except (ValueError, TypeError):
+        return 600.0

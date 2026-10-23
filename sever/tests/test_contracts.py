@@ -76,6 +76,41 @@ async def test_queue_consumer_preserves_non_stage_queue_behavior() -> None:
 
 
 @pytest.mark.asyncio
+async def test_queue_consumer_dead_letters_corrupt_json_with_payload_queue_and_error() -> None:
+    redis = _FakeRedis()
+    consumer = QueueConsumerBase(redis)
+    await redis.rpush("queue:stt", "{bad json")
+
+    assert await consumer.dequeue("queue:stt") is None
+
+    [raw] = await redis.lrange("queue:stt:dead_letter", 0, -1)
+    record = json.loads(raw)
+    assert record["queue"] == "queue:stt"
+    assert record["raw_payload"] == "{bad json"
+    assert "property name" in record["error"]
+    assert await redis.lrange("queue:stt", 0, -1) == []
+
+
+@pytest.mark.asyncio
+async def test_queue_consumer_restores_corrupt_item_when_dead_letter_write_fails() -> None:
+    class _FailingDLQRedis(_FakeRedis):
+        async def rpush(self, key: str, *values: str):
+            if key.endswith(":dead_letter"):
+                raise RuntimeError("DLQ unavailable")
+            return await super().rpush(key, *values)
+
+    redis = _FailingDLQRedis()
+    consumer = QueueConsumerBase(redis)
+    raw = "{bad json"
+    await redis.rpush("queue:stt", raw)
+
+    with pytest.raises(RuntimeError, match="DLQ unavailable"):
+        await consumer.dequeue("queue:stt")
+
+    assert redis._lists["queue:stt"] == [raw]
+
+
+@pytest.mark.asyncio
 async def test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identity() -> None:
     redis = _FakeRedis()
     consumer = QueueConsumerBase(redis)

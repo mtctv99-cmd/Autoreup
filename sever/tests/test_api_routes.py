@@ -545,7 +545,7 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
     assert opened["success"] is True
     assert opened["data"] == {
         "profile_id": "yt-default",
-        "profile_path": "data/browser_profiles/yt-default",
+        "profile_path": "data\\browser_profiles\\yt-default",
         "tiktok_session_synced": False,
         "browser_controller_requested": True,
     }
@@ -806,10 +806,10 @@ def _create_chrome_cookies_db(profile_path, cookies: list[tuple[str, str, bytes]
     connection = sqlite3.connect(cookies_path)
     try:
         connection.execute(
-            "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB)"
+            "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, expires_utc INTEGER)"
         )
         connection.executemany(
-            "INSERT INTO cookies (host_key, name, value, encrypted_value) VALUES (?, ?, ?, ?)",
+            "INSERT INTO cookies (host_key, name, value, encrypted_value, expires_utc) VALUES (?, ?, ?, ?, 0)",
             [(".facebook.com", name, value, encrypted_value) for name, value, encrypted_value in cookies],
         )
         connection.commit()
@@ -1636,6 +1636,8 @@ def test_browser_process_manager_allows_devtools_origin(
         [
             "/usr/bin/chromium",
             f"--user-data-dir={profile_path}",
+            "--profile-directory=Default",
+            "--no-profile-picker",
             f"--remote-debugging-port={port}",
             "--remote-allow-origins=*",
             "--disable-dev-shm-usage",

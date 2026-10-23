@@ -169,17 +169,38 @@ class QueueConsumerBase:
 
         key, raw = result
         source_queue = key.decode() if isinstance(key, bytes) else key
-        text = raw.decode() if isinstance(raw, bytes) else raw
+        text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
         try:
-            item: dict = json.loads(text)
-            # Stamp the actual queue the item was consumed from so retry
-            # paths can requeue onto it instead of a default/priority queue.
-            item["_source_queue"] = source_queue
-            logger.debug("dequeued item from %s: %s", source_queue, item.get("item_id", "<unknown>"))
-            return item
-        except json.JSONDecodeError:
-            logger.error("dequeue: corrupt JSON on %s — dropping item: %r", queue_name, text)
+            item = json.loads(text)
+            if not isinstance(item, dict):
+                raise ValueError("queue payload must be a JSON object")
+        except (json.JSONDecodeError, ValueError) as exc:
+            dead_letter = f"{source_queue}:dead_letter"
+            record = json.dumps(
+                {"queue": source_queue, "raw_payload": text, "error": str(exc)},
+                sort_keys=True,
+            )
+            try:
+                await self._redis.rpush(dead_letter, record)
+            except Exception:
+                # BLPOP already removed the item. Put original payload back at
+                # queue head before surfacing DLQ failure; never silently lose it.
+                try:
+                    await self._redis.lpush(source_queue, raw)
+                except AttributeError:
+                    # Minimal Redis doubles may omit LPUSH; RPUSH still retains
+                    # payload rather than dropping it (production Redis has LPUSH).
+                    await self._redis.rpush(source_queue, text)
+                logger.exception("dequeue: dead-letter write failed for %s; item restored", source_queue)
+                raise
+            logger.error("dequeue: invalid JSON on %s — dead-lettered: %r", source_queue, text)
             return None
+
+        # Stamp the actual queue the item was consumed from so retry paths can
+        # requeue onto the queue it was actually consumed from.
+        item["_source_queue"] = source_queue
+        logger.debug("dequeued item from %s: %s", source_queue, item.get("item_id", "<unknown>"))
+        return item
 
     async def enqueue(self, queue_name: str, item: dict) -> None:
         """Push *item* to the *right* (tail) of *queue_name* via ``RPUSH``.

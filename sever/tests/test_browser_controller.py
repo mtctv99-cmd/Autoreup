@@ -80,6 +80,8 @@ def test_process_manager_launches_browser_with_profile_and_devtools(monkeypatch:
             "args": [
                 "/usr/bin/chromium",
                 f"--user-data-dir={tmp_path / 'tt-main'}",
+                "--profile-directory=Default",
+                "--no-profile-picker",
                 "--remote-debugging-port=45745",
                 "--remote-allow-origins=*",
                 "--disable-dev-shm-usage",
@@ -133,7 +135,7 @@ def test_process_manager_refuses_missing_profile_path(monkeypatch: pytest.Monkey
     assert len(launches) == 1
 
 
-def test_process_manager_does_not_force_password_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_process_manager_sets_password_store_for_stable_cookie_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from sever.browser_controller.worker import BrowserProfileProcessManager
 
     launches: list[dict] = []

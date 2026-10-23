@@ -417,6 +417,8 @@ class ThumbnailService:
             "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
             "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "C:/Windows/Fonts/arialbd.ttf",
+            "C:/Windows/Fonts/Arial.ttf",
         ]
         for candidate in candidates:
             if candidate and Path(candidate).exists():

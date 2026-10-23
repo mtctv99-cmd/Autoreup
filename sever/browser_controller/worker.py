@@ -106,6 +106,7 @@ class BrowserProfileProcessManager:
                 "--remote-allow-origins=*",
                 "--disable-dev-shm-usage",
                 "--disable-features=LockProfileCookieDatabase",
+                "--password-store=basic",
                 "--no-first-run",
                 "--new-window",
                 url,
@@ -205,19 +206,12 @@ class BrowserControllerWorker(WorkerRuntimeBase):
                         logger.info("browser_controller: profile %s process exited (code %s)", profile_id, proc.returncode)
                         # Auto-backup cookies upon browser exit if valid and quiesced
                         try:
-                            import sqlite3
+                            from sever.services.browser_profile_sessions import backup_cookie_db_if_valid
                             pdir = Path(f"data/browser_profiles/{profile_id}")
                             cdb = pdir / "Default" / "Cookies"
                             bdb = pdir / "Default" / "Cookies.last_valid.bak"
-                            if cdb.exists() and not cookies_wal_active(pdir):
-                                conn = sqlite3.connect(f"file:{cdb}?mode=ro", uri=True)
-                                row = conn.execute(
-                                    "SELECT 1 FROM cookies WHERE (host_key LIKE '%youtube%' AND name = 'LOGIN_INFO') OR (host_key LIKE '%google%' AND name IN ('SID', 'SAPISID')) OR (host_key LIKE '%tiktok%' AND name = 'sessionid') OR (host_key LIKE '%facebook%' AND name = 'c_user') LIMIT 1"
-                                ).fetchone()
-                                conn.close()
-                                if row:
-                                    shutil.copy2(cdb, bdb)
-                                    logger.info("browser_controller: auto-backed up cookies for %s upon browser exit", profile_id)
+                            if any(backup_cookie_db_if_valid(cdb, bdb, platform) for platform in ("youtube", "tiktok", "facebook")):
+                                logger.info("browser_controller: auto-backed up cookies for %s upon browser exit", profile_id)
                         except Exception as bkp_exc:
                             logger.debug("browser_controller: reaper cookie backup error for %s: %s", profile_id, bkp_exc)
             except Exception as exc:
@@ -444,32 +438,12 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         # Guard: never overwrite / backup while a hot SQLite journal
         # (Cookies-wal OR Cookies-journal) means a writer may be mid-write.
         try:
-            import sqlite3, shutil
-            from sever.services.browser_profile_sessions import cookies_wal_active
+            from sever.services.browser_profile_sessions import backup_cookie_db_if_valid
             profile_dir = Path("data/browser_profiles") / profile_id
             cookie_db = profile_dir / "Default" / "Cookies"
             backup_db = profile_dir / "Default" / "Cookies.last_valid.bak"
-            if cookie_db.exists():
-                can_backup = True
-                if cookies_wal_active(profile_dir):
-                    try:
-                        conn = sqlite3.connect(str(cookie_db), timeout=2.0)
-                        conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
-                        conn.close()
-                        # Hot rollback journals are replayed on the rw open
-                        # above; re-check before trusting the copy.
-                        can_backup = not cookies_wal_active(profile_dir)
-                    except Exception:
-                        can_backup = False
-                if can_backup:
-                    conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
-                    row = conn.execute(
-                        "SELECT 1 FROM cookies WHERE (host_key LIKE '%youtube%' AND name = 'LOGIN_INFO') OR (host_key LIKE '%google%' AND name IN ('SID', 'SAPISID')) OR (host_key LIKE '%tiktok%' AND name = 'sessionid') OR (host_key LIKE '%facebook%' AND name = 'c_user') LIMIT 1"
-                    ).fetchone()
-                    conn.close()
-                    if row:
-                        shutil.copy2(cookie_db, backup_db)
-                        logger.info("browser_controller: auto-backed up valid session cookies for %s", profile_id)
+            if any(backup_cookie_db_if_valid(cookie_db, backup_db, platform) for platform in ("youtube", "tiktok", "facebook")):
+                logger.info("browser_controller: auto-backed up valid session cookies for %s", profile_id)
         except Exception as bkp_exc:
             logger.debug("browser_controller: cookie backup on close skipped: %s", bkp_exc)
 

@@ -40,6 +40,8 @@ def settings_payload_from_snapshot(snapshot: dict[str, object], *, version: dict
     payload["shared_tier_configs"] = _mask_secret_values(sqlite_overlay.get("shared_tier_configs", []))
     payload["metadata_tier_configs"] = _mask_secret_values(sqlite_overlay.get("metadata_tier_configs", []))
     payload["translate_tier_configs"] = _mask_secret_values(sqlite_overlay.get("translate_tier_configs", []))
+    if isinstance(payload.get("workers"), dict):
+        payload["workers"]["SHARED_TIER_CONFIGS"] = _mask_secret_values(sqlite_overlay.get("shared_tier_configs", []))
     payload["ai_providers"] = _mask_secret_values(sqlite_overlay.get("ai_providers", []))
     payload["watcher_bilibili_profile"] = sqlite_overlay.get("watcher_bilibili_profile", "")
     payload["metadata_bilibili_profile"] = sqlite_overlay.get("metadata_bilibili_profile", "")
@@ -135,6 +137,8 @@ async def build_current_settings_payload() -> dict[str, object]:
     payload["shared_tier_configs"] = _mask_secret_values(sqlite_overlay.get("shared_tier_configs", []))
     payload["metadata_tier_configs"] = _mask_secret_values(sqlite_overlay.get("metadata_tier_configs", []))
     payload["translate_tier_configs"] = _mask_secret_values(sqlite_overlay.get("translate_tier_configs", []))
+    if isinstance(payload.get("workers"), dict):
+        payload["workers"]["SHARED_TIER_CONFIGS"] = _mask_secret_values(sqlite_overlay.get("shared_tier_configs", []))
     payload["ai_providers"] = _mask_secret_values(sqlite_overlay.get("ai_providers", []))
     payload["watcher_bilibili_profile"] = sqlite_overlay.get("watcher_bilibili_profile", "")
     payload["metadata_bilibili_profile"] = sqlite_overlay.get("metadata_bilibili_profile", "")

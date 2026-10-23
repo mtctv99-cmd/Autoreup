@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import math
+import asyncio
 import tempfile
 import uuid
 from pathlib import Path
@@ -141,7 +142,9 @@ class WatermarkVisionService:
                 if not paths:
                     continue
                 try:
-                    boxes = self._detect_text_boxes(str(paths[0]), width=width, height=height)
+                    boxes = await asyncio.to_thread(
+                        self._detect_text_boxes, str(paths[0]), width=width, height=height
+                    )
                     # Only keep boxes in subtitle region (bottom 45% of frame)
                     sub_boxes = [
                         b for b in boxes

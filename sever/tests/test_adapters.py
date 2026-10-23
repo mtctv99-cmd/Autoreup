@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from pathlib import Path
 from types import ModuleType
@@ -356,6 +357,70 @@ def test_download_adapter_prefers_local_tools_ytdlp(monkeypatch, tmp_path: Path)
     assert cmd[0] == str(local_ytdlp)
     assert "--user-agent" in cmd
     assert "--add-headers" in cmd
+
+
+@pytest.mark.asyncio
+async def test_download_duration_ignores_attached_cover_stream_and_uses_real_video(monkeypatch) -> None:
+    adapter = DownloadAdapter()
+
+    class FakeProcess:
+        returncode = 0
+
+        async def communicate(self):
+            return json.dumps({
+                "streams": [
+                    {"codec_type": "video", "duration": "11486.770813", "disposition": {"attached_pic": 0}},
+                    {"codec_type": "audio", "duration": "14358.452766"},
+                    {"codec_type": "video", "codec_name": "mjpeg", "duration": "14358.452767", "disposition": {"attached_pic": 1}},
+                ],
+                "format": {"duration": "14358.452766"},
+            }).encode(), b""
+
+        def kill(self):
+            return None
+
+        async def wait(self):
+            return 0
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return FakeProcess()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+
+    # Attached-picture streams do not mask a short moving-picture stream.
+    with pytest.raises(RuntimeError, match="moving video stream shorter than container"):
+        await adapter._get_video_duration("/tmp/video.mp4")
+
+
+@pytest.mark.asyncio
+async def test_download_duration_accepts_attached_cover_when_main_stream_matches(monkeypatch) -> None:
+    adapter = DownloadAdapter()
+
+    class FakeProcess:
+        returncode = 0
+
+        async def communicate(self):
+            return json.dumps({
+                "streams": [
+                    {"codec_type": "video", "duration": "14358.452766", "disposition": {"attached_pic": 0}},
+                    {"codec_type": "audio", "duration": "14358.452766"},
+                    {"codec_type": "video", "codec_name": "mjpeg", "duration": "14358.452767", "disposition": {"attached_pic": 1}},
+                ],
+                "format": {"duration": "14358.452766"},
+            }).encode(), b""
+
+        def kill(self):
+            return None
+
+        async def wait(self):
+            return 0
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return FakeProcess()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+
+    assert await adapter._get_video_duration("/tmp/video.mp4") == pytest.approx(14358.452766)
 
 
 def test_download_adapter_resolves_local_ffmpeg_tools(monkeypatch, tmp_path: Path) -> None:

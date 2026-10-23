@@ -50,11 +50,11 @@ async def test_reconcile_from_control_state_seeds_missing_default_control_state(
 
     assert manager.desired_map is not None
     assert manager.desired_map["stt"] == 2
-    assert manager.desired_map["translate"] == 5
+    assert manager.desired_map["translate"] == 10
     assert any(item["worker_name"] == "stt" and item["desired_scale"] == 2 for item in results)
     seeded = await redis.hgetall("sv2:worker-control:translate")
     assert seeded[b"desired_state"] == b"running"
-    assert seeded[b"desired_scale"] == b"5"
+    assert seeded[b"desired_scale"] == b"10"
     assert seeded[b"worker_name"] == b"translate"
     assert seeded[b"updated_at"]
 

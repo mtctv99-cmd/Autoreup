@@ -25,9 +25,9 @@ def test_spillover_config_defaults(monkeypatch):
     monkeypatch.delenv("SEVER_OUTPUT_DIR", raising=False)
     monkeypatch.delenv("SEVER_SPILLOVER_DIR", raising=False)
     monkeypatch.delenv("SEVER_DISK_SPILLOVER_THRESHOLD", raising=False)
-    monkeypatch.setattr("sever.config.static.is_disk_healthy", lambda p: Path(p) in (Path("/media/reup/output1"), Path("/media/reup/output2")))
-    assert get_output_dir() == Path("/media/reup/output1")
-    assert get_spillover_dir() == Path("/media/reup/output2")
+    monkeypatch.setattr("sever.config.static.is_disk_healthy", lambda p: Path(p) in (Path("/media/reup/output2"), Path("/media/reup/Data_sv4/SVRV/sever_v2/output")))
+    assert get_output_dir() == Path("/media/reup/output2")
+    assert get_spillover_dir() == Path("/media/reup/Data_sv4/SVRV/sever_v2/output")
     assert get_disk_spillover_threshold() == 0.75
 
 

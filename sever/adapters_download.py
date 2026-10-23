@@ -107,32 +107,40 @@ class DownloadAdapter:
 
         async def _try(label: str, cookie: str | None, profile: str | None) -> DownloadResult | None:
             for retry in range(2):
+                attempt_dir = Path(output_dir) / ".download_attempts" / f"{len(tried_ids)}_{re.sub(r'[^a-zA-Z0-9_-]', '_', label)}_{retry}"
+                attempt_dir.mkdir(parents=True, exist_ok=True)
+                attempt_output = str(attempt_dir)
                 if retry > 0:
                     delay = 30 * (2 ** (retry - 1))
                     logger.info("download: retry %d/2 %s in %ds", retry + 1, label, delay)
                     await asyncio.sleep(delay)
-                    self._clean_output_dir(output_dir)
+                    self._clean_output_dir(attempt_output)
 
                 failures: list[str] = []
                 async def _verify_and_accept(file_path: str, tier_name: str) -> DownloadResult | None:
-                    cand_duration = await self._get_video_duration(file_path)
-                    logger.info("download: tier=%s job_id=%s duration=%.1fs video=%s", tier_name, job_id, cand_duration, file_path)
                     try:
+                        cand_duration = await self._get_video_duration(file_path)
+                        logger.info("download: tier=%s job_id=%s duration=%.1fs video=%s", tier_name, job_id, cand_duration, file_path)
                         self._validate_duration(job_id, cand_duration, estimated_duration)
-                        return DownloadResult(video_path=file_path, duration=cand_duration)
                     except RuntimeError as exc:
                         logger.warning(
-                            "download: tier=%s output too short for job_id=%s (%s), cleaning up to try next tier",
+                            "download: tier=%s output rejected for job_id=%s (%s), cleaning attempt and trying next tier",
                             tier_name, job_id, exc,
                         )
-                        account_failures.append(f"{label} ({tier_name}) video too short ({cand_duration:.1f}s)")
-                        self._clean_output_dir(output_dir)
+                        account_failures.append(f"{label} ({tier_name}) validation failed: {exc}")
+                        self._clean_output_dir(attempt_output)
                         return None
+                    accepted_dir = Path(output_dir)
+                    accepted_dir.mkdir(parents=True, exist_ok=True)
+                    destination = accepted_dir / Path(file_path).name
+                    if destination.resolve() != Path(file_path).resolve():
+                        os.replace(file_path, destination)
+                    return DownloadResult(video_path=str(destination), duration=cand_duration)
 
                 # Tier 1: BBDown (for Bilibili)
                 if "bilibili.com" in video_url or "BV" in video_url:
                     bbdown_result = await self._download_bbdown(
-                        video_url=video_url, output_dir=output_dir,
+                        video_url=video_url, output_dir=attempt_output,
                         cookie_path=cookie, profile_id=profile,
                         estimated_duration=estimated_duration, failures=failures,
                     )
@@ -143,7 +151,7 @@ class DownloadAdapter:
 
                 # Tier 2: Browser (DrissionPage stream sniffer + ffmpeg - faster & bypasses 412)
                 browser_result = await self._download_browser(
-                    video_url=video_url, output_dir=output_dir,
+                    video_url=video_url, output_dir=attempt_output,
                     download_type=download_type, cookie_path=cookie,
                     profile_id=profile, estimated_duration=estimated_duration,
                     failures=failures,
@@ -155,7 +163,7 @@ class DownloadAdapter:
 
                 # Tier 3: yt-dlp (fallback)
                 ytdlp_result = await self._download_ytdlp(
-                    job_id=job_id, video_url=video_url, output_dir=output_dir,
+                    job_id=job_id, video_url=video_url, output_dir=attempt_output,
                     download_type=download_type, cookie_path=cookie,
                     profile_id=profile, estimated_duration=estimated_duration,
                     failures=failures,
@@ -221,6 +229,11 @@ class DownloadAdapter:
             elif child.is_dir():
                 import shutil
                 shutil.rmtree(child)
+        try:
+            root.rmdir()
+            root.parent.rmdir()
+        except OSError:
+            pass
 
     async def _download_bbdown(
         self,
@@ -588,18 +601,42 @@ class DownloadAdapter:
                 import json as _json
                 meta = _json.loads(raw)
                 streams = meta.get("streams", [])
-                video_streams = [s for s in streams if s.get("codec_type") == "video"]
+                video_streams = [
+                    s for s in streams
+                    if s.get("codec_type") == "video"
+                    and not bool((s.get("disposition") or {}).get("attached_pic", 0))
+                ]
                 audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
                 if not video_streams:
                     raise RuntimeError(f"Downloaded video {video_path} has no video stream")
-                v_dur = float(video_streams[0].get("duration") or 0.0)
-                a_dur = float(audio_streams[0].get("duration") or 0.0) if audio_streams else 0.0
+                v_dur = max((float(s.get("duration") or 0.0) for s in video_streams), default=0.0)
+                a_dur = max((float(s.get("duration") or 0.0) for s in audio_streams), default=0.0)
                 fmt_dur = float(meta.get("format", {}).get("duration") or 0.0)
-                if v_dur > 0 and a_dur > 0 and (a_dur - v_dur) > 15.0:
+                # Attached-cover video streams may advertise container duration;
+                # never use them to assess the actual moving-picture stream.
+                container_dur = max(fmt_dur, a_dur)
+                if v_dur > 0 and container_dur > 0 and (container_dur - v_dur) > 15.0:
+                    if v_dur >= 60.0:
+                        trimmed_tmp = f"{video_path}.trim.mp4"
+                        trim_proc = await asyncio.create_subprocess_exec(
+                            self._tool_command("ffmpeg"),
+                            "-i", video_path,
+                            "-t", f"{v_dur:.2f}",
+                            "-c", "copy",
+                            "-y", trimmed_tmp,
+                            stdout=asyncio.subprocess.PIPE,
+                            stderr=asyncio.subprocess.PIPE,
+                        )
+                        await trim_proc.communicate()
+                        if trim_proc.returncode == 0 and os.path.exists(trimmed_tmp) and os.path.getsize(trimmed_tmp) > 1024:
+                            os.replace(trimmed_tmp, video_path)
+                            logger.info("download: trimmed trailing audio to match video duration: %.1fs", v_dur)
+                            return v_dur
                     raise RuntimeError(
-                        f"Downloaded video {video_path} stream truncated: video={v_dur:.1f}s vs audio={a_dur:.1f}s"
+                        f"Downloaded video {video_path} moving video stream shorter than container: "
+                        f"video={v_dur:.1f}s vs container={container_dur:.1f}s"
                     )
-                return v_dur if v_dur > 0 else fmt_dur
+                return v_dur if v_dur > 0 else container_dur
             return float(raw)
         except FileNotFoundError:
             return await self._get_video_duration_with_ffmpeg(video_path)

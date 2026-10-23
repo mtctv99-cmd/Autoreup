@@ -13,12 +13,15 @@ CONTROL_RECONCILER_PATH = REPO_ROOT / "control" / "reconciler.py"
 OBSERVER_WORKER_PATH = REPO_ROOT / "observer" / "observer_worker.py"
 RECOVERY_WORKER_PATH = REPO_ROOT / "recovery" / "recovery_worker.py"
 RECOVERY_EXECUTOR_PATH = REPO_ROOT / "recovery" / "recovery_executor.py"
+FFMPEG_PATH = REPO_ROOT / "core" / "ffmpeg.py"
 SERIES_DOCTOR_PATH = REPO_ROOT / "recovery" / "series_doctor.py"
 WATCHER_STATE_PATH = REPO_ROOT / "core" / "watcher_state.py"
 TTS_SERVICE_PATH = REPO_ROOT / "services" / "tts_service.py"
 TTS_WORKER_PATH = REPO_ROOT / "workers" / "tts_worker.py"
 
 _ALLOWED_DIRECT_REDIS_MUTATIONS = {
+    # NVENC OOM cooldown flag: a host-level throttle, not pipeline job state.
+    (FFMPEG_PATH, "_set_nvenc_oom_cooldown", "FFmpegRunner", "set"),
     (BLACKBOARD_PATH, "create_inflight", "BlackboardClient", "set"),
     (BLACKBOARD_PATH, "delete_inflight", "BlackboardClient", "delete"),
     (BLACKBOARD_PATH, "delete_job_cascade", "BlackboardClient", "delete"),
@@ -72,6 +75,8 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (METRICS_PATH, "record_queue_depth", "MetricsAdapter", "hset"),
     (QUEUE_CONSUMER_PATH, "enqueue", "QueueConsumerBase", "rpush"),
     (QUEUE_CONSUMER_PATH, "nack", "QueueConsumerBase", "lpush"),
+    (QUEUE_CONSUMER_PATH, "dequeue", "QueueConsumerBase", "rpush"),
+    (QUEUE_CONSUMER_PATH, "dequeue", "QueueConsumerBase", "lpush"),
     (CONTROL_RECONCILER_PATH, "write_worker_control_fields", None, "hset"),
     (OBSERVER_WORKER_PATH, "observe_queue_depth", "PipelineObserverWorker", "hset"),
     (OBSERVER_WORKER_PATH, "observe_worker_heartbeats", "PipelineObserverWorker", "hset"),

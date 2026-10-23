@@ -18,6 +18,9 @@ from pathlib import Path
 import pytest
 
 from sever.services.browser_profile_sessions import (
+    _is_cookie_db_valid,
+    backup_cookie_db_if_valid,
+    read_facebook_session_from_browser_profile,
     read_tiktok_session_from_browser_profile,
     tiktok_browser_profile_has_session,
 )
@@ -138,6 +141,72 @@ def test_has_session_returns_false_when_cookies_db_missing(tmp_path: Path) -> No
     profile.mkdir()
 
     assert tiktok_browser_profile_has_session(str(profile)) is False
+
+
+def test_facebook_session_requires_both_unexpired_auth_cookies(tmp_path: Path) -> None:
+    profile = tmp_path / "fb-profile"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (".facebook.com", "c_user", "id-1", b"", _chrome_expiry_microseconds(3600)),
+            (".facebook.com", "xs", "token", b"", _chrome_expiry_microseconds(3600)),
+        ],
+    )
+    cookie_db = profile / "Default" / "Cookies"
+    assert _is_cookie_db_valid(cookie_db, "facebook") is True
+    assert read_facebook_session_from_browser_profile(str(profile)) == "id-1"
+
+
+def test_facebook_session_rejects_missing_or_expired_cookie(tmp_path: Path) -> None:
+    profile = tmp_path / "fb-invalid"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (".facebook.com", "c_user", "id-1", b"", _chrome_expiry_microseconds(3600)),
+            (".facebook.com", "xs", "token", b"", _chrome_expiry_microseconds(-60)),
+        ],
+    )
+    cookie_db = profile / "Default" / "Cookies"
+    assert _is_cookie_db_valid(cookie_db, "facebook") is False
+    assert read_facebook_session_from_browser_profile(str(profile)) is None
+
+
+def test_read_tiktok_session_rejects_expired_cookie(tmp_path: Path) -> None:
+    profile = tmp_path / "tt-expired-read"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[(".tiktok.com", "sessionid", "expired", b"", _chrome_expiry_microseconds(-60))],
+    )
+    assert read_tiktok_session_from_browser_profile(str(profile)) is None
+
+
+def test_backup_keeps_previous_good_db_when_active_invalid_or_busy(tmp_path: Path) -> None:
+    profile = tmp_path / "backup-guard"
+    active = _build_chrome_cookies_db(
+        profile,
+        rows=[(".tiktok.com", "sessionid", "good", b"", _chrome_expiry_microseconds(3600))],
+    )
+    backup = profile / "Default" / "Cookies.last_valid.bak"
+    assert backup_cookie_db_if_valid(active, backup, "tiktok") is True
+    good_backup = backup.read_bytes()
+
+    conn = sqlite3.connect(active)
+    conn.execute("DELETE FROM cookies")
+    conn.commit()
+    conn.close()
+    assert backup_cookie_db_if_valid(active, backup, "tiktok") is False
+    assert backup.read_bytes() == good_backup
+
+    conn = sqlite3.connect(active)
+    conn.execute(
+        "INSERT INTO cookies VALUES (?, ?, ?, ?, ?)",
+        (".tiktok.com", "sessionid", "good", b"", _chrome_expiry_microseconds(3600)),
+    )
+    conn.commit()
+    conn.close()
+    (profile / "Default" / "Cookies-journal").write_bytes(b"busy")
+    assert backup_cookie_db_if_valid(active, backup, "tiktok") is False
+    assert backup.read_bytes() == good_backup
 
 
 def test_read_tiktok_session_returns_plain_value_when_set(tmp_path: Path) -> None:

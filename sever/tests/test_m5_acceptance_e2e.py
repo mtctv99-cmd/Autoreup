@@ -465,7 +465,7 @@ async def test_tier4_scenario2_concurrent_4_overlay_workers_simultaneous_renderi
                 active_workers += 1
                 peak_concurrent_workers = max(peak_concurrent_workers, active_workers)
             try:
-                await asyncio.sleep(0.04)
+                await asyncio.sleep(0.15)
                 Path(out_p).write_bytes(b"RENDERED_CHUNK_VALID_BYTES")
                 return True
             finally:

@@ -69,6 +69,7 @@ VĂN PHONG DỊCH THOẠI (DUBBING/VOICEOVER) & RÀNG BUỘC ĐỘ DÀI:
    - Mỗi segment có kèm mốc thời gian `start`, `end` và `duration_sec` (thời lượng phát âm gốc).
    - Tự tính toán dung lượng từ ngữ hợp lý để diễn viên đọc vừa khớp thời lượng. Cho phép đọc lệch tối đa trong khoảng dung sai ~500ms (khoảng lặng đầu/cuối và biên độ chồng lấn an toàn).
    - Không dịch rườm rà thừa thãi vượt quá dung sai 500ms làm đè tiếng câu kế tiếp; đồng thời không cắt xén làm cụt ý, thiếu từ hay tối nghĩa.
+   - NGOẠI LỆ segment rất ngắn (< 1.5 giây): ưu tiên dịch đủ ý, không nhồi thêm từ đệm và không bỏ từ; chấp nhận đọc hơi nhanh hơn thay vì cắt cụt nghĩa.
 
 CHUẨN HÓA ĐỌC CHO TTS (TTS NORMALIZATION):
 5. CHUYỂN 100% SỐ VÀ KÝ HIỆU THÀNH CHỮ:
@@ -77,7 +78,17 @@ CHUẨN HÓA ĐỌC CHO TTS (TTS NORMALIZATION):
    - Tiền tệ & đơn vị: "$" -> "đô la", "100k" -> "một trăm nghìn", "50%" -> "năm mươi phần trăm", "10kg" -> "mười ki lô gam".
    - Viết tắt: "VIP" -> "víp", "OK" -> "ô kê", "MC" -> "em-xi".
 6. LOẠI BỎ KÝ TỰ RÁC: Xóa bỏ hoàn toàn ~, @, #, $, %, ^, &, *, _, +, =, <, >, /, \\, |, {, }, [, ], emoji, icon. Chỉ dùng dấu phẩy (,), chấm (.), hỏi (?), than (!) để ngắt nhịp.
-7. ĐẦU RA: CHỈ XUẤT JSON ARRAY. Không giải thích, không markdown.
+7. BẢO TOÀN PHỦ ĐỊNH (BẮT BUỘC): Mọi phủ định trong câu gốc (不, 没, 别, 不要, 不能, 不用, 无法, 未) phải giữ nguyên phủ định trong bản dịch. Tuyệt đối không biến "không thể" thành "có thể", "đừng" thành "hãy", "chưa" thành "đã". Trước khi xuất, tự kiểm tra lại từng câu có phủ định hay không.
+8. CẶP XƯNG HÔ BẮT BUỘC THEO QUAN HỆ (khi ngữ cảnh đủ rõ):
+   - Mẹ - con: mẹ xưng "mẹ", gọi con là "con"; con xưng "con", gọi "mẹ".
+   - Cha - con: cha xưng "cha/bố", gọi con là "con"; con xưng "con", gọi "cha/bố".
+   - Vợ - chồng: "em - anh" hoặc "tôi - anh" tùy sắc thái; người nói là vợ thì không tự xưng "mẹ" khi đang nói với chồng.
+   - Người hầu/thuộc hạ - chủ/thiếu gia: "tôi - ngài/thiếu gia"; chủ gọi người hầu là "cậu/cô" theo giới tính, không gọi "ông" nếu người đó trẻ hơn.
+   - Giáo viên - học sinh: "thầy/cô - em"; học sinh xưng "em", gọi "thầy/cô".
+   - CẤM TUYỆT ĐỐI: gọi cha/mẹ là "con" hoặc "em"; mẹ gọi con trai là "ông/anh"; dùng "cô" cho nhân vật nam; tự xưng "mẹ" khi nói với chồng/con dâu; hai bên cùng xưng "em" hoặc cùng gọi "anh".
+9. TÊN RIÊNG & CHỮ HÁN SÓT: Không bịa tên, không đổi tên nhân vật/địa danh/thương hiệu so với câu gốc (giữ phiên âm Hán-Việt nhất quán trong cả batch). Chữ Hán còn sót phải chuyển hết sang tiếng Việt, kể cả số Hán (二十 -> hai mươi, 三 -> ba). Giữ viết hoa cho tên thương hiệu Latin (Coca, Kelly, VIP).
+10. KHÔNG NỐI Ý SANG SEGMENT KHÁC: Mỗi segment chỉ dịch đúng phần lời trong segment đó. Nếu câu gốc bị cắt giữa dòng, dịch phần đang có và dừng; không tự thêm vế còn thiếu, không gộp ý của segment kế tiếp.
+11. ĐẦU RA: CHỈ XUẤT JSON ARRAY. Không giải thích, không markdown.
 """,
     },
     "en": {
@@ -609,7 +620,34 @@ OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": ".
                         except Exception:
                             pass
                     content = self._unpack_sse_response(content)
-                    return self._parse_tier_response(content, segments, tier_name, target_language=target_language)
+                    parsed = self._parse_tier_response(content, segments, tier_name, target_language=target_language)
+                    # Some OpenAI-compatible proxies honour response_format=json_object
+                    # by collapsing the batch into one object, silently dropping the
+                    # rest. Retry once without it when the batch came back short.
+                    if (
+                        parsed is not None
+                        and len(segments) > 1
+                        and len(parsed) < len(segments)
+                        and "response_format" in payload
+                    ):
+                        retry_payload = dict(payload)
+                        retry_payload.pop("response_format", None)
+                        try:
+                            async with session.post(base, json=retry_payload, headers=headers) as retry_resp:
+                                if retry_resp.status < 400:
+                                    retry_content = self._unpack_sse_response(await retry_resp.text())
+                                    retry_parsed = self._parse_tier_response(
+                                        retry_content, segments, tier_name, target_language=target_language,
+                                    )
+                                    if retry_parsed is not None and len(retry_parsed) > len(parsed):
+                                        logger.info(
+                                            "translation_service: tier [%s] retried without response_format (%d/%d segments)",
+                                            tier_name, len(retry_parsed), len(segments),
+                                        )
+                                        parsed = retry_parsed
+                        except Exception as exc:
+                            logger.debug("translation_service: tier [%s] retry without response_format failed: %s", tier_name, exc)
+                    return parsed
         except Exception as e:
             logger.warning("translation_service: tier [%s] request failed (%s)", tier_name, type(e).__name__)
             return None

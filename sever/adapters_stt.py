@@ -493,11 +493,16 @@ class STTAdapter:
     # Merge fragmented short segments back together so TTS gets natural phrases
     # instead of single-character snippets. A neighbour is merged only when the
     # silence gap is small and the combined phrase stays within target limits.
-    _MERGE_MAX_GAP_MS = 250
+    # 600ms (was 250) keeps the fragment/char/duration guards but stops the
+    # recogniser's sub-word pieces from becoming separate TTS lines.
+    _MERGE_MAX_GAP_MS = 600
     _MERGE_TARGET_SECONDS = 4.0
     _MERGE_MAX_CHARS = 24
     _MERGE_SHORT_DURATION = 0.8
     _MERGE_SHORT_CHARS = 3
+    # Constant shift for every segment boundary so speech lines up with the
+    # burned-in source subtitles. 0 disables the shift.
+    _START_OFFSET_MS = 0
 
     async def transcribe_chunk(self, audio_path: str) -> STTResult:
         transcriber = get_stt_transcriber()
@@ -508,6 +513,7 @@ class STTAdapter:
         segments = self._clean_segments_with_audio(segments, audio_path)
         segments.sort(key=lambda s: s.get("start", 0))
         segments = self._merge_fragmented_segments(segments)
+        segments = self._apply_start_offset(segments)
         return STTResult(segments=segments, num_segments=len(segments))
 
     def _split_segments_by_silence(
@@ -640,7 +646,7 @@ class STTAdapter:
                 prev_text
                 and seg_text
                 and (prev_is_fragment or seg_is_fragment)
-                and 0.0 <= gap_ms <= self._MERGE_MAX_GAP_MS
+                and 0.0 <= gap_ms <= self._merge_gap_limit_ms()
                 and combined_chars <= self._MERGE_MAX_CHARS
                 and combined_secs <= self._MERGE_TARGET_SECONDS
             ):
@@ -648,6 +654,52 @@ class STTAdapter:
             else:
                 merged.append(dict(seg))
         return merged
+
+    def _merge_gap_limit_ms(self) -> float:
+        """Merge gap ceiling, overridable without a code deploy."""
+        raw = os.getenv("SEVER_SEGMENT_MERGE_MAX_GAP_MS", "").strip()
+        if raw:
+            try:
+                return max(0.0, float(raw))
+            except ValueError:
+                logger.warning("Invalid SEVER_SEGMENT_MERGE_MAX_GAP_MS=%r; using %s", raw, self._MERGE_MAX_GAP_MS)
+        return float(self._MERGE_MAX_GAP_MS)
+
+    def _start_offset_ms(self) -> float:
+        """Boundary shift toward the burned-in subtitles, in milliseconds."""
+        raw = os.getenv("SEVER_SEGMENT_START_OFFSET_MS", "").strip()
+        if raw:
+            try:
+                return float(raw)
+            except ValueError:
+                logger.warning("Invalid SEVER_SEGMENT_START_OFFSET_MS=%r; using %s", raw, self._START_OFFSET_MS)
+        return float(self._START_OFFSET_MS)
+
+    def _apply_start_offset(self, segments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Shift every boundary by the same constant; 0 leaves segments untouched."""
+        offset_ms = self._start_offset_ms()
+        if not offset_ms:
+            return segments
+        offset_s = offset_ms / 1000.0
+        shifted: List[Dict[str, Any]] = []
+        for seg in segments:
+            out = dict(seg)
+            start = max(0.0, float(out.get("start", 0.0)) + offset_s)
+            end = max(start + 0.05, float(out.get("end", start)) + offset_s)
+            out.update(
+                {
+                    "start": start,
+                    "end": end,
+                    "start_ms": start * 1000.0,
+                    "end_ms": end * 1000.0,
+                    "duration": round(end - start, 3),
+                    "duration_ms": round((end - start) * 1000.0, 1),
+                    "t_start": start,
+                    "t_end": end,
+                }
+            )
+            shifted.append(out)
+        return shifted
 
     def _join_segments(self, prev: Dict[str, Any], seg: Dict[str, Any]) -> Dict[str, Any]:
         prev_text = str(prev.get("text") or "").strip()

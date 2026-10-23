@@ -4,8 +4,10 @@ import hashlib
 import json
 import logging
 import re
+import os
 import shutil
 import sqlite3
+import tempfile
 import time
 from pathlib import Path
 
@@ -52,14 +54,21 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
             elif plat == "facebook":
                 row = conn.execute(
                     """
-                    SELECT 1 FROM cookies
-                    WHERE host_key LIKE '%facebook%'
-                      AND name IN ('c_user', 'xs')
-                      AND (expires_utc > ? OR expires_utc = 0)
-                      AND (length(value) > 0 OR length(encrypted_value) > 0)
+                    SELECT 1 FROM cookies c_user
+                    WHERE c_user.host_key LIKE '%facebook%'
+                      AND c_user.name = 'c_user'
+                      AND (c_user.expires_utc > ? OR c_user.expires_utc = 0)
+                      AND (length(c_user.value) > 0 OR length(c_user.encrypted_value) > 0)
+                      AND EXISTS (
+                          SELECT 1 FROM cookies xs
+                          WHERE xs.host_key LIKE '%facebook%'
+                            AND xs.name = 'xs'
+                            AND (xs.expires_utc > ? OR xs.expires_utc = 0)
+                            AND (length(xs.value) > 0 OR length(xs.encrypted_value) > 0)
+                      )
                     LIMIT 1
                     """,
-                    (chrome_now,),
+                    (chrome_now, chrome_now),
                 ).fetchone()
             else:
                 row = None
@@ -68,6 +77,36 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
             conn.close()
     except Exception:
         return False
+
+
+def backup_cookie_db_if_valid(cookie_db: Path, backup_db: Path, platform: str) -> bool:
+    """Consistently snapshot a valid, quiesced Chrome cookie DB."""
+    if cookies_wal_active(cookie_db.parent.parent) or not _is_cookie_db_valid(cookie_db, platform):
+        return False
+    backup_db.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=f".{backup_db.name}.", dir=backup_db.parent)
+    os.close(fd)
+    temp_db = Path(temp_name)
+    try:
+        source = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
+        destination = sqlite3.connect(temp_db)
+        try:
+            source.backup(destination)
+        finally:
+            destination.close()
+            source.close()
+        if not _is_cookie_db_valid(temp_db, platform):
+            return False
+        os.replace(temp_db, backup_db)
+        return True
+    except (OSError, sqlite3.Error):
+        logger.exception("Failed creating cookie backup %s", backup_db)
+        return False
+    finally:
+        try:
+            temp_db.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _is_backup_too_old(bak: Path, max_age_seconds: float = 86400 * 30) -> bool:
@@ -126,12 +165,7 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
     if _is_cookie_db_valid(cookie_db, "tiktok"):
         if backup_db.parent.exists():
             try:
-                shutil.copy2(cookie_db, backup_db)
-                try:
-                    import os
-                    os.utime(backup_db, None)
-                except OSError:
-                    pass
+                backup_cookie_db_if_valid(cookie_db, backup_db, "tiktok")
             except Exception:
                 pass
         return True
@@ -239,10 +273,12 @@ def read_facebook_session_from_browser_profile(profile_path: str, devtools_port:
     try:
         conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
         try:
+            chrome_now = int((time.time() + 11644473600) * 1_000_000)
             rows = conn.execute(
                 "SELECT name, value, encrypted_value FROM cookies "
-                "WHERE host_key LIKE ? AND name IN (?, ?)",
-                ("%facebook.com", "c_user", "xs"),
+                "WHERE host_key LIKE ? AND name IN (?, ?) "
+                "AND (expires_utc > ? OR expires_utc = 0)",
+                ("%facebook.com", "c_user", "xs", chrome_now),
             ).fetchall()
         finally:
             conn.close()
@@ -280,15 +316,18 @@ def read_tiktok_session_from_browser_profile(profile_path: str, devtools_port: i
     try:
         conn = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
         try:
+            chrome_now = int((time.time() + 11644473600) * 1_000_000)
             row = conn.execute(
                 """
                 SELECT value, encrypted_value
                 FROM cookies
                 WHERE host_key LIKE '%tiktok%'
                   AND name = 'sessionid'
+                  AND (expires_utc > ? OR expires_utc = 0)
                 ORDER BY expires_utc DESC
                 LIMIT 1
-                """
+                """,
+                (chrome_now,),
             ).fetchone()
         finally:
             conn.close()
@@ -612,19 +651,20 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
     backup_db = pdir_path / "Default" / "Cookies.last_valid.bak"
     legacy_bak = pdir_path / "Default" / "Cookies.Cookies.bak"
 
-    # ponytail: For YouTube, active sessions stay valid for months unless
-    # challenged by anti-bot checks. Headless pinging every 12h triggers Google
-    # bot detection and destroys valid sessions. Verify on-disk SQLite DB first.
-    if platform.lower() == "youtube":
-        if _is_cookie_db_valid(cookie_db, "youtube"):
+    # ponytail: active sessions stay valid for months unless challenged by
+    # anti-bot checks — and a headless ping is itself such a challenge. Trust
+    # the on-disk DB first; only browse when it is actually invalid.
+    platform_key = platform.lower()
+    if platform_key in {"youtube", "tiktok"}:
+        if _is_cookie_db_valid(cookie_db, platform_key):
             if not cookies_wal_active(pdir_path):
-                shutil.copy2(cookie_db, backup_db)
-                logger.info("refresh_profile_session: preserved valid youtube session from local DB for %s", profile_id)
+                backup_cookie_db_if_valid(cookie_db, backup_db, platform_key)
+                logger.info("refresh_profile_session: preserved valid %s session from local DB for %s", platform_key, profile_id)
             return True
-        elif not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, "youtube"):
+        elif not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, platform_key):
             if not cookies_wal_active(pdir_path):
                 shutil.copy2(backup_db, cookie_db)
-                logger.info("refresh_profile_session: restored youtube session from valid backup for %s", profile_id)
+                logger.info("refresh_profile_session: restored %s session from valid backup for %s", platform_key, profile_id)
             return True
 
     url_map = {
@@ -635,11 +675,17 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
     target_url = url_map.get(platform.lower(), "https://www.google.com")
 
     try:
+        from sever.config.static import get_browser_headless_mode
+        from sever.browser_controller.worker import _ensure_display_env
+
+        headless = get_browser_headless_mode()
+        if not headless:
+            _ensure_display_env()
         async with async_playwright() as p:
             chrome_bin = shutil.which("google-chrome") or "/opt/google/chrome/chrome"
             launch_kwargs = {
                 "user_data_dir": str(pdir_path),
-                "headless": True,
+                "headless": headless,
                 "args": [
                     "--disable-blink-features=AutomationControlled",
                     "--no-sandbox",
@@ -681,7 +727,7 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                             profile_id, platform,
                         )
                     else:
-                        shutil.copy2(cookie_db, backup_db)
+                        backup_cookie_db_if_valid(cookie_db, backup_db, platform)
                         logger.info("refresh_profile_session: successfully refreshed and backed up cookies for %s (%s)", profile_id, platform)
                 else:
                     logger.warning("refresh_profile_session: profile %s (%s) requires login (url=%s)", profile_id, platform, curr)

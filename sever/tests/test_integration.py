@@ -12,6 +12,7 @@ Test categories:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
@@ -318,9 +319,9 @@ def test_metadata_worker_execute_stage_delegates_to_adapter() -> None:
         job_id="job-1",
         original_title="Original",
         translated_title="Translated",
-        output_dir="/tmp/job-1_Translated",
+        output_dir=str(Path("/tmp/job-1_Translated")),
         duration=125,
-        thumbnail_path="/tmp/job-1_Translated/cover.jpg",
+        thumbnail_path=str(Path("/tmp/job-1_Translated") / "cover.jpg"),
         raw_metadata={"id": "abc", "description": "desc"},
         cookie_path=None,
         profile_id=None,
@@ -472,8 +473,9 @@ def test_download_worker_execute_stage_delegates_to_adapter() -> None:
         "profile_id": None,
         "estimated_duration": 125.8,
     }
-    assert output == DownloadOutput(job_id="job-1", video_path="/tmp/video.speed0.9.mp4", duration=139.8)
-    assert worker._ffmpeg.speed_calls == [("/tmp/video.mp4", 0.9, "/tmp/video.speed0.9.mp4")]
+    expected_speed_path = str(Path("/tmp/video.speed0.9.mp4"))
+    assert output == DownloadOutput(job_id="job-1", video_path=expected_speed_path, duration=139.8)
+    assert worker._ffmpeg.speed_calls == [(str(Path("/tmp/video.mp4")), 0.9, expected_speed_path)]
 
 
 def test_stt_worker_load_input_uses_chunk_and_job_readers() -> None:
