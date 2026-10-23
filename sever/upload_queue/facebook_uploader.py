@@ -563,6 +563,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 self._browser = pw.chromium.connect_over_cdp(cdp_url, timeout=5000)
                 contexts = self._browser.contexts
                 self._context = contexts[0] if contexts else self._browser.new_context()
+                self._is_cdp = True
                 self._page = self._context.new_page()
                 self._setup_dialog_handler(self._page)
                 return
@@ -620,11 +621,15 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             except Exception:
                 pass
             self._page = None
-        if self._context is not None:
-            try:
-                self._context.close()
-            except Exception:
-                pass
+        # Never close persistent context when connected over CDP to avoid killing the user's live browser!
+        if not getattr(self, "_is_cdp", False):
+            if self._context is not None:
+                try:
+                    self._context.close()
+                except Exception:
+                    pass
+                self._context = None
+        else:
             self._context = None
         if self._browser is not None:
             try:
@@ -1137,11 +1142,10 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         self._assert_target_page_active(page_target, page_name, stage="composer_entry")
 
         try:
-            import shutil
+            from sever.services.browser_profile_sessions import backup_cookie_db_if_valid
             cookie_db = self.profile_path / "Default" / "Cookies"
             backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
-            if cookie_db.exists():
-                shutil.copy2(cookie_db, backup_db)
+            if backup_cookie_db_if_valid(cookie_db, backup_db, "facebook"):
                 self.logger.info("Auto-saved fresh working Facebook session cookies to backup for %s", self.profile_path.name)
         except Exception:
             pass

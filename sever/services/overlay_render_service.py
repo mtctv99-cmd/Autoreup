@@ -1165,49 +1165,64 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             audio_bitrate = str(encoder_conf.get("audio_bitrate") or "192k")
             fps = int(round(float(encoder_conf.get("fps") or 30)))
 
+            from sever.core.hwaccel import get_nvenc_candidate_gpus
+
             hw = getattr(self._ffmpeg, "hwaccel", None) or HWAccelConfig.cpu()
-            preset = normalize_preset(hw.encoder, preset)
-            if hw.filter_suffix:
-                # Hardware upload must run after all CPU filters (ASS burn-in).
-                filter_complex = filter_complex.replace("[video_out]", hw.filter_suffix + "[video_out]")
+            if hw.use_gpu and "nvenc" in hw.encoder:
+                # Let FFmpegRunner own NVENC slot reservation/failover. Each
+                # attempt writes to a unique temporary path; only publish a
+                # verified output after encoding succeeds.
+                gpu_candidates = get_nvenc_candidate_gpus()
+                # Respect configured pins. An empty auto-selection can still use
+                # FFmpegRunner's CPU fallback policy; never bypass that policy.
+                encoders = [(hw, gpu) for gpu in gpu_candidates] or [(hw, None)]
+            else:
+                encoders = [(hw, None)]
 
-            gpu_idx = hw.resolve_gpu_index() if hw.use_gpu else None
-            if hw.use_gpu:
-                logger.info("overlay_render: encoding with %s on GPU %s", hw.encoder, gpu_idx)
-
-            cmd = [
-                self._ffmpeg.ffmpeg_path,
-                "-hide_banner",
-                "-y",
-                *hw.pre_flags,
-                "-i", render_source_video,
-                "-i", tts_track_path,
-                "-filter_complex", filter_complex,
-                "-map", "[video_out]",
-                "-map", "[audio_out]",
-            ]
-            if has_clean_tts_track:
-                cmd.extend(["-map", "[tts_clean]"])
-            cmd.extend([
-                "-c:v", hw.encoder,
-                *build_encode_flags(hw.encoder, preset, crf, gpu_index=gpu_idx),
-                "-c:a", "aac",
-                "-b:a", audio_bitrate,
-                "-ar", "44100",
-                "-ac", "2",
-                "-r", str(fps),
-            ])
-            if not hw.filter_suffix:
-                cmd.append("-pix_fmt")
-                cmd.append("yuv420p")
-            cmd.extend([
-                "-t", f"{total_duration_ms / 1000.0:.3f}",
-                "-movflags", "+faststart",
-                output_path,
-            ])
-
-            await self._ffmpeg._run_command(cmd, timeout=1200)
-            return True
+            for encoder_cfg, gpu_idx in encoders:
+                active_hw = encoder_cfg
+                active_preset = normalize_preset(active_hw.encoder, preset)
+                active_filter = filter_complex
+                if active_hw.filter_suffix:
+                    active_filter = active_filter.replace("[video_out]", active_hw.filter_suffix + "[video_out]")
+                cmd = [
+                    self._ffmpeg.ffmpeg_path,
+                    "-hide_banner",
+                    "-y",
+                    *active_hw.pre_flags,
+                    "-i", render_source_video,
+                    "-i", tts_track_path,
+                    "-filter_complex", active_filter,
+                    "-map", "[video_out]",
+                    "-map", "[audio_out]",
+                ]
+                if has_clean_tts_track:
+                    cmd.extend(["-map", "[tts_clean]"])
+                cmd.extend([
+                    "-c:v", active_hw.encoder,
+                    *build_encode_flags(active_hw.encoder, active_preset, crf, gpu_index=gpu_idx),
+                    "-c:a", "aac",
+                    "-b:a", audio_bitrate,
+                    "-ar", "44100",
+                    "-ac", "2",
+                    "-r", str(fps),
+                ])
+                if not active_hw.filter_suffix:
+                    cmd.extend(["-pix_fmt", "yuv420p"])
+                cmd.extend([
+                    "-t", f"{total_duration_ms / 1000.0:.3f}",
+                    "-movflags", "+faststart",
+                    output_path,
+                ])
+                try:
+                    logger.info("overlay_render: encoding with %s on GPU %s", active_hw.encoder, gpu_idx)
+                    await self._ffmpeg._run_command(cmd, timeout=1200)
+                    return True
+                except Exception:
+                    if gpu_idx is None or gpu_idx == encoders[-1][1]:
+                        raise
+                    logger.warning("overlay_render: GPU %s encode failed; trying next eligible GPU", gpu_idx, exc_info=True)
+            return False
 
         except Exception as e:
             logger.error("overlay_render: single-pass render failed: %s", e)
@@ -1443,8 +1458,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=g))
                     encoders_to_try.append((encoder, enc_flags, g))
 
-            if get_allow_ffmpeg_cpu_fallback() or not encoders_to_try:
+            if get_allow_ffmpeg_cpu_fallback():
                 encoders_to_try.append(("libx264", ["-preset", "ultrafast", "-crf", "18"], None))
+            if not encoders_to_try:
+                # No eligible GPU and CPU fallback is disabled by policy: fail
+                # fast so the worker retries later instead of silently pinning
+                # the host CPU for a batch of renders.
+                raise RuntimeError(
+                    "overlay_render: no NVENC candidate GPU available and CPU fallback is disabled"
+                )
 
             import tempfile
 
@@ -1452,9 +1474,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 slot_id = None
                 token = None
                 if "nvenc" in cur_encoder:
-                    slot_id, token = await self._ffmpeg._acquire_nvenc_slot(ttl=1200, max_wait=15.0, gpu_index=cur_gpu)
+                    slot_id, token = await self._ffmpeg._acquire_nvenc_slot(ttl=1800, max_wait=120.0, gpu_index=cur_gpu)
                     if slot_id is None and token is None:
-                        logger.warning("overlay_render: Telea NVENC slot busy on GPU %s; trying next candidate", cur_gpu)
+                        logger.warning("overlay_render: Telea NVENC slot busy on GPU %s after 120s; trying next candidate", cur_gpu)
+                        if attempt_idx == len(encoders_to_try) - 1:
+                            raise RuntimeError("NVENC capacity limit reached (all eligible GPU slots busy). Worker will retry when GPU slot is freed.")
                         continue
 
                 cap = cv2.VideoCapture(source_video)

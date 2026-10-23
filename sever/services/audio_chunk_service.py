@@ -361,6 +361,7 @@ class AudioChunkService:
         from sever.core.ffmpeg import FFmpegRunner
 
         ffmpeg = FFmpegRunner()
+        geometry = await self._probe_video_geometry(video_path)
         paths = []
         for i in range(len(split_points) - 1):
             start = split_points[i]
@@ -370,5 +371,69 @@ class AudioChunkService:
                 await ffmpeg.extract_segment(video_path, chunk_path, start, duration)
             except Exception as exc:
                 raise RuntimeError(f"FFmpeg video chunk error: chunk {i}: {exc}") from exc
+            if not await self._has_video_stream(ffmpeg.ffprobe_path, chunk_path):
+                # Sources whose audio track outruns the video track (common for
+                # re-uploaded drama recaps) yield audio-only chunks past the
+                # video end. Every downstream stage needs a video stream, so
+                # pad with black frames and keep the real audio.
+                logger.warning(
+                    "audio_chunk: video_chunk_%d has no video stream (past source video end) — padding with black frames",
+                    i,
+                )
+                await self._pad_video_with_black(ffmpeg.ffmpeg_path, chunk_path, duration, geometry)
             paths.append(chunk_path)
         return paths
+
+    async def _probe_video_geometry(self, video_path: str) -> tuple[int, int, float]:
+        w, h, fps = 852, 480, 25.0
+        try:
+            from sever.core.ffmpeg import FFmpegRunner
+
+            ffprobe = FFmpegRunner().ffprobe_path
+            proc = await asyncio.create_subprocess_exec(
+                ffprobe, "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height,avg_frame_rate",
+                "-of", "json", video_path,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            )
+            stdout, _ = await proc.communicate()
+            stream = (json.loads(stdout or b"{}").get("streams") or [{}])[0]
+            w = int(stream.get("width") or w)
+            h = int(stream.get("height") or h)
+            num, _, den = str(stream.get("avg_frame_rate") or "").partition("/")
+            if num and den and float(den) > 0:
+                fps = float(num) / float(den)
+        except Exception:
+            logger.debug("audio_chunk: video geometry probe failed for %s", video_path, exc_info=True)
+        return w, h, fps if fps > 0 else 25.0
+
+    @staticmethod
+    async def _has_video_stream(ffprobe_path: str, path: str) -> bool:
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                ffprobe_path, "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=codec_type", "-of", "csv=p=0", path,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            )
+            stdout, _ = await proc.communicate()
+            return bool((stdout or b"").strip())
+        except Exception:
+            return True
+
+    @staticmethod
+    async def _pad_video_with_black(ffmpeg_path: str, chunk_path: str, duration: float, geometry: tuple[int, int, float]) -> None:
+        w, h, fps = geometry
+        tmp_path = f"{chunk_path}.pad.mp4"
+        proc = await asyncio.create_subprocess_exec(
+            ffmpeg_path, "-hide_banner", "-y", "-loglevel", "error",
+            "-f", "lavfi", "-i", f"color=c=black:s={w}x{h}:r={fps:.3f}:d={duration:.3f}",
+            "-i", chunk_path,
+            "-map", "0:v", "-map", "1:a?",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p",
+            "-c:a", "copy", "-shortest", "-movflags", "+faststart", tmp_path,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await proc.communicate()
+        if proc.returncode != 0:
+            raise RuntimeError(f"black-frame padding failed for {chunk_path}: {stderr.decode(errors='replace')[:300]}")
+        os.replace(tmp_path, chunk_path)

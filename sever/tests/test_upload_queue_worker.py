@@ -344,6 +344,9 @@ class _FakeFacebookButton:
     def click(self) -> None:
         self.clicked = True
 
+    def is_visible(self) -> bool:
+        return True
+
 
 class _FakeFacebookFileInput:
     def __init__(self, *, visible: bool = True, accept: str | None = "video/*") -> None:
@@ -576,9 +579,10 @@ def test_facebook_upload_file_uses_selenium_when_file_chooser_hits_remote_size_l
     video.write_bytes(b"video")
     button = _FakeFacebookButton()
     page = _FakeFacebookUploadPage([], file_chooser_error=RuntimeError("Cannot transfer files larger than 50Mb"))
-    uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
+    uploader = FacebookManifestUploader(str(tmp_path))
     uploader._page = page  # type: ignore[assignment]
     uploader._find_button = lambda *labels: button  # type: ignore[method-assign]
+    uploader._video_file_input = lambda: None  # type: ignore[method-assign]
     selenium_paths: list[str] = []
     uploader._upload_file_with_selenium = lambda path: selenium_paths.append(path) or True  # type: ignore[method-assign]
 
@@ -593,9 +597,10 @@ def test_facebook_upload_file_reraises_non_size_file_chooser_errors(tmp_path: Pa
     video.write_bytes(b"video")
     button = _FakeFacebookButton()
     page = _FakeFacebookUploadPage([], file_chooser_error=RuntimeError("file chooser closed"))
-    uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
+    uploader = FacebookManifestUploader(str(tmp_path))
     uploader._page = page  # type: ignore[assignment]
     uploader._find_button = lambda *labels: button  # type: ignore[method-assign]
+    uploader._video_file_input = lambda: None  # type: ignore[method-assign]
 
     with pytest.raises(RuntimeError, match="file chooser closed"):
         uploader._upload_file(str(video))
@@ -1942,7 +1947,8 @@ def test_failed_entry_retries_forever_never_auto_exhausted(tmp_path: Path) -> No
     assert written.get("retry_exhausted") != "true"
     assert written.get("upload_retry_count") == "26"
 
-    # Cycle 2: attempted (fake fails) -> back in failed/, still not parked.
+    # Cycle 2: backoff elapsed; attempt fails -> failed/, still not parked.
+    worker._is_due = lambda manifest, now_utc=None: True
     asyncio.run(worker.process_once())
     failed_manifest = base / "channel-x" / "failed" / "job-1_final" / "manifest.json"
     assert failed_manifest.exists()
@@ -1956,6 +1962,43 @@ def test_failed_entry_retries_forever_never_auto_exhausted(tmp_path: Path) -> No
     written3 = json.loads(pending_manifest.read_text(encoding="utf-8"))
     assert written3.get("retry_exhausted") != "true"
     assert written3.get("upload_retry_count") == "27"
+
+
+@pytest.mark.asyncio
+async def test_auth_failed_entry_waits_for_operator_login_then_retries(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
+    failed_dir = tmp_path / "uq" / "channel-x" / "failed" / "job-auth"
+    failed_dir.mkdir(parents=True)
+    manifest = {"job_id": "job-auth", "channel_id": "channel-x", "platform": "youtube", "last_error": "account is logged out"}
+    manifest_path = failed_dir / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    await worker.process_once()
+    assert failed_dir.exists()
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["last_error"] == "account is logged out"
+
+    await redis.hset("sv2:profiles:browser:channel-x", mapping={"login_required": "0", "cookies_valid": "1"})
+    worker._is_due = lambda manifest, now_utc=None: True
+    await worker.process_once()
+    pending_path = tmp_path / "uq" / "channel-x" / "pending" / "job-auth" / "manifest.json"
+    assert pending_path.exists()
+    assert json.loads(pending_path.read_text(encoding="utf-8"))["upload_retry_count"] == "1"
+
+
+def test_failed_entry_evidence_is_never_retention_pruned(tmp_path: Path) -> None:
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    base = tmp_path / "uq"
+    failed = base / "channel-x" / "failed" / "old"
+    failed.mkdir(parents=True)
+    manifest_path = failed / "manifest.json"
+    manifest_path.write_text(json.dumps({"job_id": "old-job"}), encoding="utf-8")
+    old_time = time.time() - 30 * 86400
+    os.utime(failed, (old_time, old_time))
+
+    UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)._cleanup_old_entries()
+    assert manifest_path.exists()
 
 
 def test_manual_retry_exhausted_flag_still_parks_entry(tmp_path: Path) -> None:
@@ -2137,6 +2180,55 @@ def test_recover_stale_uploading_skips_recent_legacy_entry(tmp_path: Path) -> No
     assert uploading_dir.exists()
     pending_dir = tmp_path / "uq" / "channel-y" / "pending" / "job-recent_final"
     assert not pending_dir.exists()
+
+def test_job_upload_status_waits_until_every_channel_manifest_is_done(tmp_path: Path) -> None:
+    from sever.core.enums import JobStatus
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    asyncio.run(redis.hset("job:multi", mapping={"status": JobStatus.READY_FOR_UPLOAD.value}))
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+
+    def write_manifest(channel: str, status: str) -> Path:
+        entry = base / channel / status / "multi_final"
+        entry.mkdir(parents=True)
+        (entry / "manifest.json").write_text(
+            json.dumps({"job_id": "multi", "channel_id": channel, "platform": "facebook" if channel == "fb" else "youtube"}),
+            encoding="utf-8",
+        )
+        return entry
+
+    fb_done = write_manifest("fb", "done")
+    yt_pending = write_manifest("yt", "pending")
+    asyncio.run(worker._set_job_upload_state(
+        json.loads((fb_done / "manifest.json").read_text(encoding="utf-8")),
+        "done",
+        {"ok": True, "platform": "facebook"},
+    ))
+
+    job = asyncio.run(redis.hgetall("job:multi"))
+    assert job[b"status"] == JobStatus.UPLOADING.value.encode()
+    assert job[b"upload_state"] == b"partial"
+    assert yt_pending.exists()
+
+    (yt_pending / "manifest.json").write_text(
+        json.dumps({"job_id": "multi", "channel_id": "yt", "platform": "youtube"}),
+        encoding="utf-8",
+    )
+    yt_done = base / "yt" / "done" / "multi_final"
+    yt_done.parent.mkdir(parents=True)
+    yt_pending.rename(yt_done)
+    asyncio.run(worker._set_job_upload_state(
+        json.loads((yt_done / "manifest.json").read_text(encoding="utf-8")),
+        "done",
+        {"ok": True, "platform": "youtube"},
+    ))
+
+    job = asyncio.run(redis.hgetall("job:multi"))
+    assert job[b"status"] == JobStatus.UPLOADED.value.encode()
+    assert job[b"upload_state"] == b"done"
+
 
 def test_set_job_upload_state_skips_terminal_status_transition(tmp_path: Path) -> None:
     """Worker must not crash when re-classifying an already-uploaded job.
@@ -2877,3 +2969,104 @@ def test_singleton_lock_pid_parses_hostname_dash_pid(monkeypatch: pytest.MonkeyP
 
     assert base_agent._singleton_lock_pid(profile) == 633061
     assert base_agent._singleton_lock_pid(tmp_path / "missing") is None
+
+
+@pytest.mark.asyncio
+async def test_tiktok_manifest_over_duration_limit_is_skipped_without_upload(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    uploads: list[str] = []
+
+    class FakeTikTokManifestUploader:
+        def __init__(self, profile_path: str, log: object | None = None, **kwargs: object) -> None:
+            pass
+
+        def upload(self, video_path: str, metadata: dict[str, object]) -> dict[str, object]:
+            uploads.append(video_path)
+            return {"ok": True, "platform": "tiktok", "status": "published"}
+
+    monkeypatch.setitem(
+        __import__("sever.upload_queue.worker", fromlist=["UPLOADERS"]).UPLOADERS,
+        "tiktok",
+        FakeTikTokManifestUploader,
+    )
+    monkeypatch.setattr(
+        "sever.upload_queue.worker.tiktok_browser_profile_has_session",
+        lambda profile_path, devtools_port=None: True,
+    )
+
+    result = await default_upload_manifest(
+        {
+            "platform": "tiktok",
+            "browser_profile_id": "tiktok-main",
+            "profile_path": "data/browser_profiles/tiktok-main",
+            "video_path": str(tmp_path / "missing.mp4"),
+            "duration_sec": 4000,
+            "title": "Long video",
+        }
+    )
+
+    assert result["ok"] is True
+    assert result["skipped"] is True
+    assert uploads == []
+
+
+def test_upload_summary_ignores_publish_skipped_channels(tmp_path: Path) -> None:
+    dummy = SimpleNamespace(
+        _base=tmp_path,
+        _manifest_retry_exhausted=lambda channel_id, job_id: False,
+    )
+    job_fields = {
+        "target_channels": json.dumps(["fb-1", "tt-1"]),
+        "publish_skipped_channels": json.dumps(["tt-1"]),
+    }
+
+    summary = UploadQueueWorker._summarize_manifest_statuses(
+        dummy, "job-1", {"fb-1": "done"}, job_fields,  # type: ignore[arg-type]
+    )
+
+    assert summary["total"] == 1
+    assert summary["done"] == 1
+    assert summary["in_progress"] is False
+
+
+@pytest.mark.asyncio
+async def test_tiktok_manifest_under_duration_limit_is_uploaded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    uploads: list[str] = []
+
+    class FakeTikTokManifestUploader:
+        def __init__(self, profile_path: str, log: object | None = None, **kwargs: object) -> None:
+            pass
+
+        def upload(self, video_path: str, metadata: dict[str, object]) -> dict[str, object]:
+            uploads.append(video_path)
+            return {"ok": True, "platform": "tiktok", "status": "published"}
+
+    monkeypatch.setitem(
+        __import__("sever.upload_queue.worker", fromlist=["UPLOADERS"]).UPLOADERS,
+        "tiktok",
+        FakeTikTokManifestUploader,
+    )
+    monkeypatch.setattr(
+        "sever.upload_queue.worker.tiktok_browser_profile_has_session",
+        lambda profile_path, devtools_port=None: True,
+    )
+    video = tmp_path / "short.mp4"
+    video.write_bytes(b"video")
+
+    result = await default_upload_manifest(
+        {
+            "platform": "tiktok",
+            "browser_profile_id": "tiktok-main",
+            "profile_path": "data/browser_profiles/tiktok-main",
+            "video_path": str(video),
+            "duration_sec": 120,
+            "title": "Short video",
+        }
+    )
+
+    assert result["ok"] is True
+    assert not result.get("skipped")
+    assert uploads == [str(video)]

@@ -766,6 +766,26 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 f"item_id={item.get('item_id', 'unknown')}"
             )
 
+        # Chunk/segment stages finish one item at a time while the job-scoped
+        # stage stays pending for hours. Without this touch, job.updated_at
+        # freezes and external monitors read the job as dead/failed.
+        await self._touch_job_activity(job_id)
+
+    async def _touch_job_activity(self, job_id: str) -> None:
+        now = time.monotonic()
+        last = getattr(self, "_job_touch_at", None)
+        if last is None:
+            last = self._job_touch_at = {}
+        if now - last.get(job_id, 0.0) < 30.0:
+            return
+        last[job_id] = now
+        try:
+            await self._blackboard.set_job_fields(
+                job_id, {"updated_at": datetime.now(tz=timezone.utc).isoformat()},
+            )
+        except Exception:
+            logger.debug("job activity touch failed for %s", job_id, exc_info=True)
+
     async def _check_valid_artifact_on_disk(self, item: dict) -> bool:
         """Check if stage artifact already exists on disk and is valid (>1024 bytes)."""
         job_id = item.get("job_id", "")

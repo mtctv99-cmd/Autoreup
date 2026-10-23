@@ -366,17 +366,10 @@ class TikTokManifestUploader(BaseAgentUploader):
             return
         # Auto-save valid session cookies before closing
         try:
-            import shutil
-            from sever.services.browser_profile_sessions import _is_cookie_db_valid
+            from sever.services.browser_profile_sessions import backup_cookie_db_if_valid
             cookie_db = self.profile_path / "Default" / "Cookies"
             backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
-            if _is_cookie_db_valid(cookie_db, "tiktok"):
-                shutil.copy2(cookie_db, backup_db)
-                try:
-                    import os
-                    os.utime(backup_db, None)
-                except OSError:
-                    pass
+            if backup_cookie_db_if_valid(cookie_db, backup_db, "tiktok"):
                 self.logger.info("Auto-saved fresh TikTok session cookies to backup for %s", self.profile_path.name)
         except Exception:
             pass

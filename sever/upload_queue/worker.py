@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 import logging
+import re
 import shutil
 import socket
 import time
@@ -39,7 +40,6 @@ from sever.upload_queue.youtube_uploader import YouTubeManifestUploader
 logger = logging.getLogger(__name__)
 
 STALE_UPLOADING_TIMEOUT_SECONDS = 2 * 60 * 60
-_MAX_UPLOAD_RETRY_COUNT = 5
 SERIES_BLOCK_WARN_SECONDS = 6 * 60 * 60
 # Warn when a series episode stays blocked by an earlier episode longer than
 # this. The block itself is intentional (order must never break), but an
@@ -50,7 +50,6 @@ SERIES_BLOCK_WARN_SECONDS = 6 * 60 * 60
 # max retry count: `upload_retry_count` only counts for observability, and
 # `retry_exhausted` is a MANUAL operator flag (set by hand to shelve an entry).
 _DONE_ENTRY_MAX_AGE_SECONDS = 7 * 86400    # 7 days
-_FAILED_ENTRY_MAX_AGE_SECONDS = 3 * 86400   # 3 days
 _MIN_FREE_DISK_PERCENT = 2
 _MIN_FREE_DISK_GB = 5.0
 # Base TTL for the SETNX browser-profile reservation. Uploads can take
@@ -94,6 +93,41 @@ def _resolve_facebook_parent_id(manifest: dict[str, Any]) -> str:
     return str(parent_id).strip() if isinstance(parent_id, str) else ""
 
 
+async def _tiktok_duration_exceeded(manifest: dict[str, Any]) -> tuple[bool, float]:
+    """Return (exceeded, duration_s) for a TikTok manifest.
+
+    Duration comes from manifest metadata when present; otherwise it is probed
+    once from the video file. An unreadable file is treated as "not exceeded"
+    so normal upload error handling still reports the real problem.
+    """
+    from sever.config.static import get_tiktok_max_video_seconds
+
+    limit = get_tiktok_max_video_seconds()
+    raw = manifest.get("duration_sec") or manifest.get("duration")
+    duration: float | None = None
+    try:
+        if raw is not None:
+            duration = float(raw)
+    except (TypeError, ValueError):
+        duration = None
+    if duration is None:
+        video_path = str(manifest.get("video_path") or "")
+        if not video_path:
+            return False, 0.0
+        try:
+            video = Path(video_path)
+            # Tiny/placeholder files (unit-test fixtures, failed renders) cannot
+            # be probed; let the uploader surface the real error instead.
+            if not video.exists() or video.stat().st_size < 1024 * 1024:
+                return False, 0.0
+            from sever.core.ffmpeg import FFmpegRunner
+
+            duration = await FFmpegRunner().get_duration(video_path)
+        except Exception:
+            return False, 0.0
+    return duration > limit, duration
+
+
 def _resolve_facebook_profile_path(parent_id: str) -> str:
     """Return the browser profile directory for a Facebook login identity (parent)."""
     try:
@@ -111,6 +145,16 @@ def _resolve_facebook_profile_path(parent_id: str) -> str:
 
 async def default_upload_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     platform = str(manifest.get("platform") or "").lower()
+    if platform == "tiktok":
+        exceeded, duration = await _tiktok_duration_exceeded(manifest)
+        if exceeded:
+            from sever.config.static import get_tiktok_max_video_seconds
+            reason = (
+                f"skipped: video duration {duration:.0f}s exceeds TikTok limit "
+                f"{get_tiktok_max_video_seconds():.0f}s"
+            )
+            logger.warning("upload_queue: %s for job %s", reason, manifest.get("job_id"))
+            return {"ok": True, "skipped": True, "platform": "tiktok", "reason": reason}
     uploader_class = UPLOADERS.get(platform)
     if uploader_class is None:
         return {"ok": False, "platform": platform, "error": f"Unsupported platform: {platform}"}
@@ -243,7 +287,7 @@ def _verify_facebook_login_sync(profile_id: str, devtools_port: int) -> bool:
         # Find a facebook page tab and verify c_user cookie exists
         for p in pages:
             url = p.get("url", "")
-            if "facebook.com" not in url or "login" in url.lower() or "checkpoint" in url.lower():
+            if "facebook.com" not in url or "/login" in url.lower() or "login.php" in url.lower() or "/checkpoint/" in url.lower():
                 continue
             # Verify c_user cookie via CDP Network.getCookies
             ws_debug_url = p.get("webSocketDebuggerUrl")
@@ -330,7 +374,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     # Manual park flag set by an operator — leave shelved.
                     continue
 
-                channel_id = str(manifest.get("channel_id") or "")
+                channel_id = str(manifest.get("channel_id") or entry_dir.parent.parent.name)
                 if channel_id == "0e171cb6":
                     # Exclude sinh tồn channel from auto-retry
                     continue
@@ -343,22 +387,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     "browser profile is not upload-ready",
                     "account is logged out",
                 )
-                if any(m in last_error for m in auth_markers):
-                    # Do not auto-retry on unauthenticated profiles until operator logs in
-                    continue
-
-                try:
-                    retry_count = int(manifest.get("upload_retry_count", 0))
-                except (TypeError, ValueError):
-                    retry_count = 0
-                if retry_count >= _MAX_UPLOAD_RETRY_COUNT:
-                    manifest["retry_exhausted"] = "true"
-                    try:
-                        (entry_dir / "manifest.json").write_text(
-                            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-                        )
-                    except OSError:
-                        pass
+                if any(marker in last_error for marker in auth_markers) and not await self._channel_login_ready(channel_id):
+                    # Auth failures remain failed and visible until operator logs in.
                     continue
 
                 taken = retry_taken.setdefault(channel_id or "default", set())
@@ -475,12 +505,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
         return sorted(entry_dirs)
 
     def _cleanup_old_entries(self) -> None:
-        """Delete done/failed entries older than TTL to reclaim disk space."""
+        """Delete old done entries; failed entries retain evidence for operators."""
         if not self._base.exists():
             return
         now = time.time()
-        for status, max_age in [("done", _DONE_ENTRY_MAX_AGE_SECONDS),
-                                ("failed", _FAILED_ENTRY_MAX_AGE_SECONDS)]:
+        for status, max_age in [("done", _DONE_ENTRY_MAX_AGE_SECONDS)]:
             for entry_dir in self._base.glob(f"*/{status}/*"):
                 if not entry_dir.is_dir():
                     continue
@@ -652,19 +681,6 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return False
         manifest["last_error"] = "stale uploading recovered, requeued to pending"
         manifest.pop("uploading_started_at", None)
-        # Keep counting retries for observability. Retries are unlimited
-        # (worker-side failures must never drop a video), so this only
-        # records how many times the entry cycled — it never parks the entry.
-        try:
-            retry_count = int(manifest.get("upload_retry_count", 0))
-        except (TypeError, ValueError):
-            retry_count = 0
-        manifest["upload_retry_count"] = str(retry_count + 1)
-        try:
-            (entry_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        except (OSError, ValueError):
-            logger.warning("upload_queue: failed to write manifest for stale recovery %s", entry_dir.name)
-            return False
         pending_dir = self._move_entry(entry_dir, "pending")
         if pending_dir is None:
             return False
@@ -675,27 +691,88 @@ class UploadQueueWorker(WorkerRuntimeBase):
             self._move_entry(pending_dir, "failed")
             return False
         manifest["status"] = "pending"
-        # Defer retry to next free slot like _recover_failed_entry so a stale
-        # entry with past scheduled_time does not spin every cycle.
-        if manifest.get("upload_immediately") is not True:
+        manifest["last_error"] = "stale uploading recovered, requeued to pending"
+        try:
+            retry_count = int(manifest.get("upload_retry_count", 0))
+        except (TypeError, ValueError):
+            retry_count = 0
+        manifest["upload_retry_count"] = str(retry_count + 1)
+        self._defer_recovered_entry(pending_dir, manifest, None)
+        return True
+
+    def _defer_recovered_entry(
+        self,
+        pending_dir: Path,
+        manifest: dict[str, Any],
+        taken_slots: set[str] | None,
+    ) -> None:
+        """Schedule recovered entry consistently, then preserve sibling order."""
+        last_err = str(manifest.get("last_error") or manifest.get("upload_error") or "").lower()
+        auth_markers = (
+            "is not available or account is not logged in",
+            "not logged in",
+            "requires login",
+            "browser profile is not upload-ready",
+            "account is logged out",
+        )
+        is_auth_err = any(marker in last_err for marker in auth_markers)
+        channel_id = str(manifest.get("channel_id") or "")
+        if is_auth_err and channel_id and self._redis:
             try:
-                retry_count = int(manifest.get("upload_retry_count", 0))
-            except (TypeError, ValueError):
-                retry_count = 0
-            _ = retry_count
+                coro = self._redis.hset(
+                    f"sv2:profiles:browser:{channel_id}",
+                    mapping={"login_required": "1", "cookies_valid": "0", "health": "bad", "last_auth_error": last_err[:500]},
+                )
+                if inspect.isawaitable(coro):
+                    try:
+                        task = asyncio.get_running_loop().create_task(coro)
+                        task.add_done_callback(lambda completed: completed.exception() if not completed.cancelled() else None)
+                    except RuntimeError:
+                        asyncio.run(coro)
+            except Exception:
+                logger.debug("upload_queue: failed marking auth-required profile %s", channel_id, exc_info=True)
+
+        if manifest.get("upload_immediately") is not True and (manifest.get("upload_window") or manifest.get("schedule")):
+            search_after = datetime.now(tz=timezone.utc) + (timedelta(minutes=30) if is_auth_err else timedelta())
             next_slot = next_free_slot_after(
                 manifest.get("upload_window") or manifest.get("schedule"),
-                datetime.now(tz=timezone.utc),
-                self._channel_held_slots(
-                    str(manifest.get("channel_id") or ""),
-                    None,
-                    exclude_dir_name=pending_dir.name,
-                ),
+                search_after,
+                self._channel_held_slots(channel_id, taken_slots, exclude_dir_name=pending_dir.name),
             )
             if next_slot:
                 manifest["scheduled_time"] = next_slot
+                if taken_slots is not None:
+                    taken_slots.add(next_slot)
+        else:
+            try:
+                retry_count = max(1, int(manifest.get("upload_retry_count", 0)))
+            except (TypeError, ValueError):
+                retry_count = 1
+            delay_sec = min(180 * retry_count, 1800)
+            if is_auth_err:
+                delay_sec = max(delay_sec, 1800)
+            manifest["scheduled_time"] = (datetime.now(tz=timezone.utc) + timedelta(seconds=delay_sec)).isoformat()
+
         (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        return True
+        self._shift_same_channel_pending(
+            channel_id,
+            exclude_dir_name=pending_dir.name,
+            anchor=manifest.get("scheduled_time"),
+            window=manifest.get("upload_window") or manifest.get("schedule"),
+        )
+
+    async def _channel_login_ready(self, channel_id: str) -> bool:
+        if not channel_id or not self._redis:
+            return False
+        try:
+            fields = await self._redis.hgetall(f"sv2:profiles:browser:{channel_id}")
+        except Exception:
+            return False
+        normalized = {
+            (key.decode() if isinstance(key, bytes) else str(key)): (value.decode() if isinstance(value, bytes) else str(value))
+            for key, value in (fields or {}).items()
+        }
+        return normalized.get("login_required", "").lower() not in {"1", "true", "yes"} and normalized.get("cookies_valid", "").lower() in {"1", "true", "yes"}
 
     def _channel_held_slots(
         self,
@@ -767,71 +844,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
         manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
         manifest["status"] = "pending"
         manifest["upload_retry_count"] = str(retry_count + 1)
-        # Defer the retry to the next valid schedule slot instead of retrying
-        # immediately. A failed upload keeps its (now past) ``scheduled_time``,
-        # so without this the worker would re-attempt every ~10s. Scheduled
-        # uploads wait for the next allowed window; ``upload_immediately``
-        # jobs use backoff delay instead.
-        last_err = str(manifest.get("last_error") or manifest.get("upload_error") or "").lower()
-        auth_markers = (
-            "is not available or account is not logged in",
-            "not logged in",
-            "requires login",
-            "browser profile is not upload-ready",
-        )
-        is_auth_err = any(m in last_err for m in auth_markers)
-        if is_auth_err and manifest.get("channel_id") and self._redis:
-            try:
-                cid = str(manifest.get("channel_id"))
-                coro = self._redis.hset(
-                    f"sv2:profiles:browser:{cid}",
-                    mapping={
-                        "login_required": "1",
-                        "cookies_valid": "0",
-                        "health": "bad",
-                        "last_auth_error": last_err,
-                    },
-                )
-                if inspect.isawaitable(coro):
-                    try:
-                        loop = asyncio.get_running_loop()
-                        loop.create_task(coro)
-                    except RuntimeError:
-                        asyncio.run(coro)
-            except Exception:
-                pass
-
-        if manifest.get("upload_immediately") is not True and (manifest.get("upload_window") or manifest.get("schedule")):
-            search_after = datetime.now(tz=timezone.utc)
-            if is_auth_err:
-                search_after += timedelta(minutes=30)
-            next_slot = next_free_slot_after(
-                manifest.get("upload_window") or manifest.get("schedule"),
-                search_after,
-                self._channel_held_slots(
-                    str(manifest.get("channel_id") or ""),
-                    taken_slots,
-                    exclude_dir_name=pending_dir.name,
-                ),
-            )
-            if next_slot:
-                manifest["scheduled_time"] = next_slot
-                if taken_slots is not None:
-                    taken_slots.add(next_slot)
-        else:
-            delay_sec = min(180 * max(1, retry_count), 1800)
-            if is_auth_err:
-                delay_sec = max(delay_sec, 1800)
-            manifest["scheduled_time"] = (
-                datetime.now(tz=timezone.utc) + timedelta(seconds=delay_sec)
-            ).isoformat()
-        (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        self._shift_same_channel_pending(
-            str(manifest.get("channel_id") or ""),
-            exclude_dir_name=pending_dir.name,
-            anchor=manifest.get("scheduled_time"),
-            window=manifest.get("upload_window") or manifest.get("schedule"),
-        )
+        self._defer_recovered_entry(pending_dir, manifest, taken_slots)
         return True
 
     def _shift_same_channel_pending(
@@ -1435,10 +1448,100 @@ class UploadQueueWorker(WorkerRuntimeBase):
             manifest["last_error"] = str(result.get("error") or result.get("message") or "Upload failed")
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    def _job_manifest_upload_summary(
+        self, job_id: str, job_fields: dict[str, str]
+    ) -> dict[str, Any]:
+        manifests: dict[str, str] = {}
+        if job_id and self._base.exists():
+            for status in ("pending", "uploading", "failed", "done"):
+                for path in self._base.glob(f"*/{status}/*/manifest.json"):
+                    try:
+                        manifest = json.loads(path.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if str(manifest.get("job_id") or "") == job_id:
+                        manifests[str(manifest.get("channel_id") or path.parents[2].name)] = status
+        return self._summarize_manifest_statuses(job_id, manifests, job_fields)
+
+    def _summarize_manifest_statuses(
+        self, job_id: str, manifests: dict[str, str], job_fields: dict[str, str]
+    ) -> dict[str, Any]:
+        try:
+            configured = json.loads(job_fields.get("target_channels") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            configured = []
+        expected = {str(channel) for channel in configured if str(channel)} if isinstance(configured, list) else set()
+        # Channels the publish stage intentionally skipped (e.g. TikTok over its
+        # duration limit) never get a manifest; counting them keeps the job in
+        # "partial" forever.
+        try:
+            skipped = set(json.loads(job_fields.get("publish_skipped_channels") or "[]"))
+        except (TypeError, json.JSONDecodeError):
+            skipped = set()
+        expected -= {str(channel) for channel in skipped}
+        expected.update(manifests)
+        done = sum(manifests.get(channel) == "done" for channel in expected)
+        uploading = sum(manifests.get(channel) == "uploading" for channel in expected)
+        failed_exhausted = {
+            channel for channel in expected
+            if manifests.get(channel) == "failed" and self._manifest_retry_exhausted(channel, job_id)
+        }
+        in_progress = any(manifests.get(channel) in {None, "pending", "uploading"} for channel in expected)
+        active = in_progress or any(
+            manifests.get(channel) == "failed" and channel not in failed_exhausted
+            for channel in expected
+        )
+        failed = sum(manifests.get(channel) == "failed" for channel in expected)
+        return {
+            "total": len(expected), "done": done, "uploading": uploading,
+            "active": active, "in_progress": in_progress, "failed": failed,
+        }
+
+    async def _job_manifest_upload_summary_async(self, job_id: str) -> dict[str, Any]:
+        return self._job_manifest_upload_summary(job_id, await self._blackboard.get_job_fields(job_id))
+
+    def _manifest_retry_exhausted(self, channel_id: str, job_id: str) -> bool:
+        for path in self._base.glob(f"{channel_id}/failed/*/manifest.json"):
+            try:
+                manifest = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if str(manifest.get("job_id") or "") == job_id:
+                return str(manifest.get("retry_exhausted") or "").lower() == "true"
+        return False
+
     def _cleanup_after_upload(self, manifest: dict[str, Any]) -> None:
+        job_id = str(manifest.get("job_id") or "")
+        protected_paths: set[Path] = set()
+        if job_id and self._base.exists():
+            for status in ("pending", "uploading", "failed"):
+                for manifest_path in self._base.glob(f"*/{status}/*/manifest.json"):
+                    try:
+                        sibling = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if str(sibling.get("job_id") or "") != job_id:
+                        continue
+                    for key in ("video_path", "source_video_path"):
+                        raw = sibling.get(key)
+                        if raw:
+                            try:
+                                protected_paths.add(Path(str(raw)).resolve())
+                            except OSError:
+                                pass
+                    for raw in sibling.get("cleanup_paths") or []:
+                        try:
+                            protected_paths.add(Path(str(raw)).resolve())
+                        except OSError:
+                            pass
+
         for raw_path in manifest.get("cleanup_paths") or []:
             path = Path(str(raw_path))
-            if path.exists() and path.is_file():
+            try:
+                protected = path.resolve() in protected_paths
+            except OSError:
+                protected = False
+            if not protected and path.exists() and path.is_file():
                 try:
                     path.unlink()
                 except OSError as exc:
@@ -1453,37 +1556,36 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 is_inside_queue = vp.resolve().is_relative_to(self._base.resolve())
             except Exception:
                 is_inside_queue = False
-            if is_inside_queue and vp.exists() and vp.is_file():
+            try:
+                protected_video = vp.resolve() in protected_paths
+            except OSError:
+                protected_video = False
+            if is_inside_queue and not protected_video and vp.exists() and vp.is_file():
                 try:
                     vp.unlink()
                     logger.info("upload cleanup: removed queue video %s after upload", vp)
                 except OSError as exc:
                     logger.debug("upload cleanup: failed to remove queue video %s: %s", vp, exc)
 
-        # Check whether other upload channels are still pending/uploading/retrying for this job
+        # Do not delete source/output artifacts until every channel entry is done.
         job_id = str(manifest.get("job_id") or "")
         keep_artifacts = bool(manifest.get("keep_job_output_artifacts", False))
         if not keep_artifacts and job_id:
-            has_other_pending = False
             try:
-                current_entry_dir = str(Path(str(video_path or "")).parent.resolve()) if video_path else ""
-                for status in ("pending", "uploading", "failed"):
-                    for p in self._base.glob(f"*/{status}/*/manifest.json"):
+                manifests: dict[str, str] = {}
+                for status in ("pending", "uploading", "failed", "done"):
+                    for path in self._base.glob(f"*/{status}/*/manifest.json"):
                         try:
-                            if current_entry_dir and str(p.parent.resolve()) == current_entry_dir:
-                                continue
-                            m = json.loads(p.read_text(encoding="utf-8"))
-                            if str(m.get("job_id") or "") == job_id:
-                                if status == "failed" and str(m.get("retry_exhausted") or "").lower() == "true":
-                                    continue
-                                has_other_pending = True
-                                break
-                        except Exception:
+                            other = json.loads(path.read_text(encoding="utf-8"))
+                        except (OSError, json.JSONDecodeError):
                             continue
-                    if has_other_pending:
-                        break
+                        if str(other.get("job_id") or "") == job_id:
+                            manifests[str(other.get("channel_id") or path.parents[2].name)] = status
+                summary = self._summarize_manifest_statuses(job_id, manifests, {})
+                has_other_pending = bool(summary["active"] or summary["done"] < summary["total"])
             except Exception as exc:
                 logger.debug("upload cleanup: check other pending failed: %s", exc)
+                has_other_pending = True
 
             if not has_other_pending:
                 # 1. Clean up original source video path in output
@@ -1537,7 +1639,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 logger.info("upload cleanup: job %s not completed/uploaded yet (state=%s, status=%s), preserving output_dir", job_id, upload_state, status)
                 return
 
-            # Không dọn sớm nếu còn manifest khác đang pending/uploading/retrying
+            # Preserve media while any sibling manifest may still reference it,
+            # including failed manifests kept for operator retry/evidence.
             has_other_active = False
             if self._base.exists():
                 for st in ("pending", "uploading", "failed"):
@@ -1545,8 +1648,6 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         try:
                             m = json.loads(p.read_text(encoding="utf-8"))
                             if str(m.get("job_id") or "") == job_id:
-                                if st == "failed" and str(m.get("retry_exhausted") or "").lower() == "true":
-                                    continue
                                 has_other_active = True
                                 break
                         except Exception:
@@ -1825,27 +1926,71 @@ class UploadQueueWorker(WorkerRuntimeBase):
         if not job_id:
             return
         now = datetime.now(tz=timezone.utc).isoformat()
+        channel_id = str(manifest.get("channel_id") or "unknown")
+        channel_field = re.sub(r"[^a-zA-Z0-9_-]", "_", channel_id)
         mapping: dict[str, str] = {
-            "upload_state": state,
+            f"upload_state:{channel_field}": state,
             "updated_at": now,
         }
-
-        # Proper state transition via BlackboardClient, not raw hset.
-        target_status: JobStatus | None = None
         if state == "uploading":
-            target_status = JobStatus.UPLOADING
+            mapping[f"upload_started_at:{channel_field}"] = now
         elif state == "done":
+            mapping[f"uploaded_at:{channel_field}"] = now
+            mapping[f"upload_result:{channel_field}"] = json.dumps(result or {}, ensure_ascii=False)[:4000]
+        elif state == "failed":
+            error = str((result or {}).get("error") or (result or {}).get("message") or "Upload failed")
+            mapping[f"upload_error:{channel_field}"] = error[:1000]
+            mapping[f"upload_result:{channel_field}"] = json.dumps(result or {}, ensure_ascii=False)[:4000]
+
+        # Aggregate per-channel manifests. One successful channel must not make
+        # the whole job terminal while sibling channel uploads remain pending.
+        summary = await self._job_manifest_upload_summary_async(job_id)
+        if summary["in_progress"]:
+            overall_state = "uploading" if summary["uploading"] else ("partial" if summary["done"] else "queued")
+            mapping["upload_state"] = overall_state
+            target_status: JobStatus | None = None
+        elif summary["active"] and summary["done"]:
+            mapping["upload_state"] = "partial_failed"
+            mapping["upload_error"] = str((result or {}).get("error") or (result or {}).get("message") or "One or more channel uploads failed")[:1000]
+            target_status = None
+        elif summary["total"] > 0 and summary["done"] == summary["total"]:
+            mapping["upload_state"] = "done"
             mapping["uploaded_at"] = now
             mapping["upload_result"] = json.dumps(result or {}, ensure_ascii=False)[:4000]
             target_status = JobStatus.UPLOADED
-        elif state == "failed":
-            error = str((result or {}).get("error") or (result or {}).get("message") or "Upload failed")
-            mapping["upload_error"] = error[:1000]
-            mapping["upload_result"] = json.dumps(result or {}, ensure_ascii=False)[:4000]
-            target_status = JobStatus.UPLOAD_FAILED
-            mapping["upload_state"] = "failed_pending_retry"
+        elif summary["total"] > 0:
+            mapping["upload_state"] = "partial_failed" if summary["done"] else "failed_pending_retry"
+            mapping["upload_error"] = str((result or {}).get("error") or (result or {}).get("message") or "One or more channel uploads failed")[:1000]
+            target_status = JobStatus.UPLOAD_FAILED if summary["failed"] == summary["total"] else None
+        else:
+            mapping["upload_state"] = state
+            target_status = None
 
         current_status = await self._blackboard.get_job_status(job_id)
+        if target_status is None:
+            if current_status == JobStatus.RUNNING:
+                try:
+                    await self._blackboard.set_job_status(job_id, JobStatus.RUNNING, JobStatus.READY_FOR_UPLOAD)
+                    current_status = JobStatus.READY_FOR_UPLOAD
+                except Exception as bridge_exc:
+                    logger.debug("upload_queue: could not bridge RUNNING -> READY_FOR_UPLOAD for %s: %s", job_id, bridge_exc)
+                    current_status = await self._blackboard.get_job_status(job_id) or current_status
+            if current_status == JobStatus.READY_FOR_UPLOAD:
+                try:
+                    await self._blackboard.set_job_status(job_id, JobStatus.READY_FOR_UPLOAD, JobStatus.UPLOADING)
+                    current_status = JobStatus.UPLOADING
+                except Exception as bridge_exc:
+                    logger.debug("upload_queue: could not bridge READY_FOR_UPLOAD -> UPLOADING for %s: %s", job_id, bridge_exc)
+                    current_status = await self._blackboard.get_job_status(job_id) or current_status
+            if current_status != JobStatus.UPLOADING:
+                mapping.pop("status", None)
+            await self._blackboard.set_job_fields(job_id, mapping)
+            logger.info(
+                "upload_queue: job %s aggregate remains %s (%d/%d manifests done)",
+                job_id, mapping["upload_state"], summary["done"], summary["total"],
+            )
+            return
+        # Proper state transition via BlackboardClient, not raw hset.
         if target_status is not None and current_status is not None:
             # Skip transitions that are no-ops (already at target) or that would
             # leave a terminal status (uploaded / upload_failed). Re-picking up

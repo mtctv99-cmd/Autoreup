@@ -157,17 +157,24 @@ class OverlayChunkWorker(StageWorkerBase):
                 or ""
             ).strip()
 
-            if not tts_path or tts_duration_ms <= 0:
-                if not trans_text:
-                    raise ValueError(
-                        f"Thiếu bản dịch: segment {segment_index} chunk {chunk_index} lang={language}"
-                    )
-                if language != "zh" and re.search(r"[\u4e00-\u9fff]", trans_text):
-                    raise ValueError(
-                        f"Còn chữ Hán: segment {segment_index} chunk {chunk_index} lang={language} ({trans_text[:50]})"
-                    )
+            if not trans_text:
                 raise ValueError(
-                    f"Thiếu voice: segment {segment_index} chunk {chunk_index} lang={language} thiếu TTS audio hợp lệ"
+                    f"Thiếu bản dịch: segment {segment_index} chunk {chunk_index} lang={language}"
+                )
+            if language != "zh" and re.search(r"[\u4e00-\u9fff]", trans_text):
+                raise ValueError(
+                    f"Còn chữ Hán: segment {segment_index} chunk {chunk_index} lang={language} ({trans_text[:50]})"
+                )
+            if not tts_path:
+                logger.warning(
+                    "overlay_chunk: missing TTS audio for job %s chunk %d segment %d lang=%s; "
+                    "rendering remaining segments without voice",
+                    job_id, chunk_index, segment_index, language,
+                )
+                continue
+            if tts_duration_ms <= 0:
+                raise ValueError(
+                    f"Thiếu voice: segment {segment_index} chunk {chunk_index} lang={language} có audio nhưng duration không hợp lệ"
                 )
 
             segments.append(
@@ -376,6 +383,12 @@ class OverlayChunkWorker(StageWorkerBase):
         elif render_config.get("_subtitle_auto_box"):
             base_box = render_config["_subtitle_auto_box"]
 
+        # Static/test render configurations can opt out of expensive ffprobe/frame OCR.
+        # Production defaults still run dynamic subtitle removal when enabled.
+        dynamic_probe = render_config.get("dynamic_subtitle_probe", True)
+        if not dynamic_probe:
+            return render_config
+
         watermark_service = getattr(self, "_watermark_service", None)
         if watermark_service is None:
             watermark_service = WatermarkVisionService()
@@ -420,6 +433,9 @@ class OverlayChunkWorker(StageWorkerBase):
                 duration_field: f"{output.duration_ms:.1f}",
             },
         )
+        # Chunk-scope stages bypass the job-stage done path, so keep the job's
+        # updated_at fresh or external monitors read a long render as dead.
+        await self._touch_job_activity(output.job_id)
 
     async def emit_next(self, output: OverlayChunkOutput) -> None:
         lang = output.language

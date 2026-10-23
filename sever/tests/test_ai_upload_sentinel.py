@@ -79,6 +79,31 @@ async def test_ai_sentinel_final_verification_published() -> None:
 
 
 @pytest.mark.asyncio
+async def test_ai_sentinel_ignores_unrelated_scheduled_text_and_external_youtube_urls() -> None:
+    sentinel = AISentinel()
+
+    for text in (
+        "Your upload is processing. Next scheduled check in 5 minutes.",
+        "See reference: https://www.youtube.com/watch?v=unrelated",
+    ):
+        result = await sentinel.verify_upload_done(
+            platform="youtube", page_text=text, current_url="https://studio.youtube.com/upload",
+        )
+        assert result["is_done"] is False
+        assert result["status"] == "PROCESSING"
+
+
+@pytest.mark.asyncio
+async def test_ai_sentinel_uses_platform_specific_done_detection() -> None:
+    result = await AISentinel().verify_upload_done(
+        platform="facebook",
+        page_text="Video của bạn đã được lên lịch. https://youtu.be/unrelated",
+        current_url="https://business.facebook.com",
+    )
+    assert result["is_done"] is False
+
+
+@pytest.mark.asyncio
 async def test_ai_sentinel_final_verification_scheduled() -> None:
     """Test Gate 3: Final confirmation when video is scheduled."""
     sentinel = AISentinel()

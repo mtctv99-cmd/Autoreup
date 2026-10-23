@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List
 
+from sever.config.static import get_tiktok_max_video_seconds
 from sever.core.enums import JobStatus, StageState, TERMINAL_JOB_STATUSES
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import series_episodes_key
@@ -262,17 +263,38 @@ class PublishWorker(StageWorkerBase):
             if platform == "tiktok":
                 try:
                     dur = await self._ffmpeg.get_duration(stage_input.video_path)
-                    if dur > 600.0:
+                    tiktok_limit = get_tiktok_max_video_seconds()
+                    if dur > tiktok_limit:
                         logger.warning(
-                            "publish_worker: skipping TikTok target %s for job %s — video duration %.1fs exceeds TikTok 10m limit",
-                            channel_id, stage_input.job_id, dur
+                            "publish_worker: skipping TikTok target %s for job %s — video duration %.1fs exceeds TikTok limit %.0fs",
+                            channel_id, stage_input.job_id, dur, tiktok_limit,
                         )
+                        # Record the skip so upload aggregation does not wait
+                        # forever for a manifest this channel will never get.
+                        await self._record_skipped_target(stage_input.job_id, channel_id)
                         continue
                 except Exception as dur_exc:
                     logger.debug("publish_worker: duration probe error for %s: %s", stage_input.video_path, dur_exc)
             published_dirs.append(await self._write_manifest_for_target(stage_input, channel_id, target))
 
         return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs, language=stage_input.language)
+
+    async def _record_skipped_target(self, job_id: str, channel_id: str) -> None:
+        try:
+            job_fields = await self._blackboard.get_job_fields(job_id)
+            try:
+                skipped = json.loads(job_fields.get("publish_skipped_channels") or "[]")
+            except (TypeError, json.JSONDecodeError):
+                skipped = []
+            if not isinstance(skipped, list):
+                skipped = []
+            if channel_id not in skipped:
+                skipped.append(channel_id)
+                await self._blackboard.set_job_fields(
+                    job_id, {"publish_skipped_channels": json.dumps(skipped)},
+                )
+        except Exception as exc:
+            logger.debug("publish_worker: failed to record skipped target %s: %s", channel_id, exc)
 
     async def _resolved_targets(self, stage_input: PublishInput) -> list[tuple[str, dict[str, Any]]]:
         targets = []

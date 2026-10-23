@@ -298,6 +298,20 @@ Page text excerpt:
                 "reason": "Authentication required / account verification dialog — dismissing prohibited",
             }
 
+        policy_popup = any(marker in low for marker in (
+            "cập nhật điều khoản", "đã cập nhật chính sách", "updated community guidelines",
+        ))
+        if policy_popup:
+            button = "tôi hiểu rồi" if "tôi hiểu rồi" in low else ("tiếp tục" if "tiếp tục" in low else None)
+            return {
+                "status": "BLOCKED",
+                "action": "DISMISS",
+                "target_button_text": button,
+                "key_to_press": None,
+                "is_quota_exhausted": False,
+                "reason": "Deterministic match: policy update dialog blocks the upload flow",
+            }
+
         res = await self._call_model(prompt, screenshot_path, force_vision=bool(screenshot_path))
         if res and "status" in res and "action" in res:
             if any(sig in low for sig in auth_signals):
@@ -427,6 +441,10 @@ Return ONLY a JSON object:
 Page text excerpt:
 {page_text[:12000]}
 """
+        normalized_platform = platform.lower().strip()
+        if normalized_platform != "youtube":
+            return {"is_done": False, "status": "PROCESSING", "published_url": None, "confidence": 0.0, "reason": "No deterministic completion detector for platform"}
+
         res = await self._call_model(prompt, screenshot_path, force_vision=bool(screenshot_path))
         if res and isinstance(res.get("is_done"), bool):
             pub_url = res.get("published_url")
@@ -436,13 +454,30 @@ Page text excerpt:
                     res["published_url"] = match.group(0)
             return res
 
-        # Deterministic regex fallback
-        url_match = re.search(r"https?://(?:youtu\.be/|www\.youtube\.com/watch\?v=)[\w-]+", page_text)
-        is_done = bool(url_match) or "đã lên lịch" in page_text.lower() or "scheduled" in page_text.lower()
+        # Deterministic fallback accepts only actual YouTube video URLs or explicit
+        # localized confirmation phrases, never incidental scheduling copy.
+        url_match = re.search(
+            r"https?://(?:(?:www\.)?youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/)[\w-]+",
+            page_text,
+            re.IGNORECASE,
+        )
+        url_is_confirmation = bool(url_match and re.search(
+            r"(?:published|public|video is ready|share|link to (?:your )?video|video đã được xuất bản|liên kết xem video|video is now live)",
+            page_text,
+            re.IGNORECASE,
+        ))
+        low = page_text.lower()
+        scheduled = any(marker in low for marker in (
+            "video của bạn đã được lên lịch", "đã lên lịch đăng", "video is scheduled", "successfully scheduled",
+        ))
+        published = any(marker in low for marker in (
+            "video đã được xuất bản", "video published", "video is public", "video is now public",
+        ))
+        is_done = bool(url_is_confirmation or scheduled or (published and "youtube.com" in current_url.lower()))
         return {
             "is_done": is_done,
-            "status": "SCHEDULED" if "lên lịch" in page_text.lower() else ("PUBLISHED" if is_done else "PROCESSING"),
+            "status": "SCHEDULED" if scheduled else ("PUBLISHED" if is_done else "PROCESSING"),
             "published_url": url_match.group(0) if url_match else None,
             "confidence": 0.85 if is_done else 0.5,
-            "reason": "Deterministic regex pattern match" if is_done else "Fallback check found no published URL or scheduled marker",
+            "reason": "Deterministic platform-specific confirmation" if is_done else "Fallback check found no platform completion signal",
         }

@@ -39,7 +39,7 @@ KNOWN_CHANNEL_UCIDS: dict[str, str] = {
     "04a12416": "UC3lpO0y_vyaj6SYRViw_hVw",  # MK_Studio_Bili_api3 -> MK_Studio_Bili
     "5f227fbc": "UCX-vlfW_n0RecUMd2XD9cdg",  # Manhua_Recap
     "5b876ec3": "UCWLDj0Tm5c78pxevFogUvKA",  # MTC Studio _ zihuty0 -> MTC Studio
-    "yt-default": "UCj8qO1UEuT1SShhb-mem1hA", # MTC ST -> MTC Vietsub
+    "yt-default": "UC4Xp5YRPBLYJX5xtjKkXUgA", # MTC ST (@mtcanime1403)
 }
 
 CHANNEL_NAME_ALIASES: dict[str, list[str]] = {
@@ -49,6 +49,7 @@ CHANNEL_NAME_ALIASES: dict[str, list[str]] = {
     "UC3lpO0y_vyaj6SYRViw_hVw": ["MK_Studio_Bili", "@MK_Studio_Bili", "MK_Studio_Bili_api3", "04a12416"],
     "UCX-vlfW_n0RecUMd2XD9cdg": ["Manhua_Recap", "@Manhua_Recap", "Manhua", "5f227fbc"],
     "UCWLDj0Tm5c78pxevFogUvKA": ["MTC Studio", "@MTCStudio", "MTC Studio _ zihuty0", "5b876ec3"],
+    "UC4Xp5YRPBLYJX5xtjKkXUgA": ["MTC ST", "@mtcanime1403", "YouTube Default", "yt-default"],
     "UCj8qO1UEuT1SShhb-mem1hA": ["MTC Vietsub", "@MTCVietsub", "MTC ST", "yt-default"],
     "UC9l7kbkMt4bEFo8oa4cFupA": ["Maika Studio", "@Maika_Studio", "Thailan_tutien", "Maika Studio api1", "a24cb036", "545d2f1e"],
 }
@@ -508,11 +509,10 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                 if (create_btn and getattr(getattr(create_btn, "states", None), "is_displayed", True)) or is_dashboard:
                     # Auto-save fresh valid session on successful Studio load
                     try:
-                        import shutil
+                        from sever.services.browser_profile_sessions import backup_cookie_db_if_valid
                         cookie_db = self.profile_path / "Default" / "Cookies"
                         backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
-                        if cookie_db.exists():
-                            shutil.copy2(cookie_db, backup_db)
+                        if backup_cookie_db_if_valid(cookie_db, backup_db, "youtube"):
                             self.logger.info("Auto-saved fresh working YouTube session cookies to backup for %s", self.profile_path.name)
                     except Exception as bkp_err:
                         self.logger.debug("Failed saving cookie backup: %s", bkp_err)
@@ -718,20 +718,32 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
     def _already_granted_wizard_present(self) -> bool:
         assert self.page is not None
         try:
-            present = self.page.run_js(
+            matched = self.page.run_js(
                 r"""
                 return (() => {
-                    if (document.querySelector('yt-trust-tiers-wizard-dialog')) return true;
-                    const text = document.body ? document.body.innerText || '' : '';
-                    return text.includes('Bạn đã có quyền sử dụng tính năng này rồi')
-                        || text.includes('Hãy thử làm mới trang')
-                        || text.includes('You already have access');
+                    const el = document.querySelector('yt-trust-tiers-wizard-dialog');
+                    if (el && el.offsetParent !== null && (el.innerText || '').trim().length > 0) {
+                        const t = (el.innerText || '').toLowerCase();
+                        return 'visible_wizard_tag:' + t.slice(0, 200).replace(/\s+/g, ' ');
+                    }
+                    // Only check body text if an active wizard popup is actually visible on screen
+                    const popup = document.querySelector('ytcp-confirmation-dialog, ytcp-dialog');
+                    if (popup && popup.offsetParent !== null) {
+                        const pt = (popup.innerText || '').toLowerCase();
+                        if (pt.includes('bạn đã có quyền sử dụng tính năng này rồi') || pt.includes('you already have access')) {
+                            return 'visible_popup_text';
+                        }
+                    }
+                    return null;
                 })()
                 """
             )
+            if matched:
+                self.logger.warning("YouTube upload: detected visible wizard marker: %s", matched)
+                return True
+            return False
         except Exception:
             return False
-        return bool(present)
 
     def _video_file_input(self):
         assert self.page is not None

@@ -22,8 +22,46 @@ def _runner_with(hwaccel: HWAccelConfig) -> FFmpegRunner:
 def test_ffmpeg_runner_defaults_to_repo_local_tools_when_present() -> None:
     runner = FFmpegRunner()
 
-    assert runner.ffmpeg_path == str(Path("data/tools/ffmpeg").resolve())
-    assert runner.ffprobe_path == str(Path("data/tools/ffprobe").resolve())
+    ffmpeg_path = Path("data/tools/ffmpeg")
+    ffprobe_path = Path("data/tools/ffprobe")
+    if not ffmpeg_path.is_file() or not ffprobe_path.is_file():
+        pytest.skip("repo-local FFmpeg binaries are absent in this environment")
+    assert runner.ffmpeg_path == str(ffmpeg_path.resolve())
+    assert runner.ffprobe_path == str(ffprobe_path.resolve())
+
+
+@pytest.mark.asyncio
+async def test_ffmpeg_runner_retries_other_eligible_gpu_before_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _runner_with(HWAccelConfig.for_encoder("h264_nvenc"))
+    calls: list[list[str]] = []
+    slot_gpus: list[int | None] = []
+    released: list[tuple[int | None, str | None, int | None]] = []
+
+    async def fake_acquire(*, ttl: int, max_wait: float, gpu_index: int | None = None):
+        slot_gpus.append(gpu_index)
+        return (1, f"token-{gpu_index}")
+
+    async def fake_release(slot_id, token, gpu_index=None):
+        released.append((slot_id, token, gpu_index))
+
+    async def fake_execute(cmd, timeout=None, stall_timeout=None, **kwargs):
+        calls.append(cmd)
+        if len(calls) == 1:
+            raise FFmpegError("NVENC out of memory")
+        return b"ok", b""
+
+    monkeypatch.setattr(runner, "_acquire_nvenc_slot", fake_acquire)
+    monkeypatch.setattr(runner, "_release_nvenc_slot", fake_release)
+    monkeypatch.setattr(runner, "_execute_subprocess", fake_execute)
+    monkeypatch.setattr("sever.core.ffmpeg.get_nvenc_candidate_gpus", lambda **kwargs: [1])
+
+    result = await runner._run_command(["ffmpeg", "-i", "in.mp4", "-c:v", "h264_nvenc", "out.mp4"])
+
+    assert result == (b"ok", b"")
+    assert slot_gpus == [1, 1]
+    assert released == [(1, "token-1", 1), (1, "token-1", 1)]
+    assert "-gpu" in calls[1]
+    assert calls[1][calls[1].index("-gpu") + 1] == "1"
 
 
 @pytest.mark.asyncio
@@ -87,6 +125,10 @@ async def test_ffmpeg_runner_get_duration_falls_back_to_ffmpeg_when_ffprobe_is_m
 @pytest.mark.asyncio
 async def test_ffmpeg_runner_concat_falls_back_to_reencode_when_stream_copy_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     runner = FFmpegRunner(ffmpeg_path="ffmpeg", ffprobe_path="ffprobe")
+    monkeypatch.setattr("sever.core.ffmpeg.detect_hwaccel", lambda *args, **kwargs: HWAccelConfig.cpu())
+    runner.hwaccel = HWAccelConfig.cpu()
+    runner.encoder = "libx264"
+    runner.use_gpu = False
     input_path = tmp_path / "seg_0.mp4"
     output_path = tmp_path / "final.mp4"
     input_path.write_bytes(b"segment")
@@ -107,6 +149,7 @@ async def test_ffmpeg_runner_concat_falls_back_to_reencode_when_stream_copy_fail
     monkeypatch.setattr(runner, "get_dimensions", fake_dimensions)
     monkeypatch.setattr(runner, "_faststart", AsyncMock())
 
+    monkeypatch.setattr(runner, "get_duration", AsyncMock(return_value=1.0))
     assert await runner.concat_videos([str(input_path)], str(output_path)) is True
     assert "-filter_complex" in calls[-1]  # re-encode fallback ran
     assert len(calls) == 2
@@ -180,9 +223,33 @@ def test_hw_encode_options_vaapi_label_suffix_has_no_leading_comma() -> None:
     assert enc == "h264_vaapi"
 
 
+def test_set_or_insert_nvenc_gpu_places_flag_after_encoder_never_before_input() -> None:
+    runner = FFmpegRunner(ffmpeg_path="ffmpeg", ffprobe_path="ffprobe")
+    cmd = ["ffmpeg", "-y", "-i", "input.mp4", "-filter:v", "setpts=1.0", "-c:v", "h264_nvenc", "-c:a", "aac", "output.mp4"]
+    result = runner._set_or_insert_nvenc_gpu(cmd, 1)
+
+    assert "-gpu" in result
+    gpu_idx = result.index("-gpu")
+    i_idx = result.index("-i")
+    cv_idx = result.index("-c:v")
+
+    assert gpu_idx > i_idx
+    assert gpu_idx == cv_idx + 2
+    assert result[gpu_idx + 1] == "1"
+
+    # If -gpu was mistakenly placed before -i, it must be relocated after -c:v
+    bad_cmd = ["ffmpeg", "-y", "-gpu", "0", "-i", "input.mp4", "-c:v", "h264_nvenc", "output.mp4"]
+    fixed = runner._set_or_insert_nvenc_gpu(bad_cmd, 1)
+    assert fixed.count("-gpu") == 1
+    assert fixed.index("-gpu") > fixed.index("-i")
+    assert fixed[fixed.index("-gpu") + 1] == "1"
+
+
+
 @pytest.mark.asyncio
 async def test_apply_speed_uses_vaapi_flags(monkeypatch: pytest.MonkeyPatch) -> None:
     runner = _runner_with(HWAccelConfig.for_encoder("h264_vaapi"))
+    monkeypatch.setattr(runner, "get_duration", AsyncMock(return_value=60.0))
     calls: list[list[str]] = []
 
     async def fake_run_command(cmd, timeout=None):
@@ -219,6 +286,7 @@ async def test_convert_to_cfr_uses_vaapi_flags(monkeypatch: pytest.MonkeyPatch) 
 @pytest.mark.asyncio
 async def test_apply_speed_includes_start_time(monkeypatch: pytest.MonkeyPatch) -> None:
     runner = _runner_with(HWAccelConfig.cpu())
+    monkeypatch.setattr(runner, "get_duration", AsyncMock(return_value=60.0))
     calls: list[list[str]] = []
 
     async def fake_run_command(cmd, timeout=None):

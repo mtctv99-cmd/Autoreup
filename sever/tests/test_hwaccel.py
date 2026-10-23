@@ -9,6 +9,7 @@ from sever.core.hwaccel import (
     HWAccelConfig,
     build_encode_flags,
     detect_hwaccel,
+    get_nvenc_candidate_gpus,
     normalize_preset,
 )
 
@@ -162,13 +163,19 @@ def test_pick_best_nvenc_gpu_dynamic_selection(monkeypatch: pytest.MonkeyPatch) 
     # GPU 1 should be selected because encoder util is lower (10 < 50)
     assert pick_best_nvenc_gpu() == 1
 
-    # Now simulate equal encoder util (0%), but GPU 0 has more free VRAM (8000 > 6000)
-    fake_output_ties = "0, 8000, 0\n1, 6000, 0\n"
+    # NVENC prefers GPU 1 and excludes GPU 0 when TTS/Xorg leave under 2GB free.
+    fake_output_ties = "0, 1500, 0\n1, 6000, 0\n"
     mock_run.return_value = subprocess.CompletedProcess([], 0, stdout=fake_output_ties, stderr="")
-    assert pick_best_nvenc_gpu() == 0
+    assert get_nvenc_candidate_gpus() == [1]
+    assert pick_best_nvenc_gpu() == 1
+
+    # A GPU pin restricts fallback candidates to the selected device.
+    monkeypatch.setenv("SEVER_RENDER_GPU", "0")
+    assert get_nvenc_candidate_gpus() == [0]
 
     # HWAccelConfig.resolve_gpu_index calls pick_best_nvenc_gpu when unpinned
+    monkeypatch.setenv("SEVER_RENDER_GPU", "auto")
     cfg = HWAccelConfig.for_encoder("h264_nvenc")
-    assert cfg.resolve_gpu_index() == 0
+    assert cfg.resolve_gpu_index() == 1
 
 

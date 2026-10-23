@@ -16,12 +16,13 @@ from sever.config.static import (
     get_allow_ffmpeg_cpu_fallback,
     get_hwaccel_mode,
     get_max_nvenc_sessions,
+    get_render_gpu,
     get_scratch_dir,
     resolve_ffmpeg_path,
     resolve_ffprobe_path,
 )
 from sever.core.exceptions import FFmpegError, FFmpegTimeoutError
-from sever.core.hwaccel import build_encode_flags, detect_hwaccel, normalize_preset
+from sever.core.hwaccel import build_encode_flags, detect_hwaccel, get_nvenc_candidate_gpus, normalize_preset
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +105,36 @@ class FFmpegRunner:
         except Exception as exc:
             logger.warning("Redis NVENC lock release error for slot %s (GPU %s): %s", slot_id, gpu_index, exc)
 
+    _NVENC_OOM_COOLDOWN_KEY = "ffmpeg:nvenc:oom_cooldown"
+
+    async def _set_nvenc_oom_cooldown(self, seconds: int) -> None:
+        try:
+            redis = await self._get_redis()
+        except Exception:
+            return
+        if redis is None:
+            return
+        try:
+            await redis.set(self._NVENC_OOM_COOLDOWN_KEY, "1", ex=seconds)
+        except Exception as exc:
+            logger.debug("Redis NVENC OOM cooldown write failed: %s", exc)
+
+    async def _wait_nvenc_oom_cooldown(self) -> None:
+        try:
+            redis = await self._get_redis()
+        except Exception:
+            return
+        if redis is None:
+            return
+        try:
+            ttl = await redis.ttl(self._NVENC_OOM_COOLDOWN_KEY)
+        except Exception:
+            return
+        if ttl and ttl > 0:
+            wait = min(float(ttl), 60.0)
+            logger.info("NVENC OOM cooldown active; waiting %.1fs before encoding", wait)
+            await asyncio.sleep(wait)
+
     @staticmethod
     def _default_binary(name: str) -> str:
         """Resolve the ffmpeg/ffprobe binary.
@@ -116,6 +147,33 @@ class FFmpegRunner:
         if path.is_file():
             return str(path.resolve())
         return name
+
+    @staticmethod
+    def _set_or_insert_nvenc_gpu(cmd: List[str], gpu: int) -> List[str]:
+        """Ensure -gpu <gpu_index> is passed as an output/encoding option, never before -i."""
+        new_cmd = list(cmd)
+        if "-gpu" in new_cmd:
+            idx = new_cmd.index("-gpu")
+            if "-i" in new_cmd and idx < new_cmd.index("-i"):
+                if idx + 1 < len(new_cmd):
+                    new_cmd.pop(idx + 1)
+                new_cmd.pop(idx)
+            else:
+                if idx + 1 < len(new_cmd):
+                    new_cmd[idx + 1] = str(gpu)
+                    return new_cmd
+                new_cmd.pop(idx)
+        for opt in ("-c:v", "-vcodec"):
+            if opt in new_cmd:
+                idx = new_cmd.index(opt) + 2
+                new_cmd[idx:idx] = ["-gpu", str(gpu)]
+                return new_cmd
+        if len(new_cmd) > 1:
+            insert_at = len(new_cmd) - 1
+            new_cmd[insert_at:insert_at] = ["-gpu", str(gpu)]
+        else:
+            new_cmd.extend(["-gpu", str(gpu)])
+        return new_cmd
 
     async def _run_command(
         self,
@@ -130,12 +188,27 @@ class FFmpegRunner:
         stops growing and no stream activity occurs for `stall_timeout` seconds,
         the process is considered stalled and terminated.
         """
+        nvenc_failover_attempted = bool(kwargs.pop("_nvenc_failover_attempted", False))
+        explicitly_pinned_gpu = False
+        if "-gpu" in cmd:
+            try:
+                gpu_idx = cmd.index("-gpu")
+                if "-i" not in cmd or gpu_idx > cmd.index("-i"):
+                    explicitly_pinned_gpu = True
+            except ValueError:
+                pass
         # If NVENC encoder is used in cmd, cap concurrency via per-GPU Redis slot lock.
         is_nvenc = any(c in cmd for c in ("h264_nvenc", "hevc_nvenc", "nvenc"))
         slot_id = None
         token = None
         target_gpu = None
         if is_nvenc:
+            await self._wait_nvenc_oom_cooldown()
+            if not explicitly_pinned_gpu:
+                initial_candidates = get_nvenc_candidate_gpus()
+                if initial_candidates:
+                    target_gpu = initial_candidates[0]
+                    cmd = self._set_or_insert_nvenc_gpu(cmd, target_gpu)
             if "-gpu" in cmd:
                 try:
                     target_gpu = int(cmd[cmd.index("-gpu") + 1])
@@ -145,21 +218,74 @@ class FFmpegRunner:
             # Fail-fast with short wait (15s) so worker yields and retries rather than blocking 600s
             slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=15.0, gpu_index=target_gpu)
             if slot_id is None and token is None:
-                allow_cpu = get_allow_ffmpeg_cpu_fallback()
-                if not allow_cpu:
-                    raise FFmpegError(
-                        f"NVENC capacity limit reached (all slots busy on GPU {target_gpu}) and "
-                        "SEVER_ALLOW_FFMPEG_CPU_FALLBACK is disabled. Worker will retry when GPU slot is freed."
-                    )
-                logger.warning(
-                    "NVENC capacity limit reached or slot unavailable on GPU %s. Falling back to CPU libx264 encoding.",
-                    target_gpu,
-                )
-                cpu_cmd = self._rewrite_to_cpu_cmd(cmd)
-                return await self._run_command(cpu_cmd, timeout=timeout, stall_timeout=stall_timeout, **kwargs)
+                # If the command pins a GPU explicitly, don't silently move it.
+                # Otherwise reserve and try each healthy GPU before considering CPU.
+                if get_render_gpu() == "auto":
+                    for candidate_gpu in get_nvenc_candidate_gpus(exclude={target_gpu} if target_gpu is not None else None):
+                        slot_id, token = await self._acquire_nvenc_slot(
+                            ttl=ttl, max_wait=2.0, gpu_index=candidate_gpu,
+                        )
+                        if slot_id is not None:
+                            target_gpu = candidate_gpu
+                            cmd = self._set_or_insert_nvenc_gpu(cmd, candidate_gpu)
+                            logger.info("NVENC capacity: selected GPU %d after initial slot was unavailable", candidate_gpu)
+                            break
+                if slot_id is None and token is None:
+                    allow_cpu = get_allow_ffmpeg_cpu_fallback()
+                    if not allow_cpu:
+                        # With CPU fallback disabled, failing here only burns stage
+                        # retry budget while the GPU is legitimately busy. Wait for
+                        # a slot like a queue instead of erroring out.
+                        slot_id, token = await self._acquire_nvenc_slot(
+                            ttl=ttl, max_wait=300.0, gpu_index=target_gpu,
+                        )
+                        if slot_id is None and token is None:
+                            raise FFmpegError(
+                                f"NVENC capacity limit reached (all eligible GPU slots busy) and "
+                                "SEVER_ALLOW_FFMPEG_CPU_FALLBACK is disabled. Worker will retry when GPU slot is freed."
+                            )
+                    else:
+                        logger.warning(
+                            "NVENC capacity limit reached or no GPU slot available. Falling back to CPU libx264 encoding.",
+                        )
+                        cpu_cmd = self._rewrite_to_cpu_cmd(cmd)
+                        return await self._run_command(cpu_cmd, timeout=timeout, stall_timeout=stall_timeout, **kwargs)
 
         try:
-            return await self._execute_subprocess(cmd, timeout=timeout, stall_timeout=stall_timeout, **kwargs)
+            try:
+                return await self._execute_subprocess(cmd, timeout=timeout, stall_timeout=stall_timeout, **kwargs)
+            except FFmpegError as exc:
+                message = str(exc).lower()
+                oom = any(marker in message for marker in (
+                    "out of memory", "outofmemory", "cu_ctxcreate", "cuda_error_out_of_memory",
+                ))
+                if is_nvenc and oom and not nvenc_failover_attempted:
+                    # VRAM was exhausted (usually another stage's model or too
+                    # many sessions). Retrying immediately just reproduces the
+                    # OOM and burns the job's retry budget, so cool the whole
+                    # host down first and retry the same GPU once.
+                    await self._set_nvenc_oom_cooldown(45)
+                    logger.warning("FFmpeg NVENC out of memory; cooling down 45s before retry: %s", exc)
+                    return await self._run_command(
+                        cmd,
+                        timeout=timeout,
+                        stall_timeout=stall_timeout,
+                        _nvenc_failover_attempted=True,
+                        **kwargs,
+                    )
+                if is_nvenc and not nvenc_failover_attempted and not explicitly_pinned_gpu and get_render_gpu() == "auto":
+                    failed_gpu = target_gpu
+                    for candidate_gpu in get_nvenc_candidate_gpus(exclude={failed_gpu} if failed_gpu is not None else None):
+                        retry_cmd = self._set_or_insert_nvenc_gpu(cmd, candidate_gpu)
+                        logger.warning("FFmpeg encode failed on GPU %s; retrying once on eligible GPU %s: %s", failed_gpu, candidate_gpu, exc)
+                        return await self._run_command(
+                            retry_cmd,
+                            timeout=timeout,
+                            stall_timeout=stall_timeout,
+                            _nvenc_failover_attempted=True,
+                            **kwargs,
+                        )
+                raise
         finally:
             if slot_id is not None and token is not None:
                 await self._release_nvenc_slot(slot_id, token, gpu_index=target_gpu)
@@ -614,7 +740,7 @@ class FFmpegRunner:
         if duration <= 3600:
             calc_timeout = min(calc_timeout, _FFMPEG_MAX_TIMEOUT)
         else:
-            calc_timeout = max(calc_timeout, int(duration * 1.5))
+            calc_timeout = min(calc_timeout, _FFMPEG_MAX_TIMEOUT)
         async with _APPLY_SPEED_SEMA:
             await self._run_command(cmd, timeout=calc_timeout)
         return True

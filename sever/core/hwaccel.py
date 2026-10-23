@@ -34,69 +34,16 @@ _ENCODER_ORDER = ("h264_nvenc", "h264_vaapi", "h264_qsv")
 _VAAPI_DEVICE = "/dev/dri/renderD128"
 
 
-def pick_best_nvenc_gpu(fallback: int = 1) -> int:
-    """Dynamically pick the least busy NVIDIA GPU for NVENC encoding.
-
-    Checks SEVER_RENDER_GPU / CUDA_VISIBLE_DEVICES setting via static config:
-    - If a specific integer is set, respects that physical GPU index.
-    - If 'auto' (default), queries nvidia-smi for encoder utilization & free VRAM,
-      and picks the GPU with the lowest encoder load and highest free memory.
-    """
+def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] | None = None) -> list[int]:
+    """Return healthy, ordered NVENC GPUs, respecting an explicit render pin."""
     raw = get_render_gpu()
     if raw != "auto":
-        first = raw.split(",", 1)[0].strip()
         try:
-            return max(0, int(first))
+            pinned = int(raw.split(",", 1)[0].strip())
+            return [] if exclude and pinned in exclude else [pinned]
         except ValueError:
-            pass
+            logger.warning("hwaccel: invalid SEVER_RENDER_GPU=%r; using auto selection", raw)
 
-    try:
-        proc = subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-gpu=index,memory.free,utilization.encoder",
-                "--format=csv,noheader,nounits",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=2.0,
-        )
-        if proc.returncode == 0 and proc.stdout.strip():
-            candidates: list[tuple[int, float, float]] = []
-            for line in proc.stdout.strip().splitlines():
-                parts = [p.strip() for p in line.split(",")]
-                if len(parts) >= 3:
-                    try:
-                        idx = int(parts[0])
-                        mem_free = float(parts[1])
-                        enc_util = float(parts[2])
-                        candidates.append((idx, mem_free, enc_util))
-                    except ValueError:
-                        continue
-            # Priority allocation:
-            # GPU 0 (RTX 3080 10GB) is dedicated to TTS models; require >= 2000 MB free for NVENC.
-            # GPU 1 (RTX 3060 Ti 8GB) is dedicated to NVENC video encoding; require >= 1000 MB free.
-            render_candidates = [
-                c for c in candidates
-                if (c[0] == 0 and c[1] >= 1500.0) or (c[0] == 1 and c[1] >= 1000.0)
-            ]
-            if render_candidates:
-                # Select GPU with lowest encoder load; on tie pick highest free VRAM
-                render_candidates.sort(key=lambda c: (c[2] if c[1] >= 1000.0 else c[2] + 50.0, -c[1]))
-                logger.debug("hwaccel: dynamic GPU pick render_candidates=%s -> selected=%d", render_candidates, render_candidates[0][0])
-                return render_candidates[0][0]
-            elif candidates:
-                # Pick whichever GPU has the most free memory
-                best_mem = max(candidates, key=lambda c: c[1])
-                logger.debug("hwaccel: low VRAM fallback to GPU %d (%.0f MB free)", best_mem[0], best_mem[1])
-                return best_mem[0]
-    except Exception as exc:
-        logger.debug("hwaccel: dynamic GPU pick failed (%s); fallback to %d", exc, fallback)
-    return fallback
-
-
-def get_nvenc_candidate_gpus(fallback: int = 1) -> list[int]:
-    """Return ordered list of GPU indices with sufficient free VRAM for NVENC encoding."""
     try:
         proc = subprocess.run(
             ["nvidia-smi", "--query-gpu=index,memory.free,utilization.encoder", "--format=csv,noheader,nounits"],
@@ -104,32 +51,40 @@ def get_nvenc_candidate_gpus(fallback: int = 1) -> list[int]:
             text=True,
             timeout=2.0,
         )
-        if proc.returncode == 0:
-            candidates: list[tuple[int, float, float]] = []
-            for line in proc.stdout.strip().splitlines():
-                parts = [p.strip() for p in line.split(",")]
-                if len(parts) >= 3:
-                    try:
-                        idx = int(parts[0])
-                        mem_free = float(parts[1])
-                        enc_util = float(parts[2])
-                        candidates.append((idx, mem_free, enc_util))
-                    except ValueError:
-                        continue
-            render_candidates = [
-                c for c in candidates
-                if (c[0] == 0 and c[1] >= 2000.0) or (c[0] == 1 and c[1] >= 1000.0)
-            ]
-            if render_candidates:
-                # Prioritize GPU 1 for NVENC encoding over GPU 0
-                render_candidates.sort(key=lambda c: (0 if c[0] == 1 else 1, c[2], -c[1]))
-                return [c[0] for c in render_candidates]
-            elif candidates:
-                best_mem = max(candidates, key=lambda c: c[1])
-                return [best_mem[0]]
+        if proc.returncode != 0:
+            if fallback is not None and (not exclude or fallback not in exclude):
+                return [fallback]
+            return []
+        candidates: list[tuple[int, float, float]] = []
+        for line in proc.stdout.strip().splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) < 3:
+                continue
+            try:
+                candidates.append((int(parts[0]), float(parts[1]), float(parts[2])))
+            except ValueError:
+                continue
+        # Keep safe headroom for TTS/Xorg on GPU 0 and STT on GPU 1.
+        eligible = [
+            c for c in candidates
+            if c[0] not in (exclude or set())
+            and ((c[0] == 0 and c[1] >= 2000.0) or (c[0] == 1 and c[1] >= 1200.0))
+        ]
+        eligible.sort(key=lambda c: (0 if c[0] == 1 else 1, c[2], -c[1]))
+        res = [c[0] for c in eligible]
+        if not res and fallback is not None and (not exclude or fallback not in exclude):
+            return [fallback]
+        return res
     except Exception as exc:
         logger.debug("hwaccel: get_nvenc_candidate_gpus failed (%s)", exc)
-    return [fallback]
+        if fallback is not None and (not exclude or fallback not in exclude):
+            return [fallback]
+        return []
+
+
+def pick_best_nvenc_gpu(fallback: int = 1) -> int:
+    candidates = get_nvenc_candidate_gpus()
+    return candidates[0] if candidates else fallback
 
 
 @dataclass(frozen=True)
@@ -151,7 +106,9 @@ class HWAccelConfig:
             return 0
         if self.gpu_index is not None and self.gpu_index >= 0:
             return self.gpu_index
-        return pick_best_nvenc_gpu(fallback=0)
+        # Never fall back to GPU 0: it is reserved for TTS/STT and has no VRAM
+        # headroom for NVENC, so encoding there fails with session errors.
+        return pick_best_nvenc_gpu(fallback=1)
 
     @classmethod
     def cpu(cls) -> "HWAccelConfig":
