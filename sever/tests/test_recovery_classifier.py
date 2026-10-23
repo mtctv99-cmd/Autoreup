@@ -7,6 +7,7 @@ contract design spec.
 from __future__ import annotations
 
 from sever.recovery.classifier import (
+    MAX_ESCALATION_COUNT,
     PIPELINE_STAGES,
     RETRY_BUDGETS,
     ROLLBACK_FLOOR,
@@ -373,11 +374,38 @@ def test_job_retry_count_over_escalation_limit_terminal_fails() -> None:
         stage_state="failed",
         readiness_ready=True,
         retry_count=get_stage_retry_budget("tts") + 1,
-        job_retry_count=21,
+        job_escalation_count=MAX_ESCALATION_COUNT + 1,
     ))
 
     assert d.decision_type == ClassifierDecisionType.TERMINAL_FAILURE
-    assert "job_retry_count" in d.reason
+    assert "job_escalation_count" in d.reason
+
+
+def test_overlay_chunk_retry_does_not_terminal_fail_from_stage_retry_count() -> None:
+    d = classify(_input(
+        stage="overlay_chunk",
+        scope="chunk",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=get_stage_retry_budget("overlay_chunk") + 1,
+        job_escalation_count=0,
+    ))
+
+    assert d.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
+    assert d.rollback_target == "translate"
+
+
+def test_overlay_chunk_terminal_requires_actual_escalations() -> None:
+    d = classify(_input(
+        stage="overlay_chunk",
+        scope="chunk",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=get_stage_retry_budget("overlay_chunk") + 1,
+        job_escalation_count=MAX_ESCALATION_COUNT + 1,
+    ))
+
+    assert d.decision_type == ClassifierDecisionType.TERMINAL_FAILURE
 
 
 # ── TTS segment must never reset/kill the whole job ───────────────────────
@@ -400,7 +428,7 @@ def test_tts_segment_with_translated_text_retries_same_stage_not_rollback() -> N
 
 
 def test_tts_segment_with_translated_text_ignores_inflated_job_retry_count() -> None:
-    """An inflated job_retry_count must not terminal-fail the job over a
+    """A high job escalation count must not terminal-fail a TTS segment over a
     single TTS segment that already has translated text."""
     d = classify(_input(
         stage="tts",
@@ -409,7 +437,7 @@ def test_tts_segment_with_translated_text_ignores_inflated_job_retry_count() -> 
         stage_state="failed",
         readiness_ready=True,
         retry_count=get_stage_retry_budget("tts") + 1,
-        job_retry_count=21,
+        job_escalation_count=21,
         has_translated_text=True,
     ))
     assert d.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE

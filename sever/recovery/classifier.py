@@ -90,8 +90,8 @@ class ClassifierInput:
     error_code: Optional[str] = None
     error_message: Optional[str] = None
     has_translated_text: bool = False
-    # ── Job-level escalation counter (persists across chunk/segment rollbacks) ──
-    job_retry_count: int = 0
+    # Counts actual recovery escalations; distinct from stage retry_count.
+    job_escalation_count: int = 0
     blocked_by_terminal_dependency: bool = False
     terminal_dependency: Optional[str] = None
     # ── Series order / dependency wait ─────────────────────────────────
@@ -501,11 +501,11 @@ def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
             )
         # Genuine missing translated text — re-running translate is the only
         # remedy. Escalate to terminal only when the job is truly stuck.
-        if input.job_retry_count > MAX_ESCALATION_COUNT:
+        if input.job_escalation_count > MAX_ESCALATION_COUNT:
             return ClassifierDecision(
                 ClassifierDecisionType.TERMINAL_FAILURE,
                 input.stage,
-                f"job_retry_count={input.job_retry_count} exceeded escalation budget {MAX_ESCALATION_COUNT} — terminal failure",
+                f"job_escalation_count={input.job_escalation_count} exceeded escalation budget {MAX_ESCALATION_COUNT} — terminal failure",
             )
         return ClassifierDecision(
             ClassifierDecisionType.ROLLBACK_TO_STAGE,
@@ -522,11 +522,11 @@ def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
         )
 
     # Exhausted retry budget — look for a rollback target or fail terminal
-    if input.job_retry_count > MAX_ESCALATION_COUNT:
+    if input.job_escalation_count > MAX_ESCALATION_COUNT:
         return ClassifierDecision(
             ClassifierDecisionType.TERMINAL_FAILURE,
             input.stage,
-            f"job_retry_count={input.job_retry_count} exceeded escalation budget {MAX_ESCALATION_COUNT} — terminal failure",
+            f"job_escalation_count={input.job_escalation_count} exceeded escalation budget {MAX_ESCALATION_COUNT} — terminal failure",
         )
 
     rollback_target = _rollback_target(input.stage)
@@ -540,7 +540,7 @@ def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
 
     # At pipeline floor with no rollback target — keep retrying the same
     # stage indefinitely. The only terminal escape from a floor stage is
-    # ``job_retry_count`` exceeding ``MAX_ESCALATION_COUNT`` (handled above).
+    # ``job_escalation_count`` exceeding ``MAX_ESCALATION_COUNT`` (handled above).
     return ClassifierDecision(
         ClassifierDecisionType.REQUEUE_SAME_STAGE,
         input.stage,

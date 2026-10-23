@@ -133,10 +133,14 @@ class RecoveryWorker(WorkerRuntimeBase):
                     continue
                 ids.add(item_id)
                 ids.add(item_id.split(":", 1)[1] if item_id.startswith("job:") else "job:" + item_id)
-                if ":segment:" in item_id:
-                    prefix = item_id.rsplit(":", 1)[0]
-                    ids.add(prefix)
-                    ids.add(prefix.split(":", 1)[1] if prefix.startswith("job:") else "job:" + prefix)
+                # Chunk- and segment-scope queue items carry the language
+                # lane as a trailing ":vi"/":th" segment; the candidate id
+                # omits it. Without stripping, a queued overlay chunk looks
+                # missing and every scan cycle rolls it back to translate.
+                head, _, tail = item_id.rpartition(":")
+                if head and tail and not tail.isdigit():
+                    ids.add(head)
+                    ids.add(head.split(":", 1)[1] if head.startswith("job:") else "job:" + head)
             self._queue_cache[base_stage] = ids
 
     @property

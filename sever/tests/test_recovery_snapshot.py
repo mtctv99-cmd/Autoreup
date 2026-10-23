@@ -104,6 +104,29 @@ async def test_recovery_snapshot_warns_when_authoritative_job_is_missing_from_ac
 
 
 @pytest.mark.asyncio
+async def test_recovery_snapshot_separates_job_escalations_from_retry_count() -> None:
+    redis = _FakeRedis()
+    blackboard = BlackboardClient(redis)
+    await redis.sadd("jobs:all", "job-1")
+    await redis.sadd("jobs:active", "job-1")
+    await redis.hset(job_key("job-1"), mapping={
+        "status": JobStatus.RUNNING.value,
+        "retry_count": "22",
+        "recovery_escalation_count": "2",
+    })
+    await redis.hset(chunk_key("job-1", 0), mapping={"overlay_chunk_state": StageState.FAILED.value, "retry_count": "5"})
+    await redis.set("retry:attempt:job:job-1:chunk:0", "1")
+
+    snapshot = await RecoverySnapshotBuilder(redis, blackboard).build_for_candidate(
+        _candidate(stage="overlay_chunk", chunk_index=0, segment_index=None)
+    )
+
+    assert snapshot.retry_count == 5
+    assert snapshot.job_escalation_count == 2
+    assert snapshot.to_classifier_input().attempt == 1
+
+
+@pytest.mark.asyncio
 async def test_recovery_snapshot_detects_overlay_chunk_blocked_by_terminal_segment(tmp_path) -> None:
     redis = _FakeRedis()
     blackboard = BlackboardClient(redis)

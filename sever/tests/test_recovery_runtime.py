@@ -2094,6 +2094,68 @@ async def test_execute_recovery_defers_final_concat_until_fully_ready(tmp_path) 
     assert (await redis.hget(job_key("job-1"), "recovery_deferred")).decode() == "true"
     assert (await redis.hget(job_key("job-1"), "recovery_deferred_stage")).decode() == "final_concat"
     assert "overlay_chunk_path" in (await redis.hget(job_key("job-1"), "recovery_deferred_reason")).decode()
+    assert await redis.get("retry:attempt:job-1") is None
+    assert (await redis.hget(job_key("job-1"), "final_concat_state")).decode() == StageState.FAILED.value
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_deferred_retry_does_not_increment_attempt_repeatedly(tmp_path) -> None:
+    redis = _FakeRedis()
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"video")
+    await redis.hset(
+        job_key("job-1"),
+        mapping={"status": JobStatus.RUNNING.value, "video_path": str(video), "total_chunks": "1"},
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    candidate = RecoveryCandidate(
+        job_id="job-1", item_id="job-1", stage="final_concat",
+        queue_state=QueueState.NONE, runtime_state=RuntimeState.FAILED,
+        retry_count=0, recovery_level=0, last_success_stage=None,
+        chunk_index=None, segment_index=None,
+    )
+    action = RecoveryAction(candidate, "retry_same_stage", "final_concat", "not ready")
+
+    await worker.execute_recovery(action)
+    await worker.execute_recovery(action)
+
+    assert await redis.get("retry:attempt:job-1") is None
+    assert await redis.lrange("queue:final_concat", 0, -1) == []
+
+
+@pytest.mark.asyncio
+async def test_execute_recovery_rollback_enqueue_failure_preserves_stage_state(tmp_path) -> None:
+    redis = _FakeRedis()
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"video")
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "download_state": StageState.DONE.value,
+            "video_path": str(video),
+            "video_url": "https://example.test/video",
+            "output_dir": str(tmp_path),
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    worker._blackboard.enqueue_stage_item.side_effect = RuntimeError("enqueue failed")
+    candidate = RecoveryCandidate(
+        job_id="job-1", item_id="job-1", stage="audio_chunk",
+        queue_state=QueueState.NONE, runtime_state=RuntimeState.FAILED,
+        retry_count=2, recovery_level=0, last_success_stage=None,
+        chunk_index=None, segment_index=None,
+    )
+    action = RecoveryAction(candidate, "rollback", "download", "test")
+
+    with pytest.raises(RuntimeError, match="enqueue failed"):
+        await worker.execute_recovery(action)
+
+    assert (await redis.hget(job_key("job-1"), "download_state")).decode() == StageState.DONE.value
+    assert (await redis.hget(job_key("job-1"), "video_path")).decode() == str(video)
+    assert await redis.hget(job_key("job-1"), "retry_count") is None
+    assert await redis.lrange("queue:download", 0, -1) == []
 
 
 @pytest.mark.asyncio
@@ -2843,10 +2905,10 @@ async def test_rollback_translate_self_heals_by_reemitting_tts_segments(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_rollback_translate_self_heal_writes_audit_trail() -> None:
+async def test_rollback_translate_self_heal_writes_audit_trail(tmp_path) -> None:
     redis = _FakeRedis()
     await _register_job(redis)
-    await _seed_translated_job(redis)
+    await _seed_translated_job(redis, artifacts_dir=tmp_path)
     worker = _worker(redis)
 
     await worker.execute_recovery(_translate_rollback_action())

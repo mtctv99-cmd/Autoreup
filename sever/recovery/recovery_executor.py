@@ -23,7 +23,7 @@ from sever.core.contracts import (
 )
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.event_emitter import EventEmitter
-from sever.core.keys import recovery_lock_key
+from sever.core.keys import job_key, recovery_lock_key
 from sever.core.stage_readiness import check_stage_readiness, choose_artifact_resume_target
 from sever.recovery.audit import write_audit_trail
 from sever.recovery.candidate_builder import (
@@ -319,34 +319,8 @@ async def _execute_recovery(
             if candidate.error_code == "BilibiliProfileExpiredError":
                 await _handle_profile_swap(redis, blackboard, candidate)
 
-            # Retry storm protection: cap per-item same-stage recovery retries.
-            retry_attempt = 0
-            if action.action_type == "retry_same_stage":
-                retry_key = f"retry:attempt:{candidate.item_id}"
-                retry_attempt = await redis.incr(retry_key)
-                await redis.expire(retry_key, 86400)
-                if retry_attempt > MAX_ITEM_RETRY_ATTEMPTS:
-                    logger.warning(
-                        "retry storm protection: item_id=%s attempt=%d > %d — terminal failure",
-                        candidate.item_id, retry_attempt, MAX_ITEM_RETRY_ATTEMPTS,
-                    )
-                    await _mark_candidate_terminal_failure(redis, blackboard, candidate,
-                        f"retry storm protection: {retry_attempt} attempts exceeded {MAX_ITEM_RETRY_ATTEMPTS}")
-                    audit_term = RecoveryAction(
-                        candidate=candidate,
-                        action_type="terminal_failure",
-                        target_stage=candidate.stage,
-                        reason=f"retry storm limit ({retry_attempt}) exceeded {MAX_ITEM_RETRY_ATTEMPTS}",
-                    )
-                    await write_audit_trail(redis, audit_term)
-                    return
-
             target_stage = _compatible_target_stage(candidate, action.target_stage)
             target_candidate = _target_candidate(candidate, target_stage)
-            if action.action_type == "rollback":
-                await _cleanup_after_rollback(redis, blackboard, target_candidate, target_stage)
-                await _heal_rollback_with_persisted_translations(redis, blackboard, candidate, target_stage)
-            await _clear_candidate_error_fields(blackboard, target_candidate)
 
             readiness = await check_stage_readiness(
                 blackboard,
@@ -368,7 +342,29 @@ async def _execute_recovery(
                 await write_audit_trail(redis, action)
                 return
 
-            await _clear_candidate_deferred_fields(blackboard, target_candidate)
+            retry_attempt = 0
+            if action.action_type == "retry_same_stage":
+                retry_key = f"retry:attempt:{candidate.item_id}"
+                retry_attempt = await redis.incr(retry_key)
+                await redis.expire(retry_key, 86400)
+                if retry_attempt > MAX_ITEM_RETRY_ATTEMPTS:
+                    logger.warning(
+                        "retry storm protection: item_id=%s attempt=%d > %d — terminal failure",
+                        candidate.item_id, retry_attempt, MAX_ITEM_RETRY_ATTEMPTS,
+                    )
+                    await _mark_candidate_terminal_failure(
+                        redis, blackboard, candidate,
+                        f"retry storm protection: {retry_attempt} attempts exceeded {MAX_ITEM_RETRY_ATTEMPTS}",
+                    )
+                    audit_term = RecoveryAction(
+                        candidate=candidate,
+                        action_type="terminal_failure",
+                        target_stage=candidate.stage,
+                        reason=f"retry storm limit ({retry_attempt}) exceeded {MAX_ITEM_RETRY_ATTEMPTS}",
+                    )
+                    await write_audit_trail(redis, audit_term)
+                    return
+
             if (
                 action.action_type != "rollback"
                 and candidate.stage == target_stage
@@ -379,17 +375,22 @@ async def _execute_recovery(
                 await write_audit_trail(redis, action)
                 return
 
-            if action.action_type == "rollback":
-                await _reset_target_stage_for_requeue(blackboard, target_candidate, target_stage)
-            elif target_candidate.chunk_index is None and target_stage in {"download", "audio_chunk"}:
-                await _reset_job_resume_target_for_requeue(blackboard, target_candidate, target_stage)
-
-            # Enqueue before CAS: if enqueue raises, CAS never attempted — no cleanup needed.
+            # Build/validate payload before destructive rollback cleanup. Redis
+            # enqueue remains the commit point: a failed enqueue must not reset
+            # upstream state or discard artifacts.
             payload = await _build_queue_payload(blackboard, target_candidate, target_stage)
             base_target_stage = target_stage.split(":", 1)[0] if ":" in target_stage else target_stage
             await blackboard.enqueue_stage_item(base_target_stage, payload)
+            if action.action_type == "rollback":
+                await _cleanup_after_rollback(redis, blackboard, target_candidate, target_stage)
+                await _reset_target_stage_for_requeue(blackboard, target_candidate, target_stage)
+                await _heal_rollback_with_persisted_translations(redis, blackboard, candidate, target_stage)
+            if action.action_type != "rollback" and target_candidate.chunk_index is None and target_stage in {"download", "audio_chunk"}:
+                await _reset_job_resume_target_for_requeue(blackboard, target_candidate, target_stage)
+            await _clear_candidate_error_fields(blackboard, target_candidate)
+            await _clear_candidate_deferred_fields(blackboard, target_candidate)
 
-            # CAS state to RETRY_SCHEDULED after enqueue.  If CAS fails (state
+            # CAS state to RETRY_SCHEDULED after enqueue.  If the CAS
             # diverged), remove the queue item so we don't orphan work.
             if action.action_type != "rollback":
                 cas_applied = await _mark_candidate_retry_scheduled(blackboard, target_candidate)
@@ -411,6 +412,26 @@ async def _execute_recovery(
             )
 
             await _mark_interrupted_job_running(blackboard, target_candidate.job_id)
+            if action.action_type == "rollback":
+                count_escalation = True
+                # Escalate once per failing chunk, using the *failed* candidate
+                # (rollback usually targets a job-scoped stage such as translate,
+                # which would otherwise look like a fresh job-level escalation on
+                # every single chunk failure).
+                chunk_index = getattr(candidate, "chunk_index", None)
+                if chunk_index is not None:
+                    # A 60-chunk job legitimately rolls a handful of chunks back
+                    # for environmental reasons (GPU OOM, disk hiccup). Counting
+                    # every retry as a whole-job escalation terminal-fails
+                    # healthy jobs, so count each chunk at most once.
+                    escalated_key = f"recovery:escalated_chunks:{target_candidate.job_id}"
+                    try:
+                        count_escalation = bool(await redis.sadd(escalated_key, str(chunk_index)))
+                        await redis.expire(escalated_key, 7 * 86400)
+                    except Exception:
+                        count_escalation = True
+                if count_escalation:
+                    await redis.hincrby(job_key(target_candidate.job_id), "recovery_escalation_count", 1)
             await _increment_candidate_retry_count(redis, blackboard, target_candidate)
             await _mark_candidate_queued(blackboard, target_candidate)
 
@@ -1081,24 +1102,21 @@ async def _reset_target_stage_for_requeue(
     Sets ``{stage}_state`` on the owning job/chunk/segment hash so the
     state machine allows the next worker to pick up the item.
     """
-    field_name = _stage_state_field_name(stage)
-    updates = {field_name: StageState.PENDING.value}
     base_stage = stage.split(":", 1)[0] if ":" in stage else stage
     schema = QUEUE_ITEM_SCHEMAS.get(base_stage)
     scope = schema.scope if schema else None
-    if scope == QueueItemScope.SEGMENT:
-        if candidate.chunk_index is None or candidate.segment_index is None:
-            raise ValueError(f"segment rollback target {stage} requires segment identity")
-        await blackboard.set_segment_fields(
-            candidate.job_id, candidate.chunk_index, candidate.segment_index, updates
-        )
-        return
-    if scope == QueueItemScope.CHUNK:
-        if candidate.chunk_index is None:
-            raise ValueError(f"chunk rollback target {stage} requires chunk identity")
-        await blackboard.set_chunk_fields(candidate.job_id, candidate.chunk_index, updates)
-        return
-    await blackboard.set_job_fields(candidate.job_id, updates)
+    if scope == QueueItemScope.SEGMENT and (
+        candidate.chunk_index is None or candidate.segment_index is None
+    ):
+        raise ValueError(f"segment rollback target {stage} requires segment identity")
+    if scope == QueueItemScope.CHUNK and candidate.chunk_index is None:
+        raise ValueError(f"chunk rollback target {stage} requires chunk identity")
+    await blackboard.reset_stage_state_for_recovery(
+        candidate.job_id,
+        stage,
+        chunk_index=candidate.chunk_index,
+        segment_index=candidate.segment_index,
+    )
 
 
 async def _mark_interrupted_job_running(
@@ -1322,7 +1340,8 @@ async def _cleanup_job_rollback(
         await blackboard.clear_job_fields(job_id, ("final_video_path",))
         for stage in ("watermark", "audio_chunk", "final_concat", "publish"):
             await blackboard.reset_stage_state_for_recovery(job_id, stage)
-        await _rollback_chunk_segment_states(redis, blackboard, job_id)
+        if candidate.stage.split(":", 1)[0] != "translate":
+            await _rollback_chunk_segment_states(redis, blackboard, job_id)
         return
 
     if target_stage == "watermark":
@@ -1330,7 +1349,8 @@ async def _cleanup_job_rollback(
         for stage in ("watermark", "audio_chunk", "final_concat", "publish"):
             await blackboard.reset_stage_state_for_recovery(job_id, stage)
         await blackboard.clear_job_fields(job_id, ("watermark_blur_regions",))
-        await _rollback_chunk_segment_states(redis, blackboard, job_id)
+        if candidate.stage.split(":", 1)[0] != "translate":
+            await _rollback_chunk_segment_states(redis, blackboard, job_id)
         return
 
     if target_stage == "download":
@@ -1338,7 +1358,8 @@ async def _cleanup_job_rollback(
         await blackboard.reset_stage_state_for_recovery(job_id, "download")
         for stage in ("watermark", "audio_chunk", "final_concat", "publish"):
             await blackboard.reset_stage_state_for_recovery(job_id, stage)
-        await _rollback_chunk_segment_states(redis, blackboard, job_id)
+        if candidate.stage.split(":", 1)[0] != "translate":
+            await _rollback_chunk_segment_states(redis, blackboard, job_id)
         return
 
     if target_stage == "final_concat":

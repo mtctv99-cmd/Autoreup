@@ -68,6 +68,14 @@ _MAX_TRANSLATE_RECOVERY_ATTEMPTS = 3
 
 async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
     base_stage = stage.split(":", 1)[0] if ":" in stage else stage
+
+    def matches(queued_id: str) -> bool:
+        # Strip the language-lane suffix chunk/segment items carry
+        # (``job:x:chunk:41:vi``) so the unsuffixed candidate id matches.
+        head, _, tail = queued_id.rpartition(":")
+        normalized = head if head and tail and not tail.isdigit() else queued_id
+        return normalized in item_ids
+
     # Scan every physical lane for the stage — priority stages (metadata)
     # keep a queue:{stage}:priority sibling invisible to queue_key() alone.
     for queue_name in stage_queue_keys(base_stage):
@@ -80,12 +88,12 @@ async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
             try:
                 payload = json.loads(item)
             except json.JSONDecodeError:
-                if any(item == i or item.startswith(f"{i}:") or item.startswith(f"{i}_") for i in item_ids):
+                if matches(item):
                     return True
                 continue
             p_item_id = str(payload.get("item_id") or "")
             p_job_id = str(payload.get("job_id") or "")
-            if any(p_item_id == i or p_item_id.startswith(f"{i}:") or p_item_id.startswith(f"{i}_") for i in item_ids):
+            if matches(p_item_id):
                 return True
             if p_job_id in item_ids:
                 return True

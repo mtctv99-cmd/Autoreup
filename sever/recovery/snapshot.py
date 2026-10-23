@@ -68,7 +68,8 @@ class RecoverySnapshot:
     error_code: str | None = None
     error_message: str | None = None
     has_translated_text: bool = False
-    job_retry_count: int = 0
+    attempt: int = 0
+    job_escalation_count: int = 0
     blocked_by_terminal_dependency: bool = False
     terminal_dependency: str | None = None
     waiting_for_dependency: bool = False
@@ -106,7 +107,8 @@ class RecoverySnapshot:
             error_code=self.error_code,
             error_message=self.error_message,
             has_translated_text=self.has_translated_text,
-            job_retry_count=self.job_retry_count,
+            job_escalation_count=self.job_escalation_count,
+            attempt=self.attempt,
             blocked_by_terminal_dependency=self.blocked_by_terminal_dependency,
             terminal_dependency=self.terminal_dependency,
             waiting_for_dependency=self.waiting_for_dependency,
@@ -170,6 +172,9 @@ class RecoverySnapshotBuilder:
             or str(candidate.retry_count)
         )
         recovery_deferred = scope_fields.get("recovery_deferred") == "true"
+        escalation_attempt = await self._redis.get(f"retry:attempt:{candidate.item_id}")
+        if isinstance(escalation_attempt, bytes):
+            escalation_attempt = escalation_attempt.decode(errors="replace")
         job_is_active = await self._blackboard.job_is_active(candidate.job_id)
         job_is_authoritative = await self._blackboard.job_is_authoritative(candidate.job_id)
         terminal_dependency = await self._terminal_dependency(candidate.job_id, candidate.stage, readiness)
@@ -214,7 +219,8 @@ class RecoverySnapshotBuilder:
             has_translated_text=_segment_has_translated_text(
                 candidate.stage, segment_fields
             ),
-            job_retry_count=_parse_int(job_fields.get("retry_count")),
+            attempt=_parse_int(escalation_attempt),
+            job_escalation_count=_parse_int(job_fields.get("recovery_escalation_count")),
             blocked_by_terminal_dependency=terminal_dependency is not None,
             terminal_dependency=terminal_dependency,
             waiting_for_dependency=waiting_for_dependency,
@@ -242,16 +248,25 @@ class RecoverySnapshotBuilder:
         if self._queue_cache is not None and base_stage in self._queue_cache:
             return bool(item_ids & self._queue_cache[base_stage])
 
+        def matches(queued_id: str) -> bool:
+            # Chunk/segment queue items append the language lane
+            # (``job:x:chunk:41:vi``) while candidate ids omit it.
+            if not queued_id:
+                return False
+            head, _, tail = queued_id.rpartition(":")
+            normalized = head if head and tail and not tail.isdigit() else queued_id
+            return normalized in item_ids
+
         raw_items = await self._redis.lrange(queue_key(base_stage), 0, -1)
         for raw_item in raw_items:
             item = raw_item.decode() if isinstance(raw_item, bytes) else str(raw_item)
             try:
                 payload = json.loads(item)
             except json.JSONDecodeError:
-                if item in item_ids:
+                if matches(item):
                     return True
                 continue
-            if payload.get("item_id") in item_ids:
+            if matches(str(payload.get("item_id") or "")):
                 return True
         return False
 
