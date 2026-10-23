@@ -186,7 +186,14 @@ class RecoveryWorker(WorkerRuntimeBase):
         logger.info("RecoveryWorker started (scan_interval=%ds)", self._scan_interval)
         while self._running:
             try:
-                await self._redis.ping()
+                # The worker Redis client is created without socket_timeout, so
+                # a stalled reply would otherwise hang this coroutine forever
+                # while the heartbeat task (separate connection) looks healthy.
+                await asyncio.wait_for(self._redis.ping(), timeout=10.0)
+            except asyncio.TimeoutError:
+                logger.error("RecoveryWorker: Redis ping timed out after 10s, sleeping 30s")
+                await asyncio.sleep(30)
+                continue
             except Exception:
                 logger.warning("RecoveryWorker: Redis unreachable, sleeping 30s")
                 await asyncio.sleep(30)
@@ -216,7 +223,7 @@ class RecoveryWorker(WorkerRuntimeBase):
                     try:
                         # Retry storm: skip candidates whose hold key is active.
                         hold_key = f"retry:hold:{candidate.item_id}"
-                        hold_ttl = await self._redis.ttl(hold_key)
+                        hold_ttl = await asyncio.wait_for(self._redis.ttl(hold_key), timeout=5.0)
                         if hold_ttl > 0:
                             cycle_counts["skipped"] += 1
                             logger.debug(
@@ -231,12 +238,15 @@ class RecoveryWorker(WorkerRuntimeBase):
                         )
                         decision = classify(clf_input)
                         self._bump_decision_counter(decision.decision_type, cycle_counts)
-                        await recovery_executor.execute_decision(
-                            self._redis,
-                            self._blackboard,
-                            self._event_emitter,
-                            decision,
-                            candidate,
+                        await asyncio.wait_for(
+                            recovery_executor.execute_decision(
+                                self._redis,
+                                self._blackboard,
+                                self._event_emitter,
+                                decision,
+                                candidate,
+                            ),
+                            timeout=self._candidate_timeout,
                         )
                     except asyncio.TimeoutError:
                         cycle_counts["errors"] += 1
