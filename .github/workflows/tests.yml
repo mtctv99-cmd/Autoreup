@@ -27,6 +27,8 @@ jobs:
         run: |
           python -m pytest \
             sever/tests/test_browser_profile_sessions.py \
+            sever/tests/test_browser_broker.py \
+            sever/tests/test_browser_broker_reconcile.py \
             sever/tests/test_session_refresh_singleflight.py \
             sever/tests/test_facebook_session_predicate.py \
             sever/tests/test_browser_controller.py \

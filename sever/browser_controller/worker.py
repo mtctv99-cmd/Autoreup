@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from sever.config.static import get_browser_broker_mode
 from sever.core.keys import browser_controller_commands_key, browser_profile_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.data.db import TikTokAccountDB
@@ -96,6 +97,24 @@ class BrowserProfileProcessManager:
             raise RuntimeError("Không tìm thấy Chrome/Chromium trên máy để mở browser profile")
 
         _ensure_display_env()
+        if get_browser_broker_mode() != "off":
+            from sever.services import browser_broker
+
+            probe = browser_broker.scan_owned_processes(base).get(profile_id)
+            liveness = browser_broker.profile_liveness(profile_dir, probe)
+            if liveness is browser_broker.Liveness.LIVE and probe is not None:
+                # Chrome's own profile lock is no longer disabled, so a second
+                # launch would crash. Refuse instead of fighting the owner.
+                raise RuntimeError(
+                    f"profile {profile_id} is already owned by pid {probe.pid}"
+                )
+            if liveness is browser_broker.Liveness.DEAD:
+                removed = browser_broker.cleanup_stale_locks(profile_dir)
+                if removed:
+                    logger.info(
+                        "browser_controller: removed stale %s for %s",
+                        ", ".join(removed), profile_id,
+                    )
         process = subprocess.Popen(
             [
                 browser,
@@ -105,7 +124,6 @@ class BrowserProfileProcessManager:
                 f"--remote-debugging-port={devtools_port}",
                 "--remote-allow-origins=*",
                 "--disable-dev-shm-usage",
-                "--disable-features=LockProfileCookieDatabase",
                 "--password-store=basic",
                 "--no-first-run",
                 "--new-window",
@@ -146,11 +164,13 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         self.redis = redis
         self.worker_id = worker_id
         self._manager = manager or BrowserProfileProcessManager()
+        self._leases: dict[str, Any] = {}
 
     async def run(self) -> None:
         self._running = True
         self._periodic_task = asyncio.create_task(self._periodic_session_refresh_loop())
         self._reaper_task = asyncio.create_task(self._periodic_reaper_loop())
+        self._broker_task = asyncio.create_task(self._periodic_broker_reconcile_loop())
         while self._running:
             try:
                 item = await self.redis.blpop(browser_controller_commands_key(), timeout=1)
@@ -263,8 +283,39 @@ class BrowserControllerWorker(WorkerRuntimeBase):
                 logger.debug("browser_controller: reaper error: %s", exc)
             await asyncio.sleep(3)
 
+    async def _periodic_broker_reconcile_loop(self) -> None:
+        """Heal profile ownership: adopt nothing, report or kill orphans.
+
+        Runs in shadow mode (log only) until SEVER_BROWSER_BROKER=on. A browser
+        that holds a profile with no lease is an orphan: it blocks every later
+        upload for that channel (prod: 42 minutes of "profile busy").
+        """
+        from sever.services import browser_broker
+
+        root_fn = getattr(self._manager, "_browser_profiles_root", None)
+        root = root_fn() if callable(root_fn) else Path("data/browser_profiles").resolve()
+        while self._running:
+            mode = get_browser_broker_mode()
+            if mode != "off":
+                try:
+                    actions = await browser_broker.reconcile(self.redis, root, mode=mode)
+                    if any(actions.values()):
+                        logger.warning(
+                            "browser_controller: broker reconcile (%s) %s", mode, actions
+                        )
+                except Exception as exc:
+                    logger.debug("browser_controller: broker reconcile failed: %s", exc)
+            await asyncio.sleep(60)
+
     async def stop(self) -> None:
         await super().stop()
+        if hasattr(self, "_broker_task") and self._broker_task is not None:
+            self._broker_task.cancel()
+            try:
+                await self._broker_task
+            except asyncio.CancelledError:
+                pass
+            self._broker_task = None
         if hasattr(self, "_reaper_task") and self._reaper_task is not None:
             self._reaper_task.cancel()
             try:
@@ -342,6 +393,31 @@ class BrowserControllerWorker(WorkerRuntimeBase):
                 },
             )
             return
+        if get_browser_broker_mode() != "off":
+            from sever.services import browser_broker
+
+            lease = await browser_broker.acquire(
+                self.redis,
+                profile_id,
+                f"controller:{self.worker_id}",
+                ttl=4 * 3600,
+            )
+            if lease is None:
+                logger.warning(
+                    "browser_controller: profile %s is leased by another owner — refusing open",
+                    profile_id,
+                )
+                await self.redis.hset(
+                    key,
+                    mapping={
+                        "browser_state": "busy",
+                        "browser_reserve_error": "profile leased by another owner",
+                        "browser_command_id": str(command.get("command_id") or ""),
+                        "browser_last_seen_at": str(time.time()),
+                    },
+                )
+                return
+            self._leases[profile_id] = lease
         now = str(time.time())
         await self.redis.hset(
             key,
@@ -476,8 +552,23 @@ class BrowserControllerWorker(WorkerRuntimeBase):
 
     async def _handle_close(self, profile_id: str) -> None:
         close_profile = getattr(self._manager, "close_profile", None)
+        closed = None
         if close_profile is not None:
-            close_profile(profile_id)
+            closed = close_profile(profile_id)
+        if self._leases:
+            from sever.services import browser_broker
+
+            lease = self._leases.pop(profile_id, None)
+            if lease is not None:
+                # Release only after the browser is gone; a stale owner cannot
+                # drop somebody else's lease because of the fencing token.
+                if closed is False and get_browser_broker_mode() == "on":
+                    scan = browser_broker.scan_owned_processes(
+                        Path("data/browser_profiles").resolve()
+                    ).get(profile_id)
+                    if scan is not None:
+                        browser_broker.stop_process(scan.pid)
+                await browser_broker.release(self.redis, lease)
 
         # Automatically back up valid session cookies upon browser close
         # Guard: never overwrite / backup while a hot SQLite journal

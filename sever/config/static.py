@@ -639,6 +639,19 @@ def get_youtube_headless_mode() -> bool:
     return get_bool_env("YOUTUBE_HEADLESS_MODE", False)
 
 
+def get_browser_broker_mode() -> str:
+    """Profile ownership mode: "off" | "shadow" | "on".
+
+    shadow logs what the broker would kill or heal; on enforces the lease and
+    kills browsers that hold a profile without one.
+    """
+    raw = _get_str_env("SEVER_BROWSER_BROKER", "off").strip().lower()
+    if raw not in {"off", "shadow", "on"}:
+        logger.warning("invalid SEVER_BROWSER_BROKER=%r; using 'off'", raw)
+        return "off"
+    return raw
+
+
 def get_upload_agent_enabled() -> bool:
     return get_bool_env("SEVER_UPLOAD_AGENT_ENABLED", False)
 

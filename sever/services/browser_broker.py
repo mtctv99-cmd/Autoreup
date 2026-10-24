@@ -116,6 +116,150 @@ def restore_allowed(
         return False
 
 
+def scan_owned_processes(
+    profiles_root: Path,
+    *,
+    name_filter: tuple[str, ...] = ("chrome", "chromium"),
+) -> dict[str, ProcessInfo]:
+    """Map ``profile_id -> main browser process`` for browsers under *profiles_root*.
+
+    Chromium child processes repeat the same ``--user-data-dir`` flag, so the
+    oldest start time wins: that is the process that owns the profile lock.
+    """
+    import re
+
+    import psutil
+
+    try:
+        root = os.path.realpath(profiles_root)
+    except OSError:
+        return {}
+    pattern = re.compile(r"--user-data-dir=(\S+)")
+    owners: dict[str, ProcessInfo] = {}
+    try:
+        iterator = psutil.process_iter(["pid", "name", "cmdline", "create_time"])
+    except Exception:
+        return {}
+    for proc in iterator:
+        try:
+            info = proc.info
+            name = str(info.get("name") or "").lower()
+            if not any(hint in name for hint in name_filter):
+                continue
+            cmd = " ".join(info.get("cmdline") or [])
+            match = pattern.search(cmd)
+            if not match:
+                continue
+            profile_dir = os.path.realpath(match.group(1))
+            if not profile_dir.startswith(root + os.sep):
+                continue
+            profile_id = os.path.basename(profile_dir)
+            started = float(info.get("create_time") or 0.0)
+            current = owners.get(profile_id)
+            if current is None or started < current.create_time:
+                owners[profile_id] = ProcessInfo(pid=int(info["pid"]), cmdline=cmd, create_time=started)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, TypeError, ValueError):
+            continue
+    return owners
+
+
+def cleanup_stale_locks(profile_path: Path) -> list[str]:
+    """Remove Chromium ``Singleton*`` leftovers; call only when nobody is LIVE."""
+    removed: list[str] = []
+    for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+        target = profile_path / name
+        try:
+            if target.exists() or target.is_symlink():
+                os.remove(target)
+                removed.append(name)
+        except OSError:
+            continue
+    return removed
+
+
+def stop_process(pid: int, *, timeout: float = 10.0) -> Liveness:
+    """Stop *pid* and wait for it to die. Returns DEAD only when proven."""
+    import psutil
+
+    try:
+        proc = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return Liveness.DEAD
+    except Exception:
+        return Liveness.UNKNOWN
+    try:
+        for child in proc.children(recursive=True):
+            try:
+                child.terminate()
+            except Exception:
+                continue
+        proc.terminate()
+        try:
+            proc.wait(timeout=timeout)
+            return Liveness.DEAD
+        except psutil.TimeoutExpired:
+            pass
+        for child in proc.children(recursive=True):
+            try:
+                child.kill()
+            except Exception:
+                continue
+        proc.kill()
+        proc.wait(timeout=5)
+        return Liveness.DEAD
+    except psutil.NoSuchProcess:
+        return Liveness.DEAD
+    except Exception:
+        return Liveness.UNKNOWN
+
+
+async def reconcile(
+    redis: Any,
+    profiles_root: Path,
+    *,
+    mode: str = "shadow",
+    ttl: int = 1800,
+    name_filter: tuple[str, ...] = ("chrome", "chromium"),
+) -> dict[str, int]:
+    """Heal the profile table: report/kill orphans, drop stale leases.
+
+    ``mode="shadow"`` only logs (the caller records the actions);
+    ``mode="on"`` kills a browser that holds a profile without a lease.
+    UNKNOWN liveness is never acted on.
+    """
+    actions = {"orphans": 0, "killed": 0, "stale_leases": 0, "unknown": 0}
+    try:
+        dirs = [p for p in Path(profiles_root).iterdir() if p.is_dir()]
+    except OSError:
+        return actions
+    owners = scan_owned_processes(profiles_root, name_filter=name_filter)
+    root = Path(profiles_root)
+    for profile_dir in dirs:
+        profile_id = profile_dir.name
+        proc = owners.get(profile_id)
+        try:
+            raw_lease = await redis.get(lease_key(profile_id))
+        except Exception:
+            raw_lease = None
+        liveness = profile_liveness(root / profile_id, proc)
+        if liveness is Liveness.UNKNOWN:
+            actions["unknown"] += 1
+            continue
+        if liveness is Liveness.LIVE and not raw_lease:
+            actions["orphans"] += 1
+            if mode == "on" and proc is not None:
+                if stop_process(proc.pid) is Liveness.DEAD:
+                    actions["killed"] += 1
+                    cleanup_stale_locks(profile_dir)
+        elif liveness is Liveness.DEAD and raw_lease:
+            try:
+                await redis.delete(lease_key(profile_id))
+                actions["stale_leases"] += 1
+            except Exception:
+                pass
+    return actions
+
+
 async def acquire(
     redis: Any,
     profile_id: str,

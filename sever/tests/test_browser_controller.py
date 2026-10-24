@@ -85,7 +85,6 @@ def test_process_manager_launches_browser_with_profile_and_devtools(monkeypatch:
                 "--remote-debugging-port=45745",
                 "--remote-allow-origins=*",
                 "--disable-dev-shm-usage",
-                "--disable-features=LockProfileCookieDatabase",
                 "--password-store=basic",
                 "--no-first-run",
                 "--new-window",
