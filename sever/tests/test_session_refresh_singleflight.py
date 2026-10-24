@@ -35,6 +35,8 @@ class _FakeRedis:
 def test_two_controllers_run_only_one_refresh_sweep(monkeypatch) -> None:
     import sever.browser_controller.worker as bcw
 
+    monkeypatch.setenv("SEVER_SESSION_REFRESH_ENABLED", "true")
+
     calls: list[int] = []
     entered = asyncio.Event()
     release = asyncio.Event()
@@ -92,3 +94,24 @@ def test_two_controllers_run_only_one_refresh_sweep(monkeypatch) -> None:
 
     assert both_entered is False, "a second controller started a concurrent sweep"
     assert sweep_count == 1, f"expected one sweep, got {sweep_count}"
+
+
+def test_refresh_loop_does_nothing_when_disabled(monkeypatch) -> None:
+    """The scheduled refresh is off by default: it is a fresh server login."""
+    import sever.browser_controller.worker as bcw
+
+    monkeypatch.delenv("SEVER_SESSION_REFRESH_ENABLED", raising=False)
+    calls: list[int] = []
+
+    async def fake_refresh():
+        calls.append(1)
+        return {}
+
+    monkeypatch.setattr(
+        "sever.services.browser_profile_sessions.refresh_all_browser_profiles",
+        fake_refresh,
+    )
+    worker = bcw.BrowserControllerWorker(redis=_FakeRedis(), worker_id="c1")
+    worker._running = True
+    asyncio.run(asyncio.wait_for(worker._periodic_session_refresh_loop(), timeout=2))
+    assert calls == []

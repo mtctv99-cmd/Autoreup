@@ -122,6 +122,47 @@ def facebook_cookies_authenticated(cookies: list[dict]) -> bool:
     return seen["c_user"] and seen["xs"]
 
 
+_REFRESH_MARKER = ".session_refresh_at"
+_REFRESH_COOLDOWN_SECONDS = 24 * 3600
+
+
+def _refresh_cooldown_active(profile_dir: Path) -> bool:
+    try:
+        marker = profile_dir / _REFRESH_MARKER
+        return (time.time() - marker.stat().st_mtime) < _REFRESH_COOLDOWN_SECONDS
+    except OSError:
+        return False
+
+
+def _mark_refresh_attempt(profile_dir: Path) -> None:
+    try:
+        (profile_dir / _REFRESH_MARKER).touch()
+    except OSError:
+        pass
+
+
+def _profile_owner(profile_dir: Path):
+    """Liveness of whatever process owns the profile dir (LIVE/DEAD/UNKNOWN)."""
+    from sever.services.browser_broker import profile_liveness, scan_owned_processes
+
+    try:
+        owner = scan_owned_processes(profile_dir.parent).get(profile_dir.name)
+    except Exception:
+        return profile_liveness(profile_dir, None, lookup_failed=True)
+    return profile_liveness(profile_dir, owner)
+
+
+def _safe_to_restore(profile_dir: Path) -> bool:
+    """Broker rule for replacing Cookies: dead owner, no WAL, DB missing/torn."""
+    from sever.services.browser_broker import restore_allowed
+
+    return restore_allowed(
+        profile_dir,
+        _profile_owner(profile_dir),
+        wal_active=cookies_wal_active(profile_dir),
+    )
+
+
 def backup_cookie_db_if_valid(cookie_db: Path, backup_db: Path, platform: str) -> bool:
     """Consistently snapshot a valid, quiesced Chrome cookie DB."""
     if cookies_wal_active(cookie_db.parent.parent) or not _is_cookie_db_valid(cookie_db, platform):
@@ -681,7 +722,23 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
 
     # Only clear stale singleton files when no browser holds the profile —
     # deleting them under a running Chromium lets a second instance corrupt
-    # the shared cookie DB.
+    # the shared cookie DB. The port/Redis check above misses browsers opened
+    # without a devtools port, so ask the broker about the real owner.
+    from sever.services.browser_broker import Liveness
+
+    owner = _profile_owner(pdir_path)
+    if owner is Liveness.LIVE:
+        logger.info(
+            "refresh_profile_session: %s (%s) is owned by a live process — skipping refresh",
+            profile_id, platform,
+        )
+        return False
+    if owner is Liveness.UNKNOWN:
+        logger.warning(
+            "refresh_profile_session: %s (%s) ownership unknown — refusing to touch the profile",
+            profile_id, platform,
+        )
+        return False
     for f in ["SingletonLock", "SingletonCookie", "SingletonSocket"]:
         lp = pdir_path / f
         if lp.exists():
@@ -707,10 +764,26 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                 logger.info("refresh_profile_session: preserved valid %s session from local DB for %s", platform_key, profile_id)
             return True
         elif not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, platform_key):
-            if not cookies_wal_active(pdir_path):
-                shutil.copy2(backup_db, cookie_db)
-                logger.info("refresh_profile_session: restored %s session from valid backup for %s", platform_key, profile_id)
+            if not _safe_to_restore(pdir_path):
+                logger.info(
+                    "refresh_profile_session: %s backup restore unsafe right now — skipping",
+                    profile_id,
+                )
+                return False
+            shutil.copy2(backup_db, cookie_db)
+            logger.info("refresh_profile_session: restored %s session from valid backup for %s", platform_key, profile_id)
             return True
+
+    # A profile that just failed a refresh (or was refreshed) stays on cooldown:
+    # sweeping it every 12h would launch a new server-side login each cycle,
+    # which the platforms report to the owner as login requests.
+    if _refresh_cooldown_active(pdir_path):
+        logger.info(
+            "refresh_profile_session: %s (%s) refreshed recently — skipping browser launch",
+            profile_id, platform,
+        )
+        return False
+    _mark_refresh_attempt(pdir_path)
 
     url_map = {
         "tiktok": "https://www.tiktok.com/tiktokstudio/content",
@@ -815,28 +888,26 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                 await context.close()
     except Exception as exc:
         logger.warning("refresh_profile_session failed for %s (%s): %s", profile_id, platform, exc)
-        # Rollback copies a backup over the active Cookies DB — only safe when
-        # no live browser (and no non-empty WAL) is attached to the profile,
-        # and only when the active DB is gone/torn. Overwriting a working DB
-        # because the ping failed (network, bot check) logs the account out.
-        active_missing = (not cookie_db.exists()) or cookie_db.stat().st_size < 1024
-        if not active_missing:
-            logger.info("refresh_profile_session: active DB for %s kept (ping failed, session not proven dead)", profile_id)
-        elif not cookies_wal_active(pdir_path):
-            if not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, platform):
-                try:
-                    shutil.copy2(backup_db, cookie_db)
-                    logger.info("refresh_profile_session: rolled back %s from valid backup after exception", cookie_db)
-                except Exception:
-                    pass
-            elif not _is_backup_too_old(legacy_bak, 86400 * 30) and _is_cookie_db_valid(legacy_bak, platform):
-                try:
-                    shutil.copy2(legacy_bak, cookie_db)
-                    logger.info("refresh_profile_session: recovered %s from legacy backup after exception", cookie_db)
-                except Exception:
-                    pass
-        else:
-            logger.info("refresh_profile_session: Cookies-wal active for %s — skip rollback", profile_id)
+        # Restoring a backup is a broker decision: owner DEAD, no WAL, and the
+        # active DB missing/torn. A failed ping proves none of that.
+        if not _safe_to_restore(pdir_path):
+            logger.info(
+                "refresh_profile_session: no restore for %s (owner alive/unknown, WAL active, or DB intact)",
+                profile_id,
+            )
+            return False
+        if not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, platform):
+            try:
+                shutil.copy2(backup_db, cookie_db)
+                logger.info("refresh_profile_session: rolled back %s from valid backup after exception", cookie_db)
+            except Exception:
+                pass
+        elif not _is_backup_too_old(legacy_bak, 86400 * 30) and _is_cookie_db_valid(legacy_bak, platform):
+            try:
+                shutil.copy2(legacy_bak, cookie_db)
+                logger.info("refresh_profile_session: recovered %s from legacy backup after exception", cookie_db)
+            except Exception:
+                pass
         return False
 
 

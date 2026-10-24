@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from sever.config.static import get_browser_broker_mode
+from sever.config.static import get_browser_broker_mode, get_session_refresh_enabled
 from sever.core.keys import browser_controller_commands_key, browser_profile_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.data.db import TikTokAccountDB
@@ -195,6 +195,12 @@ class BrowserControllerWorker(WorkerRuntimeBase):
     async def _periodic_session_refresh_loop(self) -> None:
         """Run 2 times a day (every 12 hours) to keep all platform sessions alive."""
         from sever.services.browser_profile_sessions import refresh_all_browser_profiles
+        if not get_session_refresh_enabled():
+            logger.info(
+                "browser_controller: scheduled session refresh disabled "
+                "(SEVER_SESSION_REFRESH_ENABLED=false)"
+            )
+            return
         # Cross-process marker: the loop lives inside one worker, but a restart
         # (or a second controller left over from a restart) used to fire a full
         # refresh immediately — several browser logins on the same profile in

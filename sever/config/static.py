@@ -652,6 +652,16 @@ def get_browser_broker_mode() -> str:
     return raw
 
 
+def get_session_refresh_enabled() -> bool:
+    """Scheduled session refresh (opens a browser per profile).
+
+    Off by default: every refresh is a fresh server-side login, which the
+    platforms report to the owner as a login request. A valid on-disk cookie
+    DB is trusted instead; an invalid one is surfaced as login_required.
+    """
+    return get_bool_env("SEVER_SESSION_REFRESH_ENABLED", False)
+
+
 def get_upload_agent_enabled() -> bool:
     return get_bool_env("SEVER_UPLOAD_AGENT_ENABLED", False)
 

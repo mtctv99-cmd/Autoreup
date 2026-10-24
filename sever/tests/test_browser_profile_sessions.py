@@ -481,3 +481,55 @@ def test_refresh_keeps_working_cookie_db_when_ping_fails(tmp_path, monkeypatch) 
     assert asyncio.run(sessions.refresh_profile_session("facebook", "fb-ping-fail", str(profile))) is False
     assert calls == ["launch"]
     assert cookie_db.read_bytes() == before
+
+
+def test_refresh_skips_launch_during_cooldown(tmp_path, monkeypatch) -> None:
+    """A profile that just failed a refresh must not open a new browser every sweep."""
+    import asyncio
+    import sys
+
+    from sever.services import browser_profile_sessions as sessions
+    from sever.services.browser_broker import Liveness
+
+    profile = tmp_path / "fb-cooldown"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[(".facebook.com", "c_user", "1", b"", _chrome_expiry_microseconds(-60))],
+    )
+    (profile / ".session_refresh_at").write_text("", encoding="utf-8")
+
+    fake_mod, calls = _fake_playwright_module()
+    monkeypatch.setitem(sys.modules, "playwright.async_api", fake_mod)
+    monkeypatch.setattr(sessions, "_profile_browser_in_use", lambda _pid: False)
+    monkeypatch.setattr(sessions, "_profile_owner", lambda _p: Liveness.DEAD)
+
+    assert asyncio.run(
+        sessions.refresh_profile_session("facebook", "fb-cooldown", str(profile))
+    ) is False
+    assert calls == []
+
+
+def test_refresh_refuses_to_touch_a_profile_owned_by_a_live_process(tmp_path, monkeypatch) -> None:
+    import asyncio
+    import sys
+
+    from sever.services import browser_profile_sessions as sessions
+    from sever.services.browser_broker import Liveness
+
+    profile = tmp_path / "fb-live"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[(".facebook.com", "c_user", "1", b"", _chrome_expiry_microseconds(-60))],
+    )
+    (profile / "SingletonLock").write_text("reup-123", encoding="utf-8")
+
+    fake_mod, calls = _fake_playwright_module()
+    monkeypatch.setitem(sys.modules, "playwright.async_api", fake_mod)
+    monkeypatch.setattr(sessions, "_profile_browser_in_use", lambda _pid: False)
+    monkeypatch.setattr(sessions, "_profile_owner", lambda _p: Liveness.LIVE)
+
+    assert asyncio.run(
+        sessions.refresh_profile_session("facebook", "fb-live", str(profile))
+    ) is False
+    assert calls == []
+    assert (profile / "SingletonLock").exists()
