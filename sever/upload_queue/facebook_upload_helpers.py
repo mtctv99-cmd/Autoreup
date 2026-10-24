@@ -116,7 +116,9 @@ class FacebookUploadHelpers:
                 """(allowPublishCancel) => {
               document.querySelectorAll('[role="dialog"] [role="button"], [role="dialog"] button').forEach(el => {
                 const t = (el.innerText || '').trim();
-                const skipFamily = t === 'Bỏ qua' || t === 'Skip' || t === 'Để sau' || t === 'Later';
+                const skipFamily = t === 'Bỏ qua' || t === 'Skip' || t === 'Để sau' || t === 'Later'
+                  || t === 'Tạm bỏ qua' || t === 'Lúc khác' || t === 'Không phải bây giờ'
+                  || t === 'Skip for now' || t === 'Not now';
                 const closeFamily = t === 'Xong' || t === 'Đóng' || t === 'Close' || t === 'Done';
                 if (skipFamily || (allowPublishCancel && closeFamily)) {
                   try { el.click(); } catch(e) {}

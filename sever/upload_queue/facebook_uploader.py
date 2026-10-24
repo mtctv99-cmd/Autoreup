@@ -661,8 +661,35 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self._wait_page_load()
             time.sleep(2)
             self._dismiss_all_popups()
+            # Overlays that sit above the banner and swallow clicks on the
+            # avatar: the E2EE PIN-recovery prompt ("Tạm bỏ qua") and the
+            # save-password bubble ("Lúc khác"). Their buttons never match the
+            # generic dialog dismiss list on every FB build.
+            for label in ("Tạm bỏ qua", "Lúc khác", "Không phải bây giờ", "Skip for now", "Not now"):
+                overlay_btn = self._find_button(label)
+                if overlay_btn is None:
+                    continue
+                try:
+                    overlay_btn.click()
+                    self.logger.info("facebook_uploader: dismissed overlay via '%s'", label)
+                    time.sleep(1.5)
+                except Exception:
+                    pass
 
-            avatar = page.locator('[role="button"][aria-label="Trang cá nhân của bạn"], [role="button"][aria-label="Your profile"]').first
+            # FB ships the banner avatar with an English aria-label
+            # ("Account, your profile") even on a Vietnamese UI, so matching
+            # only the localized label never found it.
+            avatar = page.locator(
+                '[role="button"][aria-label="Trang cá nhân của bạn"], '
+                '[role="button"][aria-label="Your profile"], '
+                '[role="button"][aria-label="Account, your profile"], '
+                '[role="button"][aria-label*="your profile"], '
+                '[role="button"][aria-label*="Trang cá nhân"]'
+            ).first
+            for _ in range(3):
+                if avatar.is_visible():
+                    break
+                time.sleep(1.0)
             if not avatar.is_visible():
                 avatar = page.locator('div[role="banner"] div[role="button"]').last
 
