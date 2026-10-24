@@ -3070,3 +3070,53 @@ async def test_tiktok_manifest_under_duration_limit_is_uploaded(
     assert result["ok"] is True
     assert not result.get("skipped")
     assert uploads == [str(video)]
+
+
+def test_failed_facebook_upload_closes_its_browser(tmp_path: Path) -> None:
+    """A failed FB upload used to keep the browser alive, so the profile stayed
+    'busy' and every later attempt of that channel was refused until someone
+    killed Chrome by hand (prod: 42 min leaked browser after HARD GUARD 3)."""
+    from unittest.mock import AsyncMock
+
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    async def failing_upload(manifest: dict) -> dict:
+        return {"ok": False, "platform": "facebook", "error": "HARD GUARD 3"}
+
+    worker = UploadQueueWorker(
+        redis=_FakeRedis(), upload_queue_base=tmp_path / "uq", uploader=failing_upload
+    )
+    worker._reserve_browser_profile = AsyncMock(return_value=True)
+    worker._browser_was_running_before = AsyncMock(return_value=False)
+    worker._ensure_browser_open = AsyncMock()
+    worker._set_job_upload_state = AsyncMock()
+    worker._keep_reservation_alive = AsyncMock(side_effect=lambda *a, **k: asyncio.sleep(3600))
+    keep_flags: list[bool] = []
+
+    async def fake_close(profile_id, *, keep_alive=False):
+        keep_flags.append(keep_alive)
+
+    worker._close_browser_profile = fake_close
+
+    entry = tmp_path / "uq" / "channel-x" / "pending" / "job-fb_final"
+    entry.mkdir(parents=True)
+    (entry / "manifest.json").write_text(
+        json.dumps(
+            {
+                "job_id": "job-fb",
+                "platform": "facebook",
+                "channel_id": "channel-x",
+                "parent_profile_id": "a554fc34",
+                "page_target": "61593672740040",
+                "page_name": "Thuyết Minh Free",
+                "video_path": str(tmp_path / "v.mp4"),
+                "upload_immediately": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # _process_entry returns True when the entry was handled (success or not)
+    assert asyncio.run(worker._process_entry(entry)) is True
+    assert keep_flags == [False]
+    assert (tmp_path / "uq" / "channel-x" / "failed" / "job-fb_final").is_dir()

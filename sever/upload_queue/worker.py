@@ -1247,7 +1247,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             "channel_id": str(manifest.get("channel_id") or ""),
         })
 
-        result: dict[str, Any]
+        result: dict[str, Any] | None = None
         profile_id = _manifest_browser_profile_id(manifest)
         try:
             await self._set_job_upload_state(manifest, "uploading")
@@ -1304,7 +1304,13 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     except asyncio.CancelledError:
                         pass
                 if profile_id:
-                    await self._close_browser_profile(profile_id, keep_alive=keep_alive)
+                    # A failed Facebook upload must not leave its browser
+                    # holding the profile: liveness then reports "busy" and
+                    # every later attempt of that channel is refused.
+                    keep = browser_was_running or (
+                        keep_alive and result is not None and _result_is_success(result)
+                    )
+                    await self._close_browser_profile(profile_id, keep_alive=keep)
         except Exception as exc:
             result = {"ok": False, "platform": manifest.get("platform"), "error": str(exc)}
 
