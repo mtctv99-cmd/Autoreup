@@ -22,6 +22,7 @@ browser:
 from __future__ import annotations
 
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -84,10 +85,23 @@ def profile_liveness(
     except OSError:
         return Liveness.UNKNOWN
     command = process.cmdline or ""
-    if not any(
-        f"--user-data-dir={candidate}" in command
-        for candidate in {real_profile, os.path.normpath(str(profile_path))}
-    ):
+    # Chrome is launched with whatever path the caller had (prod uses a
+    # relative "data/browser_profiles/<id>" while the broker gets an absolute
+    # one), so resolve every --user-data-dir against the shared cwd.
+    raw_paths = re.findall(r"--user-data-dir=(\S+)", command)
+    if not raw_paths:
+        return Liveness.DEAD
+
+    def _owns(raw: str) -> bool:
+        for candidate in (raw, os.path.join(os.getcwd(), raw)):
+            try:
+                if os.path.realpath(candidate) == real_profile:
+                    return True
+            except OSError:
+                continue
+        return False
+
+    if not any(_owns(raw) for raw in raw_paths):
         return Liveness.DEAD
     if acquired_at and process.create_time + 1.0 < acquired_at:
         # PID was recycled: the running process cannot be the one we leased.
@@ -126,8 +140,6 @@ def scan_owned_processes(
     Chromium child processes repeat the same ``--user-data-dir`` flag, so the
     oldest start time wins: that is the process that owns the profile lock.
     """
-    import re
-
     import psutil
 
     try:

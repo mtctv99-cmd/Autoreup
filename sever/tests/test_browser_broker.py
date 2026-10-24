@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from pathlib import Path
 
@@ -100,3 +101,17 @@ def test_lease_is_exclusive_and_fenced() -> None:
         assert await acquire(redis, "p1", "upload:job2") is not None
 
     asyncio.run(scenario())
+
+
+def test_liveness_resolves_relative_user_data_dir(tmp_path, monkeypatch) -> None:
+    """Prod launches Chrome with a relative --user-data-dir; the broker receives
+    an absolute path. The predicate must resolve one against the other."""
+    profile = tmp_path / "data" / "browser_profiles" / "a1"
+    profile.mkdir(parents=True)
+    monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
+    proc = ProcessInfo(
+        pid=7,
+        cmdline="chrome --user-data-dir=data/browser_profiles/a1",
+        create_time=100.0,
+    )
+    assert profile_liveness(profile, proc) is Liveness.LIVE
