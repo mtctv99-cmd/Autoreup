@@ -101,3 +101,25 @@ async def test_download_worker_apply_default_speed_passes_intro_trim(tmp_path):
         str(in_file), 0.9, out_path, start_time=33.5
     )
 
+
+@pytest.mark.asyncio
+async def test_download_worker_rerenders_unreadable_cached_speed_file(tmp_path):
+    worker = DownloadWorker.__new__(DownloadWorker)
+    worker._read_job_fields = AsyncMock(return_value={})
+    worker._ffmpeg = AsyncMock()
+    worker._ffmpeg.get_duration = AsyncMock(side_effect=[0.0, 100.0])
+    worker._ffmpeg.apply_speed = AsyncMock()
+    worker._blackboard = AsyncMock()
+
+    in_file = tmp_path / "raw_video.mp4"
+    in_file.write_bytes(b"data")
+    stale = tmp_path / "raw_video.speed0.9.mp4"
+    stale.write_bytes(b"moov-less")
+
+    out_path, dur = await worker._apply_default_speed(str(in_file), job_id="test-stale-job")
+    assert dur == 100.0
+    assert out_path == str(stale)
+    worker._ffmpeg.apply_speed.assert_awaited_once()
+    assert not stale.exists()  # discarded, not reused
+
+

@@ -181,12 +181,18 @@ class DownloadWorker(StageWorkerBase):
         output_path = source.with_name(f"{source.stem}{trim_suffix}{speed_suffix}{source.suffix}")
         if output_path.exists():
             duration = await self._ffmpeg.get_duration(str(output_path))
-            return str(output_path), duration
+            if duration > 0:
+                return str(output_path), duration
+            logger.warning("download: discarding unreadable speed output %s", output_path)
+            output_path.unlink(missing_ok=True)
         if intro_trim_seconds > 0:
             await self._ffmpeg.apply_speed(str(source), speed, str(output_path), start_time=intro_trim_seconds)
         else:
             await self._ffmpeg.apply_speed(str(source), speed, str(output_path))
         duration = await self._ffmpeg.get_duration(str(output_path))
+        if duration <= 0:
+            output_path.unlink(missing_ok=True)
+            raise RuntimeError(f"speed render produced an unreadable file: {output_path}")
         if job_id:
             try:
                 fields_to_set = {"download_speed": str(speed)}

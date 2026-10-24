@@ -739,13 +739,19 @@ class FFmpegRunner:
         cmd.extend([*pre_flags, "-i", input_path])
         cmd.extend(["-filter:v", filter_v])
         cmd.extend(["-filter:a", ",".join(a_filter)])
-        cmd.extend(["-c:v", encoder, "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", output_path])
+        # Render to a side file and rename on success: a killed encode would
+        # otherwise leave a moov-less mp4 at output_path that later retries
+        # reuse, so audio_chunk/STT fail forever on a duration-0 file.
+        tmp_output = f"{output_path}.part{Path(output_path).suffix}"
+        cmd.extend(["-c:v", encoder, "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", tmp_output])
 
         duration = await self.get_duration(input_path)
         calc_timeout = max(600, int(duration * 2.0)) if duration > 0 else 1800
         calc_timeout = min(calc_timeout, _APPLY_SPEED_MAX_TIMEOUT)
         async with _APPLY_SPEED_SEMA:
             await self._run_command(cmd, timeout=calc_timeout)
+        if os.path.exists(tmp_output):
+            os.replace(tmp_output, output_path)
         return True
 
     async def apply_video_speed(self, input_path: str, output_path: str, speed: float, start_time: float = 0.0) -> bool:

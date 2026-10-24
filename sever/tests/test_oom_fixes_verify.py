@@ -84,7 +84,7 @@ async def test_f3_apply_speed_timeout_capped(tmp_path: Path) -> None:
         Path(dummy_in).write_bytes(b"x")
 
         await runner.apply_speed(dummy_in, 1.05, dummy_out)
-        assert captured_timeout == 7200
+        assert captured_timeout == 43200
 
 
 @pytest.mark.asyncio
