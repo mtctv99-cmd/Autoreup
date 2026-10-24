@@ -180,6 +180,11 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         # refresh immediately — several browser logins on the same profile in
         # minutes, which the platforms report to the user as login requests.
         marker_key = "sv2:browser_controller:session_refresh_last_at"
+        # Single-flight claim: the marker is written only after a sweep ends,
+        # so two loops starting together both read "never ran" and both sweep
+        # (prod: three Facebook refreshes in four minutes). The claim is taken
+        # before the sweep and released after it.
+        claim_key = "sv2:browser_controller:session_refresh_claim"
         # Wait 60s after startup before first check
         await asyncio.sleep(60)
         while self._running:
@@ -193,6 +198,22 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             if last_run and (time.time() - last_run) < 10 * 3600:
                 await asyncio.sleep(1800)
                 continue
+            claimed = False
+            try:
+                claimed = bool(
+                    await self.redis.set(
+                        claim_key,
+                        f"{self.worker_id}:{time.time()}",
+                        nx=True,
+                        ex=2 * 3600,
+                    )
+                )
+            except Exception:
+                claimed = False
+            if not claimed:
+                logger.info("browser_controller: session sweep already running elsewhere — skipping")
+                await asyncio.sleep(1800)
+                continue
             try:
                 logger.info("browser_controller: starting scheduled 2x-daily session keepalive & backup...")
                 results = await refresh_all_browser_profiles()
@@ -203,6 +224,11 @@ class BrowserControllerWorker(WorkerRuntimeBase):
                     pass
             except Exception as exc:
                 logger.warning("browser_controller: scheduled session keepalive failed: %s", exc)
+            finally:
+                try:
+                    await self.redis.delete(claim_key)
+                except Exception:
+                    pass
             # Sleep 12 hours (43200 seconds)
             await asyncio.sleep(12 * 3600)
 

@@ -298,7 +298,9 @@ def _verify_facebook_login_sync(profile_id: str, devtools_port: int) -> bool:
                 ws.close()
                 resp_json = json.loads(resp_raw)
                 cookies = resp_json.get("result", {}).get("cookies", [])
-                if any(c.get("name") == "c_user" and c.get("value", "").isdigit() for c in cookies):
+                from sever.services.browser_profile_sessions import facebook_cookies_authenticated
+
+                if facebook_cookies_authenticated(cookies):
                     return True
         return False
     except Exception:

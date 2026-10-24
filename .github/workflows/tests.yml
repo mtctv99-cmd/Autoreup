@@ -1,0 +1,48 @@
+name: tests
+
+# Two tiers on purpose:
+#   fast   - required on every push/PR; the browser-profile, upload-queue and
+#            recovery modules that carry the profile/session invariants.
+#   nightly - the whole suite, where the browser/ffmpeg doubles are exercised.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+jobs:
+  fast:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt
+      - name: Fast tier (profile/session + upload queue + recovery)
+        run: |
+          python -m pytest \
+            sever/tests/test_browser_profile_sessions.py \
+            sever/tests/test_session_refresh_singleflight.py \
+            sever/tests/test_facebook_session_predicate.py \
+            sever/tests/test_browser_controller.py \
+            sever/tests/test_upload_queue_worker.py \
+            sever/tests/test_recovery_queue_cache.py \
+            sever/tests/test_recovery_snapshot.py
+
+  nightly:
+    if: github.event_name == 'schedule' or github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt
+      - name: Full suite
+        run: python -m pytest sever/tests

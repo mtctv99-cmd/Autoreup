@@ -1181,15 +1181,17 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
     def _verify_fb_session(self) -> bool:
         assert self._page is not None
+        from sever.services.browser_profile_sessions import facebook_cookies_authenticated
+
         try:
             cookies = self._page.context.cookies(["https://www.facebook.com"])
-            if any(cookie.get("name") == "c_user" and cookie.get("value") for cookie in cookies):
+            if facebook_cookies_authenticated(cookies):
                 return True
         except Exception:
             pass
         try:
             cookies_str = self._page.evaluate("() => document.cookie")
-            return "c_user=" in cookies_str
+            return "c_user=" in cookies_str and "xs=" in cookies_str
         except Exception:
             return False
 

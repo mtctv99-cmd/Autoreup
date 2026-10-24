@@ -87,6 +87,41 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
         return False
 
 
+def facebook_cookies_authenticated(cookies: list[dict]) -> bool:
+    """True only when both Facebook auth cookies are present and unexpired.
+
+    One definition for DevTools, Playwright and ``document.cookie`` paths: a
+    profile with ``c_user`` but an expired/missing ``xs`` is logged out, and
+    treating it as logged in sent uploads into a composer they could not use.
+    """
+    now = time.time()
+    seen = {"c_user": False, "xs": False}
+    for cookie in cookies or []:
+        if not isinstance(cookie, dict):
+            continue
+        name = str(cookie.get("name") or "")
+        if name not in seen or seen[name]:
+            continue
+        if not (cookie.get("value") or cookie.get("encrypted_value")):
+            continue
+        raw_expiry = cookie.get("expires", cookie.get("expires_utc"))
+        try:
+            expiry = float(raw_expiry) if raw_expiry is not None else 0.0
+        except (TypeError, ValueError):
+            expiry = 0.0
+        if expiry > 0:
+            if expiry > 1e15:  # Chromium DB: microseconds since 1601
+                expiry_seconds = expiry / 1_000_000 - 11644473600
+            elif expiry > 1e11:  # milliseconds since epoch
+                expiry_seconds = expiry / 1000
+            else:  # seconds since epoch (CDP, Playwright)
+                expiry_seconds = expiry
+            if expiry_seconds <= now:
+                continue
+        seen[name] = True
+    return seen["c_user"] and seen["xs"]
+
+
 def backup_cookie_db_if_valid(cookie_db: Path, backup_db: Path, platform: str) -> bool:
     """Consistently snapshot a valid, quiesced Chrome cookie DB."""
     if cookies_wal_active(cookie_db.parent.parent) or not _is_cookie_db_valid(cookie_db, platform):

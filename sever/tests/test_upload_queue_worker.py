@@ -432,7 +432,9 @@ class _FakeFacebookSessionPage:
 
 def test_facebook_session_check_uses_browser_context_cookies_when_page_cookie_is_empty(tmp_path: Path) -> None:
     uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
-    uploader._page = _FakeFacebookSessionPage([{"name": "c_user", "value": "123"}])  # type: ignore[assignment]
+    uploader._page = _FakeFacebookSessionPage(  # type: ignore[assignment]
+        [{"name": "c_user", "value": "123"}, {"name": "xs", "value": "token"}]
+    )
 
     assert uploader._verify_fb_session() is True
 

@@ -1,0 +1,12 @@
+# Dev/test dependencies for CI. Runtime-only packages (playwright, drissionpage)
+# are intentionally absent: the fast suite must run without a browser.
+pytest==8.2.2
+pytest-asyncio==0.23.7
+hypothesis==6.152.1
+redis==8.1.0
+psutil==7.2.2
+numpy==2.4.4
+fastapi==0.136.3
+pydantic==2.13.3
+httpx==0.27.2
+websocket-client==1.9.0
