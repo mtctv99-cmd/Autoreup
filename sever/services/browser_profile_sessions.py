@@ -41,10 +41,18 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
                     (chrome_now,),
                 ).fetchone()
             elif plat == "youtube":
+                # Google stopped issuing LOGIN_INFO years ago; a logged-in
+                # profile now only carries the __Secure-*PSID family. Requiring
+                # LOGIN_INFO reported every real session as logged out.
                 row = conn.execute(
                     """
                     SELECT 1 FROM cookies
-                    WHERE host_key LIKE '%youtube%' AND name = 'LOGIN_INFO'
+                    WHERE host_key LIKE '%youtube%'
+                      AND name IN (
+                          'LOGIN_INFO', 'SID', 'SAPISID', 'APISID',
+                          '__Secure-1PSID', '__Secure-3PSID',
+                          '__Secure-1PAPISID', '__Secure-3PAPISID'
+                      )
                       AND (expires_utc > ? OR expires_utc = 0)
                       AND (length(value) > 0 OR length(encrypted_value) > 0)
                     LIMIT 1

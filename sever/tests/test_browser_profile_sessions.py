@@ -380,3 +380,27 @@ def test_cookies_wal_active_detects_hot_rollback_journal(tmp_path: Path) -> None
     # Zero-length journal is quiesced — not hot
     (default_dir / "Cookies-journal").write_bytes(b"")
     assert cookies_wal_active(str(profile)) is False
+
+
+def test_youtube_session_accepts_secure_psid_without_login_info(tmp_path: Path) -> None:
+    """Regression: Google no longer sets LOGIN_INFO. A prod profile logged in
+    with __Secure-3PSID only was reported logged out, which blocked every
+    scheduled YouTube upload behind a bogus 'account is logged out' error."""
+    profile = tmp_path / "yt-modern"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (".youtube.com", "__Secure-3PSID", "token", b"", _chrome_expiry_microseconds(86400 * 30)),
+            (".youtube.com", "__Secure-3PAPISID", "token", b"", _chrome_expiry_microseconds(86400 * 30)),
+        ],
+    )
+    assert _is_cookie_db_valid(profile / "Default" / "Cookies", "youtube") is True
+
+
+def test_youtube_session_rejects_expired_psid(tmp_path: Path) -> None:
+    profile = tmp_path / "yt-expired"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[(".youtube.com", "__Secure-3PSID", "token", b"", _chrome_expiry_microseconds(-60))],
+    )
+    assert _is_cookie_db_valid(profile / "Default" / "Cookies", "youtube") is False
