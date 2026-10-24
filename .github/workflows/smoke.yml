@@ -1,9 +1,0 @@
-name: smoke
-on:
-  push:
-    branches: [master]
-jobs:
-  hello:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo hello
