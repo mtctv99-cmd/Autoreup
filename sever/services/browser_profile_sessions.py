@@ -661,9 +661,11 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
 
     # ponytail: active sessions stay valid for months unless challenged by
     # anti-bot checks — and a headless ping is itself such a challenge. Trust
-    # the on-disk DB first; only browse when it is actually invalid.
+    # the on-disk DB first; only browse when it is actually invalid. Facebook
+    # is included: every refresh launches a fresh Chromium with the server UA,
+    # which FB reports to the phone as a login request.
     platform_key = platform.lower()
-    if platform_key in {"youtube", "tiktok"}:
+    if platform_key in {"youtube", "tiktok", "facebook"}:
         if _is_cookie_db_valid(cookie_db, platform_key):
             if not cookies_wal_active(pdir_path):
                 backup_cookie_db_if_valid(cookie_db, backup_db, platform_key)
@@ -779,8 +781,13 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
     except Exception as exc:
         logger.warning("refresh_profile_session failed for %s (%s): %s", profile_id, platform, exc)
         # Rollback copies a backup over the active Cookies DB — only safe when
-        # no live browser (and no non-empty WAL) is attached to the profile.
-        if not cookies_wal_active(pdir_path):
+        # no live browser (and no non-empty WAL) is attached to the profile,
+        # and only when the active DB is gone/torn. Overwriting a working DB
+        # because the ping failed (network, bot check) logs the account out.
+        active_missing = (not cookie_db.exists()) or cookie_db.stat().st_size < 1024
+        if not active_missing:
+            logger.info("refresh_profile_session: active DB for %s kept (ping failed, session not proven dead)", profile_id)
+        elif not cookies_wal_active(pdir_path):
             if not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, platform):
                 try:
                     shutil.copy2(backup_db, cookie_db)

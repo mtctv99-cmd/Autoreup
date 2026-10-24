@@ -175,13 +175,32 @@ class BrowserControllerWorker(WorkerRuntimeBase):
     async def _periodic_session_refresh_loop(self) -> None:
         """Run 2 times a day (every 12 hours) to keep all platform sessions alive."""
         from sever.services.browser_profile_sessions import refresh_all_browser_profiles
+        # Cross-process marker: the loop lives inside one worker, but a restart
+        # (or a second controller left over from a restart) used to fire a full
+        # refresh immediately — several browser logins on the same profile in
+        # minutes, which the platforms report to the user as login requests.
+        marker_key = "sv2:browser_controller:session_refresh_last_at"
         # Wait 60s after startup before first check
         await asyncio.sleep(60)
         while self._running:
+            last_run = 0.0
+            try:
+                raw = await self.redis.get(marker_key)
+                if raw is not None:
+                    last_run = float(raw.decode() if isinstance(raw, bytes) else raw)
+            except Exception:
+                last_run = 0.0
+            if last_run and (time.time() - last_run) < 10 * 3600:
+                await asyncio.sleep(1800)
+                continue
             try:
                 logger.info("browser_controller: starting scheduled 2x-daily session keepalive & backup...")
                 results = await refresh_all_browser_profiles()
                 logger.info("browser_controller: completed scheduled session keepalive: %s", results)
+                try:
+                    await self.redis.set(marker_key, str(time.time()))
+                except Exception:
+                    pass
             except Exception as exc:
                 logger.warning("browser_controller: scheduled session keepalive failed: %s", exc)
             # Sleep 12 hours (43200 seconds)

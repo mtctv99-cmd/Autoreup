@@ -404,3 +404,80 @@ def test_youtube_session_rejects_expired_psid(tmp_path: Path) -> None:
         rows=[(".youtube.com", "__Secure-3PSID", "token", b"", _chrome_expiry_microseconds(-60))],
     )
     assert _is_cookie_db_valid(profile / "Default" / "Cookies", "youtube") is False
+
+
+def _fake_playwright_module(launch_error: Exception | None = None):
+    """Minimal stand-in for ``playwright.async_api`` used to prove we never browse."""
+    import types
+
+    calls: list[str] = []
+
+    class _Chromium:
+        @staticmethod
+        async def launch_persistent_context(**kwargs):
+            calls.append("launch")
+            raise launch_error or AssertionError("browser must not be launched")
+
+    class _Ctx:
+        chromium = _Chromium()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    return types.SimpleNamespace(async_playwright=lambda: _Ctx()), calls
+
+
+def test_refresh_skips_browser_when_facebook_cookies_are_valid(tmp_path, monkeypatch) -> None:
+    """FB refresh must trust a valid local DB: every refresh is a fresh
+    Chromium login from the server, which FB reports as a login request."""
+    import asyncio
+    import sys
+
+    from sever.services import browser_profile_sessions as sessions
+
+    profile = tmp_path / "fb-valid"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (".facebook.com", "c_user", "10001", b"", _chrome_expiry_microseconds(86400 * 30)),
+            (".facebook.com", "xs", "token", b"", _chrome_expiry_microseconds(86400 * 30)),
+        ],
+    )
+    fake_mod, calls = _fake_playwright_module()
+    monkeypatch.setitem(sys.modules, "playwright.async_api", fake_mod)
+    monkeypatch.setattr(sessions, "_profile_browser_in_use", lambda _pid: False)
+
+    assert asyncio.run(sessions.refresh_profile_session("facebook", "fb-valid", str(profile))) is True
+    assert calls == []
+
+
+def test_refresh_keeps_working_cookie_db_when_ping_fails(tmp_path, monkeypatch) -> None:
+    """A failed ping (network/bot check) must not clobber a logged-in DB."""
+    import asyncio
+    import sys
+
+    from sever.services import browser_profile_sessions as sessions
+
+    profile = tmp_path / "fb-ping-fail"
+    # Locally expired cookies -> the refresh really tries to browse.
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (".facebook.com", "c_user", "10001", b"", _chrome_expiry_microseconds(-60)),
+            (".facebook.com", "xs", "token", b"", _chrome_expiry_microseconds(-60)),
+        ],
+    )
+    cookie_db = profile / "Default" / "Cookies"
+    (profile / "Default" / "Cookies.last_valid.bak").write_bytes(b"stale-backup")
+    before = cookie_db.read_bytes()
+
+    fake_mod, calls = _fake_playwright_module(launch_error=RuntimeError("network down"))
+    monkeypatch.setitem(sys.modules, "playwright.async_api", fake_mod)
+    monkeypatch.setattr(sessions, "_profile_browser_in_use", lambda _pid: False)
+
+    assert asyncio.run(sessions.refresh_profile_session("facebook", "fb-ping-fail", str(profile))) is False
+    assert calls == ["launch"]
+    assert cookie_db.read_bytes() == before
