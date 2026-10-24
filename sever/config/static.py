@@ -654,6 +654,16 @@ def get_render_timeout() -> int:
     return _get_positive_int_env("R1_RENDER_TIMEOUT", _DEFAULT_RENDER_TIMEOUT)
 
 
+def get_apply_speed_max_timeout() -> int:
+    """Ceiling for the full-file 0.9x speed re-encode.
+
+    The generic ffmpeg ceiling (2h) is too low for 5h+ dramas: NVENC needs
+    ~2h for a 5h source and ~4.5h for a 10h one, so those downloads used to
+    die with FFmpegTimeoutError right after a successful BBDown fetch.
+    """
+    return _get_positive_int_env("SEVER_APPLY_SPEED_MAX_TIMEOUT", 43200)
+
+
 def get_runtime_log_level() -> str:
     level = _get_str_env("LOG_LEVEL", "INFO").upper()
     if level not in _ALLOWED_LOG_LEVELS:

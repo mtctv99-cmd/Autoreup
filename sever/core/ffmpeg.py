@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sever.config.static import (
     get_allow_ffmpeg_cpu_fallback,
+    get_apply_speed_max_timeout,
     get_hwaccel_mode,
     get_max_nvenc_sessions,
     get_render_gpu,
@@ -30,6 +31,11 @@ logger = logging.getLogger(__name__)
 # otherwise pin workers/GPU for half a day; jobs longer than this need manual
 # handling, not silent multi-hour occupation after a retry storm.
 _FFMPEG_MAX_TIMEOUT = 7200  # 2h
+# apply_speed re-encodes the WHOLE source at 0.9x, so a 5h+ drama legitimately
+# needs more than the generic ceiling: NVENC runs ~0.4x realtime, i.e. ~2h for
+# a 5h source and ~4.5h for a 10h one. A 2h cap killed those jobs right after a
+# successful BBDown download (FFmpegTimeoutError after 7200s).
+_APPLY_SPEED_MAX_TIMEOUT = get_apply_speed_max_timeout()  # 12h by default
 # Per-process cap on concurrent full-file speed renders. Cross-process
 # bounding is via download worker scale; this stops one worker stacking
 # overlapping apply_speed runs against itself.
@@ -737,10 +743,7 @@ class FFmpegRunner:
 
         duration = await self.get_duration(input_path)
         calc_timeout = max(600, int(duration * 2.0)) if duration > 0 else 1800
-        if duration <= 3600:
-            calc_timeout = min(calc_timeout, _FFMPEG_MAX_TIMEOUT)
-        else:
-            calc_timeout = min(calc_timeout, _FFMPEG_MAX_TIMEOUT)
+        calc_timeout = min(calc_timeout, _APPLY_SPEED_MAX_TIMEOUT)
         async with _APPLY_SPEED_SEMA:
             await self._run_command(cmd, timeout=calc_timeout)
         return True
