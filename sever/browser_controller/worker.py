@@ -297,12 +297,29 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         while self._running:
             mode = get_browser_broker_mode()
             if mode != "off":
+                # Keep every browser we own leased for as long as it runs: a
+                # user login session must never be reaped just because the
+                # lease age passed its TTL.
+                for leased_profile, lease in list(self._leases.items()):
+                    process = self._manager._processes.get(leased_profile)
+                    if process is not None and process.poll() is None:
+                        try:
+                            await browser_broker.renew(self.redis, lease)
+                        except Exception:
+                            pass
+                    else:
+                        try:
+                            await browser_broker.release(self.redis, lease)
+                        except Exception:
+                            pass
+                        self._leases.pop(leased_profile, None)
                 try:
                     actions = await browser_broker.reconcile(self.redis, root, mode=mode)
-                    if any(actions.values()):
+                    if any(actions.values()) and actions != getattr(self, "_last_reconcile", None):
                         logger.warning(
                             "browser_controller: broker reconcile (%s) %s", mode, actions
                         )
+                    self._last_reconcile = actions
                 except Exception as exc:
                     logger.debug("browser_controller: broker reconcile failed: %s", exc)
             await asyncio.sleep(60)
