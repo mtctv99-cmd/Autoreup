@@ -1372,8 +1372,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             # Separate static regions (watermarks/logos) and dynamic subtitle regions
             static_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
-            glyph_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
-            logo_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+            # Glyph masks are dilated just enough to swallow anti-aliased edges.
+            # A wide kernel (9x9) also swallowed the artwork around the glyphs,
+            # so Telea replaced character art with a flat smear band; 5x5 keeps
+            # the scene and still covers the text strokes.
+            glyph_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            logo_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
 
             static_region_masks: list[tuple[float | None, float | None, np.ndarray]] = []
             dynamic_subtitle_regions: list[dict[str, Any]] = []
@@ -1561,7 +1565,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                                         nonzero = np.count_nonzero(dilated_roi)
                                         # Density gate: inpaint only valid text glyphs, avoid blowing out background
                                         if 0.001 * roi_area <= nonzero <= 0.75 * roi_area:
-                                            frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, dilated_roi, 4, cv2.INPAINT_TELEA)
+                                            frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, dilated_roi, 3, cv2.INPAINT_TELEA)
 
                                 # ── 3. Dynamic logo regions — ROI-crop inpaint ───────
                                 for logo in dynamic_logo_regions:
@@ -1585,7 +1589,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
                                         nonzero = np.count_nonzero(dilated_roi)
                                         if 0.001 * roi_area <= nonzero <= 0.75 * roi_area:
-                                            frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, dilated_roi, 4, cv2.INPAINT_TELEA)
+                                            frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, dilated_roi, 3, cv2.INPAINT_TELEA)
 
                                 # Write frame to FFmpeg pipe
                                 try:
