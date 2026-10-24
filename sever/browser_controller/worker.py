@@ -325,6 +325,12 @@ class BrowserControllerWorker(WorkerRuntimeBase):
                         logger.warning(
                             "browser_controller: broker reconcile (%s) %s", mode, actions
                         )
+                        from sever.notify.webhook import notify_soon
+
+                        notify_soon(
+                            f"broker reconcile ({mode}) {actions}",
+                            title="Browser profile orphan",
+                        )
                     self._last_reconcile = actions
                 except Exception as exc:
                     logger.debug("browser_controller: broker reconcile failed: %s", exc)

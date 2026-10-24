@@ -1214,6 +1214,35 @@ async def open_browser_profile(
     )
 
 
+@router.post("/profiles/browser/{profile_id}/close")
+async def close_browser_profile(
+    profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_.-]+$", max_length=128),
+) -> dict:
+    """Ask the controller to close the profile's browser.
+
+    Closing is the operator's way out of a leaked browser that holds the
+    profile and blocks every later upload ("profile busy").
+    """
+    service = _admin_config_service()
+    profile = service.get_browser_profile_record(profile_id)
+    if profile is None:
+        return _envelope(success=False, message="Profile not found")
+
+    await enqueue_browser_controller_command(
+        {
+            "command_id": str(uuid.uuid4()),
+            "action": "close",
+            "profile_id": profile_id,
+            "requested_at": time.time(),
+            "requested_by": "api",
+        }
+    )
+    return _envelope(
+        message="Profile close requested",
+        data={"profile_id": profile_id, "browser_controller_requested": True},
+    )
+
+
 @router.post("/profiles/browser/{profile_id}/facebook-readiness")
 async def check_facebook_readiness(
     profile_id: str = PathParam(pattern=r"^[a-zA-Z0-9_.-]+$", max_length=128),

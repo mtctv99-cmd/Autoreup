@@ -733,6 +733,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         asyncio.run(coro)
             except Exception:
                 logger.debug("upload_queue: failed marking auth-required profile %s", channel_id, exc_info=True)
+            from sever.notify.webhook import notify_soon
+
+            notify_soon(
+                f"profile {channel_id} cần đăng nhập lại: {last_err[:120]}",
+                title="Login required",
+            )
 
         if manifest.get("upload_immediately") is not True and (manifest.get("upload_window") or manifest.get("schedule")):
             search_after = datetime.now(tz=timezone.utc) + (timedelta(minutes=30) if is_auth_err else timedelta())
@@ -1364,6 +1370,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     )
                 except Exception as exc:
                     logger.debug("Failed setting login_required in redis: %s", exc)
+                from sever.notify.webhook import notify_soon
+
+                notify_soon(
+                    f"profile {cid} cần đăng nhập lại: {err_msg[:120]}",
+                    title="Login required",
+                )
         await track("upload.failed", {
             "job_id": str(manifest.get("job_id") or ""),
             "platform": str(manifest.get("platform") or ""),
