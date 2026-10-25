@@ -30,6 +30,9 @@ class OverlayChunkInput:
     render_config: dict[str, Any]
     duration_ms: float
     language: str = "vi"
+    # Spans for every spoken line, including lines whose TTS audio is missing.
+    # Detection needs them so the source subtitle band is still erased there.
+    detection_segments: list[dict[str, Any]] | None = None
 
 
 @dataclass
@@ -118,6 +121,7 @@ class OverlayChunkWorker(StageWorkerBase):
                 pass
 
         segments: list[dict[str, Any]] = []
+        detection_segments: list[dict[str, Any]] = []
         for segment_index in range(total_segments):
             segment_data = await self._blackboard.get_segment_fields(job_id, chunk_index, segment_index)
             fb_seg = fallback_segments_map.get(segment_index) or {}
@@ -171,23 +175,27 @@ class OverlayChunkWorker(StageWorkerBase):
                     "rendering remaining segments without voice",
                     job_id, chunk_index, segment_index, language,
                 )
+                detection_segments.append({
+                    "abs_start_ms": abs_start_ms,
+                    "abs_end_ms": abs_end_ms,
+                })
                 continue
             if tts_duration_ms <= 0:
                 raise ValueError(
                     f"Thiếu voice: segment {segment_index} chunk {chunk_index} lang={language} có audio nhưng duration không hợp lệ"
                 )
 
-            segments.append(
-                {
-                    "abs_start_ms": abs_start_ms,
-                    "abs_end_ms": abs_end_ms,
-                    "tts_path": tts_path,
-                    "tts_duration_ms": tts_duration_ms,
-                    "translated_text": trans_text or segment_data.get("text", "") or fb_seg.get("text", ""),
-                    "chunk_index": chunk_index,
-                    "segment_index": segment_index,
-                }
-            )
+            segment_entry = {
+                "abs_start_ms": abs_start_ms,
+                "abs_end_ms": abs_end_ms,
+                "tts_path": tts_path,
+                "tts_duration_ms": tts_duration_ms,
+                "translated_text": trans_text or segment_data.get("text", "") or fb_seg.get("text", ""),
+                "chunk_index": chunk_index,
+                "segment_index": segment_index,
+            }
+            segments.append(segment_entry)
+            detection_segments.append(segment_entry)
 
         render_profile_id = job_data.get("render_profile_id") or "0"
         render_config = await get_render_config(str(render_profile_id))
@@ -268,6 +276,7 @@ class OverlayChunkWorker(StageWorkerBase):
             render_config=render_config,
             duration_ms=chunk_duration_ms,
             language=language,
+            detection_segments=sorted(detection_segments, key=lambda seg: seg["abs_start_ms"]),
         )
 
     async def validate_preconditions(self, stage_input: OverlayChunkInput) -> None:
@@ -361,7 +370,7 @@ class OverlayChunkWorker(StageWorkerBase):
     async def _prepare_dynamic_subtitle_regions(self, stage_input: OverlayChunkInput) -> dict[str, Any]:
         render_config = dict(stage_input.render_config)
         remove_sub = bool(render_config.get("remove_sub", True))
-        if not remove_sub or not stage_input.segments:
+        if not remove_sub or not (stage_input.detection_segments or stage_input.segments):
             return render_config
 
         blur_regions = render_config.get("blur_regions", [])
@@ -397,9 +406,9 @@ class OverlayChunkWorker(StageWorkerBase):
         try:
             dynamic_sub_regions = await watermark_service.detect_segment_subtitles(
                 video_path=stage_input.source_video,
-                segments=stage_input.segments,
+                segments=stage_input.detection_segments or stage_input.segments,
                 base_box=base_box,
-                max_samples=4,
+                max_samples=16,
                 fallback_bottom_strip=True,
             )
         except Exception as exc:

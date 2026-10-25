@@ -79,9 +79,9 @@ class WatermarkVisionService:
         y_tolerance: int | None = None,
         padding_x: int = 30,
         padding_y: int = 10,
-        pad_start_s: float = 0.55,
-        pad_end_s: float = 0.65,
-        merge_gap_s: float = 2.50,
+        pad_start_s: float = 1.20,
+        pad_end_s: float = 1.20,
+        merge_gap_s: float = 6.00,
         base_box: dict[str, Any] | None = None,
         max_samples: int | None = None,
         fallback_bottom_strip: bool = False,
@@ -105,92 +105,111 @@ class WatermarkVisionService:
         if width <= 0 or height <= 0:
             return []
 
-        seg_boxes: dict[int, list[dict[str, Any]]] = {}
-
-        if base_box and int(base_box.get("w", base_box.get("width", 0))) > 0 and int(base_box.get("h", base_box.get("height", 0))) > 0:
+        has_base = bool(
+            base_box
+            and int(base_box.get("w", base_box.get("width", 0))) > 0
+            and int(base_box.get("h", base_box.get("height", 0))) > 0
+        )
+        seg_boxes: dict[int, list[dict[str, Any]]] = {idx: [] for idx, _ in enumerate(segments)}
+        strip_x = strip_y = default_w = strip_h = 0
+        if has_base:
             strip_x = int(base_box.get("x", 0))
             strip_y = int(base_box.get("y", 0))
             default_w = int(base_box.get("w", base_box.get("width", 0)))
             strip_h = int(base_box.get("h", base_box.get("height", 0)))
+
+        # Sample segments even when base_box exists: a box measured over the
+        # whole video cannot follow a subtitle that moves between scenes, grows
+        # to two lines, or sits lower than the band. base_box is the starting
+        # geometry, not a replacement for OCR.
+        sample_tasks: list[tuple[int, float]] = []
+        for idx, seg in enumerate(segments):
+            s = float(seg.get("abs_start_ms", seg.get("start_ms", 0.0))) / 1000.0
+            e = float(seg.get("abs_end_ms", seg.get("end_ms", 0.0))) / 1000.0
+            if e <= s:
+                continue
+            dur = e - s
+            if dur < 0.08:
+                sample_tasks.append((idx, max(0.0, min(duration, s + dur / 2.0))))
+            else:
+                t0 = max(0.0, min(duration, s))
+                t1 = max(0.0, min(duration, s + 0.30 * dur))
+                t2 = max(0.0, min(duration, s + 0.75 * dur))
+                sample_tasks.extend([(idx, t0), (idx, t1), (idx, t2)])
+
+        if not sample_tasks:
+            return []
+
+        if max_samples is not None and len(sample_tasks) > max_samples:
+            step = (len(sample_tasks) - 1) / float(max_samples - 1) if max_samples > 1 else 1.0
+            sample_tasks = [sample_tasks[int(round(i * step))] for i in range(max_samples)]
+
+        ocr_available = self._get_ocr() is not None
+        frames_extracted = 0
+        for seg_idx, t in sample_tasks:
+            paths = await self._extract_frames(video_path, [t])
+            if not paths:
+                continue
+            frames_extracted += 1
+            try:
+                boxes = await asyncio.to_thread(
+                    self._detect_text_boxes, str(paths[0]), width=width, height=height
+                )
+                # Only keep boxes in subtitle region (bottom 45% of frame)
+                sub_boxes = [
+                    b for b in boxes
+                    if (b["y"] + b["h"] / 2.0) >= height * self._subtitle_min_y_ratio
+                    and b["w"] >= width * self._min_width_ratio
+                ]
+                seg_boxes[seg_idx].extend(sub_boxes)
+            finally:
+                paths[0].unlink(missing_ok=True)
+
+        all_sub = [b for b_list in seg_boxes.values() for b in b_list]
+        used_fallback = False
+        if all_sub:
+            obs_y = min(b["y"] for b in all_sub)
+            obs_bottom = max(b["y"] + b["h"] for b in all_sub)
+            obs_h = max(b["h"] for b in all_sub)
+            widths = sorted(b["w"] for b in all_sub)
+            # The widest sampled line keeps long subtitles from being clipped;
+            # the renderer only inpaints glyph pixels inside this ROI, so a
+            # generous width no longer erases the whole strip.
+            obs_w = widths[-1]
+            max_strip_h = int(height * 0.25)
+            if has_base:
+                strip_y = max(0, min(strip_y, obs_y - padding_y))
+                strip_h = max(strip_h, obs_bottom - strip_y + padding_y)
+                obs_left = min(b["x"] for b in all_sub)
+                obs_right = max(b["x"] + b["w"] for b in all_sub)
+                strip_x = max(0, min(strip_x, obs_left - padding_x))
+                default_w = max(default_w, obs_right + padding_x - strip_x)
+                default_w = min(default_w, width - strip_x)
+            else:
+                strip_y = max(0, obs_y - padding_y)
+                strip_h = max(4, obs_h + padding_y * 2)
+                default_w = obs_w
+                strip_x = 0
+            strip_y -= strip_y % 2
+            strip_h = min(height - strip_y, min(max_strip_h, strip_h))
+            strip_h = max(4, strip_h - (strip_h % 2))
+            default_w = max(4, min(width, default_w))
         else:
-            # 1. Collect timestamps (0%, 30%, 75%) across speech segments
-            sample_tasks: list[tuple[int, float]] = []
-            for idx, seg in enumerate(segments):
-                s = float(seg.get("abs_start_ms", seg.get("start_ms", 0.0))) / 1000.0
-                e = float(seg.get("abs_end_ms", seg.get("end_ms", 0.0))) / 1000.0
-                if e <= s:
-                    continue
-                dur = e - s
-                if dur < 0.08:
-                    sample_tasks.append((idx, max(0.0, min(duration, s + dur / 2.0))))
-                else:
-                    t0 = max(0.0, min(duration, s))
-                    t1 = max(0.0, min(duration, s + 0.30 * dur))
-                    t2 = max(0.0, min(duration, s + 0.75 * dur))
-                    sample_tasks.extend([(idx, t0), (idx, t1), (idx, t2)])
-
-            if not sample_tasks:
+            # A blind bottom strip is only safe when OCR could not run at all.
+            # If OCR ran and found no text, there is nothing to erase; emitting
+            # a region would inpaint clean scene content.
+            if has_base:
+                pass
+            elif not fallback_bottom_strip or (ocr_available and frames_extracted > 0):
                 return []
-
-            if max_samples is not None and len(sample_tasks) > max_samples:
-                step = (len(sample_tasks) - 1) / float(max_samples - 1) if max_samples > 1 else 1.0
-                sample_tasks = [sample_tasks[int(round(i * step))] for i in range(max_samples)]
-
-            seg_boxes = {idx: [] for idx, _ in enumerate(segments)}
-            for seg_idx, t in sample_tasks:
-                paths = await self._extract_frames(video_path, [t])
-                if not paths:
-                    continue
-                try:
-                    boxes = await asyncio.to_thread(
-                        self._detect_text_boxes, str(paths[0]), width=width, height=height
-                    )
-                    # Only keep boxes in subtitle region (bottom 45% of frame)
-                    sub_boxes = [
-                        b for b in boxes
-                        if (b["y"] + b["h"] / 2.0) >= height * self._subtitle_min_y_ratio
-                        and b["w"] >= width * self._min_width_ratio
-                    ]
-                    seg_boxes[seg_idx].extend(sub_boxes)
-                finally:
-                    paths[0].unlink(missing_ok=True)
-
-            # 2. Determine global vertical subtitle strip (median Y and median H)
-            all_sub_y = []
-            all_sub_h = []
-            all_sub_w = []
-            for b_list in seg_boxes.values():
-                for b in b_list:
-                    all_sub_y.append(b["y"])
-                    all_sub_h.append(b["h"])
-                    all_sub_w.append(b["w"])
-
-            if not all_sub_y or not all_sub_h:
-                if not fallback_bottom_strip:
-                    return []
-                # Safe default bottom strip for hardcoded subtitles
+            else:
+                used_fallback = True
                 strip_h = max(24, int(height * 0.12))
                 strip_h -= strip_h % 2
                 strip_y = max(0, height - strip_h - int(height * 0.03))
                 strip_y -= strip_y % 2
                 default_w = int(width * 0.86)
                 default_w -= default_w % 2
-                strip_x = (width - default_w) // 2
-                strip_x -= strip_x % 2
-            else:
-                all_sub_y.sort()
-                all_sub_h.sort()
-                all_sub_w.sort()
-                median_y = all_sub_y[len(all_sub_y) // 2]
-                median_h = all_sub_h[len(all_sub_h) // 2]
-                default_w = all_sub_w[len(all_sub_w) // 2]
-
-                # Clamp vertical strip and enforce even dimensions
-                strip_y = max(0, median_y - padding_y)
-                strip_y -= strip_y % 2
-                max_strip_h = int(height * 0.16)
-                strip_h = min(height - strip_y, min(max_strip_h, median_h + padding_y * 2))
-                strip_h = max(4, strip_h - (strip_h % 2))
                 strip_x = (width - default_w) // 2
                 strip_x -= strip_x % 2
 
@@ -207,7 +226,10 @@ class WatermarkVisionService:
             else:
                 target_w = max(4, default_w + padding_x * 2)
                 target_w = min(width, target_w)
-                x0 = max(0, (width - target_w) // 2)
+                if has_base:
+                    x0 = max(0, min(strip_x - padding_x, width - target_w))
+                else:
+                    x0 = max(0, (width - target_w) // 2)
                 w = target_w
             x0 -= x0 % 2
             w = max(4, min(width - x0, w - (w % 2)))
@@ -250,11 +272,16 @@ class WatermarkVisionService:
             adjusted_spans.append([s_adj, e_adj])
 
         # 5. Build final per-segment blur regions
-        base_polys = base_box.get("polygons") if base_box and isinstance(base_box.get("polygons"), list) else None
         per_segment_regions: list[dict[str, Any]] = []
         for idx in range(n):
             s_adj, e_adj = adjusted_spans[idx]
             if e_adj <= s_adj:
+                continue
+            b_list = seg_boxes.get(idx, [])
+            # A segment with no detected text only earns a full-width strip when
+            # the geometry comes from base_box or from the documented fallback;
+            # otherwise it would inpaint clean dialogue pauses.
+            if not b_list and not has_base and not used_fallback:
                 continue
             x0, w = seg_envelopes[idx]
             region_dict: dict[str, Any] = {
@@ -269,9 +296,10 @@ class WatermarkVisionService:
                 "label": "subtitle",
                 "inpaint_type": "telea",
             }
-            # Collect polygons for tight inpaint masks
-            b_list = seg_boxes.get(idx, [])
-            seg_polys = [b["polygon"] for b in b_list if b.get("polygon")] or base_polys
+            # Collect polygons for tight inpaint masks. The whole-video
+            # base_box polygons belong to different subtitle lines, so reusing
+            # them for every segment would mask the wrong pixels.
+            seg_polys = [b["polygon"] for b in b_list if b.get("polygon")]
             if seg_polys:
                 region_dict["polygons"] = seg_polys
             per_segment_regions.append(region_dict)
@@ -289,7 +317,19 @@ class WatermarkVisionService:
         frame_paths = await self._extract_frames(video_path, timestamps)
         try:
             per_frame = [self._detect_text_boxes(str(path)) for path in frame_paths]
-            voted = self._vote_regions(per_frame, width, height)
+            total_boxes = sum(len(boxes) for boxes in per_frame)
+            if total_boxes == 0:
+                logger.warning(
+                    "watermark vision: OCR found 0 text boxes in %d/%d sampled frames of %s — "
+                    "no region will be erased",
+                    len(frame_paths), len(timestamps), video_path,
+                )
+            else:
+                logger.info(
+                    "watermark vision: OCR found %d boxes across %d frames of %s",
+                    total_boxes, len(frame_paths), video_path,
+                )
+            voted = self._merge_overlapping_regions(self._vote_regions(per_frame, width, height))
             return await self._refine_regions_with_ai(voted, width, height)
         finally:
             for path in frame_paths:
@@ -436,7 +476,7 @@ class WatermarkVisionService:
                 # Spatial Guard: Ignore standalone small boxes placed directly in the middle of frame
                 # unless they are wide subtitles near bottom (y_center >= 0.55) or logos at edges (y_center <= 0.22 or >= 0.80)
                 y_center = box["y"] + box["h"] / 2.0
-                if 0.22 * height < y_center < 0.55 * height and box["w"] < width * 0.70:
+                if 0.25 * height < y_center < 0.55 * height and box["w"] < width * 0.70:
                     continue
 
                 matched_cluster = None
@@ -528,20 +568,22 @@ class WatermarkVisionService:
         if w < 2 or h < 2:
             return None
 
-        # Clamp max height to 16% of frame to prevent huge half-screen blur boxes
-        max_allowed_h = int(height * 0.16)
-        if h > max_allowed_h:
-            y_mid = y0 + h / 2.0
-            h = max_allowed_h
-            y0 = max(0, int(round(y_mid - h / 2.0)))
-            y1 = y0 + h
-
         y_center = y0 + h / 2.0
         is_subtitle = (
             y_center >= height * self._subtitle_min_y_ratio
             and w >= width * self._subtitle_min_width_ratio
             and w > h
         )
+        # Subtitles may be two or three lines; 16% of a 1080p frame (~173px)
+        # already clips a tall CJK stack. Logos keep the tighter cap because a
+        # tall logo box is usually a false positive spanning half the scene.
+        max_allowed_h = int(height * (0.25 if is_subtitle else 0.16))
+        if h > max_allowed_h:
+            y_mid = y0 + h / 2.0
+            h = max_allowed_h
+            y0 = max(0, int(round(y_mid - h / 2.0)))
+            y1 = y0 + h
+
         if is_subtitle:
             target_w = min(width, max(w, int(width * self._subtitle_width_ratio)))
             x0 = int(round((width - target_w) / 2.0))
@@ -598,7 +640,8 @@ class WatermarkVisionService:
 
         selected: list[dict[str, Any]] = []
         if subtitles:
-            # Ưu tiên dải subtitle nằm sát đáy màn hình nhất
+            # Ưu tiên dải subtitle nằm sát đáy màn hình nhất, rồi giữ thêm các
+            # dải liền kề (phụ đề song ngữ / 2 dòng tách thành cluster riêng).
             subtitles.sort(
                 key=lambda item: (
                     int(item.get("y", 0)) + int(item.get("h", 0)) / 2.0,
@@ -607,6 +650,16 @@ class WatermarkVisionService:
                 reverse=True,
             )
             selected.append(subtitles[0])
+            for candidate in subtitles[1:]:
+                if len(selected) >= 3:
+                    break
+                last = selected[-1]
+                last_top = int(last.get("y", 0))
+                cand_bottom = int(candidate.get("y", 0)) + int(candidate.get("h", 0))
+                if last_top - cand_bottom <= height * 0.08:
+                    selected.append(candidate)
+                else:
+                    break
 
         # Sắp xếp các logo/watermark theo số lần xuất hiện (votes) và diện tích
         logos.sort(
@@ -620,7 +673,48 @@ class WatermarkVisionService:
         selected.extend(logos[:remaining_slots])
 
         selected.sort(key=lambda item: (item.get("_votes", 0), item.get("w", 0)), reverse=True)
-        return selected
+        return self._merge_overlapping_regions(selected)
+
+    @staticmethod
+    def _merge_overlapping_regions(regions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Union same-label regions that are duplicates or nested.
+
+        Greedy clustering can emit the same watermark twice (rolling bbox and
+        first-match order), which wastes max_regions slots and blurs twice.
+        """
+        merged: list[dict[str, Any]] = []
+        for region in regions:
+            target = None
+            rx, ry = int(region.get("x", 0)), int(region.get("y", 0))
+            rw, rh = int(region.get("w", 0)), int(region.get("h", 0))
+            r_area = max(1, rw * rh)
+            for existing in merged:
+                if str(existing.get("label", "")) != str(region.get("label", "")):
+                    continue
+                ex, ey = int(existing.get("x", 0)), int(existing.get("y", 0))
+                ew, eh = int(existing.get("w", 0)), int(existing.get("h", 0))
+                inter_w = max(0, min(rx + rw, ex + ew) - max(rx, ex))
+                inter_h = max(0, min(ry + rh, ey + eh) - max(ry, ey))
+                inter = inter_w * inter_h
+                if inter <= 0:
+                    continue
+                union = r_area + max(1, ew * eh) - inter
+                iou = inter / max(1.0, float(union))
+                containment = inter / float(min(r_area, max(1, ew * eh)))
+                if iou >= 0.30 or containment >= 0.80:
+                    target = existing
+                    break
+            if target is None:
+                merged.append(dict(region))
+                continue
+            x0 = min(rx, int(target.get("x", 0)))
+            y0 = min(ry, int(target.get("y", 0)))
+            x1 = max(rx + rw, int(target.get("x", 0)) + int(target.get("w", 0)))
+            y1 = max(ry + rh, int(target.get("y", 0)) + int(target.get("h", 0)))
+            target["x"], target["y"] = x0, y0
+            target["w"], target["h"] = x1 - x0, y1 - y0
+            target["_votes"] = max(int(target.get("_votes", 0)), int(region.get("_votes", 0)))
+        return merged
 
     async def _refine_regions_with_ai(
         self, regions: list[dict[str, Any]], width: int, height: int
@@ -755,10 +849,13 @@ class WatermarkVisionService:
                 continue
             elif cat == "subtitle":
                 r["label"] = "subtitle"
-                # Chuẩn hóa subtitle: căn giữa và mở rộng chiều ngang nếu cần
-                target_w = min(width, max(r["w"], int(width * self._subtitle_width_ratio)))
-                r["x"] = max(0, min(int(round((width - target_w) / 2.0)), width - target_w))
-                r["w"] = target_w
+                # Chỉ mở rộng/căn giữa khi vùng thật sự nằm ở nửa dưới khung;
+                # AI đôi khi gán logo ở đỉnh thành subtitle, và snap 0.70w sẽ
+                # biến nó thành dải xoá ngang gần đỉnh.
+                if r["y"] + r["h"] / 2.0 >= height * self._subtitle_min_y_ratio:
+                    target_w = min(width, max(r["w"], int(width * self._subtitle_width_ratio)))
+                    r["x"] = max(0, min(int(round((width - target_w) / 2.0)), width - target_w))
+                    r["w"] = target_w
             elif cat in ("watermark_logo", "ad_text"):
                 r["label"] = "logo"
             refined.append(r)

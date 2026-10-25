@@ -262,9 +262,9 @@ async def test_prepare_dynamic_subtitle_regions_binds_speech_timestamps(tmp_path
     assert sub_regs[1]["start_s"] == 5.0 and sub_regs[1]["end_s"] == 8.0
     mock_watermark.detect_segment_subtitles.assert_awaited_once_with(
         video_path=stage_input.source_video,
-        segments=stage_input.segments,
+        segments=stage_input.detection_segments or stage_input.segments,
         base_box={"x": 100, "y": 600, "w": 800, "h": 50, "label": "subtitle"},
-        max_samples=4,
+        max_samples=16,
         fallback_bottom_strip=True,
     )
 
@@ -311,7 +311,7 @@ async def test_inpaint_telea_uses_tempfile_for_stderr_to_prevent_deadlock(tmp_pa
 
     # Mock cv2.VideoCapture to return 1 frame then finish
     mock_cap = MagicMock()
-    mock_cap.isOpened.side_effect = [True, True, False]
+    mock_cap.isOpened.side_effect = [True, True, True, False]
     import numpy as np
     dummy_frame = np.zeros((100, 100, 3), dtype=np.uint8)
     mock_cap.read.return_value = (True, dummy_frame)
@@ -324,6 +324,9 @@ async def test_inpaint_telea_uses_tempfile_for_stderr_to_prevent_deadlock(tmp_pa
         nonlocal captured_popen_kwargs, captured_pipe_cmd
         captured_pipe_cmd = list(cmd)
         captured_popen_kwargs = dict(kwargs)
+        # The service now deletes a stale output before every attempt, so the
+        # fake encoder must produce the file itself.
+        Path(cmd[-1]).write_bytes(b"rendered")
         proc = MagicMock()
         proc.stdin = MagicMock()
         proc.stdin.write = MagicMock()

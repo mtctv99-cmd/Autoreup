@@ -22,6 +22,77 @@ from sever.core.hwaccel import HWAccelConfig, build_encode_flags, normalize_pres
 logger = logging.getLogger(__name__)
 
 
+def _frames_complete(written: int, total: int) -> bool:
+    """True when the encoder consumed essentially every source frame.
+
+    A broken pipe can still exit 0 and leave a valid but truncated file, so
+    returncode alone is not proof the inpaint stream is complete.
+    """
+    return total <= 0 or written >= total * 0.98
+
+
+def _glyph_mask_from_roi(roi, kernel, polygons=None, offset_x: int = 0, offset_y: int = 0):
+    """Build an inpaint mask for text glyphs inside a region ROI.
+
+    OCR polygons are authoritative when present. Otherwise Otsu is only
+    accepted as a glyph mask if the selected pixels form a horizontal text
+    band; a scene texture that happens to exceed the threshold would otherwise
+    be inpainted into a flat smear. Returns None when the frame carries no
+    usable text.
+    """
+    import cv2
+    import numpy as np
+
+    height, width = roi.shape[:2]
+    if height <= 0 or width <= 0:
+        return None
+    area = float(height * width)
+
+    if polygons:
+        mask = np.zeros((height, width), dtype=np.uint8)
+        for poly in polygons:
+            try:
+                pts = np.asarray(poly, dtype=np.int32) - np.array([offset_x, offset_y], dtype=np.int32)
+                cv2.fillPoly(mask, [pts], 255)
+            except Exception:
+                continue
+        if np.count_nonzero(mask) == 0:
+            return None
+        return cv2.dilate(mask, kernel, iterations=1)
+
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    if int(gray.max()) - int(gray.min()) < 15:
+        return None
+    # Glyph strokes are thin high-frequency structures. Top-hat/black-hat
+    # isolate them from smooth backgrounds, unlike Otsu, which splits a bright
+    # sky or a shirt into "text" and inpaints the scene.
+    stroke_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (25, 5))
+    bright = cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, stroke_kernel)
+    dark = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, stroke_kernel)
+    binary = (((bright > 30) | (dark > 30)).astype(np.uint8)) * 255
+
+    # Glyph strokes form one or two horizontal bands. Build the mask from the
+    # rows that carry strokes; a band spanning most of the ROI is scene edges.
+    row_density = np.count_nonzero(binary, axis=1) / float(width)
+    stroke_rows = np.where(row_density >= 0.01)[0]
+    if len(stroke_rows) < 2:
+        return None
+    band_top = int(stroke_rows[0])
+    band_bottom = int(stroke_rows[-1]) + 1
+    if band_bottom - band_top > 0.6 * height:
+        return None
+    binary[:band_top] = 0
+    binary[band_bottom:] = 0
+    if np.count_nonzero(binary) == 0:
+        return None
+    cols = np.where(np.any(binary > 0, axis=0))[0]
+    if len(cols) < 2 or (cols[-1] - cols[0]) < 0.08 * width:
+        return None
+    if not (0.0005 * area <= np.count_nonzero(binary) <= 0.30 * area):
+        return None
+    return cv2.dilate(binary, kernel, iterations=1)
+
+
 @dataclass
 class OverlayPlanEntry:
     """A single entry in the overlay plan representing one TTS segment."""
@@ -1050,7 +1121,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     dw = max(1, int(dr.get("w", 0)))
                     dh = max(1, int(dr.get("h", 0)))
                     if dx + dw <= src_w and dy + dh <= src_h:
-                        delogo_filters.append(f"delogo=x={dx}:y={dy}:w={dw}:h={dh}:band=1")
+                        delogo_filters.append(f"delogo=x={dx}:y={dy}:w={dw}:h={dh}")
                 if delogo_filters:
                     vis_parts.append(f"{video_label_in}{','.join(delogo_filters)}[v_delogo]")
                     video_label_in = "[v_delogo]"
@@ -1288,13 +1359,37 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     logger.error("overlay_render: failed to extract chunk %d", chunk_idx)
                     return False
 
+                # Blur regions carry absolute start_s/end_s. Rebase them onto
+                # this chunk; otherwise every chunk after the first inpaints at
+                # the wrong moment or never.
+                chunk_render_config = dict(render_config)
+                chunk_start_s = chunk_start_ms / 1000.0
+                chunk_end_s = chunk_duration_ms / 1000.0
+                rebased_regions = []
+                for region in render_config.get("blur_regions", []) or []:
+                    if not isinstance(region, dict):
+                        continue
+                    rebased = dict(region)
+                    start_s = rebased.get("start_s")
+                    end_s = rebased.get("end_s")
+                    if start_s is not None:
+                        rebased["start_s"] = max(0.0, float(start_s) - chunk_start_s)
+                    if end_s is not None:
+                        rebased["end_s"] = float(end_s) - chunk_start_s
+                    if (end_s is not None and float(rebased.get("end_s", 0.0)) <= 0.0) or (
+                        start_s is not None and float(rebased.get("start_s", 0.0)) >= chunk_end_s
+                    ):
+                        continue
+                    rebased_regions.append(rebased)
+                chunk_render_config["blur_regions"] = rebased_regions
+
                 # Render this chunk
                 chunk_output = str(temp_dir / f"chunk_{chunk_idx}_out.mp4")
                 render_success = await self._render_single_pass(
                     chunk_video,
                     adjusted_segments,
                     chunk_output,
-                    render_config,
+                    chunk_render_config,
                     chunk_duration_ms,
                 )
                 if not render_success:
@@ -1396,8 +1491,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if rw <= 0 or rh <= 0:
                     continue
 
-                # Subtitle regions use dynamic per-frame text glyph masking
-                is_subtitle = label in ("subtitle", "sub") or rw >= width * 0.25
+                # Subtitle regions use dynamic per-frame text glyph masking.
+                # Classify by the producer's label only: a wide logo (36-44% of
+                # the frame) is still a logo, and the 25% width shortcut sent
+                # it through the subtitle branch.
+                is_subtitle = label in ("subtitle", "sub")
                 if is_subtitle:
                     dynamic_subtitle_regions.append({
                         "start_s": start_s,
@@ -1406,6 +1504,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         "y": ry,
                         "w": rw,
                         "h": rh,
+                        "polygons": reg.get("polygons"),
                     })
                 else:
                     polys = reg.get("polygons")
@@ -1474,7 +1573,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             import tempfile
 
+            last_ok = False
             for attempt_idx, (cur_encoder, cur_flags, cur_gpu) in enumerate(encoders_to_try):
+                # A failed attempt can leave a partial file behind; never let a
+                # residue pass the final existence check.
+                try:
+                    Path(output_path).unlink(missing_ok=True)
+                except Exception:
+                    pass
                 slot_id = None
                 token = None
                 if "nvenc" in cur_encoder:
@@ -1552,20 +1658,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                                     if roi.size == 0:
                                         continue
 
-                                    gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-                                    roi_area = sw * sh
-                                    # Contrast gate: skip completely uniform/clean frames without text glyphs
-                                    if float(gray_roi.max()) - float(gray_roi.min()) >= 15:
-                                        # Otsu dynamic thresholding to adapt to both bright and dark text
-                                        _, bin_roi = cv2.threshold(gray_roi, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-                                        if np.count_nonzero(bin_roi) > 0.5 * roi_area:
-                                            bin_roi = cv2.bitwise_not(bin_roi)
-                                        dilated_roi = cv2.dilate(bin_roi, glyph_kernel, iterations=1)
-
-                                        nonzero = np.count_nonzero(dilated_roi)
-                                        # Density gate: inpaint only valid text glyphs, avoid blowing out background
-                                        if 0.001 * roi_area <= nonzero <= 0.75 * roi_area:
-                                            frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, dilated_roi, 3, cv2.INPAINT_TELEA)
+                                    mask = _glyph_mask_from_roi(
+                                        roi, glyph_kernel, sub.get("polygons"), sx, sy
+                                    )
+                                    if mask is not None:
+                                        frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, mask, 3, cv2.INPAINT_TELEA)
 
                                 # ── 3. Dynamic logo regions — ROI-crop inpaint ───────
                                 for logo in dynamic_logo_regions:
@@ -1579,17 +1676,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                                     if roi.size == 0:
                                         continue
 
-                                    gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-                                    roi_area = lw * lh
-                                    if float(gray_roi.max()) - float(gray_roi.min()) >= 15:
-                                        _, bin_roi = cv2.threshold(gray_roi, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-                                        if np.count_nonzero(bin_roi) > 0.5 * roi_area:
-                                            bin_roi = cv2.bitwise_not(bin_roi)
-                                        dilated_roi = cv2.dilate(bin_roi, logo_kernel, iterations=1)
-
-                                        nonzero = np.count_nonzero(dilated_roi)
-                                        if 0.001 * roi_area <= nonzero <= 0.75 * roi_area:
-                                            frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, dilated_roi, 3, cv2.INPAINT_TELEA)
+                                    mask = _glyph_mask_from_roi(roi, logo_kernel, None, lx, ly)
+                                    if mask is not None:
+                                        frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, mask, 3, cv2.INPAINT_TELEA)
 
                                 # Write frame to FFmpeg pipe
                                 try:
@@ -1601,7 +1690,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                                 idx += 1
                             return idx
 
-                        await asyncio.to_thread(_process_frames)
+                        written = await asyncio.to_thread(_process_frames)
                     finally:
                         cap.release()
                         if ffmpeg_proc.stdin:
@@ -1618,8 +1707,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             except Exception:
                                 pass
 
-                    if ffmpeg_proc.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
-                        return True
+                    file_ok = os.path.exists(output_path) and os.path.getsize(output_path) > 0
+                    frames_ok = _frames_complete(written, total_frames)
+                    if ffmpeg_proc.returncode == 0 and file_ok and frames_ok:
+                        last_ok = True
+                        break
+                    if ffmpeg_proc.returncode == 0 and file_ok and not frames_ok:
+                        logger.warning(
+                            "overlay_render: Telea pipe with %s wrote %d/%d frames; treating output as truncated",
+                            cur_encoder, written, total_frames,
+                        )
+                        try:
+                            Path(output_path).unlink(missing_ok=True)
+                        except Exception:
+                            pass
 
                     stderr_out = ""
                     try:
@@ -1639,7 +1740,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     except Exception:
                         pass
 
-            return os.path.exists(output_path) and os.path.getsize(output_path) > 0
+            return last_ok and os.path.exists(output_path) and os.path.getsize(output_path) > 0
         except Exception as exc:
             logger.warning("overlay_render: _inpaint_video_with_telea failed: %s", exc)
             return False

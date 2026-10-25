@@ -1,0 +1,230 @@
+"""Regression tests for the burned-in subtitle detection/erase audit.
+
+Each test pins one defect found on production frames: a fixed base_box that
+disabled OCR, a blind fallback strip, stacked subtitle bands being dropped,
+duplicate regions, scene texture treated as glyphs, and truncated encoder
+output accepted as success.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import numpy as np
+import pytest
+
+from sever.services.overlay_render_service import (
+    OverlayRenderService,
+    _frames_complete,
+    _glyph_mask_from_roi,
+)
+from sever.services.watermark_vision_service import WatermarkVisionService
+
+
+class _FakeFFmpeg:
+    def __init__(self, width: int = 1920, height: int = 1080, duration: float = 30.0) -> None:
+        self.width = width
+        self.height = height
+        self.duration = duration
+        self.ffmpeg_path = "ffmpeg"
+
+    async def get_duration(self, _path: str) -> float:
+        return self.duration
+
+    async def get_dimensions(self, _path: str) -> tuple[int, int]:
+        return self.width, self.height
+
+
+def _box(x: int, y: int, w: int, h: int, text: str = "字幕") -> dict:
+    return {
+        "x": x,
+        "y": y,
+        "w": w,
+        "h": h,
+        "score": 0.99,
+        "text": text,
+        "polygon": [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+    }
+
+
+def _ocr_result(boxes: list[dict]):
+    entries = []
+    for b in boxes:
+        entries.append([b["polygon"], b["text"], b["score"]])
+    return entries, None
+
+
+def _frame_extractor(tmp_path: Path):
+    calls = {"n": 0}
+
+    async def fake_extract(_video: str, _timestamps: list[float]):
+        calls["n"] += 1
+        path = tmp_path / f"frame_{calls['n']}.jpg"
+        path.write_bytes(b"frame")
+        return [path]
+
+    return fake_extract, calls
+
+
+@pytest.mark.asyncio
+async def test_base_box_still_samples_and_follows_observed_offset(tmp_path: Path) -> None:
+    service = WatermarkVisionService(
+        ffmpeg=_FakeFFmpeg(),
+        ocr=lambda _p: _ocr_result([_box(300, 1000, 400, 60)]),
+    )
+    extract, calls = _frame_extractor(tmp_path)
+    service._extract_frames = extract  # type: ignore[method-assign]
+
+    regions = await service.detect_segment_subtitles(
+        video_path="chunk.mp4",
+        segments=[{"abs_start_ms": 1000, "abs_end_ms": 3000}],
+        base_box={"x": 900, "y": 950, "w": 500, "h": 90},
+        max_samples=8,
+    )
+
+    # OCR ran despite base_box being supplied.
+    assert calls["n"] >= 3
+    assert regions
+    # The observed line sits left of the fixed box; the envelope follows it
+    # instead of recentering (strip_x was previously assigned and never read).
+    assert regions[0]["x"] == 270
+    assert regions[0]["w"] >= 460
+    # The strip is expanded to cover the observed band.
+    assert regions[0]["y"] <= 990
+    assert regions[0]["y"] + regions[0]["h"] >= 1060
+
+
+@pytest.mark.asyncio
+async def test_no_blind_strip_when_ocr_runs_and_finds_no_text(tmp_path: Path) -> None:
+    service = WatermarkVisionService(
+        ffmpeg=_FakeFFmpeg(),
+        ocr=lambda _p: _ocr_result([]),
+    )
+    extract, _ = _frame_extractor(tmp_path)
+    service._extract_frames = extract  # type: ignore[method-assign]
+
+    regions = await service.detect_segment_subtitles(
+        video_path="chunk.mp4",
+        segments=[{"abs_start_ms": 1000, "abs_end_ms": 3000}],
+        fallback_bottom_strip=True,
+    )
+
+    assert regions == []
+
+
+@pytest.mark.asyncio
+async def test_blind_strip_only_when_ocr_is_unavailable(tmp_path: Path) -> None:
+    service = WatermarkVisionService(ffmpeg=_FakeFFmpeg())
+    service._get_ocr = lambda: None  # type: ignore[method-assign]
+    service._detect_text_boxes = MagicMock(return_value=[])  # type: ignore[method-assign]
+    extract, _ = _frame_extractor(tmp_path)
+    service._extract_frames = extract  # type: ignore[method-assign]
+
+    regions = await service.detect_segment_subtitles(
+        video_path="chunk.mp4",
+        segments=[{"abs_start_ms": 1000, "abs_end_ms": 3000}],
+        fallback_bottom_strip=True,
+    )
+
+    assert len(regions) == 1
+    # 0.86 * frame width plus the 30px padding on each side.
+    assert regions[0]["w"] >= int(1920 * 0.86)
+
+
+@pytest.mark.asyncio
+async def test_segment_without_text_gets_no_region_without_base_box(tmp_path: Path) -> None:
+    service = WatermarkVisionService(ffmpeg=_FakeFFmpeg())
+    extract, _ = _frame_extractor(tmp_path)
+    service._extract_frames = extract  # type: ignore[method-assign]
+    boxes = [_box(600, 980, 700, 60)]
+    service._detect_text_boxes = MagicMock(  # type: ignore[method-assign]
+        side_effect=[boxes, boxes, boxes, [], [], []]
+    )
+
+    regions = await service.detect_segment_subtitles(
+        video_path="chunk.mp4",
+        segments=[
+            {"abs_start_ms": 1000, "abs_end_ms": 2000},
+            {"abs_start_ms": 4000, "abs_end_ms": 5000},
+        ],
+    )
+
+    assert len(regions) == 1
+    assert regions[0]["segment_index"] == 0
+
+
+def test_stacked_subtitle_bands_are_both_kept() -> None:
+    service = WatermarkVisionService()
+    regions = [
+        {"x": 300, "y": 1460, "w": 1200, "h": 50, "label": "subtitle", "_votes": 8},
+        {"x": 300, "y": 1400, "w": 1200, "h": 50, "label": "subtitle", "_votes": 7},
+        {"x": 300, "y": 1250, "w": 1200, "h": 50, "label": "subtitle", "_votes": 6},
+        {"x": 20, "y": 20, "w": 180, "h": 50, "label": "logo", "_votes": 9},
+    ]
+
+    filtered = service._filter_target_regions(regions, 1920, 1080)
+
+    subtitles = [r for r in filtered if r["label"] == "subtitle"]
+    assert len(subtitles) == 2
+    assert {r["y"] for r in subtitles} == {1400, 1460}
+
+
+def test_duplicate_regions_are_merged() -> None:
+    service = WatermarkVisionService()
+    merged = service._merge_overlapping_regions([
+        {"x": 19, "y": 0, "w": 351, "h": 119, "label": "logo", "_votes": 9},
+        {"x": 19, "y": 37, "w": 279, "h": 72, "label": "logo", "_votes": 5},
+    ])
+
+    assert len(merged) == 1
+    assert merged[0]["x"] == 19 and merged[0]["y"] == 0
+    assert merged[0]["w"] == 351 and merged[0]["h"] == 119
+
+
+def test_glyph_mask_ignores_uniform_frame() -> None:
+    import cv2
+
+    roi = np.full((60, 200, 3), 128, dtype=np.uint8)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    assert _glyph_mask_from_roi(roi, kernel) is None
+
+
+def test_glyph_mask_keeps_text_and_rejects_scene_noise() -> None:
+    import cv2
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+
+    text_roi = np.full((60, 200, 3), 40, dtype=np.uint8)
+    cv2.putText(text_roi, "SUBTITLE", (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+    mask = _glyph_mask_from_roi(text_roi, kernel)
+    assert mask is not None
+    assert 0 < np.count_nonzero(mask) < 0.30 * mask.size
+
+    rng = np.random.default_rng(7)
+    noise_roi = rng.integers(0, 255, size=(60, 200, 3), dtype=np.uint8)
+    assert _glyph_mask_from_roi(noise_roi, kernel) is None
+
+
+def test_glyph_mask_uses_polygon_coordinates() -> None:
+    import cv2
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    roi = np.full((60, 200, 3), 90, dtype=np.uint8)
+    mask = _glyph_mask_from_roi(
+        roi,
+        kernel,
+        polygons=[[[110, 40], [150, 40], [150, 60], [110, 60]]],
+        offset_x=10,
+        offset_y=30,
+    )
+    assert mask is not None
+    ys, xs = np.where(mask > 0)
+    assert xs.min() >= 95 and xs.max() <= 145
+    assert ys.min() >= 5 and ys.max() <= 35
+
+
+def test_truncated_pipe_is_not_success() -> None:
+    assert _frames_complete(15, 60) is False
+    assert _frames_complete(58, 60) is False
+    assert _frames_complete(60, 60) is True
+    assert _frames_complete(1, 0) is True

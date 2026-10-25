@@ -183,16 +183,17 @@ async def test_detect_segment_subtitles_bridges_gaps_and_pads() -> None:
     res = await service.detect_segment_subtitles(video_path="video.mp4", segments=segments)
 
     assert len(res) == 3
-    # Seg0 starts with lead-in padding (1.0 - 0.55 = 0.45)
-    assert res[0]["start_s"] == 0.45
+    # Seg0 starts with lead-in padding (1.0 - 1.2 -> clamped to 0.0)
+    assert res[0]["start_s"] == 0.0
     # Seg0 and Seg1 are bridged seamlessly at mid_t = (2.0 + 2.5)/2 = 2.25
     assert res[0]["end_s"] == 2.25
     assert res[1]["start_s"] == 2.25
-    # Seg1 ends with lead-out padding (4.0 + 0.65 = 4.65)
-    assert res[1]["end_s"] == 4.65
-    # Seg2 is isolated (7.0 - 0.55 = 6.45, 9.0 + 0.65 = 9.65)
-    assert res[2]["start_s"] == 6.45
-    assert res[2]["end_s"] == 9.65
+    # Gap 3.0s is now inside merge_gap_s (6.0s): seg1/seg2 bridge at
+    # mid_t = (4.0 + 7.0)/2 = 5.5 instead of exposing the source subtitle.
+    assert res[1]["end_s"] == 5.5
+    assert res[2]["start_s"] == 5.5
+    # Last segment keeps lead-out padding (9.0 + 1.2 = 10.2)
+    assert res[2]["end_s"] == 10.2
     # Vertical strip Y and H are locked
     assert res[0]["y"] == res[1]["y"] == res[2]["y"]
     assert res[0]["h"] == res[1]["h"] == res[2]["h"]
