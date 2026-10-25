@@ -79,7 +79,9 @@ def _glyph_mask_from_roi(roi, kernel, polygons=None, offset_x: int = 0, offset_y
         return None
     band_top = int(stroke_rows[0])
     band_bottom = int(stroke_rows[-1]) + 1
-    if band_bottom - band_top > 0.6 * height:
+    # A single subtitle line can fill most of a tight ROI; only a band that
+    # spans essentially the whole box is scene structure.
+    if band_bottom - band_top > 0.92 * height:
         return None
     binary[:band_top] = 0
     binary[band_bottom:] = 0
@@ -88,7 +90,7 @@ def _glyph_mask_from_roi(roi, kernel, polygons=None, offset_x: int = 0, offset_y
     cols = np.where(np.any(binary > 0, axis=0))[0]
     if len(cols) < 2 or (cols[-1] - cols[0]) < 0.08 * width:
         return None
-    if not (0.0005 * area <= np.count_nonzero(binary) <= 0.30 * area):
+    if not (0.005 * area <= np.count_nonzero(binary) <= 0.30 * area):
         return None
     return cv2.dilate(binary, kernel, iterations=1)
 
