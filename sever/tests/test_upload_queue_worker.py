@@ -3122,3 +3122,21 @@ def test_failed_facebook_upload_closes_its_browser(tmp_path: Path) -> None:
     assert asyncio.run(worker._process_entry(entry)) is True
     assert keep_flags == [False]
     assert (tmp_path / "uq" / "channel-x" / "failed" / "job-fb_final").is_dir()
+
+
+def test_watcher_drops_channels_that_no_longer_exist(monkeypatch) -> None:
+    """A deleted profile must not be carried into new jobs by hunter history."""
+    from sever.workers import watcher_worker as ww
+
+    class _FakeProfiles:
+        @staticmethod
+        def list(type_filter=None):
+            return [{"id": "fb-page"}, {"id": "yt-live"}]
+
+    monkeypatch.setattr("sever.data.db.BrowserProfilesDB", _FakeProfiles, raising=False)
+    worker = ww.WatcherWorker.__new__(ww.WatcherWorker)
+
+    source = {"target_channels": ["yt-default", "fb-page"]}
+    assert worker._effective_target_channels(source, {}, {}) == ["fb-page"]
+
+    assert worker._effective_target_channels({"target_channels": ["yt-default"]}, {}, {}) == []

@@ -428,14 +428,47 @@ class WatcherWorker(WorkerRuntimeBase):
             return "missing target_channels"
         return ""
 
+    @staticmethod
+    def _known_upload_channel_ids() -> set[str]:
+        try:
+            from sever.data.db import BrowserProfilesDB
+
+            return {str(p["id"]) for p in BrowserProfilesDB.list(type_filter="upload")}
+        except Exception:
+            return set()
+
     def _effective_target_channels(self, source_data: dict[str, Any], video: dict[str, Any], job_data: dict[str, Any]) -> list[str]:
+        resolved: list[str] = []
         for data in (job_data, video, source_data):
             if data.get("channel_id"):
-                return [str(data["channel_id"])]
+                resolved = [str(data["channel_id"])]
+                break
             parsed = self._parse_target_channels(data.get("target_channels"))
             if parsed:
-                return parsed
-        return []
+                resolved = parsed
+                break
+        if not resolved:
+            return []
+        known = self._known_upload_channel_ids()
+        if not known:
+            return resolved
+        valid = [cid for cid in resolved if cid in known]
+        dropped = [cid for cid in resolved if cid not in known]
+        if dropped:
+            # A channel deleted in the UI still lives in hunter history and
+            # source configs; carrying it into new jobs made publish fail the
+            # whole job ("Upload target not found: yt-default").
+            logger.warning("watcher: dropping channels missing from browser_profiles: %s", dropped)
+            try:
+                from sever.notify.webhook import notify_soon
+
+                notify_soon(
+                    f"watcher: bỏ target không còn tồn tại {dropped}",
+                    title="Stale upload target",
+                )
+            except Exception:
+                pass
+        return valid
 
     async def _resolve_short_film_defaults(self) -> tuple[str, list[str]]:
         """Fallback resolution: first upload profile for target_channels.
