@@ -298,11 +298,16 @@ class PublishWorker(StageWorkerBase):
 
     async def _resolved_targets(self, stage_input: PublishInput) -> list[tuple[str, dict[str, Any]]]:
         targets = []
+        missing: list[str] = []
         seen_targets: set[tuple[str, str]] = set()
         for channel_id in stage_input.target_channels:
             target = await get_upload_target(channel_id)
             if target is None:
-                raise ValueError(f"Upload target not found: {channel_id}")
+                # A stale channel id must not sink a job that still has a
+                # valid destination (prod: ["yt-default", <FB page>] failed the
+                # whole publish because the legacy default no longer exists).
+                missing.append(channel_id)
+                continue
             if str(target.get("language") or "vi").lower() == stage_input.language.lower():
                 platform = str(target.get("platform") or "").lower()
                 target_identity = str(target.get("page_target") or target.get("page_id") or channel_id).strip().lower()
@@ -310,6 +315,15 @@ class PublishWorker(StageWorkerBase):
                 if target_key not in seen_targets:
                     seen_targets.add(target_key)
                     targets.append((channel_id, target))
+        if missing:
+            logger.warning(
+                "publish_worker: job %s has unknown target(s) %s — skipping",
+                stage_input.job_id, missing,
+            )
+            for channel_id in missing:
+                await self._record_skipped_target(stage_input.job_id, channel_id)
+        if not targets and missing:
+            raise ValueError(f"Upload target not found: {', '.join(missing)}")
         return targets
 
     def _split_short_film_targets(

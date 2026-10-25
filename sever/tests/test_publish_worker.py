@@ -1036,3 +1036,30 @@ async def test_publish_worker_handles_publish_order_blocked_safely_even_if_black
         {"job_id": "ep-fail", "item_id": "ep-fail"},
         PublishOrderBlocked("dependency blocked"),
     )
+
+@pytest.mark.asyncio
+async def test_publish_worker_skips_unknown_target_but_keeps_valid_one(monkeypatch, tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    video_path = tmp_path / "final.mp4"
+    video_path.write_bytes(b"final")
+    await redis.hset(
+        job_key("job-mixed"),
+        mapping={
+            "final_video_path": str(video_path),
+            "target_channels": json.dumps(["yt-default", "fb-page"]),
+        },
+    )
+
+    async def fake_target(channel_id):
+        if channel_id == "fb-page":
+            return {"platform": "facebook", "language": "vi", "page_target": "615"}
+        return None
+
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", fake_target)
+    worker = _worker(redis)
+    stage_input = await worker.load_input({"job_id": "job-mixed", "item_id": "job-mixed"})
+
+    resolved = await worker._resolved_targets(stage_input)
+    assert [channel_id for channel_id, _ in resolved] == ["fb-page"]
+    skipped = json.loads((await redis.hget(job_key("job-mixed"), "publish_skipped_channels")) or "[]")
+    assert skipped == ["yt-default"]
