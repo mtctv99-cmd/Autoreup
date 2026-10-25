@@ -34,6 +34,12 @@ def _fb_page_names_match(expected: str, actual: str) -> bool:
     return _normalize_fb_name(expected) == _normalize_fb_name(actual)
 
 
+def _fb_login_wall(url: str) -> bool:
+    """True when Facebook redirected the page to a login/checkpoint wall."""
+    lowered = (url or "").lower()
+    return any(marker in lowered for marker in ("/login", "login.php", "/checkpoint", "/recover", "/two_step_verification"))
+
+
 def _caption_text(metadata: dict[str, Any]) -> str:
     caption = str(metadata.get("caption") or metadata.get("description") or metadata.get("title") or "").strip()
     hashtags = metadata.get("hashtags") or metadata.get("tags") or []
@@ -660,6 +666,12 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
             self._wait_page_load()
             time.sleep(2)
+            if _fb_login_wall(page.url or ""):
+                self.logger.warning(
+                    "facebook_uploader: profile switch skipped — Facebook login wall at %s",
+                    (page.url or "")[:120],
+                )
+                return False
             self._dismiss_all_popups()
             # Overlays that sit above the banner and swallow clicks on the
             # avatar: the E2EE PIN-recovery prompt ("Tạm bỏ qua") and the
@@ -1081,11 +1093,42 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         # HARD GUARD 3: Fail-Closed Profile Switcher
         if page_name:
             switch_ok = self._switch_fb_profile_if_needed(page_name)
+            if not switch_ok and _fb_login_wall(page.url or ""):
+                self._save_evidence_screenshot("session_logged_out")
+                self._log_cookie_status()
+                raise RuntimeError(
+                    f"Facebook session logged out for target '{page_name}' ({page_target}): "
+                    "profile is not authenticated — re-login is required. "
+                    "Aborting upload to avoid posting on a personal or wrong page!"
+                )
             if not switch_ok:
+                # The profile menu sometimes renders before its page list, so
+                # the switcher dialog never appears. One reload clears it.
+                self.logger.warning(
+                    "facebook_uploader: profile switch to %s failed — reloading once and retrying",
+                    page_name,
+                )
+                try:
+                    page.goto("https://www.facebook.com", timeout=20000, wait_until="domcontentloaded")
+                    self._wait_page_load()
+                    time.sleep(3)
+                except Exception:
+                    pass
+                switch_ok = self._switch_fb_profile_if_needed(page_name)
+            if not switch_ok:
+                if _fb_login_wall(page.url or "") or not self._verify_fb_session():
+                    self._save_evidence_screenshot("session_logged_out")
+                    self._log_cookie_status()
+                    raise RuntimeError(
+                        f"Facebook session logged out for target '{page_name}' ({page_target}): "
+                        "profile is not authenticated — re-login is required. "
+                        "Aborting upload to avoid posting on a personal or wrong page!"
+                    )
                 self._save_evidence_screenshot("profile_switch_failed")
                 raise RuntimeError(
-                    f"HARD GUARD 3 TRIGGERED: Failed to switch Facebook profile to target '{page_name}'. "
-                    "Profile switcher dialog could not find or select page. Aborting upload to avoid posting on personal profile!"
+                    f"HARD GUARD 3 TRIGGERED: Failed to switch Facebook profile to target '{page_name}' "
+                    f"({page_target}). Profile switcher dialog could not find or select page. "
+                    "Aborting upload to avoid posting on personal profile!"
                 )
         elif not self._verify_fb_session():
             self.logger.info("facebook_uploader: refreshing Facebook session via www.facebook.com...")

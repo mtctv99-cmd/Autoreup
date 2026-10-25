@@ -69,7 +69,11 @@ VALID_JOB_TRANSITIONS: Dict[JobStatus, Set[JobStatus]] = {
     JobStatus.FAILED: set(),
     JobStatus.CANCELLED: set(),
     JobStatus.UPLOADED: set(),
-    JobStatus.UPLOAD_FAILED: {JobStatus.UPLOADING},
+    # A failed upload may be retried after fixing the session/page. When that
+    # retry succeeds the job must be able to record UPLOADED directly; the old
+    # matrix only allowed UPLOAD_FAILED -> UPLOADING and silently discarded the
+    # success (4bfab95e, 2026-10-25).
+    JobStatus.UPLOAD_FAILED: {JobStatus.UPLOADING, JobStatus.UPLOADED},
 }
 
 ALLOWED_TRANSITIONS = VALID_JOB_TRANSITIONS

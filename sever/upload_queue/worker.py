@@ -716,6 +716,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
             "requires login",
             "browser profile is not upload-ready",
             "account is logged out",
+            "session logged out",
+            "not authenticated",
         )
         is_auth_err = any(marker in last_err for marker in auth_markers)
         channel_id = str(manifest.get("channel_id") or "")
@@ -1354,6 +1356,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
             "requires login",
             "browser profile is not upload-ready",
             "account is logged out",
+            "session logged out",
+            "not authenticated",
         )
         if any(m in err_msg for m in auth_markers):
             cid = str(manifest.get("channel_id") or "")
