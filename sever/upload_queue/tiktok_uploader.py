@@ -594,6 +594,18 @@ class TikTokManifestUploader(BaseAgentUploader):
             box.input(safe_caption)
 
     def _set_schedule(self, scheduled_time: str | None = None) -> bool:
+        # The picker occasionally renders an empty date field even though the
+        # schedule radio is selected; redoing the selection is enough and is
+        # cheaper than failing the whole upload.
+        for attempt in range(2):
+            if self._set_schedule_once(scheduled_time):
+                return True
+            if attempt == 0:
+                self.logger.warning("tiktok_uploader: schedule picker empty — retrying selection once")
+                time.sleep(2)
+        return False
+
+    def _set_schedule_once(self, scheduled_time: str | None = None) -> bool:
         if not scheduled_time:
             return True
         if self.page is None:
