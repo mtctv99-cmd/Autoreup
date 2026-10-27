@@ -721,7 +721,27 @@ class UploadQueueWorker(WorkerRuntimeBase):
         )
         is_auth_err = any(marker in last_err for marker in auth_markers)
         channel_id = str(manifest.get("channel_id") or "")
-        if is_auth_err and channel_id and self._redis:
+        cookies_valid: bool | None = None
+        if is_auth_err:
+            try:
+                from sever.services.browser_profile_sessions import _is_cookie_db_valid
+
+                profile_path = str(manifest.get("profile_path") or "")
+                platform = str(manifest.get("platform") or "").lower()
+                if profile_path and platform:
+                    cookies_valid = _is_cookie_db_valid(
+                        Path(profile_path) / "Default" / "Cookies", platform
+                    )
+            except Exception:
+                cookies_valid = None
+        if is_auth_err and cookies_valid:
+            # The manifest is an old failed entry; re-marking the profile on
+            # every worker start kept a freshly logged-in channel blocked.
+            logger.info(
+                "upload_queue: stale auth error for %s ignored — Cookies DB is valid",
+                channel_id,
+            )
+        elif is_auth_err and channel_id and self._redis:
             try:
                 coro = self._redis.hset(
                     f"sv2:profiles:browser:{channel_id}",

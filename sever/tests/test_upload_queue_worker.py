@@ -3223,3 +3223,43 @@ async def test_successful_upload_clears_stale_login_flag(tmp_path: Path) -> None
     assert normalized["cookies_valid"] == "1"
     assert normalized["health"] == "ok"
     assert normalized["last_auth_error"] == ""
+
+
+def test_stale_auth_error_does_not_reblock_a_valid_profile(tmp_path: Path) -> None:
+    """Old failed manifests used to set login_required on every worker start,
+    even after the operator logged in and the Cookies DB was valid."""
+    import sqlite3
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    profile = tmp_path / "profile"
+    default = profile / "Default"
+    default.mkdir(parents=True)
+    conn = sqlite3.connect(default / "Cookies")
+    conn.execute(
+        "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, expires_utc INTEGER)"
+    )
+    future = int((time.time() + 11644473600 + 86400) * 1_000_000)
+    conn.execute(
+        "INSERT INTO cookies VALUES ('.tiktok.com', 'sessionid', 'sid', x'', ?)",
+        (future,),
+    )
+    conn.commit()
+    conn.close()
+
+    redis = _FakeRedis()
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
+    pending = tmp_path / "uq" / "channel-x" / "pending" / "job-old"
+    pending.mkdir(parents=True)
+    manifest = {
+        "job_id": "job-old",
+        "channel_id": "channel-x",
+        "platform": "tiktok",
+        "profile_path": str(profile),
+        "last_error": "account is logged out",
+    }
+
+    worker._defer_recovered_entry(pending, manifest, None)
+
+    fields = redis._hashes.get("sv2:profiles:browser:channel-x", {})
+    assert "login_required" not in fields
+    assert (pending / "manifest.json").exists()
