@@ -113,6 +113,11 @@ async def repair(apply: bool) -> dict:
                         "chunks": missing_chunks[:20],
                         "total_missing": len(missing_chunks),
                     })
+                    if apply:
+                        # Do not let the concat worker burn 10 retries on a
+                        # chunk that no longer exists; this job needs a re-render.
+                        await _drop_queued(redis, "queue:final_concat", f"{job_id}:{language}")
+                        concat_queue = await redis.lrange("queue:final_concat", 0, -1)
                     continue
 
                 item_id = f"{job_id}:{language}"
