@@ -9,6 +9,14 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+
+class ScraperUnavailableError(RuntimeError):
+    """The playlist page rendered but its container never appeared.
+
+    Distinct from an empty playlist: callers must surface this as a source
+    error instead of treating it as "no new videos" and postponing the scan.
+    """
+
 class BilibiliScraperService:
     """
     Tier 2 Scraper: Sử dụng trình duyệt tự động hóa để lấy danh sách video.
@@ -145,7 +153,7 @@ class BilibiliScraperService:
 
             if not container:
                 logger.error("Could not find playlist container after timeout.")
-                return []
+                raise ScraperUnavailableError("Playlist container not found")
 
             # Đợi các item tải xong
             try:

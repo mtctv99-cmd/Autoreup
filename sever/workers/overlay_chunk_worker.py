@@ -162,9 +162,15 @@ class OverlayChunkWorker(StageWorkerBase):
             ).strip()
 
             if not trans_text:
-                raise ValueError(
-                    f"Thiếu bản dịch: segment {segment_index} chunk {chunk_index} lang={language}"
+                # Translate persists every translated segment, but a provider can
+                # return an empty string for a line (noise/music). Failing the
+                # whole chunk burned 1.977 retries in two days and blocked every
+                # other line in the chunk. Skip only this line, loudly.
+                logger.error(
+                    "overlay_chunk: missing translation for job %s chunk %d segment %d lang=%s — skipping line",
+                    job_id, chunk_index, segment_index, language,
                 )
+                continue
             if language != "zh" and re.search(r"[\u4e00-\u9fff]", trans_text):
                 raise ValueError(
                     f"Còn chữ Hán: segment {segment_index} chunk {chunk_index} lang={language} ({trans_text[:50]})"

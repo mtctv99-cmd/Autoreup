@@ -7,7 +7,7 @@ import json
 from typing import List, Dict, Optional
 
 from sever.config.runtime_settings import get_bilibili_tier_config
-from sever.services.bilibili_scraper_service import BilibiliScraperService
+from sever.services.bilibili_scraper_service import BilibiliScraperService, ScraperUnavailableError
 from sever.services.bilibili_service import BilibiliService
 
 logger = logging.getLogger(__name__)
@@ -329,6 +329,10 @@ class BilibiliSourceService:
                 else:
                     v["identity"] = v.get("bvid")
             return raw_videos
+        except ScraperUnavailableError:
+            # A broken page is not an empty source. Let the watcher record a
+            # source error and retry instead of updating last_scan.
+            raise
         except Exception as exc:
             logger.warning("Tier 2 Browser Scraper failed for %s: %s", url, exc)
             return []

@@ -53,7 +53,7 @@ import redis.asyncio as aioredis
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import validate_queue_item
-from sever.core.enums import TERMINAL_JOB_STATUSES, StageState
+from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.event_emitter import EventEmitter
 from sever.core.events import PipelineEvent
 from sever.core.heartbeat import HeartbeatService
@@ -63,6 +63,11 @@ from sever.core.queue_consumer import QueueConsumerBase
 from sever.core.worker_runtime import WorkerRuntimeBase
 
 logger = logging.getLogger(__name__)
+
+# Stages that still have legitimate work after the first channel begins
+# uploading. UPLOADING is terminal for scheduling, but not for these items:
+# other languages/channels still need their renders and manifests.
+_STAGES_AFTER_UPLOAD_STARTS = {"final_concat", "overlay_chunk", "publish"}
 
 # Default TTL (seconds) for inflight keys.  Workers renew this via heartbeat.
 _DEFAULT_INFLIGHT_TTL: int = 45
@@ -629,7 +634,10 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
     async def _job_is_terminal(self, job_id: str) -> bool:
         # ponytail: status lookup only; add full cascade check if corrupt jobs reappear
         fields = await self._blackboard.get_job_fields(job_id)
-        return fields.get("status") in TERMINAL_JOB_STATUSES
+        status = fields.get("status")
+        if status == JobStatus.UPLOADING.value and self.stage in _STAGES_AFTER_UPLOAD_STARTS:
+            return False
+        return status in TERMINAL_JOB_STATUSES
 
     async def _mark_stage_running(self, item: dict) -> bool:
         """Atomically transition this stage to RUNNING using CAS.

@@ -353,3 +353,56 @@ async def test_inpaint_telea_uses_tempfile_for_stderr_to_prevent_deadlock(tmp_pa
 
 
 
+
+
+@pytest.mark.asyncio
+async def test_missing_translation_skips_line_instead_of_failing_chunk(tmp_path: Path, monkeypatch) -> None:
+    """An empty translation used to fail the whole chunk 10 times.
+
+    logs_worker_overlay_chunk_* showed 1.977 `Thiếu bản dịch` retries; the
+    other lines in the chunk were silently blocked each time.
+    """
+    from unittest.mock import AsyncMock
+
+    fake_video = tmp_path / "chunk.mp4"
+    fake_video.write_bytes(b"video")
+    audio = tmp_path / "seg.mp3"
+    audio.write_bytes(b"audio")
+
+    async def fake_get_upload_target(_cid):
+        return None
+
+    monkeypatch.setattr("sever.workers.publish_bridge.get_upload_target", fake_get_upload_target)
+
+    worker = OverlayChunkWorker.__new__(OverlayChunkWorker)
+    worker._blackboard = AsyncMock()
+    worker._blackboard.get_job_fields = AsyncMock(return_value={
+        "output_dir": str(tmp_path),
+        "target_channels": json.dumps(["cid"]),
+        "render_profile_id": "0",
+    })
+    worker._blackboard.get_chunk_fields = AsyncMock(return_value={
+        "video_chunk_path": str(fake_video),
+        "duration_ms": "10000",
+        "total_segments": "2",
+        "translated_segments": json.dumps([
+            {"index": 0, "text": "a", "translated": "xin chào", "start": 1.0, "end": 2.0},
+            {"index": 1, "text": "b", "translated": "", "start": 3.0, "end": 4.0},
+        ]),
+    })
+
+    async def segment_fields(_job, _chunk, index):
+        return {
+            "translated": "xin chào" if index == 0 else "",
+            "audio_path": str(audio) if index == 0 else "",
+            "tts_duration_ms": "1000",
+            "start_ms": "1000",
+            "end_ms": "2000",
+        }
+
+    worker._blackboard.get_segment_fields = segment_fields
+
+    inp = await worker.load_input({"job_id": "job-missing-tr", "chunk_index": 0, "language": "vi"})
+
+    assert len(inp.segments) == 1
+    assert inp.segments[0]["segment_index"] == 0

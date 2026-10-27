@@ -97,6 +97,9 @@ def test_hard_guard_3_fail_closed_profile_switch_failure() -> None:
 
     uploader._page = FakePage()  # type: ignore[assignment]
     uploader._switch_fb_profile_if_needed = MagicMock(return_value=False)  # type: ignore[method-assign]
+    # A live session whose switcher menu failed is HARD GUARD 3; a dead
+    # session gets the explicit "logged out" error instead.
+    uploader._verify_fb_session = MagicMock(return_value=True)  # type: ignore[method-assign]
 
     with pytest.raises(RuntimeError, match="Failed to switch Facebook profile"):
         uploader._navigate_composer(page_target="123456", page_name="Target Page")

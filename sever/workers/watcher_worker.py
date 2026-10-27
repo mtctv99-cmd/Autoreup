@@ -19,6 +19,7 @@ import redis.asyncio as aioredis
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.watcher_state import WatcherStateClient
+from sever.services.bilibili_scraper_service import ScraperUnavailableError
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.core.keys import (
     job_key,
@@ -218,7 +219,21 @@ class WatcherWorker(WorkerRuntimeBase):
         logger.info("Watcher: 🔍 Scanning source %s (%s)", source_id, url)
 
         # 1. Khám phá video qua Service (Tier 1 API -> Tier 2 Scraper)
-        videos = await self._source_service.discover_videos(url)
+        try:
+            videos = await self._source_service.discover_videos(url)
+        except ScraperUnavailableError as exc:
+            # The page is broken, not empty. Do not update last_scan: the next
+            # cycle must retry, and operators need a visible source error.
+            logger.error(
+                "Watcher: source %s unavailable (%s) — keeping last_scan for retry",
+                source_id, exc,
+            )
+            await self._watcher_state.update_source_metadata(source_id, {
+                "last_error": str(exc)[:500],
+                "last_error_at": datetime.now(timezone.utc).isoformat(),
+                "health": "error",
+            })
+            return
         if not videos:
             logger.info("Watcher: No videos found for source %s", source_id)
             # Cập nhật last_scan để tránh loop liên tục
@@ -255,7 +270,9 @@ class WatcherWorker(WorkerRuntimeBase):
         await self._watcher_state.update_source_metadata(source_id, {
             "last_scan": datetime.now(timezone.utc).isoformat(),
             "video_count": str(queue_len + seen_count),
-            "pending_count": str(queue_len)
+            "pending_count": str(queue_len),
+            "health": "ok",
+            "last_error": "",
         })
 
         logger.info("Watcher: Source %s found %d new videos (Total pending: %d)",

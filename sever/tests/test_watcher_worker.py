@@ -1259,3 +1259,32 @@ async def test_queue_consumer_dispatches_json_scan_command(monkeypatch) -> None:
     await worker._handle_queue_command(json.dumps({"command": "SCAN", "args": "source-1", "payload": {}}))
 
     assert calls == [("source-1", False)]
+
+
+@pytest.mark.asyncio
+async def test_scan_source_surfaces_scraper_unavailable() -> None:
+    """A broken playlist page must not be recorded as an empty source.
+
+    logs_worker_watcher_1.log:3178 showed 'Could not find playlist container'
+    for 99/99 scans, while the watcher still updated last_scan and reported
+    'No videos found'.
+    """
+    from sever.core.keys import playlist_source_key, playlist_source_queue_key
+    from sever.services.bilibili_scraper_service import ScraperUnavailableError
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(playlist_source_key("playlist-1"), mapping={"url": "https://example.com/playlist"})
+    worker._source_service.discover_videos = AsyncMock(
+        side_effect=ScraperUnavailableError("Playlist container not found")
+    )
+
+    await worker._scan_source("playlist-1")
+
+    stored = await redis.hgetall(playlist_source_key("playlist-1"))
+    assert stored[b"health"] == b"error"
+    assert b"Playlist container not found" in stored[b"last_error"]
+    assert b"last_error_at" in stored
+    # last_scan must stay untouched so the next cycle retries.
+    assert b"last_scan" not in stored
+    assert await redis.lrange(playlist_source_queue_key("playlist-1"), 0, -1) == []
