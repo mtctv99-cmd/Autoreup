@@ -386,6 +386,20 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             await self._handle_close(profile_id)
 
     async def _handle_open(self, command: dict[str, Any], profile_id: str) -> None:
+        # A Facebook page shares the login identity's user-data-dir. Older API
+        # callers still send the page id; key the browser by the directory's
+        # owner so leases/process tracking cannot split from the real profile.
+        profile_path_arg = str(command.get("profile_path") or "")
+        if profile_path_arg:
+            owner_id = Path(profile_path_arg).name
+            if owner_id and owner_id != profile_id:
+                logger.info(
+                    "browser_controller: open %s reuses profile owner %s",
+                    profile_id,
+                    owner_id,
+                )
+                profile_id = owner_id
+                command["profile_id"] = owner_id
         key = browser_profile_key(profile_id)
         # Reservation check: never open a second Chrome on the same
         # user-data-dir — the uploader holds ``sv2:profiles:browser:{id}:reserved_by``
@@ -581,6 +595,21 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         )
 
     async def _handle_close(self, profile_id: str) -> None:
+        # Resolve a page id to the login identity that actually owns the dir.
+        try:
+            state = await self.redis.hgetall(browser_profile_key(profile_id))
+            owner_path = self._decode((state or {}).get(b"profile_path", ""))
+            owner_id = Path(owner_path).name if owner_path else ""
+            if owner_id and owner_id != profile_id:
+                logger.info(
+                    "browser_controller: close %s targets profile owner %s",
+                    profile_id,
+                    owner_id,
+                )
+                profile_id = owner_id
+        except Exception:
+            pass
+
         close_profile = getattr(self._manager, "close_profile", None)
         closed = None
         if close_profile is not None:

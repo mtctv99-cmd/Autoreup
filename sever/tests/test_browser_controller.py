@@ -701,3 +701,50 @@ async def test_browser_controller_release_refuses_foreign_reservation(tmp_path: 
     # Right owner releases — key cleared
     await worker.handle_command({"action": "release", "profile_id": "fb-main", "reserved_by": "upload-job-9"})
     assert await redis.get(reservation_key) is None
+
+
+@pytest.mark.asyncio
+async def test_page_id_commands_target_parent_profile(tmp_path: Path) -> None:
+    """A Facebook page shares the login dir; controller must key by parent."""
+    from sever.browser_controller.worker import BrowserControllerWorker
+
+    redis = _FakeRedis()
+    opened: list[str] = []
+    closed: list[str] = []
+
+    class Manager:
+        def open_profile(self, profile_id, profile_path, open_url, devtools_port):
+            opened.append(profile_id)
+            return FakeProcess(pid=4321)
+
+        def close_profile(self, profile_id):
+            closed.append(profile_id)
+            return True
+
+        def close_all(self):
+            pass
+
+        def tracked_profiles(self):
+            return []
+
+    worker = BrowserControllerWorker(redis=redis, manager=Manager(), worker_id="browser_controller-test")
+    await redis.hset(
+        browser_profile_key("fb-page"),
+        mapping={"profile_path": str(tmp_path / "fb-login")},
+    )
+
+    await worker.handle_command(
+        {
+            "command_id": "cmd-page",
+            "action": "open",
+            "profile_id": "fb-page",
+            "platform": "facebook",
+            "profile_path": str(tmp_path / "fb-login"),
+            "open_url": "https://www.facebook.com/news.page",
+            "devtools_port": 47539,
+        }
+    )
+    assert opened == ["fb-login"]
+
+    await worker.handle_command({"action": "close", "profile_id": "fb-page"})
+    assert closed == ["fb-login"]
