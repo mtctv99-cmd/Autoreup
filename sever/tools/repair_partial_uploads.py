@@ -6,6 +6,8 @@ For each job in status ``uploading``:
 Anything needing overlay/TTS is only reported; re-rendering is not automatic.
 
 Dry-run by default; pass --apply to write stage state and push queue items.
+``--ack-blocked`` permanently dismisses the current missing-chunk pairs (stored
+in Redis) so later scans stay quiet; their upload-queue videos are not touched.
 Never deletes videos or manifests, and skips a language that is already queued.
 """
 from __future__ import annotations
@@ -17,6 +19,8 @@ import sys
 from pathlib import Path
 
 import redis.asyncio as aioredis
+
+BLOCKED_ACK_KEY = "sv2:repair:blocked_ack"
 
 from sever.core.contracts import validate_queue_item
 from sever.core.queue_consumer import _canonical_queue_item
@@ -55,12 +59,13 @@ async def _enqueue(redis, queue: str, stage: str, item: dict) -> None:
     await redis.rpush(queue, payload)
 
 
-async def repair(apply: bool) -> dict:
+async def repair(apply: bool, ack_blocked: bool = False) -> dict:
     redis = aioredis.from_url("redis://127.0.0.1:6379/0", decode_responses=True)
     try:
         jobs = [str(j) for j in await redis.smembers("jobs:all")]
         actions: list[dict] = []
         blocked: list[dict] = []
+        dismissed: list[dict] = []
 
         publish_queue = await redis.lrange("queue:publish", 0, -1)
         concat_queue = await redis.lrange("queue:final_concat", 0, -1)
@@ -106,13 +111,25 @@ async def repair(apply: bool) -> dict:
                     if not overlay or not Path(overlay).exists():
                         missing_chunks.append(chunk_index)
                 if missing_chunks:
-                    blocked.append({
+                    entry = {
                         "job_id": job_id,
                         "language": language,
                         "reason": "missing overlay chunks",
                         "chunks": missing_chunks[:20],
                         "total_missing": len(missing_chunks),
-                    })
+                    }
+                    ack_id = f"{job_id}:{language}"
+                    already_acked = bool(await redis.sismember(BLOCKED_ACK_KEY, ack_id))
+                    if ack_blocked and not already_acked:
+                        await redis.sadd(BLOCKED_ACK_KEY, ack_id)
+                        already_acked = True
+                    if already_acked:
+                        dismissed.append(entry)
+                        if apply:
+                            await _drop_queued(redis, "queue:final_concat", ack_id)
+                            concat_queue = await redis.lrange("queue:final_concat", 0, -1)
+                        continue
+                    blocked.append(entry)
                     if apply:
                         # Do not let the concat worker burn 10 retries on a
                         # chunk that no longer exists; this job needs a re-render.
@@ -138,7 +155,8 @@ async def repair(apply: bool) -> dict:
                     concat_queue = await redis.lrange("queue:final_concat", 0, -1)
 
         return {"apply": apply, "actions": actions, "blocked": blocked,
-                "counts": {"actions": len(actions), "blocked": len(blocked)}}
+                "counts": {"actions": len(actions), "blocked": len(blocked),
+                           "dismissed": len(dismissed)}}
     finally:
         await redis.aclose()
 
@@ -146,8 +164,13 @@ async def repair(apply: bool) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true", help="write state and enqueue items")
+    parser.add_argument(
+        "--ack-blocked",
+        action="store_true",
+        help="dismiss current missing-chunk pairs so later scans do not report them",
+    )
     args = parser.parse_args()
-    result = asyncio.run(repair(args.apply))
+    result = asyncio.run(repair(args.apply, args.ack_blocked))
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
