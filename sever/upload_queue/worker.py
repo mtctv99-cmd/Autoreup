@@ -741,6 +741,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 "upload_queue: stale auth error for %s ignored — Cookies DB is valid",
                 channel_id,
             )
+            is_auth_err = False
         elif is_auth_err and channel_id and self._redis:
             try:
                 coro = self._redis.hset(
