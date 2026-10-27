@@ -1649,6 +1649,21 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 except Exception:
                     pass
 
+    @staticmethod
+    def _unpublished_languages(job_fields: dict[str, str]) -> list[str]:
+        try:
+            languages = json.loads(job_fields.get("target_languages") or '["vi"]')
+        except (TypeError, json.JSONDecodeError):
+            languages = ["vi"]
+        if not isinstance(languages, list):
+            languages = ["vi"]
+        return [
+            str(lang)
+            for lang in languages
+            if str(job_fields.get(f"publish_state:{lang}" if str(lang) != "vi" else "publish_state") or "").lower()
+            != "done"
+        ]
+
     async def _cleanup_job_artifacts_async(self, job_id: str) -> None:
         if not job_id or not getattr(self, "_blackboard", None):
             return
@@ -1680,6 +1695,18 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         break
             if has_other_active:
                 logger.info("upload cleanup: job %s has active uploads remaining, preserving output_dir", job_id)
+                return
+
+            # Channel manifests can all be done while another target language was
+            # never published (the old terminal-UPLOADING bug). Deleting
+            # output_dir here removed overlay chunks the remaining language's
+            # final_concat still needed, producing "Missing overlay chunk".
+            unpublished = self._unpublished_languages(job_fields)
+            if unpublished:
+                logger.info(
+                    "upload cleanup: job %s still has unpublished languages %s, preserving output_dir",
+                    job_id, unpublished,
+                )
                 return
 
             output_dir = job_fields.get("output_dir", "")
