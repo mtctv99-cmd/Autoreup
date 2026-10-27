@@ -784,6 +784,18 @@ class UploadQueueWorker(WorkerRuntimeBase):
         }
         return normalized.get("login_required", "").lower() not in {"1", "true", "yes"} and normalized.get("cookies_valid", "").lower() in {"1", "true", "yes"}
 
+    async def _mark_channel_login_ok(self, channel_id: str) -> None:
+        """Clear a stale login_required flag once an upload proves the session works."""
+        if not channel_id or not self._redis:
+            return
+        try:
+            await self._redis.hset(
+                f"sv2:profiles:browser:{channel_id}",
+                mapping={"login_required": "0", "cookies_valid": "1", "health": "ok", "last_auth_error": ""},
+            )
+        except Exception as exc:
+            logger.debug("upload_queue: could not clear login flag for %s: %s", channel_id, exc)
+
     def _channel_held_slots(
         self,
         channel_id: str,
@@ -1334,6 +1346,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             # Reload manifest after move — video_path now points to done/
             done_manifest = self._read_manifest(final_dir)
             await self._set_job_upload_state(done_manifest, "done", result)
+            await self._mark_channel_login_ok(str(done_manifest.get("channel_id") or ""))
             self._cleanup_after_upload(done_manifest)
             await self._cleanup_job_artifacts_async(str(done_manifest.get("job_id") or ""))
             await track("upload.succeeded", {

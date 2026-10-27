@@ -3202,3 +3202,24 @@ def test_pid_owns_profile_requires_chrome_cmdline(tmp_path: Path) -> None:
         assert base_agent._pid_owns_profile(111, profile) is False
     finally:
         psutil.Process = original  # type: ignore[assignment]
+
+
+@pytest.mark.asyncio
+async def test_successful_upload_clears_stale_login_flag(tmp_path: Path) -> None:
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    await redis.hset(
+        "sv2:profiles:browser:channel-x",
+        mapping={"login_required": "1", "cookies_valid": "0", "health": "bad", "last_auth_error": "old"},
+    )
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
+
+    await worker._mark_channel_login_ok("channel-x")
+
+    fields = await redis.hgetall("sv2:profiles:browser:channel-x")
+    normalized = {k.decode(): v.decode() for k, v in fields.items()}
+    assert normalized["login_required"] == "0"
+    assert normalized["cookies_valid"] == "1"
+    assert normalized["health"] == "ok"
+    assert normalized["last_auth_error"] == ""
