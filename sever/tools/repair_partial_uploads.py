@@ -37,6 +37,17 @@ def _has_queued(raw_items: list[bytes], item_id: str) -> bool:
     return False
 
 
+async def _drop_queued(redis, queue: str, item_id: str) -> None:
+    """Remove a stale queue item whose artifact now exists."""
+    for raw in await redis.lrange(queue, 0, -1):
+        try:
+            item = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if str(item.get("item_id") or "") == item_id:
+            await redis.lrem(queue, 0, raw)
+
+
 async def _enqueue(redis, queue: str, stage: str, item: dict) -> None:
     validate_queue_item(stage, item)
     payload = json.dumps(_canonical_queue_item(stage, item), sort_keys=True)
@@ -74,6 +85,9 @@ async def repair(apply: bool) -> dict:
                         "item_id": item_id,
                     }
                     actions.append(action)
+                    if apply:
+                        await _drop_queued(redis, "queue:final_concat", item_id)
+                        concat_queue = await redis.lrange("queue:final_concat", 0, -1)
                     if apply and not _has_queued(publish_queue, item_id):
                         await redis.hset(f"job:{job_id}", _field(language, "publish_state"), "pending")
                         await _enqueue(
