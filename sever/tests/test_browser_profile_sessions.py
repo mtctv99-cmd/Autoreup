@@ -1,12 +1,11 @@
 """Tests for browser_profile_sessions: TikTok session presence checks.
 
-Regression: on Linux Chrome ≥80 with KDE/portal secret backend, sessionid
-cookie is stored only as ``encrypted_value`` (v11/v10) and the legacy
-``peanuts``/``saltysalt`` decrypt path returns garbage. The pre-check used to
-require successful decryption, so a logged-in profile was rejected as
-"not upload-ready". The pre-check now only needs to confirm the cookie row
-exists and has not expired — actual decryption is the browser's job at
-upload time.
+Regression: on Linux Chrome ≥80, sessionid is stored only as
+``encrypted_value``. The pre-check does not decrypt (that is the browser's job
+at upload time), but it must require the v10 ``--password-store=basic``
+ciphertext every launch path uses. A v11 keyring cookie is structurally
+present yet undecryptable, and treating it as valid restored a poison backup
+over the live DB on every upload.
 """
 
 from __future__ import annotations
@@ -70,12 +69,11 @@ def _build_chrome_cookies_db(
     return db_path
 
 
-def test_has_session_returns_true_when_v11_encrypted_sessionid_is_present(tmp_path: Path) -> None:
-    """A non-empty v11-encrypted sessionid that has not expired must count as a live session.
+def test_has_session_returns_true_when_v10_basic_sessionid_is_present(tmp_path: Path) -> None:
+    """A v10 (``--password-store=basic``) session cookie counts as a live session.
 
-    Pre-fix this returned False because ``_decrypt_chrome_cookie`` cannot
-    decode v11 bytes encrypted with the OS keyring key, so the helper
-    incorrectly concluded the profile was logged out.
+    Every launch path in the stack uses the basic backend, so v10 is the only
+    ciphertext those Chrome processes can actually decrypt at upload time.
     """
     profile = tmp_path / "tt-profile"
     _build_chrome_cookies_db(
@@ -85,13 +83,36 @@ def test_has_session_returns_true_when_v11_encrypted_sessionid_is_present(tmp_pa
                 ".tiktok.com",
                 "sessionid",
                 "",  # Chrome ≥80 does not store plain value
-                b"v11" + b"\x00" * 80,  # opaque ciphertext, not decryptable here
+                b"v10" + b"\x00" * 80,
                 _chrome_expiry_microseconds(60 * 60 * 24 * 30),  # +30 days
             ),
         ],
     )
 
     assert tiktok_browser_profile_has_session(str(profile)) is True
+
+
+def test_has_session_rejects_v11_keyring_sessionid(tmp_path: Path) -> None:
+    """A v11 (OS-keyring) cookie is unreadable by the basic-backend launch.
+
+    Accepting it made ``restore_cookies_if_invalid`` copy the v11 backup over
+    the live DB on every upload, so the profile could never stay logged in.
+    """
+    profile = tmp_path / "tt-profile-v11"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[
+            (
+                ".tiktok.com",
+                "sessionid",
+                "",
+                b"v11" + b"\x00" * 80,
+                _chrome_expiry_microseconds(60 * 60 * 24 * 30),
+            ),
+        ],
+    )
+
+    assert tiktok_browser_profile_has_session(str(profile)) is False
 
 
 def test_has_session_returns_false_when_sessionid_is_missing(tmp_path: Path) -> None:
@@ -253,7 +274,7 @@ def test_has_session_auto_restores_from_backup_when_active_db_missing_session(tm
                 ".tiktok.com",
                 "sessionid",
                 "",
-                b"v11" + b"\x00" * 80,
+                b"v10" + b"\x00" * 80,
                 _chrome_expiry_microseconds(60 * 60 * 24 * 30),
             ),
         ],
@@ -299,7 +320,7 @@ def test_has_session_does_not_overwrite_cookies_when_wal_active(tmp_path: Path) 
                 ".tiktok.com",
                 "sessionid",
                 "",
-                b"v11" + b"\x00" * 80,
+                b"v10" + b"\x00" * 80,
                 _chrome_expiry_microseconds(60 * 60 * 24 * 30),
             ),
         ],

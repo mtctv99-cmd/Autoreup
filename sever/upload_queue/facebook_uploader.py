@@ -602,6 +602,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 "--disable-blink-features=AutomationControlled",
                 "--no-profile-picker",
                 "--profile-directory=Default",
+                # Same cookie-encryption backend as browser_controller, which
+                # owns interactive logins and keepalive for this profile.
+                "--password-store=basic",
             ],
         )
         self._page = self._context.new_page()

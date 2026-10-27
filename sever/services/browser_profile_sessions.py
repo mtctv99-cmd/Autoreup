@@ -20,22 +20,30 @@ def browser_profile_devtools_port(profile_id: str) -> int:
 
 
 def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
-    """Check if an on-disk cookie DB has active, unexpired auth cookies for the platform."""
+    """Check if an on-disk cookie DB has active, unexpired auth cookies for the platform.
+
+    The whole stack launches Chrome with ``--password-store=basic`` (v10
+    ciphertext). Cookies written by a keyring-backed launch (v11) cannot be
+    decrypted by those processes, so a DB holding them is a logged-out profile
+    even though the rows are present. Treating v11 as valid made cookie
+    restore copy a poison backup over a good DB on every upload.
+    """
     if not db_file.exists() or db_file.stat().st_size == 0:
         return False
     chrome_now = int((time.time() + 11644473600) * 1_000_000)
     plat = platform.lower()
+    readable = "(length(value) > 0 OR substr(encrypted_value, 1, 3) = x'763130')"
     try:
         conn = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
         try:
             if plat == "tiktok":
                 row = conn.execute(
-                    """
+                    f"""
                     SELECT 1 FROM cookies
                     WHERE host_key LIKE '%tiktok%'
                       AND name IN ('sessionid', 'sessionid_ss')
                       AND (expires_utc > ? OR expires_utc = 0)
-                      AND (length(value) > 0 OR length(encrypted_value) > 0)
+                      AND {readable}
                     LIMIT 1
                     """,
                     (chrome_now,),
@@ -45,7 +53,7 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
                 # profile now only carries the __Secure-*PSID family. Requiring
                 # LOGIN_INFO reported every real session as logged out.
                 row = conn.execute(
-                    """
+                    f"""
                     SELECT 1 FROM cookies
                     WHERE host_key LIKE '%youtube%'
                       AND name IN (
@@ -54,7 +62,7 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
                           '__Secure-1PAPISID', '__Secure-3PAPISID'
                       )
                       AND (expires_utc > ? OR expires_utc = 0)
-                      AND (length(value) > 0 OR length(encrypted_value) > 0)
+                      AND {readable}
                     LIMIT 1
                     """,
                     (chrome_now,),
@@ -66,13 +74,13 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
                     WHERE c_user.host_key LIKE '%facebook%'
                       AND c_user.name = 'c_user'
                       AND (c_user.expires_utc > ? OR c_user.expires_utc = 0)
-                      AND (length(c_user.value) > 0 OR length(c_user.encrypted_value) > 0)
+                      AND (length(c_user.value) > 0 OR substr(c_user.encrypted_value, 1, 3) = x'763130')
                       AND EXISTS (
                           SELECT 1 FROM cookies xs
                           WHERE xs.host_key LIKE '%facebook%'
                             AND xs.name = 'xs'
                             AND (xs.expires_utc > ? OR xs.expires_utc = 0)
-                            AND (length(xs.value) > 0 OR length(xs.encrypted_value) > 0)
+                            AND (length(xs.value) > 0 OR substr(xs.encrypted_value, 1, 3) = x'763130')
                       )
                     LIMIT 1
                     """,
@@ -808,7 +816,10 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                     "--disable-blink-features=AutomationControlled",
                     "--no-sandbox",
                     "--disable-dev-shm-usage",
-                    "--disable-features=LockProfileCookieDatabase",
+                    # Same cookie-encryption backend as browser_controller and
+                    # the uploaders. Mixing keyring (v11) and basic (v10) makes
+                    # a valid Cookies DB unreadable and looks like a logout.
+                    "--password-store=basic",
                 ],
                 "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.181 Safari/537.36",
             }

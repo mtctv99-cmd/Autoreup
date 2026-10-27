@@ -113,6 +113,7 @@ async def scan_facebook_pages_with_playwright(
                 "user_data_dir": profile_path,
                 "headless": headless,
                 "viewport": {"width": 1280, "height": 720},
+                "args": ["--password-store=basic"],
             }
             if executable_path:
                 kwargs["executable_path"] = executable_path

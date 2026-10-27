@@ -411,6 +411,11 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         options.set_argument("--no-default-browser-check")
         options.set_argument("--no-sandbox")
         options.set_argument("--disable-dev-shm-usage")
+        # Must match browser_controller, which creates/refreshes this profile
+        # with --password-store=basic. Without it Chrome uses the OS keyring,
+        # cannot decrypt the session cookies, and YouTube looks logged out while
+        # the Cookies DB still holds valid rows.
+        options.set_argument("--password-store=basic")
         options.set_argument("--no-profile-picker")
         options.set_argument("--profile-directory=Default")
         options.set_local_port(_find_free_port())
@@ -430,6 +435,15 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         finally:
             self.page = None
             cleanup_browser_profile_locks(self.profile_path)
+        # Snapshot only after Chrome has flushed and released the DB.
+        try:
+            from sever.services.browser_profile_sessions import backup_cookie_db_if_valid
+            cookie_db = self.profile_path / "Default" / "Cookies"
+            backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
+            if backup_cookie_db_if_valid(cookie_db, backup_db, "youtube"):
+                self.logger.info("Auto-saved fresh YouTube session cookies to backup for %s", self.profile_path.name)
+        except Exception:
+            pass
 
     def _open_studio(self) -> bool:
         assert self.page is not None
