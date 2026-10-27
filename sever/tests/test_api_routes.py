@@ -545,6 +545,7 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
     assert opened["success"] is True
     assert opened["data"] == {
         "profile_id": "yt-default",
+        "controller_profile_id": "yt-default",
         "profile_path": "data\\browser_profiles\\yt-default",
         "tiktok_session_synced": False,
         "browser_controller_requested": True,
@@ -732,9 +733,16 @@ async def test_open_facebook_page_target_reuses_login_browser_profile(
 
         assert opened["success"] is True
         assert opened["data"]["profile_path"] == "data/browser_profiles/fb-login"
-        assert queued_commands[0]["profile_id"] == "fb-page-news"
+        assert opened["data"]["controller_profile_id"] == "fb-login"
+        assert queued_commands[0]["profile_id"] == "fb-login"
         assert queued_commands[0]["profile_path"] == "data/browser_profiles/fb-login"
         assert queued_commands[0]["open_url"] == "https://www.facebook.com/news.page"
+
+        queued_commands.clear()
+        closed = await crud.close_browser_profile("fb-page-news")
+        assert closed["success"] is True
+        assert queued_commands[0]["profile_id"] == "fb-login"
+        assert queued_commands[0]["action"] == "close"
     finally:
         BrowserProfilesDB.delete("fb-page-news")
         BrowserProfilesDB.delete("fb-login")

@@ -585,6 +585,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             prepare_browser_profile_dir,
             restore_cookies_if_invalid,
         )
+        from sever.services.browser_profile_sessions import COOKIE_BACKEND_ARG
 
         prepare_browser_profile_dir(
             self.profile_path,
@@ -604,7 +605,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 "--profile-directory=Default",
                 # Same cookie-encryption backend as browser_controller, which
                 # owns interactive logins and keepalive for this profile.
-                "--password-store=basic",
+                COOKIE_BACKEND_ARG,
             ],
         )
         self._page = self._context.new_page()

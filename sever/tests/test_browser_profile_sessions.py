@@ -17,8 +17,10 @@ from pathlib import Path
 import pytest
 
 from sever.services.browser_profile_sessions import (
+    COOKIE_BACKEND_ARG,
     _is_cookie_db_valid,
     backup_cookie_db_if_valid,
+    cookies_replace_allowed,
     read_facebook_session_from_browser_profile,
     read_tiktok_session_from_browser_profile,
     tiktok_browser_profile_has_session,
@@ -554,3 +556,45 @@ def test_refresh_refuses_to_touch_a_profile_owned_by_a_live_process(tmp_path, mo
     ) is False
     assert calls == []
     assert (profile / "SingletonLock").exists()
+
+
+def test_cookie_backend_has_one_literal() -> None:
+    """Every launch path must share the same backend; drift silently logs out."""
+    assert COOKIE_BACKEND_ARG == "--password-store=basic"
+
+
+def test_cookies_replace_allowed_refuses_live_owner(tmp_path: Path, monkeypatch) -> None:
+    from sever.services import browser_profile_sessions as sessions
+    from sever.services.browser_broker import Liveness
+
+    monkeypatch.setattr(sessions, "_profile_owner", lambda _p: Liveness.LIVE)
+    assert cookies_replace_allowed(tmp_path) is False
+
+
+def test_tiktok_restore_does_not_overwrite_when_owner_is_live(tmp_path: Path, monkeypatch) -> None:
+    """Regression: the pre-check copied a backup over Cookies while Chrome held it."""
+    from sever.services import browser_profile_sessions as sessions
+
+    profile = tmp_path / "tt-live-restore"
+    _build_chrome_cookies_db(
+        profile,
+        rows=[(".tiktok.com", "ttwid", "visitor", b"", _chrome_expiry_microseconds(3600))],
+    )
+    backup = profile / "Default" / "Cookies.last_valid.bak"
+    _build_chrome_cookies_db(
+        tmp_path / "backup-src",
+        rows=[(".tiktok.com", "sessionid", "sid", b"", _chrome_expiry_microseconds(86400))],
+    )
+    backup.write_bytes((tmp_path / "backup-src" / "Default" / "Cookies").read_bytes())
+
+    monkeypatch.setattr(
+        sessions,
+        "cookies_replace_allowed",
+        lambda _p, require_torn=False: False,
+    )
+
+    assert tiktok_browser_profile_has_session(str(profile)) is False
+    conn = sqlite3.connect(f"file:{profile / 'Default' / 'Cookies'}?mode=ro", uri=True)
+    names = [row[0] for row in conn.execute("SELECT name FROM cookies").fetchall()]
+    conn.close()
+    assert "sessionid" not in names

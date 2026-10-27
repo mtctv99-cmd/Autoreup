@@ -390,6 +390,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
             prepare_browser_profile_dir,
             restore_cookies_if_invalid,
         )
+        from sever.services.browser_profile_sessions import COOKIE_BACKEND_ARG
         if not self.profile_path.is_dir():
             raise FileNotFoundError(f"Browser profile path not found: {self.profile_path}")
         if not (self.profile_path / "Default").is_dir():
@@ -415,7 +416,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
         # with --password-store=basic. Without it Chrome uses the OS keyring,
         # cannot decrypt the session cookies, and YouTube looks logged out while
         # the Cookies DB still holds valid rows.
-        options.set_argument("--password-store=basic")
+        options.set_argument(COOKIE_BACKEND_ARG)
         options.set_argument("--no-profile-picker")
         options.set_argument("--profile-directory=Default")
         options.set_local_port(_find_free_port())

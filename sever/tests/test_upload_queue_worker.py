@@ -2774,6 +2774,7 @@ def test_restore_cookies_refuses_overwrite_when_wal_active(tmp_path: Path) -> No
 
     monkey = pytest.MonkeyPatch()
     monkey.setattr(base_agent, "_singleton_lock_pid", lambda path: os.getpid())
+    monkey.setattr(base_agent, "_pid_owns_profile", lambda pid, path: True)
     try:
         with pytest.raises(RuntimeError, match="busy"):
             restore_cookies_if_invalid(profile, "tiktok", logging.getLogger("test"))
@@ -2882,9 +2883,33 @@ def test_singleton_lock_with_live_pid_is_busy(tmp_path: Path) -> None:
     monkey = pytest.MonkeyPatch()
     monkey.setattr("sever.services.browser_profile_sessions._profile_browser_in_use", lambda profile_id: False)
     monkey.setattr(base_agent, "_singleton_lock_pid", lambda path: os.getpid())
+    monkey.setattr(base_agent, "_pid_owns_profile", lambda pid, path: True)
     try:
         with pytest.raises(RuntimeError, match="busy"):
             prepare_browser_profile_dir(profile, logging.getLogger("test"))
+    finally:
+        monkey.undo()
+
+def test_singleton_lock_with_recycled_pid_is_not_busy(tmp_path: Path) -> None:
+    """A live PID is not proof of ownership: after Chrome died its PID was
+    reused, and the unrelated process kept the profile bricked as 'busy'."""
+    import logging
+
+    import sever.upload_queue.base_agent as base_agent
+    from sever.upload_queue.base_agent import prepare_browser_profile_dir
+
+    profile = tmp_path / "tt-main"
+    (profile / "Default").mkdir(parents=True)
+    lock = profile / "SingletonLock"
+    lock.write_text("recycled")
+
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr("sever.services.browser_profile_sessions._profile_browser_in_use", lambda profile_id: False)
+    monkey.setattr(base_agent, "_singleton_lock_pid", lambda path: os.getpid())
+    monkey.setattr(base_agent, "_pid_owns_profile", lambda pid, path: False)
+    try:
+        prepare_browser_profile_dir(profile, logging.getLogger("test"))
+        assert lock.exists() is False
     finally:
         monkey.undo()
 
@@ -3140,3 +3165,40 @@ def test_watcher_drops_channels_that_no_longer_exist(monkeypatch) -> None:
     assert worker._effective_target_channels(source, {}, {}) == ["fb-page"]
 
     assert worker._effective_target_channels({"target_channels": ["yt-default"]}, {}, {}) == []
+
+
+def test_pid_owns_profile_requires_chrome_cmdline(tmp_path: Path) -> None:
+    import psutil
+    import sever.upload_queue.base_agent as base_agent
+
+    profile = tmp_path / "yt-main"
+
+    class FakeProc:
+        def __init__(self, name: str, cmdline: list[str]) -> None:
+            self._name = name
+            self._cmdline = cmdline
+
+        def name(self) -> str:
+            return self._name
+
+        def cmdline(self) -> list[str]:
+            return self._cmdline
+
+    assert base_agent._pid_owns_profile(111, profile) is False
+
+    original = psutil.Process
+    try:
+        psutil.Process = lambda pid: FakeProc("python.exe", ["python.exe", "worker.py"])  # type: ignore[assignment]
+        assert base_agent._pid_owns_profile(111, profile) is False
+
+        psutil.Process = lambda pid: FakeProc(  # type: ignore[assignment]
+            "chrome", ["chrome", f"--user-data-dir={profile}"]
+        )
+        assert base_agent._pid_owns_profile(111, profile) is True
+
+        psutil.Process = lambda pid: FakeProc(  # type: ignore[assignment]
+            "chrome", ["chrome", "--user-data-dir=/some/other-profile"]
+        )
+        assert base_agent._pid_owns_profile(111, profile) is False
+    finally:
+        psutil.Process = original  # type: ignore[assignment]

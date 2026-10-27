@@ -11,6 +11,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from sever.services.browser_profile_sessions import COOKIE_BACKEND_ARG
+
 logger = logging.getLogger(__name__)
 
 _SKIP_NAMES = {
@@ -113,7 +115,7 @@ async def scan_facebook_pages_with_playwright(
                 "user_data_dir": profile_path,
                 "headless": headless,
                 "viewport": {"width": 1280, "height": 720},
-                "args": ["--password-store=basic"],
+                "args": [COOKIE_BACKEND_ARG],
             }
             if executable_path:
                 kwargs["executable_path"] = executable_path

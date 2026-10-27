@@ -107,17 +107,41 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
+def _pid_owns_profile(pid: int, profile_path: Path) -> bool:
+    """True only when *pid* is a browser whose cmdline names this profile.
+
+    A recycled PID (or any unrelated process) must not keep a profile locked;
+    prod hit this after Chrome crashed and the PID was reused.
+    """
+    try:
+        import os
+        import psutil
+
+        proc = psutil.Process(pid)
+        name = (proc.name() or "").lower()
+        if "chrome" not in name and "chromium" not in name:
+            return False
+        cmd = " ".join(proc.cmdline() or [])
+        if not cmd:
+            return False
+        plain = str(profile_path)
+        real = os.path.realpath(profile_path)
+        return plain in cmd or real in cmd
+    except Exception:
+        return False
+
+
 def _profile_browser_locked(profile_path: Path) -> bool:
     """True only when a LIVE browser owns this profile dir.
 
     Liveness signals (in order):
       1. the profile's deterministic devtools port is listening;
-      2. the ``SingletonLock`` symlink names a PID that is alive and not a
-         zombie.
+      2. the ``SingletonLock`` symlink names a PID that is alive, not a
+         zombie, and whose cmdline names this profile.
 
-    A ``Singleton*`` file whose PID is dead/unparseable is a stale leftover
-    from a crash/SIGKILL — NOT locked; callers clean it up like the old code
-    did instead of bricking the profile forever behind a busy-raise.
+    A ``Singleton*`` file whose PID is dead/unparseable — or whose PID now
+    belongs to another process — is a stale leftover, NOT locked; callers
+    clean it up instead of bricking the profile behind a busy-raise.
     """
     try:
         from sever.services.browser_profile_sessions import _profile_browser_in_use
@@ -127,6 +151,8 @@ def _profile_browser_locked(profile_path: Path) -> bool:
         pass
     pid = _singleton_lock_pid(profile_path)
     if pid is None or not _pid_alive(pid):
+        return False
+    if not _pid_owns_profile(pid, profile_path):
         return False
     try:
         import psutil
@@ -188,7 +214,7 @@ def prepare_browser_profile_dir(
         # Re-check with only the SingletonLock PID (skip Redis reservation).
         if own_reservation:
             pid = _singleton_lock_pid(profile_path)
-            if pid is not None and _pid_alive(pid):
+            if pid is not None and _pid_alive(pid) and _pid_owns_profile(pid, profile_path):
                 raise RuntimeError(f"Browser profile busy (live browser on {profile_id})")
             log.debug(
                 "prepare_browser_profile_dir: %s locked by own reservation — proceeding",
@@ -276,7 +302,10 @@ def restore_cookies_if_invalid(
     import os
     import shutil
 
-    from sever.services.browser_profile_sessions import _is_cookie_db_valid
+    from sever.services.browser_profile_sessions import (
+        _is_cookie_db_valid,
+        cookies_replace_allowed,
+    )
 
     cookie_db = profile_path / "Default" / "Cookies"
     backups = [
@@ -285,9 +314,12 @@ def restore_cookies_if_invalid(
     ]
     if _is_cookie_db_valid(cookie_db, platform):
         return
-    if _profile_browser_locked(profile_path):
-        log.warning("%s: cookies invalid but browser live on %s — keep WAL, report busy", platform, profile_path.name)
-        raise RuntimeError(f"Browser profile busy (live browser on {profile_path.name})")
+    if not cookies_replace_allowed(profile_path):
+        if _profile_browser_locked(profile_path):
+            log.warning("%s: cookies invalid but browser live on %s — keep WAL, report busy", platform, profile_path.name)
+            raise RuntimeError(f"Browser profile busy (live browser on {profile_path.name})")
+        log.warning("%s: cookies invalid and profile has a hot WAL or unknown owner — refusing restore", platform)
+        raise RuntimeError(f"{platform} account is logged out (no safe cookie restore): {profile_path.name}")
     for bak in backups:
         if _is_cookie_db_valid(bak, platform):
             try:

@@ -16,6 +16,7 @@ from sever.core.keys import browser_controller_commands_key, browser_profile_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.data.db import TikTokAccountDB
 from sever.services.browser_profile_sessions import (
+    COOKIE_BACKEND_ARG,
     read_facebook_session_from_browser_profile,
     read_tiktok_session_from_browser_profile,
 )
@@ -124,7 +125,7 @@ class BrowserProfileProcessManager:
                 f"--remote-debugging-port={devtools_port}",
                 "--remote-allow-origins=*",
                 "--disable-dev-shm-usage",
-                "--password-store=basic",
+                COOKIE_BACKEND_ARG,
                 "--no-first-run",
                 "--new-window",
                 url,
@@ -584,19 +585,32 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         closed = None
         if close_profile is not None:
             closed = close_profile(profile_id)
+
+        # After a controller restart ``_processes`` is empty, so close_profile
+        # returns False even though the old Chrome still owns the profile.
+        # An explicit close must still free it — unless an upload holds the
+        # profile reservation, in which case that browser is not an orphan.
+        if not closed:
+            from sever.services import browser_broker
+
+            try:
+                reserved = await self.redis.get(f"{browser_profile_key(profile_id)}:reserved_by")
+            except Exception:
+                reserved = None
+            if not reserved:
+                root_fn = getattr(self._manager, "_browser_profiles_root", None)
+                root = root_fn() if callable(root_fn) else Path("data/browser_profiles").resolve()
+                probe = browser_broker.scan_owned_processes(root).get(profile_id)
+                if probe is not None and browser_broker.profile_liveness(root / profile_id, probe) is browser_broker.Liveness.LIVE:
+                    if browser_broker.stop_process(probe.pid) is browser_broker.Liveness.DEAD:
+                        browser_broker.cleanup_stale_locks(root / profile_id)
+                        logger.info("browser_controller: closed orphan browser %s (pid=%s)", profile_id, probe.pid)
+
         if self._leases:
             from sever.services import browser_broker
 
             lease = self._leases.pop(profile_id, None)
             if lease is not None:
-                # Release only after the browser is gone; a stale owner cannot
-                # drop somebody else's lease because of the fencing token.
-                if closed is False and get_browser_broker_mode() == "on":
-                    scan = browser_broker.scan_owned_processes(
-                        Path("data/browser_profiles").resolve()
-                    ).get(profile_id)
-                    if scan is not None:
-                        browser_broker.stop_process(scan.pid)
                 await browser_broker.release(self.redis, lease)
 
         # Automatically back up valid session cookies upon browser close

@@ -1159,6 +1159,9 @@ async def open_browser_profile(
         parent = service.get_browser_profile_record(str(profile["parent_profile_id"]))
         if isinstance(parent, dict):
             session_profile = flatten_browser_profile(parent)
+    # A page shares the login identity's user-data-dir, so controller leases,
+    # process tracking and reservation must all be keyed by that parent id.
+    controller_id = str(session_profile.get("id") or profile_id)
 
     # Reservation check: refuse to enqueue an open when an upload job holds
     # sv2:profiles:browser:{id}:reserved_by — the controller would otherwise
@@ -1169,19 +1172,19 @@ async def open_browser_profile(
             from sever.api.app import get_redis
 
             redis = await get_redis()
-        reservation_token = await redis.get(f"{browser_profile_key(profile_id)}:reserved_by")
+        reservation_token = await redis.get(f"{browser_profile_key(controller_id)}:reserved_by")
         if reservation_token:
             owner = reservation_token.decode() if isinstance(reservation_token, bytes) else str(reservation_token)
             return _envelope(
                 success=False,
                 message=f"Profile is busy — reserved by upload job '{owner}'. Try again when the upload finishes.",
-                data={"profile_id": profile_id, "reserved_by": owner},
+                data={"profile_id": profile_id, "controller_profile_id": controller_id, "reserved_by": owner},
             )
     except Exception as exc:
         logger.warning("open_browser_profile: reservation check failed for %s: %s", profile_id, exc)
 
-    profile_path = session_profile.get("profile_path") or session_profile.get("path") or _default_browser_profile_path(str(session_profile.get("id") or profile_id))
-    devtools_port = int(session_profile.get("devtools_port") or browser_profile_devtools_port(str(session_profile.get("id") or profile_id)))
+    profile_path = session_profile.get("profile_path") or session_profile.get("path") or _default_browser_profile_path(controller_id)
+    devtools_port = int(session_profile.get("devtools_port") or browser_profile_devtools_port(controller_id))
     profile["profile_path"] = profile_path
     profile["devtools_port"] = devtools_port
     profile["open_url"] = browser_profile_open_url(profile)
@@ -1193,7 +1196,7 @@ async def open_browser_profile(
         {
             "command_id": str(uuid.uuid4()),
             "action": "open",
-            "profile_id": profile_id,
+            "profile_id": controller_id,
             "platform": profile.get("platform"),
             "profile_path": profile_path,
             "open_url": profile["open_url"],
@@ -1207,6 +1210,7 @@ async def open_browser_profile(
         message="Profile open requested",
         data={
             "profile_id": profile_id,
+            "controller_profile_id": controller_id,
             "profile_path": profile_path,
             "tiktok_session_synced": tiktok_session_synced,
             "browser_controller_requested": True,
@@ -1228,18 +1232,25 @@ async def close_browser_profile(
     if profile is None:
         return _envelope(success=False, message="Profile not found")
 
+    profile = flatten_browser_profile(profile)
+    controller_id = profile_id
+    if profile.get("platform") == "facebook" and profile.get("facebook_role") == "page" and profile.get("parent_profile_id"):
+        parent = service.get_browser_profile_record(str(profile["parent_profile_id"]))
+        if isinstance(parent, dict):
+            controller_id = str(flatten_browser_profile(parent).get("id") or profile_id)
+
     await enqueue_browser_controller_command(
         {
             "command_id": str(uuid.uuid4()),
             "action": "close",
-            "profile_id": profile_id,
+            "profile_id": controller_id,
             "requested_at": time.time(),
             "requested_by": "api",
         }
     )
     return _envelope(
         message="Profile close requested",
-        data={"profile_id": profile_id, "browser_controller_requested": True},
+        data={"profile_id": profile_id, "controller_profile_id": controller_id, "browser_controller_requested": True},
     )
 
 

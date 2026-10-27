@@ -13,6 +13,11 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+# One backend for every Chromium launch (controller, uploaders, refresh).
+# Cookies encrypted by a different backend (keyring v11) are unreadable, so a
+# split here silently logs the profile out. Keep this the only literal.
+COOKIE_BACKEND_ARG = "--password-store=basic"
+
 
 def browser_profile_devtools_port(profile_id: str) -> int:
     digest = hashlib.sha1(profile_id.encode("utf-8")).hexdigest()
@@ -160,15 +165,28 @@ def _profile_owner(profile_dir: Path):
     return profile_liveness(profile_dir, owner)
 
 
+def cookies_replace_allowed(profile_dir: Path, *, require_torn: bool = False) -> bool:
+    """True only when replacing ``Cookies`` cannot destroy a live session.
+
+    ``require_torn`` additionally demands the active DB be missing or torn;
+    callers that intentionally restore over a stale-but-intact DB pass False,
+    but a live/unknown owner or a hot WAL always blocks the copy.
+    """
+    from sever.services.browser_broker import Liveness, restore_allowed
+
+    owner = _profile_owner(profile_dir)
+    if owner is not Liveness.DEAD:
+        return False
+    if cookies_wal_active(profile_dir):
+        return False
+    if not require_torn:
+        return True
+    return restore_allowed(profile_dir, owner, wal_active=False)
+
+
 def _safe_to_restore(profile_dir: Path) -> bool:
     """Broker rule for replacing Cookies: dead owner, no WAL, DB missing/torn."""
-    from sever.services.browser_broker import restore_allowed
-
-    return restore_allowed(
-        profile_dir,
-        _profile_owner(profile_dir),
-        wal_active=cookies_wal_active(profile_dir),
-    )
+    return cookies_replace_allowed(profile_dir, require_torn=True)
 
 
 def backup_cookie_db_if_valid(cookie_db: Path, backup_db: Path, platform: str) -> bool:
@@ -261,6 +279,13 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
             except Exception:
                 pass
         return True
+
+    if not cookies_replace_allowed(Path(profile_path)):
+        logger.info(
+            "browser_profile_sessions: refusing backup restore for %s — browser live/unknown or WAL hot",
+            profile_path,
+        )
+        return False
 
     if _is_backup_too_old(backup_db):
         return False
@@ -819,7 +844,7 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                     # Same cookie-encryption backend as browser_controller and
                     # the uploaders. Mixing keyring (v11) and basic (v10) makes
                     # a valid Cookies DB unreadable and looks like a logout.
-                    "--password-store=basic",
+                    COOKIE_BACKEND_ARG,
                 ],
                 "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.181 Safari/537.36",
             }
@@ -864,9 +889,9 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                     # and is fresh (<48h), AND active DB was wiped/corrupted (<1024 bytes).
                     # If active DB already exists and server rejected it, rolling back
                     # the same backup causes an infinite failed loop.
-                    if cookies_wal_active(pdir_path):
+                    if not cookies_replace_allowed(pdir_path):
                         logger.info(
-                            "refresh_profile_session: Cookies-wal active for %s — skip failed-refresh rollback",
+                            "refresh_profile_session: no safe rollback for %s — browser live/unknown or WAL hot",
                             profile_id,
                         )
                     elif not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, platform):
