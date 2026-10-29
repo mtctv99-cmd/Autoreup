@@ -279,25 +279,36 @@ def audit_chunk(job_id: str, chunk: int, lang: str, workdir: Path, render_config
         and src.at(index * STEP_S) < SPEECH_FLOOR_LINEAR
     ]
 
-    # Residual background under the dub: mix^2 ~= tts^2 + bg^2 for uncorrelated
-    # tracks, so bg = sqrt(max(mix^2 - tts^2, 0)) and the gain versus the source
-    # says whether the original is only attenuated (about -20 dB) or ducked
-    # (-40 dB) beneath the dub.
-    residuals: List[float] = []
+    # Background level under the dub, where it can be measured without
+    # subtracting two lossy codecs: inside a planned speech region the original
+    # is ducked, so a moment with no TTS has mix ~= source * duck_gain. Outside
+    # every planned region the configured background gain applies.
+    def _gain_median(moments: List[float]) -> Optional[float]:
+        values = [
+            20.0 * math.log10(max(mix.at(moment), 1e-9) / max(src.at(moment), 1e-9))
+            for moment in moments
+            if src.at(moment) > SPEECH_FLOOR_LINEAR and mix.at(moment) > 0
+        ]
+        if not values:
+            return None
+        values.sort()
+        return round(values[len(values) // 2], 1)
+
+    ducked_moments: List[float] = []
     for start, end in planned:
-        step = STEP_S
         moment = start
         while moment < end:
-            tts_value = tts.at(moment)
-            src_value = src.at(moment)
-            if tts_value > TTS_FLOOR and src_value > SPEECH_FLOOR_LINEAR:
-                mix_value = mix.at(moment)
-                residual = max(mix_value * mix_value - tts_value * tts_value, 0.0) ** 0.5
-                if residual > 0:
-                    residuals.append(20.0 * math.log10(residual / src_value))
-            moment += step
-    residuals.sort()
-    residual_median = round(residuals[len(residuals) // 2], 1) if residuals else None
+            if tts.at(moment) < TTS_FLOOR:
+                ducked_moments.append(moment)
+            moment += STEP_S
+    gap_moments = [
+        start + index * STEP_S
+        for start, end in true_gaps
+        for index in range(max(1, int((end - start) / STEP_S)))
+        if tts.at(start + index * STEP_S) < TTS_FLOOR
+    ]
+    ducked_gain = _gain_median(ducked_moments)
+    outside_gain = _gain_median(gap_moments)
 
     base_gain = _background_gain(render_config, plan)
     return {
@@ -313,8 +324,9 @@ def audit_chunk(job_id: str, chunk: int, lang: str, workdir: Path, render_config
         "tts_in_gap_runs": [(round(a, 2), round(b, 2)) for a, b in tts_in_gap_runs if b - a >= 0.5][:8],
         "source_speech_s": round(sum(end - start for start, end in source_spans), 1),
         "tts_over_source_silence_s": round(len(over_silence_hits) * STEP_S, 2),
-        "residual_background_gain_db_median": residual_median,
-        "residual_windows": len(residuals),
+        "background_under_dub_db": ducked_gain,
+        "background_under_dub_windows": len(ducked_moments),
+        "background_outside_speech_db": outside_gain,
         "background_gain": base_gain,
         "background_filter": background_filter[:160],
     }
