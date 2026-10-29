@@ -228,3 +228,50 @@ def test_truncated_pipe_is_not_success() -> None:
     assert _frames_complete(58, 60) is False
     assert _frames_complete(60, 60) is True
     assert _frames_complete(1, 0) is True
+
+
+def test_polygon_mask_covers_glyphs_not_the_whole_box() -> None:
+    import cv2
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    roi = np.full((60, 200, 3), 40, dtype=np.uint8)
+    cv2.putText(roi, "SUBTITLE", (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+    box = [[[0, 0], [200, 0], [200, 60], [0, 60]]]
+    mask = _glyph_mask_from_roi(roi, kernel, box)
+    assert mask is not None
+    # Glyph pixels only: a filled detection box would smear the background.
+    assert np.count_nonzero(mask) < 0.5 * 200 * 60
+
+
+def test_polygon_mask_falls_back_to_box_for_non_bright_text() -> None:
+    import cv2
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    roi = np.full((60, 200, 3), 40, dtype=np.uint8)
+    cv2.putText(roi, "SUBTITLE", (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (120, 120, 120), 2)
+    box = [[[0, 0], [200, 0], [200, 60], [0, 60]]]
+    mask = _glyph_mask_from_roi(roi, kernel, box)
+    assert mask is not None
+    # Threshold cannot see the text, so the box fill is the guarantee of erasure.
+    assert np.count_nonzero(mask) > 0.8 * 200 * 60
+
+
+def test_bright_fallback_erases_a_line_that_fills_a_tight_roi() -> None:
+    import cv2
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    roi = np.full((40, 240, 3), 45, dtype=np.uint8)
+    cv2.putText(roi, "SUBTITLE LINE", (4, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+    assert _glyph_mask_from_roi(roi, kernel) is None
+    mask = _glyph_mask_from_roi(roi, kernel, bright_fallback=True)
+    assert mask is not None
+    assert 0 < np.count_nonzero(mask) < 0.60 * 240 * 40
+
+
+def test_bright_fallback_rejects_a_washed_out_scene() -> None:
+    import cv2
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    gradient = np.tile(np.linspace(205, 255, 240, dtype=np.uint8), (60, 1))
+    roi = cv2.cvtColor(gradient, cv2.COLOR_GRAY2BGR)
+    assert _glyph_mask_from_roi(roi, kernel, bright_fallback=True) is None

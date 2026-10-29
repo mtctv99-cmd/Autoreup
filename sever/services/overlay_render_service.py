@@ -48,14 +48,49 @@ def _frames_complete(written: int, total: int) -> bool:
     return total <= 0 or written >= total * 0.98
 
 
-def _glyph_mask_from_roi(roi, kernel, polygons=None, offset_x: int = 0, offset_y: int = 0):
+def _bright_glyph_mask(roi, kernel, limit=None):
+    """Mask of subtitle glyph pixels (bright core plus its dark stroke).
+
+    Subtitles are white with a dark outline. The white core alone leaves the
+    outline behind as a ghost, and a plain dilation of the core smears a wide
+    halo over the scene; combining the core with the dark stroke that surrounds
+    it gives a mask that hugs the glyphs. Unlike filling the detection polygon
+    itself, the background between glyphs stays intact, which is what keeps the
+    inpainted area from looking like a blurred box.
+    """
+    import cv2
+    import numpy as np
+
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    _, bright = cv2.threshold(gray, 195, 255, cv2.THRESH_BINARY)
+    hat_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (25, 5))
+    dark = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, hat_kernel)
+    dark_bin = ((dark > 30).astype(np.uint8)) * 255
+    bright_near = cv2.dilate(bright, kernel, iterations=1)
+    stroke = cv2.bitwise_and(dark_bin, bright_near)
+    core = cv2.bitwise_and(bright, cv2.dilate(dark_bin, kernel, iterations=2))
+    glyphs = cv2.bitwise_or(core, stroke)
+    if np.count_nonzero(glyphs) == 0:
+        glyphs = bright
+    if limit is not None:
+        glyphs = cv2.bitwise_and(glyphs, limit)
+    mask = cv2.dilate(glyphs, kernel, iterations=2)
+    if limit is not None:
+        mask = cv2.bitwise_and(mask, cv2.dilate(limit, kernel, iterations=2))
+    return mask
+
+
+def _glyph_mask_from_roi(
+    roi, kernel, polygons=None, offset_x: int = 0, offset_y: int = 0, bright_fallback: bool = False
+):
     """Build an inpaint mask for text glyphs inside a region ROI.
 
-    OCR polygons are authoritative when present. Otherwise Otsu is only
-    accepted as a glyph mask if the selected pixels form a horizontal text
-    band; a scene texture that happens to exceed the threshold would otherwise
-    be inpainted into a flat smear. Returns None when the frame carries no
-    usable text.
+    OCR polygons bound the text; the mask inside them is built from the bright
+    glyph pixels, not from the polygon itself, so the background between glyphs
+    survives. Without polygons the stroke band (top-hat/black-hat) is used, and
+    ``bright_fallback`` lets subtitle regions fall back to the brightness mask
+    when the band is too wide to be trusted (dense dialogue boxes). Returns None
+    when the frame carries no usable text.
     """
     import cv2
     import numpy as np
@@ -66,16 +101,23 @@ def _glyph_mask_from_roi(roi, kernel, polygons=None, offset_x: int = 0, offset_y
     area = float(height * width)
 
     if polygons:
-        mask = np.zeros((height, width), dtype=np.uint8)
+        limit = np.zeros((height, width), dtype=np.uint8)
         for poly in polygons:
             try:
                 pts = np.asarray(poly, dtype=np.int32) - np.array([offset_x, offset_y], dtype=np.int32)
-                cv2.fillPoly(mask, [pts], 255)
+                cv2.fillPoly(limit, [pts], 255)
             except Exception:
                 continue
-        if np.count_nonzero(mask) == 0:
+        limit_area = np.count_nonzero(limit)
+        if limit_area == 0:
             return None
-        return cv2.dilate(mask, kernel, iterations=1)
+        mask = _bright_glyph_mask(roi, kernel, limit)
+        # Threshold missed (coloured or very thin text): keep the old guarantee
+        # by filling the detection box, which erases the line at the cost of a
+        # smear, rather than shipping the text.
+        if np.count_nonzero(mask) < 0.02 * limit_area:
+            return cv2.dilate(limit, kernel, iterations=1)
+        return mask
 
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
     if int(gray.max()) - int(gray.min()) < 15:
@@ -92,24 +134,69 @@ def _glyph_mask_from_roi(roi, kernel, polygons=None, offset_x: int = 0, offset_y
     # rows that carry strokes; a band spanning most of the ROI is scene edges.
     row_density = np.count_nonzero(binary, axis=1) / float(width)
     stroke_rows = np.where(row_density >= 0.01)[0]
-    if len(stroke_rows) < 2:
+    if len(stroke_rows) >= 2:
+        band_top = int(stroke_rows[0])
+        band_bottom = int(stroke_rows[-1]) + 1
+        # A single subtitle line can fill most of a tight ROI; only a band that
+        # spans essentially the whole box is scene structure.
+        if band_bottom - band_top <= 0.92 * height:
+            binary[:band_top] = 0
+            binary[band_bottom:] = 0
+            cols = np.where(np.any(binary > 0, axis=0))[0]
+            if (
+                np.count_nonzero(binary) > 0
+                and len(cols) >= 2
+                and (cols[-1] - cols[0]) >= 0.08 * width
+                and 0.005 * area <= np.count_nonzero(binary) <= 0.30 * area
+            ):
+                return cv2.dilate(binary, kernel, iterations=1)
+
+    if not bright_fallback:
         return None
-    band_top = int(stroke_rows[0])
-    band_bottom = int(stroke_rows[-1]) + 1
-    # A single subtitle line can fill most of a tight ROI; only a band that
-    # spans essentially the whole box is scene structure.
+
+    # Subtitle boxes whose scene texture fills the whole ROI: fall back to the
+    # brightness mask. The gate runs on the undilated glyph core so a tight line
+    # of text is not rejected for its halo, and the band clip keeps a bright
+    # scene (which covers the whole ROI) out.
+    gray_bright = cv2.threshold(gray, 195, 255, cv2.THRESH_BINARY)[1]
+    # White glyphs carry a dark outline; keep bright pixels that sit on a dark
+    # stroke so a bright robe or sky behind the line does not widen the band.
+    hat_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (25, 5))
+    dark_strokes = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, hat_kernel)
+    dark_dilated = cv2.dilate(((dark_strokes > 30).astype(np.uint8)) * 255, kernel, iterations=3)
+    on_outline = cv2.bitwise_and(gray_bright, dark_dilated)
+    if np.count_nonzero(on_outline) >= 0.002 * area:
+        gray_bright = on_outline
+    row_counts = np.count_nonzero(gray_bright, axis=1)
+    rows = np.where(row_counts >= 0.005 * width)[0]
+    if len(rows) < 2:
+        return None
+    # Take the densest run of text rows instead of first-to-last: a bright
+    # highlight elsewhere in the box would otherwise stretch the band to the
+    # whole ROI and get the frame rejected.
+    groups: list[list[int]] = [[int(rows[0])]]
+    for row in rows[1:]:
+        if int(row) - groups[-1][-1] <= 3:
+            groups[-1].append(int(row))
+        else:
+            groups.append([int(row)])
+    best = max(groups, key=lambda group: int(sum(row_counts[group])))
+    best_sum = int(sum(row_counts[best]))
+    strong = [group for group in groups if int(sum(row_counts[group])) >= 0.5 * best_sum]
+    band_top, band_bottom = strong[0][0], strong[-1][-1] + 1
+    if band_bottom - band_top > 0.92 * height:
+        band_top, band_bottom = best[0], best[-1] + 1
     if band_bottom - band_top > 0.92 * height:
         return None
-    binary[:band_top] = 0
-    binary[band_bottom:] = 0
-    if np.count_nonzero(binary) == 0:
+    gray_bright[:band_top] = 0
+    gray_bright[band_bottom:] = 0
+    core = np.count_nonzero(gray_bright)
+    if not (0.002 * area <= core <= 0.45 * area):
         return None
-    cols = np.where(np.any(binary > 0, axis=0))[0]
+    cols = np.where(np.any(gray_bright > 0, axis=0))[0]
     if len(cols) < 2 or (cols[-1] - cols[0]) < 0.08 * width:
         return None
-    if not (0.005 * area <= np.count_nonzero(binary) <= 0.30 * area):
-        return None
-    return cv2.dilate(binary, kernel, iterations=1)
+    return cv2.dilate(gray_bright, kernel, iterations=3)
 
 
 @dataclass
@@ -1729,10 +1816,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                                         continue
 
                                     mask = _glyph_mask_from_roi(
-                                        roi, glyph_kernel, sub.get("polygons"), sx, sy
+                                        roi, glyph_kernel, sub.get("polygons"), sx, sy,
+                                        bright_fallback=True,
                                     )
                                     if mask is not None:
-                                        frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, mask, 3, cv2.INPAINT_TELEA)
+                                        frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, mask, 4, cv2.INPAINT_TELEA)
 
                                 # ── 3. Dynamic logo regions — ROI-crop inpaint ───────
                                 for logo in dynamic_logo_regions:
