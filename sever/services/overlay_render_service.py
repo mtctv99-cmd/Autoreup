@@ -22,6 +22,23 @@ from sever.core.hwaccel import HWAccelConfig, build_encode_flags, normalize_pres
 logger = logging.getLogger(__name__)
 
 
+def _db_to_linear(db: float) -> float:
+    """Convert a dB gain to a linear multiplier, clamped to attenuation only."""
+    return 10.0 ** (min(0.0, float(db)) / 20.0)
+
+
+def _volume_to_linear(raw: Any) -> float:
+    """Parse a configured volume ("-20dB", "-20", "0.5") into a linear multiplier."""
+    text = str(raw).strip()
+    if not text:
+        return 1.0
+    if text.lower().endswith("db"):
+        return _db_to_linear(float(text[:-2]))
+    value = float(text)
+    # Negative plain numbers mean dB (the render config writes "-20" for -20dB).
+    return _db_to_linear(value) if value < 0 else value
+
+
 def _frames_complete(written: int, total: int) -> bool:
     """True when the encoder consumed essentially every source frame.
 
@@ -459,6 +476,7 @@ class OverlayRenderService:
         volume: float = 0.0316227766,
         pad_s: float = 0.3,
         fade_s: float = 0.15,
+        base_volume: float = 1.0,
     ) -> str:
         """Generate FFmpeg volume filter to duck original audio in speech regions.
 
@@ -468,6 +486,9 @@ class OverlayRenderService:
         full depth from ``pad_s - fade_s`` before the speech until the same
         margin after it. Both are configurable via the render profile so noisy
         sources can use a wider window.
+
+        ``base_volume`` is the gain outside speech regions (the configured
+        background level); ``volume`` is the gain inside them.
         """
         if not plan.entries:
             return "anull"
@@ -516,23 +537,25 @@ class OverlayRenderService:
 
         # Build volume expression for one padded region.
         # Uses quadratic (smoothstep) curve instead of linear for pop-free fades.
+        B = max(0.0, float(base_volume))
+
         def _region_expr(s: float, e: float, fade: float, X: float) -> str:
             if e - s <= 2 * fade:
                 mid = (s + e) * 0.5
                 half = (e - s) * 0.5
                 return (
                     f"if(lt(t,{mid:.3f}),"
-                    f"1-(1-{X:.10f})*((t-{s:.3f})/{half:.3f})*((t-{s:.3f})/{half:.3f}),"
-                    f"{X:.10f}+(1-{X:.10f})*((t-{mid:.3f})/{half:.3f})*((t-{mid:.3f})/{half:.3f}))"
+                    f"{B:.10f}-({B:.10f}-{X:.10f})*((t-{s:.3f})/{half:.3f})*((t-{s:.3f})/{half:.3f}),"
+                    f"{X:.10f}+({B:.10f}-{X:.10f})*((t-{mid:.3f})/{half:.3f})*((t-{mid:.3f})/{half:.3f}))"
                 )
             s_fe = s + fade
             e_fs = e - fade
             return (
                 f"if(lt(t,{s_fe:.3f}),"
-                f"1-(1-{X:.10f})*((t-{s:.3f})/{fade:.3f})*((t-{s:.3f})/{fade:.3f}),"
+                f"{B:.10f}-({B:.10f}-{X:.10f})*((t-{s:.3f})/{fade:.3f})*((t-{s:.3f})/{fade:.3f}),"
                 f"if(lt(t,{e_fs:.3f}),"
                 f"{X:.10f},"
-                f"{X:.10f}+(1-{X:.10f})*((t-{e_fs:.3f})/{fade:.3f})*((t-{e_fs:.3f})/{fade:.3f})))"
+                f"{X:.10f}+({B:.10f}-{X:.10f})*((t-{e_fs:.3f})/{fade:.3f})*((t-{e_fs:.3f})/{fade:.3f})))"
             )
 
         # Build nested IF expression for all regions.
@@ -541,7 +564,7 @@ class OverlayRenderService:
         # FFmpeg expression parser limits depth, so we chain filters if needed.
         MAX_REGIONS = 30
         if len(merged_padded) <= MAX_REGIONS:
-            expr = "1"
+            expr = f"{B:.10f}"
             for s, e in reversed(merged_padded):
                 fade = min(FADE, (e - s) / 3.0)
                 r_expr = _region_expr(s, e, fade, volume) if fade >= 0.001 else f"{volume:.10f}"
@@ -553,13 +576,63 @@ class OverlayRenderService:
             filters: List[str] = []
             for chunk_start in range(0, len(merged_padded), chunk_size):
                 chunk = merged_padded[chunk_start : chunk_start + chunk_size]
-                expr = "1"
+                expr = f"{B:.10f}"
                 for s, e in reversed(chunk):
                     fade = min(FADE, (e - s) / 3.0)
                     r_expr = _region_expr(s, e, fade, volume) if fade >= 0.001 else f"{volume:.10f}"
                     expr = f"if(between(t,{s:.3f},{e:.3f}),{r_expr},{expr})"
                 filters.append(f"volume=eval=frame:volume='{expr}'")
             return ",".join(filters)
+
+    def _build_background_filter(
+        self,
+        plan: OverlayPlan,
+        overlay_config: Any,
+        bg_audio_config: Any,
+        bg_enabled: bool = True,
+    ) -> str:
+        """Volume filter for the original track: background level, ducked under speech.
+
+        ``background_audio.volume`` is the gain outside speech. Inside speech the
+        track is multiplied by ``duck_db`` on top of it (``duck_db=-20`` on a
+        ``-20dB`` background leaves -40dB), so the source dialogue stops being
+        audible under the dub. ``duck_pad_ms``/``duck_fade_ms`` shape the edges.
+        ``overlay.mute_original_in_speech=False`` restores the flat volume.
+        """
+        if not bg_enabled:
+            return "volume=0"
+
+        raw_vol = bg_audio_config.get("volume") if isinstance(bg_audio_config, dict) else None
+        if raw_vol is None or raw_vol == "" or str(raw_vol).strip() in ("-15dB", "-15", "-10dB", "-10"):
+            raw_vol = "-20dB"
+        elif isinstance(raw_vol, (int, float)):
+            raw_vol = f"{raw_vol}dB" if raw_vol < 0 else f"{raw_vol}"
+        elif isinstance(raw_vol, str) and raw_vol.startswith("-") and not raw_vol.endswith("dB"):
+            raw_vol = f"{raw_vol}dB"
+
+        mute_in_speech = True
+        if isinstance(overlay_config, dict) and "mute_original_in_speech" in overlay_config:
+            mute_in_speech = bool(overlay_config.get("mute_original_in_speech", True))
+        if not mute_in_speech or not plan.entries:
+            return f"volume={raw_vol}"
+
+        def _num(key: str, default: float) -> float:
+            if not isinstance(bg_audio_config, dict):
+                return default
+            value = bg_audio_config.get(key, default)
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                return default
+
+        base_linear = _volume_to_linear(raw_vol)
+        return self._build_mute_mask(
+            plan,
+            volume=base_linear * _db_to_linear(_num("duck_db", -20.0)),
+            pad_s=max(0.0, _num("duck_pad_ms", 300.0)) / 1000.0,
+            fade_s=max(0.0, _num("duck_fade_ms", 150.0)) / 1000.0,
+            base_volume=base_linear,
+        )
 
     # ─── 5.4: Build ASS Subtitle ────────────────────────────────────────────
 
@@ -1053,24 +1126,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     logger.error("overlay_render: failed to build ASS subtitle")
                     return False
 
-            # Step 4: Build background audio volume filter (constant -20dB reduction across entire video)
+            # Step 4: Build background audio volume filter. Outside speech the
+            # configured background level applies; inside speech the original
+            # track is ducked further so the source language does not play under
+            # the dub.
             overlay_config = render_config.get("overlay", {})
             bg_audio_config = render_config.get("background_audio", {})
             bg_enabled = True
             if isinstance(bg_audio_config, dict) and "enabled" in bg_audio_config:
                 bg_enabled = bool(bg_audio_config.get("enabled", True))
 
-            if not bg_enabled:
-                mute_filter = "volume=0"
-            else:
-                raw_vol = bg_audio_config.get("volume") if isinstance(bg_audio_config, dict) else None
-                if raw_vol is None or raw_vol == "" or str(raw_vol).strip() in ("-15dB", "-15", "-10dB", "-10"):
-                    raw_vol = "-20dB"
-                elif isinstance(raw_vol, (int, float)):
-                    raw_vol = f"{raw_vol}dB" if raw_vol < 0 else f"{raw_vol}"
-                elif isinstance(raw_vol, str) and raw_vol.startswith("-") and not raw_vol.endswith("dB"):
-                    raw_vol = f"{raw_vol}dB"
-                mute_filter = f"volume={raw_vol}"
+            mute_filter = self._build_background_filter(
+                plan, overlay_config, bg_audio_config, bg_enabled
+            )
 
             # Step 5: Build visual filter chain (blur source → zoom + flip + crop + logo)
             target_w, target_h = self._target_dimensions(render_config)
