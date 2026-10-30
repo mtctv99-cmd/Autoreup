@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 import logging
+import random
 import re
 import shutil
 import socket
@@ -59,6 +60,14 @@ _MIN_FREE_DISK_GB = 5.0
 # upload runs, so this value is only a safety net for a crashed worker.
 PROFILE_RESERVATION_TTL_SECONDS = 30 * 60
 _RESERVATION_REFRESH_SECONDS = 60
+# login_required is a pause, not a life sentence: it is only cleared by a
+# successful upload, and an entry blocked by it can never succeed — so the
+# flag expires on its own and lets the entry try (and re-flag) again.
+LOGIN_REQUIRED_TTL_SECONDS = 6 * 60 * 60
+# A profile held by an orphan Chrome clears when the supervisor recycles the
+# worker (~5s); retrying every scan cycle just spams the log and the browser.
+PROFILE_BUSY_BASE_DELAY_SECONDS = 5 * 60
+PROFILE_BUSY_MAX_DELAY_SECONDS = 60 * 60
 
 UploadCallable = Callable[[dict[str, Any]], dict[str, Any] | Awaitable[dict[str, Any]]]
 UploaderClass = type[TikTokManifestUploader] | type[YouTubeManifestUploader] | type[FacebookManifestUploader]
@@ -68,6 +77,10 @@ UPLOADERS: dict[str, UploaderClass] = {
     "youtube": YouTubeManifestUploader,
     "facebook": FacebookManifestUploader,
 }
+
+
+class BrowserStartTimeout(RuntimeError):
+    """A profile's devtools port never opened (B3) — abort instead of uploading."""
 
 
 def _resolve_facebook_parent_id(manifest: dict[str, Any]) -> str:
@@ -393,6 +406,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     # Auth failures remain failed and visible until operator logs in.
                     continue
 
+                if not self._next_attempt_due(manifest):
+                    # Profile-busy backoff (5-60 min) still running.
+                    continue
+
                 taken = retry_taken.setdefault(channel_id or "default", set())
                 if self._recover_failed_entry(entry_dir, manifest, taken):
                     processed += 1
@@ -443,6 +460,16 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
             for entry_dir, manifest in entries:
                 if str(manifest.get("move_conflict") or "").lower() == "true":
+                    continue
+                if not self._next_attempt_due(manifest):
+                    # Profile-busy backoff still running for THIS entry; a
+                    # later same-series episode is still held by
+                    # _has_unready_earlier_manifest below.
+                    logger.debug(
+                        "upload_queue: entry %s backing off until %s (profile busy)",
+                        entry_dir.name,
+                        manifest.get("next_attempt_at"),
+                    )
                     continue
                 if not self._is_due(manifest):
                     continue
@@ -570,6 +597,43 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 if dt.astimezone(tz).date() == today_date:
                     count += 1
         return count
+
+    def _next_attempt_due(self, manifest: dict[str, Any], now_utc: datetime | None = None) -> bool:
+        """False while a profile-busy backoff is still running (see A2)."""
+        if manifest.get("upload_immediately") is True:
+            # Operator "Upload now" must never be swallowed by a backoff.
+            return True
+        raw = manifest.get("next_attempt_at")
+        if not raw:
+            return True
+        due_at = _parse_datetime(raw)
+        if due_at is None:
+            return True
+        return due_at <= (now_utc or datetime.now(tz=timezone.utc))
+
+    def _mark_profile_busy_backoff(self, manifest: dict[str, Any]) -> None:
+        """Stamp next_attempt_at with 5min * 2^n, capped at 60min."""
+        try:
+            n = int(manifest.get("profile_busy_count", 0) or 0)
+        except (TypeError, ValueError):
+            n = 0
+        delay = min(
+            PROFILE_BUSY_BASE_DELAY_SECONDS * (2 ** min(n, 10)),
+            PROFILE_BUSY_MAX_DELAY_SECONDS,
+        )
+        # Jitter: several channels unblocked by one supervisor restart must not
+        # stampede the same profile in the same second.
+        delay = min(int(delay * random.uniform(0.9, 1.1)), PROFILE_BUSY_MAX_DELAY_SECONDS)
+        manifest["profile_busy_count"] = str(n + 1)
+        manifest["next_attempt_at"] = (
+            datetime.now(tz=timezone.utc) + timedelta(seconds=delay)
+        ).isoformat()
+        logger.info(
+            "upload_queue: browser profile busy for %s — entry %s backs off until %s",
+            manifest.get("browser_profile_id") or "?",
+            manifest.get("job_id") or "?",
+            manifest["next_attempt_at"],
+        )
 
     def _is_due(self, manifest: dict[str, Any], now_utc: datetime | None = None) -> bool:
         now = now_utc or datetime.now(tz=timezone.utc)
@@ -746,7 +810,13 @@ class UploadQueueWorker(WorkerRuntimeBase):
             try:
                 coro = self._redis.hset(
                     f"sv2:profiles:browser:{channel_id}",
-                    mapping={"login_required": "1", "cookies_valid": "0", "health": "bad", "last_auth_error": last_err[:500]},
+                    mapping={
+                        "login_required": "1",
+                        "login_required_at": datetime.now(tz=timezone.utc).isoformat(),
+                        "cookies_valid": "0",
+                        "health": "bad",
+                        "last_auth_error": last_err[:500],
+                    },
                 )
                 if inspect.isawaitable(coro):
                     try:
@@ -795,15 +865,37 @@ class UploadQueueWorker(WorkerRuntimeBase):
     async def _channel_login_ready(self, channel_id: str) -> bool:
         if not channel_id or not self._redis:
             return False
+        key = f"sv2:profiles:browser:{channel_id}"
         try:
-            fields = await self._redis.hgetall(f"sv2:profiles:browser:{channel_id}")
+            fields = await self._redis.hgetall(key)
         except Exception:
             return False
         normalized = {
             (key.decode() if isinstance(key, bytes) else str(key)): (value.decode() if isinstance(value, bytes) else str(value))
             for key, value in (fields or {}).items()
         }
-        return normalized.get("login_required", "").lower() not in {"1", "true", "yes"} and normalized.get("cookies_valid", "").lower() in {"1", "true", "yes"}
+        login_required = normalized.get("login_required", "").lower() in {"1", "true", "yes"}
+        cookies_valid = normalized.get("cookies_valid", "").lower() in {"1", "true", "yes"}
+        if not login_required:
+            return cookies_valid
+        now = datetime.now(tz=timezone.utc)
+        set_at = _parse_datetime(normalized.get("login_required_at"))
+        if set_at is None:
+            # Legacy / corrupt timestamp: start the clock now instead of
+            # unlocking every channel at once on the first cycle after deploy.
+            try:
+                await self._redis.hset(key, mapping={"login_required_at": now.isoformat()})
+            except Exception:
+                logger.debug("upload_queue: could not stamp login_required_at for %s", channel_id)
+            return False
+        if now - set_at >= timedelta(seconds=LOGIN_REQUIRED_TTL_SECONDS):
+            logger.info(
+                "upload_queue: login_required flag for %s expired (%s) — allowing retry",
+                channel_id,
+                normalized.get("login_required_at"),
+            )
+            return True
+        return False
 
     async def _mark_channel_login_ok(self, channel_id: str) -> None:
         """Clear a stale login_required flag once an upload proves the session works."""
@@ -1249,6 +1341,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 # the profile frees, WITHOUT consuming an upload retry.
                 pre_manifest.pop("uploading_started_at", None)
                 pre_manifest["last_error"] = "profile busy, waiting"
+                self._mark_profile_busy_backoff(pre_manifest)
                 try:
                     pre_manifest_path.write_text(
                         json.dumps(pre_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -1262,11 +1355,13 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 return False
 
         now_iso = datetime.now(tz=timezone.utc).isoformat()
+        was_backing_off = pre_manifest.pop("next_attempt_at", None)
+        pre_manifest.pop("profile_busy_count", None)
         already_marked = pre_manifest.get("uploading_started_at")
-        if already_marked:
+        if already_marked and not was_backing_off:
             now_iso = already_marked
         else:
-            pre_manifest["uploading_started_at"] = now_iso
+            pre_manifest["uploading_started_at"] = already_marked or now_iso
             pre_manifest_path.write_text(json.dumps(pre_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
         uploading_dir = self._move_entry(pending_dir, "uploading")
@@ -1384,6 +1479,14 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._write_result(final_dir, result)
         await self._set_job_upload_state(manifest, "failed", result)
         err_msg = str(result.get("error") or result.get("message") or "").lower()
+        if "profile busy" in err_msg or "did not start on port" in err_msg:
+            # Orphan Chrome holds the profile dir; back off (5-60 min) instead
+            # of letting Phase 1 recover the entry on the very next cycle.
+            failed_manifest = self._read_manifest(final_dir)
+            self._mark_profile_busy_backoff(failed_manifest)
+            (final_dir / "manifest.json").write_text(
+                json.dumps(failed_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
         auth_markers = (
             "is not available or account is not logged in",
             "not logged in",
@@ -1401,6 +1504,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         f"sv2:profiles:browser:{cid}",
                         mapping={
                             "login_required": "1",
+                            "login_required_at": datetime.now(tz=timezone.utc).isoformat(),
                             "cookies_valid": "0",
                             "health": "bad",
                             "last_auth_error": err_msg[:500],
@@ -1822,8 +1926,28 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 break
             await asyncio.sleep(0.5)
         else:
-            logger.warning("upload_queue: browser %s did not start on port %d within 45s", profile_id, devtools_port)
-            return
+            logger.error(
+                "upload_queue: browser %s did not start on port %d within 45s — aborting upload",
+                profile_id, devtools_port,
+            )
+            # B3: never fall through into a second Chrome on the same profile.
+            # Reap/clean FIRST while we still hold the reservation, so no other
+            # job can grab the profile between the kill and the release.
+            try:
+                from sever.upload_queue.base_agent import cleanup_browser_profile_locks, reap_profile_owner
+
+                path = Path(profile_path)
+                await asyncio.to_thread(reap_profile_owner, path, logger)
+                await asyncio.to_thread(cleanup_browser_profile_locks, path)
+            except Exception:
+                logger.debug("upload_queue: profile cleanup after start timeout failed", exc_info=True)
+            await self._close_browser_profile(profile_id, keep_alive=False)
+            # Deliberately NOT worded as "profile busy": an unstartable browser
+            # (controller/display/Chrome crash) must stay diagnosable and must
+            # not be counted as a profile-busy incident.
+            raise BrowserStartTimeout(
+                f"browser {profile_id} did not start on port {devtools_port} within 45s"
+            )
 
         # Verify Facebook login session is valid for FB platforms
         if platform == "facebook":

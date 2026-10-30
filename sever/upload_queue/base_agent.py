@@ -107,15 +107,52 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
-def _pid_owns_profile(pid: int, profile_path: Path) -> bool:
-    """True only when *pid* is a browser whose cmdline names this profile.
-
-    A recycled PID (or any unrelated process) must not keep a profile locked;
-    prod hit this after Chrome crashed and the PID was reused.
-    """
+def _process_cwd(pid: int) -> str:
+    """Working directory of *pid* ("" when unreadable, e.g. on Windows)."""
     try:
         import os
+
+        return os.readlink(f"/proc/{pid}/cwd")
+    except Exception:
+        return ""
+
+
+def _resolve_profile_flag_paths(cmdline: str, pid: int) -> str:
+    """Absolutise relative ``--user-data-dir`` flags against the owner's cwd.
+
+    Prod's orphan runs ``--user-data-dir=data/browser_profiles/<id>`` while
+    callers hold an absolute path, so a raw string compare never matched and a
+    second Chrome was opened on the same dir. Resolving against
+    ``/proc/<pid>/cwd`` keeps ownership decided by real path, not spelling.
+    """
+    import os
+    import re
+
+    cwd = _process_cwd(pid)
+    if not cwd:
+        return cmdline
+
+    def _repl(match: "re.Match[str]") -> str:
+        raw = match.group(1)
+        if os.path.isabs(raw):
+            return match.group(0)
+        return f"--user-data-dir={os.path.join(cwd, raw)}"
+
+    return re.sub(r"--user-data-dir=(\S+)", _repl, cmdline)
+
+
+def _pid_owns_profile(pid: int, profile_path: Path) -> bool:
+    """True only when *pid* is a live browser whose real profile dir is ours.
+
+    A recycled PID (or any unrelated process) must not keep a profile locked;
+    prod hit this after Chrome crashed and the PID was reused. Ownership is
+    decided by :func:`browser_broker.profile_liveness` (realpath of
+    ``--user-data-dir``), never by a raw cmdline string compare.
+    """
+    try:
         import psutil
+
+        from sever.services.browser_broker import Liveness, ProcessInfo, profile_liveness
 
         proc = psutil.Process(pid)
         name = (proc.name() or "").lower()
@@ -124,11 +161,78 @@ def _pid_owns_profile(pid: int, profile_path: Path) -> bool:
         cmd = " ".join(proc.cmdline() or [])
         if not cmd:
             return False
-        plain = str(profile_path)
-        real = os.path.realpath(profile_path)
-        return plain in cmd or real in cmd
+        resolved = _resolve_profile_flag_paths(cmd, pid)
+        try:
+            create_time = float(proc.create_time())
+        except Exception:
+            create_time = 0.0
+        info = ProcessInfo(pid=pid, cmdline=resolved, create_time=create_time)
+        return profile_liveness(profile_path, info) is Liveness.LIVE
     except Exception:
         return False
+
+
+def _live_profile_owner_pid(profile_path: Path) -> int | None:
+    """PID of a live browser provably holding *profile_path*, else None."""
+    pid = _singleton_lock_pid(profile_path)
+    if pid is None or not _pid_alive(pid):
+        return None
+    return pid if _pid_owns_profile(pid, profile_path) else None
+
+
+def _browser_is_headless(pid: int) -> bool:
+    """True when *pid* runs headless — an upload browser, not a user session.
+
+    A headed Chrome is a person's interactive session (manual login flow) and
+    must never be reaped, even when it holds the profile we want.
+    """
+    try:
+        import psutil
+
+        cmd = " ".join(psutil.Process(pid).cmdline() or [])
+    except Exception:
+        return False
+    return "--headless" in cmd
+
+
+def _profile_lease_held(redis_client: Any, profile_id: str) -> bool:
+    """True/unknown when the broker's owner lease for *profile_id* is live.
+
+    An unreadable lease (no client, async client, Redis error) counts as held:
+    the browser controller owns the profile and the uploader must not kill it.
+    """
+    if redis_client is None or not profile_id:
+        return False
+    try:
+        from sever.services.browser_broker import lease_key
+
+        value = redis_client.get(lease_key(profile_id))
+    except Exception:
+        return True
+    if value is None:
+        return False
+    return True
+
+
+def reap_profile_owner(profile_path: Path, log: Any) -> bool:
+    """Stop the live browser holding *profile_path* through the broker.
+
+    B1/B2: SIGTERM -> wait -> kill lives in
+    :func:`browser_broker.stop_process`; nothing here kills directly. Returns
+    True when the profile is free (nothing live, or stopped) so the caller may
+    clean ``Singleton*`` and launch Chrome.
+    """
+    from sever.services.browser_broker import Liveness, stop_process
+
+    pid = _live_profile_owner_pid(profile_path)
+    if pid is None:
+        return True
+    log.warning(
+        "reap_profile_owner: stopping live chrome pid=%s holding profile %s",
+        pid,
+        profile_path.name,
+    )
+    return stop_process(pid) is Liveness.DEAD
 
 
 def _profile_browser_locked(profile_path: Path) -> bool:
@@ -187,10 +291,13 @@ def prepare_browser_profile_dir(
          is empty the holder cannot be proven foreign, so the reservation is
          only logged and liveness checks decide — this keeps the check safe
          for callers that are not wired to Redis yet.
-      2. Liveness: raise busy only when the devtools port is listening or
-         the SingletonLock PID is alive. Stale lock files (dead/unparseable
-         PID — crashed Chrome) fall through to the cleanup below, exactly
-         like the old self-healing behaviour.
+      2. Live owner: only a browser we can prove is ours is stopped — the
+         caller holds the reservation AND the browser is headless AND no valid
+         owner lease exists. Headed browsers are user interactive sessions
+         (manual login flows) and are never killed; an unreadable/absent
+         reservation proves nothing, so it raises busy instead.
+      3. Stale lock files (dead/unparseable PID — crashed Chrome) fall through
+         to the cleanup below, exactly like the old self-healing behaviour.
     """
     import os
 
@@ -208,37 +315,23 @@ def prepare_browser_profile_dir(
             "reservation not enforced, relying on liveness checks",
             profile_id, holder,
         )
-    if _profile_browser_locked(profile_path):
-        # When we hold the reservation ourselves, _profile_browser_in_use
-        # returns True because of our own Redis key — not a real browser.
-        # Re-check with only the SingletonLock PID (skip Redis reservation).
-        if own_reservation:
-            pid = _singleton_lock_pid(profile_path)
-            if pid is not None and _pid_alive(pid) and _pid_owns_profile(pid, profile_path):
-                raise RuntimeError(f"Browser profile busy (live browser on {profile_id})")
-            log.debug(
-                "prepare_browser_profile_dir: %s locked by own reservation — proceeding",
-                profile_id,
-            )
-        else:
+    live_pid = _live_profile_owner_pid(profile_path)
+    if live_pid is not None:
+        if not own_reservation:
+            # Foreign, lapsed or unreadable reservation: the live browser can
+            # not be proven ours, so it is never killed.
             raise RuntimeError(f"Browser profile busy (live browser on {profile_id})")
-
-    # Only reached when profile is free: terminate leftover chrome procs on it.
-    try:
-        import psutil
-        import time as _time
-
-        profile_str = str(profile_path.resolve())
-        for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
-            try:
-                cmdline = " ".join(proc.info.get('cmdline') or [])
-                if "chrome" in (proc.info.get('name') or '').lower() and (profile_str in cmdline or str(profile_path) in cmdline):
-                    proc.kill()
-            except Exception:
-                pass
-        _time.sleep(0.5)
-    except Exception:
-        pass
+        if not _browser_is_headless(live_pid) or _profile_lease_held(redis_client, profile_id):
+            # Headed = user interactive session; a live lease = the browser
+            # controller owns it. Neither is ours to kill.
+            raise RuntimeError(f"Browser profile busy (live browser on {profile_id})")
+        if not reap_profile_owner(profile_path, log):
+            raise RuntimeError(f"Browser profile busy (live browser on {profile_id})")
+    elif not own_reservation and _profile_browser_locked(profile_path):
+        # Port listening / reservation mirror without a verifiable owner PID:
+        # refuse instead of deleting locks under a browser we cannot inspect.
+        # With our own reservation the mirror is ourselves, so proceed.
+        raise RuntimeError(f"Browser profile busy (live browser on {profile_id})")
 
     for name in _SINGLETON_FILES:
         target = profile_path / name

@@ -1363,7 +1363,9 @@ async def test_upload_queue_worker_refreshes_reservation_during_upload(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_upload_queue_worker_moves_facebook_login_failure_to_failed(tmp_path: Path) -> None:
+async def test_upload_queue_worker_moves_facebook_login_failure_to_failed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     redis = _FakeRedis()
     base = tmp_path / "upload_queue"
     entry_dir = _write_manifest(base, platform="facebook")
@@ -1379,6 +1381,14 @@ async def test_upload_queue_worker_moves_facebook_login_failure_to_failed(tmp_pa
         return {"ok": False, "platform": "facebook", "error": "Facebook fanpage upload page is not available or account is not logged in"}
 
     worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+    # This test targets login-failure classification, not browser startup; a
+    # listening port makes _ensure_browser_open return immediately (B3 now
+    # raises when the port never opens) while keeping the real call path.
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("sever.upload_queue.worker._check_port", lambda port: True)
+    monkeypatch.setattr("sever.upload_queue.worker._facebook_keep_alive_ping_sync", lambda port: None)
+    worker._browser_stale_on_port = AsyncMock(return_value=False)
 
     processed = await worker.process_once()
 
@@ -2678,20 +2688,24 @@ def test_prepare_browser_profile_dir_allows_own_reservation_and_cleans_stale_loc
         def get(self, key: str):
             return self._value
 
-    killed: list[str] = []
+    stopped: list[int] = []
 
     class FakeProc:
         def __init__(self, info, name: str):
             self.info = info
             self._name = name
 
-        def kill(self):
-            killed.append(self._name)
-
     import sever.upload_queue.base_agent as ba
+
+    import sever.services.browser_broker as ba_broker
 
     monkey = pytest.MonkeyPatch()
     monkey.setattr(ba, "_profile_browser_locked", lambda path: False)
+    # B2: leftover chrome is stopped through the broker, never killed directly.
+    monkey.setattr(
+        "sever.services.browser_broker.stop_process",
+        lambda pid, **kw: stopped.append(pid) or ba_broker.Liveness.DEAD,
+    )
     try:
         fake_psutil = SimpleNamespace(
             process_iter=lambda fields: [
@@ -2711,7 +2725,8 @@ def test_prepare_browser_profile_dir_allows_own_reservation_and_cleans_stale_loc
         monkey.undo()
 
     assert lock.exists() is False
-    assert killed == ["chrome"]
+    # No live owner PID in the lock file, so nothing is reaped.
+    assert stopped == []
 
 
 def test_prepare_browser_profile_dir_refuses_live_browser_without_reservation(tmp_path: Path) -> None:
@@ -2815,25 +2830,28 @@ def test_stale_singleton_lock_self_heals_instead_of_bricking(tmp_path: Path) -> 
     import sever.upload_queue.base_agent as base_agent
     from sever.upload_queue.base_agent import prepare_browser_profile_dir
 
+    import sever.services.browser_broker as ba_broker
+
     profile = tmp_path / "tt-main"
     (profile / "Default").mkdir(parents=True)
     lock = profile / "SingletonLock"
     lock.write_text("stale")  # regular file — no PID to parse
 
-    killed: list[str] = []
+    stopped: list[int] = []
 
     class FakeProc:
         def __init__(self, info, name: str):
             self.info = info
             self._name = name
 
-        def kill(self):
-            killed.append(self._name)
-
     monkey = pytest.MonkeyPatch()
     # No devtools port listening; SingletonLock is a plain file (no PID) and
     # even a parsed dead PID must count as stale:
     monkey.setattr("sever.services.browser_profile_sessions._profile_browser_in_use", lambda profile_id: False)
+    monkey.setattr(
+        "sever.services.browser_broker.stop_process",
+        lambda pid, **kw: stopped.append(pid) or ba_broker.Liveness.DEAD,
+    )
     try:
         fake_psutil = SimpleNamespace(
             process_iter=lambda fields: [
@@ -2843,7 +2861,8 @@ def test_stale_singleton_lock_self_heals_instead_of_bricking(tmp_path: Path) -> 
         monkey.setattr("psutil.process_iter", fake_psutil.process_iter, raising=False)
         prepare_browser_profile_dir(profile, logging.getLogger("test"))
         assert lock.exists() is False  # stale lock removed, profile self-healed
-        assert killed == ["chrome"]
+        # No verifiable owner PID in the lock: nothing is killed blindly.
+        assert stopped == []
     finally:
         monkey.undo()
 
@@ -2871,24 +2890,46 @@ def test_stale_singleton_with_dead_pid_is_not_busy(tmp_path: Path) -> None:
 
 
 def test_singleton_lock_with_live_pid_is_busy(tmp_path: Path) -> None:
+    """A headed (user interactive) Chrome is never reaped, even under our own
+    reservation — manual login sessions must survive an upload attempt."""
     import logging
 
     import sever.upload_queue.base_agent as base_agent
     from sever.upload_queue.base_agent import prepare_browser_profile_dir
 
+    import sever.services.browser_broker as ba_broker
+
     profile = tmp_path / "tt-main"
     (profile / "Default").mkdir(parents=True)
-    (profile / "SingletonLock").write_text("live")
+    lock = profile / "SingletonLock"
+    lock.write_text("live")
+
+    class FakeSyncRedis:
+        def get(self, key: str):
+            return b"my-job:abc" if "reserved_by" in key else None
+
+    stopped: list[int] = []
 
     monkey = pytest.MonkeyPatch()
     monkey.setattr("sever.services.browser_profile_sessions._profile_browser_in_use", lambda profile_id: False)
-    monkey.setattr(base_agent, "_singleton_lock_pid", lambda path: os.getpid())
+    monkey.setattr(base_agent, "_singleton_lock_pid", lambda path: 424242)
+    monkey.setattr(base_agent, "_pid_alive", lambda pid: True)
     monkey.setattr(base_agent, "_pid_owns_profile", lambda pid, path: True)
+    monkey.setattr(base_agent, "_browser_is_headless", lambda pid: False)  # headed
+    monkey.setattr(
+        "sever.services.browser_broker.stop_process",
+        lambda pid, **kw: stopped.append(pid) or ba_broker.Liveness.DEAD,
+    )
     try:
         with pytest.raises(RuntimeError, match="busy"):
-            prepare_browser_profile_dir(profile, logging.getLogger("test"))
+            prepare_browser_profile_dir(
+                profile, logging.getLogger("test"), redis_client=FakeSyncRedis(), owner_hint="my-job"
+            )
     finally:
         monkey.undo()
+
+    assert stopped == []
+    assert lock.exists()
 
 def test_singleton_lock_with_recycled_pid_is_not_busy(tmp_path: Path) -> None:
     """A live PID is not proof of ownership: after Chrome died its PID was

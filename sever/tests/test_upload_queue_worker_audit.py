@@ -271,10 +271,12 @@ async def test_ordering_zset_no_job_data_prunes_missing_job(tmp_path: Path) -> N
 
 
 @pytest.mark.asyncio
-async def test_ensure_browser_open_timeout_warns_and_returns(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """When the browser never starts within 30s, _ensure_browser_open must log
-    a warning and return without raising — the upload proceeds against the
-    dead port rather than hanging the queue."""
+async def test_ensure_browser_open_timeout_raises_browser_start_timeout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """B3: when the browser never starts, _ensure_browser_open must raise a
+    typed error (so the entry backs off) instead of returning and letting the
+    uploader launch a second Chrome on the same profile."""
+    from sever.upload_queue.worker import BrowserStartTimeout
+
     redis = _FakeRedis()
     monkeypatch.setattr("sever.upload_queue.worker._check_port", lambda port: False)
     fake_clock = _FakeTime(30.0)
@@ -292,7 +294,8 @@ async def test_ensure_browser_open_timeout_warns_and_returns(monkeypatch: pytest
     logger = logging.getLogger("sever.upload_queue.worker")
     logger.addHandler(handler)
     try:
-        await worker._ensure_browser_open("fb-main", str(tmp_path / "fb-main"), 40435, "https://www.facebook.com", platform="facebook")
+        with pytest.raises(BrowserStartTimeout, match="did not start"):
+            await worker._ensure_browser_open("fb-main", str(tmp_path / "fb-main"), 40435, "https://www.facebook.com", platform="facebook")
     finally:
         logger.removeHandler(handler)
 
@@ -615,9 +618,10 @@ async def test_ensure_browser_open_wait_loop_polls_check_port(monkeypatch: pytes
 async def test_ensure_browser_open_waits_up_to_30_seconds_when_port_never_opens(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The wait loop must run for ~30s wall-clock when the browser never
-    starts — enough time for the controller to launch it — then warn and
-    return."""
+    """The wait loop must run for ~45s wall-clock when the browser never
+    starts — enough time for the controller to launch it — then raise."""
+    from sever.upload_queue.worker import BrowserStartTimeout
+
     redis = _FakeRedis()
     monkeypatch.setattr("sever.upload_queue.worker._check_port", lambda port: False)
     slept = 0.0
@@ -635,7 +639,8 @@ async def test_ensure_browser_open_waits_up_to_30_seconds_when_port_never_opens(
     monkeypatch.setattr(time, "monotonic", fake_clock.monotonic)
     worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path / "uq")
 
-    await worker._ensure_browser_open("fb-main", str(tmp_path / "fb-main"), 40435, "https://www.facebook.com", platform="facebook")
+    with pytest.raises(BrowserStartTimeout):
+        await worker._ensure_browser_open("fb-main", str(tmp_path / "fb-main"), 40435, "https://www.facebook.com", platform="facebook")
 
     assert slept >= 44.5
     assert slept <= 46
