@@ -2648,7 +2648,9 @@ def test_prepare_browser_profile_dir_refuses_when_reservation_held(tmp_path: Pat
             self._value = value
 
         def get(self, key: str):
-            return self._value
+            # Only the reservation key carries a value; the broker lease key
+            # must read as absent or every own-reservation call looks leased.
+            return self._value if ":reserved_by" in key else None
 
     calls: list[str] = []
 
@@ -2686,7 +2688,9 @@ def test_prepare_browser_profile_dir_allows_own_reservation_and_cleans_stale_loc
             self._value = value
 
         def get(self, key: str):
-            return self._value
+            # Only the reservation key carries a value; the broker lease key
+            # must read as absent or every own-reservation call looks leased.
+            return self._value if ":reserved_by" in key else None
 
     stopped: list[int] = []
 
@@ -2890,8 +2894,8 @@ def test_stale_singleton_with_dead_pid_is_not_busy(tmp_path: Path) -> None:
 
 
 def test_singleton_lock_with_live_pid_is_busy(tmp_path: Path) -> None:
-    """A headed (user interactive) Chrome is never reaped, even under our own
-    reservation — manual login sessions must survive an upload attempt."""
+    """A browser without our uploader signature (a person's interactive
+    session) is never reaped, even under our own reservation."""
     import logging
 
     import sever.upload_queue.base_agent as base_agent
@@ -2915,7 +2919,7 @@ def test_singleton_lock_with_live_pid_is_busy(tmp_path: Path) -> None:
     monkey.setattr(base_agent, "_singleton_lock_pid", lambda path: 424242)
     monkey.setattr(base_agent, "_pid_alive", lambda pid: True)
     monkey.setattr(base_agent, "_pid_owns_profile", lambda pid, path: True)
-    monkey.setattr(base_agent, "_browser_is_headless", lambda pid: False)  # headed
+    monkey.setattr(base_agent, "_is_uploader_browser", lambda pid, path: False)
     monkey.setattr(
         "sever.services.browser_broker.stop_process",
         lambda pid, **kw: stopped.append(pid) or ba_broker.Liveness.DEAD,

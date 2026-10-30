@@ -1,4 +1,4 @@
-"""A1: login_required expires after 6h. A2: profile-busy retries back off 5-60 min."""
+"""A1: login_required expires after 6h. A2: profile-busy retries back off 1-15 min."""
 from __future__ import annotations
 
 import asyncio
@@ -192,7 +192,7 @@ async def test_auth_failure_writes_login_required_at(tmp_path: Path) -> None:
 # --- A2: profile-busy backoff --------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_profile_busy_at_reservation_sets_five_minute_backoff_and_skips_next_cycle(tmp_path: Path) -> None:
+async def test_profile_busy_at_reservation_sets_one_minute_backoff_and_skips_next_cycle(tmp_path: Path) -> None:
     redis = _FakeRedis()
     await redis.set(f"{browser_profile_key('fb-main')}:reserved_by", "other-job:abc123")
     base = tmp_path / "upload_queue"
@@ -211,8 +211,8 @@ async def test_profile_busy_at_reservation_sets_five_minute_backoff_and_skips_ne
     assert stored["last_error"] == "profile busy, waiting"
     assert stored["profile_busy_count"] == "1"
     delay = _parse_datetime(stored["next_attempt_at"]) - datetime.now(tz=timezone.utc)
-    # 5 min +- jitter; never outside the 5-60 min envelope.
-    assert timedelta(minutes=4) < delay <= timedelta(minutes=5, seconds=30)
+    # 60s +- 10% jitter; never outside the 1-15 min envelope.
+    assert timedelta(seconds=50) < delay <= timedelta(seconds=70)
 
     # Not due yet: no second attempt, entry stays pending.
     assert await worker.process_once() == 0
@@ -221,7 +221,7 @@ async def test_profile_busy_at_reservation_sets_five_minute_backoff_and_skips_ne
 
 
 @pytest.mark.asyncio
-async def test_profile_busy_backoff_doubles_and_caps_at_one_hour(tmp_path: Path) -> None:
+async def test_profile_busy_backoff_doubles_and_caps_at_fifteen_minutes(tmp_path: Path) -> None:
     redis = _FakeRedis()
     await redis.set(f"{browser_profile_key('fb-main')}:reserved_by", "other-job:abc123")
     base = tmp_path / "upload_queue"
@@ -232,7 +232,7 @@ async def test_profile_busy_backoff_doubles_and_caps_at_one_hour(tmp_path: Path)
     await worker.process_once()
     stored = _read(entry_dir)
     delay = _parse_datetime(stored["next_attempt_at"]) - datetime.now(tz=timezone.utc)
-    assert timedelta(minutes=8, seconds=30) < delay <= timedelta(minutes=11)
+    assert timedelta(seconds=105) < delay <= timedelta(seconds=135)
     assert stored["profile_busy_count"] == "2"
 
     stored["profile_busy_count"] = "20"
@@ -241,7 +241,7 @@ async def test_profile_busy_backoff_doubles_and_caps_at_one_hour(tmp_path: Path)
     await worker.process_once()
     stored = _read(entry_dir)
     delay = _parse_datetime(stored["next_attempt_at"]) - datetime.now(tz=timezone.utc)
-    assert timedelta(minutes=53) < delay <= timedelta(minutes=60)
+    assert timedelta(minutes=13) < delay <= timedelta(minutes=15)
 
 
 @pytest.mark.asyncio
@@ -288,7 +288,7 @@ async def test_backing_off_entry_does_not_block_later_episode_of_same_channel(tm
 
 
 @pytest.mark.asyncio
-async def test_later_non_series_entry_runs_while_another_entry_backs_off(tmp_path: Path) -> None:
+async def test_entry_behind_a_backing_off_one_waits_to_keep_schedule_order(tmp_path: Path) -> None:
     redis = _FakeRedis()
     base = tmp_path / "upload_queue"
     backing_off = _make_entry(
@@ -321,14 +321,18 @@ async def test_later_non_series_entry_runs_while_another_entry_backs_off(tmp_pat
         uploads.append(manifest)
         return {"ok": True}
 
-    assert await _worker(tmp_path, redis, fake_upload).process_once() == 1
-    assert [u["job_id"] for u in uploads] == ["job-2"]
-    assert backing_off.exists()
+    # Same channel, same (empty) series bucket: schedule order wins, so the
+    # later entry waits with the earlier one instead of jumping the queue.
+    assert await _worker(tmp_path, redis, fake_upload).process_once() == 0
+    assert uploads == []
+    assert backing_off.exists() and other_dir.exists()
 
 
 @pytest.mark.asyncio
-async def test_upload_immediately_bypasses_profile_busy_backoff(tmp_path: Path) -> None:
-    """Operator "Upload now" must not be silently swallowed by a backoff."""
+async def test_upload_immediately_does_not_bypass_profile_busy_backoff(tmp_path: Path) -> None:
+    """A pending backoff still gates "Upload now": bypassing it every scan
+    cycle is exactly the hot loop A2 exists to stop. The stamp is shortened
+    instead (see test_upload_immediately_stamps_short_delay)."""
     redis = _FakeRedis()
     base = tmp_path / "upload_queue"
     _make_entry(
@@ -346,8 +350,18 @@ async def test_upload_immediately_bypasses_profile_busy_backoff(tmp_path: Path) 
         uploads.append(manifest)
         return {"ok": True}
 
-    assert await _worker(tmp_path, redis, fake_upload).process_once() == 1
-    assert len(uploads) == 1
+    assert await _worker(tmp_path, redis, fake_upload).process_once() == 0
+    assert uploads == []
+
+
+@pytest.mark.asyncio
+async def test_upload_immediately_stamps_short_delay(tmp_path: Path) -> None:
+    """Operator intent shortens the wait to one minute, not zero."""
+    worker = _worker(tmp_path, _FakeRedis())
+    manifest = {"upload_immediately": True, "profile_busy_count": "6"}
+    worker._mark_profile_busy_backoff(manifest)
+    delay = _parse_datetime(manifest["next_attempt_at"]) - datetime.now(tz=timezone.utc)
+    assert timedelta(seconds=55) < delay <= timedelta(seconds=75)
 
 
 def test_manual_retry_clears_profile_busy_backoff(tmp_path: Path) -> None:
@@ -416,7 +430,7 @@ async def test_upload_profile_busy_error_backs_off_and_is_not_retried_immediatel
     stored = _read(failed_dir)
     assert stored["profile_busy_count"] == "1"
     delay = _parse_datetime(stored["next_attempt_at"]) - datetime.now(tz=timezone.utc)
-    assert timedelta(minutes=4) < delay <= timedelta(minutes=5, seconds=30)
+    assert timedelta(seconds=50) < delay <= timedelta(seconds=70)
 
     # Phase 1 must leave the failed entry alone until the backoff elapses.
     assert await worker.process_once() == 0

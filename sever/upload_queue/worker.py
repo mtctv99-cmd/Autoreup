@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import inspect
 import json
 import logging
@@ -63,11 +64,15 @@ _RESERVATION_REFRESH_SECONDS = 60
 # login_required is a pause, not a life sentence: it is only cleared by a
 # successful upload, and an entry blocked by it can never succeed — so the
 # flag expires on its own and lets the entry try (and re-flag) again.
-LOGIN_REQUIRED_TTL_SECONDS = 6 * 60 * 60
-# A profile held by an orphan Chrome clears when the supervisor recycles the
-# worker (~5s); retrying every scan cycle just spams the log and the browser.
-PROFILE_BUSY_BASE_DELAY_SECONDS = 5 * 60
-PROFILE_BUSY_MAX_DELAY_SECONDS = 60 * 60
+LOGIN_REQUIRED_TTL_SECONDS = float(os.environ.get("SEVER_UPLOAD_LOGIN_TTL_SECONDS", str(6 * 60 * 60)))
+# A profile held by an orphan Chrome clears only when that browser is reaped;
+# retrying every scan cycle just spams the log and the browser. 60s doubling to
+# 15 minutes keeps an entry actionable inside the operator's patience window.
+PROFILE_BUSY_BASE_DELAY_SECONDS = 60
+PROFILE_BUSY_MAX_DELAY_SECONDS = 15 * 60
+# An operator "Upload now" still honours a backoff, but never waits more than
+# this — long enough to stop the hot loop, short enough to feel immediate.
+PROFILE_BUSY_IMMEDIATE_DELAY_SECONDS = 60
 
 UploadCallable = Callable[[dict[str, Any]], dict[str, Any] | Awaitable[dict[str, Any]]]
 UploaderClass = type[TikTokManifestUploader] | type[YouTubeManifestUploader] | type[FacebookManifestUploader]
@@ -454,6 +459,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
         pending_dirs: list[Path] = []
         blocked_keys: set[tuple[str, str, str]] = set()
+        blocked_series: set[tuple[str, str]] = set()
         for channel_id, entries in channel_pending.items():
             # Sort: earliest scheduled date first, then lowest episode number first, then FIFO
             entries.sort(key=_pending_sort_key)
@@ -461,10 +467,16 @@ class UploadQueueWorker(WorkerRuntimeBase):
             for entry_dir, manifest in entries:
                 if str(manifest.get("move_conflict") or "").lower() == "true":
                     continue
+                series_key = str(manifest.get("series_key") or "")
+                if (channel_id, series_key) in blocked_series:
+                    # An earlier episode of this series is backing off; letting a
+                    # later one through would upload out of order (nhảy cóc).
+                    continue
                 if not self._next_attempt_due(manifest):
-                    # Profile-busy backoff still running for THIS entry; a
-                    # later same-series episode is still held by
-                    # _has_unready_earlier_manifest below.
+                    # Profile-busy backoff still running for THIS entry. Hold the
+                    # whole series behind it, and let other series on the same
+                    # channel continue.
+                    blocked_series.add((channel_id, series_key))
                     logger.debug(
                         "upload_queue: entry %s backing off until %s (profile busy)",
                         entry_dir.name,
@@ -475,7 +487,6 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     continue
 
                 if await self._has_unready_earlier_manifest(manifest, entry_dirs):
-                    series_key = str(manifest.get("series_key") or "")
                     ep_raw = manifest.get("episode_number")
                     key = (channel_id, series_key, str(ep_raw))
                     blocked_keys.add(key)
@@ -599,10 +610,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
         return count
 
     def _next_attempt_due(self, manifest: dict[str, Any], now_utc: datetime | None = None) -> bool:
-        """False while a profile-busy backoff is still running (see A2)."""
-        if manifest.get("upload_immediately") is True:
-            # Operator "Upload now" must never be swallowed by a backoff.
-            return True
+        """False while a profile-busy backoff is still running (see A2).
+
+        ``upload_immediately`` shortens the wait when the backoff is stamped
+        (see :meth:`_mark_profile_busy_backoff`); it does not bypass this check,
+        otherwise every scan cycle would retry and the hot loop is back.
+        """
         raw = manifest.get("next_attempt_at")
         if not raw:
             return True
@@ -612,7 +625,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
         return due_at <= (now_utc or datetime.now(tz=timezone.utc))
 
     def _mark_profile_busy_backoff(self, manifest: dict[str, Any]) -> None:
-        """Stamp next_attempt_at with 5min * 2^n, capped at 60min."""
+        """Stamp next_attempt_at with 60s * 2^n, capped at 15 minutes."""
         try:
             n = int(manifest.get("profile_busy_count", 0) or 0)
         except (TypeError, ValueError):
@@ -621,6 +634,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
             PROFILE_BUSY_BASE_DELAY_SECONDS * (2 ** min(n, 10)),
             PROFILE_BUSY_MAX_DELAY_SECONDS,
         )
+        if manifest.get("upload_immediately") is True:
+            # Operator asked for this one now: still back off (no hot loop),
+            # but for the short fixed delay instead of the exponential one.
+            delay = PROFILE_BUSY_IMMEDIATE_DELAY_SECONDS
         # Jitter: several channels unblocked by one supervisor restart must not
         # stampede the same profile in the same second.
         delay = min(int(delay * random.uniform(0.9, 1.1)), PROFILE_BUSY_MAX_DELAY_SECONDS)

@@ -149,3 +149,17 @@ Rủi ro còn lại:
 - **B2:** kill trong `browser_controller` nằm ngoài phạm vi lần này.
 - **B3:** timeout giờ là lỗi upload thật (entry failed + backoff) thay vì đi tiếp mơ hồ.
 - **Môi trường:** đường đọc `/proc/<pid>/cwd` chỉ có trên Linux; test chạy trên Windows dùng helper được patch. Chưa test trên Linux thật.
+
+## Sửa sau vòng rà soát (2026-10-30, sau khi deploy bị chặn)
+
+Reviewer bác 5 điểm; đã sửa trước khi commit:
+
+1. **Reap owner không còn dựa vào `--headless`.** Uploader chạy headed, nên guard cũ không bao giờ reap đúng con orphan cần dọn. Nay nhận diện bằng chữ ký của chính mình: `--remote-debugging-port=<browser_profile_devtools_port(profile)>` (hoặc `--headless`). Browser của người đang đăng nhập tay không mang cổng đó → không bị kill.
+2. **Khôi phục đường quét process.** Nếu `SingletonLock` thiếu/không parse được, quét psutil theo realpath `--user-data-dir`; có browser lạ → raise busy, có browser của uploader → reap qua broker.
+3. **`upload_immediately` không còn bypass backoff.** Nó chỉ rút ngắn mức chờ xuống 60 s cố định; bypass mỗi chu kỳ 10 s chính là hot loop mà A2 sinh ra để diệt.
+4. **Không còn nhảy cóc tập.** Entry đang backoff khoá cả "series bucket" `(channel, series_key)`; entry khác series trên cùng kênh vẫn chạy.
+5. **Envelope backoff** = 60 s × 2ⁿ, trần 15 phút, jitter ±10% (khớp spec trong tài liệu); TTL cờ login đọc từ `SEVER_UPLOAD_LOGIN_TTL_SECONDS` (mặc định 6 h).
+
+Bằng chứng: `python -m pytest Autoreup/sever/tests -q` — 4 lỗi còn lại đều có sẵn từ trước trên `c3c885d` (3 test inpaint cần NVENC/GPU, `test_state_authority_architecture` báo vi phạm ở `browser_broker.py:285`, file không bị đụng trong commit này). Không có lỗi mới.
+
+Lưu ý cho lần sau: workflow trước chạy `pytest ... --timeout=300` trong khi máy không cài `pytest-timeout`, nên bộ test đầy đủ **không hề chạy** và cổng test cho ra "0 lỗi" giả. Luôn kiểm tra dòng summary (`N passed`) chứ không chỉ đếm `N failed`.
