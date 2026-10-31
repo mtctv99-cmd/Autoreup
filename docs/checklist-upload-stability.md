@@ -163,3 +163,11 @@ Reviewer bác 5 điểm; đã sửa trước khi commit:
 Bằng chứng: `python -m pytest Autoreup/sever/tests -q` — 4 lỗi còn lại đều có sẵn từ trước trên `c3c885d` (3 test inpaint cần NVENC/GPU, `test_state_authority_architecture` báo vi phạm ở `browser_broker.py:285`, file không bị đụng trong commit này). Không có lỗi mới.
 
 Lưu ý cho lần sau: workflow trước chạy `pytest ... --timeout=300` trong khi máy không cài `pytest-timeout`, nên bộ test đầy đủ **không hề chạy** và cổng test cho ra "0 lỗi" giả. Luôn kiểm tra dòng summary (`N passed`) chứ không chỉ đếm `N failed`.
+
+## Sửa lỗi Facebook (2026-10-31)
+
+Không phải lỗi đăng nhập. Log cho thấy chuỗi: asset page báo `không khả dụng` → rơi về `business.facebook.com/latest/reels_composer/` → `HARD GUARD PASSED` (đúng page) → upload file → `Facebook upload failed: FileChooser.set_files: Timeout 30000ms exceeded`.
+
+Nguyên nhân: composer reels phát sự kiện `fileChooser` rồi thay node input, nên `FileChooser.set_files` của Playwright chờ hết 30 s trên một node đã bị gỡ.
+
+Sửa trong `sever/upload_queue/facebook_uploader.py::_upload_file`: khi có devtools port, chọn file qua CDP (`DOM.setFileInputFiles`) cho **mọi** kích thước, không chỉ video > 50 MB; nếu không bắt được chooser thì tìm mục menu `Tải lên từ máy tính` và thử CDP lần nữa; chỉ dùng `expect_file_chooser` làm phương án cuối. Test: `test_facebook_upload_file_uses_cdp_chooser_for_small_video_when_input_absent`.

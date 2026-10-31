@@ -1564,6 +1564,21 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self.logger.info("facebook_uploader: file set via file input %s", file_path.name)
             return True
 
+        # The reels composer (the fallback used when a page asset reports
+        # "không khả dụng") fires a fileChooser event and then replaces the input
+        # node, so Playwright's FileChooser.set_files blocks for its full 30s
+        # timeout ("FileChooser.set_files: Timeout 30000ms exceeded" in prod).
+        # Setting the files through CDP addresses the node by id and returns at
+        # once; it works for small videos too, not only the >50 MB path.
+        if self._devtools_port is not None:
+            if self._select_file_with_cdp_file_chooser(str(file_path), btn.click, timeout_seconds=15):
+                return True
+            menu = self._find_button("Tải lên từ máy tính", "Upload from computer", "Tải video lên")
+            if menu is not None:
+                self.logger.info("facebook_uploader: retrying upload through composer menu")
+                if self._select_file_with_cdp_file_chooser(str(file_path), menu.click, timeout_seconds=15):
+                    return True
+
         with self._page.expect_file_chooser(timeout=10000) as fc_info:
             btn.click()
         try:

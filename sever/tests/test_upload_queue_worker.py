@@ -460,6 +460,30 @@ def test_facebook_upload_file_accepts_large_video_via_file_input_without_devtool
     assert file_input.files == [str(video)]
 
 
+def test_facebook_upload_file_uses_cdp_chooser_for_small_video_when_input_absent(tmp_path: Path) -> None:
+    """Prod failure: the reels composer fires fileChooser then replaces the input,
+    so Playwright's set_files blocks 30s. CDP selection must run for small files
+    too, before that fallback."""
+    video = tmp_path / "small.mp4"
+    video.write_bytes(b"0" * 1024)
+    button = _FakeFacebookButton()
+    uploader = FacebookManifestUploader(str(tmp_path), devtools_port=40435)
+    uploader._page = _FakeFacebookUploadPage([])  # type: ignore[assignment]
+    uploader._find_button = lambda *labels: button  # type: ignore[method-assign]
+    calls: list[str] = []
+
+    def fake_cdp(path, click):
+        calls.append(path)
+        click()
+        return True
+
+    uploader._select_file_with_cdp_file_chooser = fake_cdp  # type: ignore[method-assign]
+
+    assert uploader._upload_file(str(video)) is True
+    assert calls == [str(video)]
+    assert button.clicked is True
+
+
 def test_facebook_upload_file_uses_cdp_file_chooser_for_large_cdp_video(tmp_path: Path) -> None:
     video = tmp_path / "large.mp4"
     video.write_bytes(b"0" * (51 * 1024 * 1024))
