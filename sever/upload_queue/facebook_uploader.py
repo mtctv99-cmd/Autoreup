@@ -694,23 +694,36 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
             # FB ships the banner avatar with an English aria-label
             # ("Account, your profile") even on a Vietnamese UI, so matching
-            # only the localized label never found it.
+            # only the localized label never found it. The 2026-10 build shows
+            # neither label in the banner (it renders the avatar as a plain
+            # button around the profile <img>), so the image is the last
+            # reliable anchor.
             avatar = page.locator(
                 '[role="button"][aria-label="Trang cá nhân của bạn"], '
                 '[role="button"][aria-label="Your profile"], '
                 '[role="button"][aria-label="Account, your profile"], '
-                '[role="button"][aria-label*="your profile"], '
-                '[role="button"][aria-label*="Trang cá nhân"]'
+                '[role="button"][aria-label*="your profile" i], '
+                '[role="button"][aria-label*="Trang cá nhân"], '
+                '[role="button"][aria-label*="Tài khoản"], '
+                '[role="button"][aria-label*="Account"], '
+                '[role="button"]:has(img[alt*="profile" i]), '
+                '[role="button"]:has(img[alt*="hồ sơ" i])'
             ).first
             for _ in range(3):
                 if avatar.is_visible():
                     break
                 time.sleep(1.0)
             if not avatar.is_visible():
-                avatar = page.locator('div[role="banner"] div[role="button"]').last
+                # Last resort: the top-right avatar is the last button in the
+                # header that wraps an image.
+                avatar = page.locator(
+                    'div[role="navigation"] div[role="button"]:has(img), '
+                    'div[role="banner"] div[role="button"]:has(img)'
+                ).last
 
             if not avatar.is_visible():
                 self.logger.warning("facebook_uploader: avatar button not found on facebook.com")
+                self._save_evidence_screenshot("avatar_button_not_found")
                 return False
 
             avatar.click()
