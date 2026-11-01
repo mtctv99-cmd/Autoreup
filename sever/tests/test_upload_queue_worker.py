@@ -1962,6 +1962,7 @@ def test_failed_entry_retries_forever_never_auto_exhausted(tmp_path: Path) -> No
 
     base = tmp_path / "uq"
     worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+    worker._check_disk_space = lambda: True
 
     failed_dir = base / "channel-x" / "failed" / "job-1_final"
     failed_dir.mkdir(parents=True)
@@ -1985,6 +1986,7 @@ def test_failed_entry_retries_forever_never_auto_exhausted(tmp_path: Path) -> No
 
     # Cycle 2: backoff elapsed; attempt fails -> failed/, still not parked.
     worker._is_due = lambda manifest, now_utc=None: True
+    worker._next_attempt_due = lambda manifest, now_utc=None: True
     asyncio.run(worker.process_once())
     failed_manifest = base / "channel-x" / "failed" / "job-1_final" / "manifest.json"
     assert failed_manifest.exists()
@@ -2157,6 +2159,48 @@ def test_upload_queue_worker_cloud_schedule_respects_reserved_slots(tmp_path: Pa
     }
     worker._count_channel_uploads_today = lambda cid, t, d: 8
     assert worker._is_due(custom_manifest, now_utc=now.astimezone(timezone.utc)) is True
+
+    # Retry count > 0 must NOT block advance cloud schedule
+    retry_manifest = {
+        **manifest,
+        "upload_retry_count": 2,
+    }
+    worker._count_channel_uploads_today = lambda cid, t, d: 7
+    assert worker._is_due(retry_manifest, now_utc=now.astimezone(timezone.utc)) is True
+
+
+def test_defer_recovered_entry_preserves_future_scheduled_slot_and_sets_next_attempt_at(tmp_path: Path) -> None:
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+
+    chan_dir = base / "ch1" / "pending" / "job1"
+    chan_dir.mkdir(parents=True, exist_ok=True)
+    future_slot = (datetime.now(tz=timezone.utc) + timedelta(days=5)).isoformat()
+    manifest = {
+        "job_id": "job1",
+        "channel_id": "ch1",
+        "scheduled_time": future_slot,
+        "upload_retry_count": "1",
+        "upload_window": {
+            "mode": "daily",
+            "times": ["10:00", "18:00"],
+            "timezone": "Asia/Ho_Chi_Minh",
+        },
+    }
+    (chan_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    worker._defer_recovered_entry(chan_dir, manifest, None)
+
+    saved = json.loads((chan_dir / "manifest.json").read_text(encoding="utf-8"))
+    # Future scheduled slot must be preserved
+    assert saved["scheduled_time"] == future_slot
+    # Retry backoff must be set in next_attempt_at
+    assert "next_attempt_at" in saved
+    next_attempt = datetime.fromisoformat(saved["next_attempt_at"])
+    assert next_attempt > datetime.now(tz=timezone.utc)
 
 def test_recover_stale_uploading_handles_missing_started_at(tmp_path: Path) -> None:
     """Legacy uploading entries with no uploading_started_at must still age out.

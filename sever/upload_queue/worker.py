@@ -681,16 +681,6 @@ class UploadQueueWorker(WorkerRuntimeBase):
         if due_at.tzinfo is None:
             due_at = due_at.replace(tzinfo=timezone.utc)
 
-        try:
-            retry_count = int(manifest.get("upload_retry_count", 0) or 0)
-        except (TypeError, ValueError):
-            retry_count = 0
-
-        # Khi retry (retry_count > 0), bắt buộc chặn due_at > now kể cả khi use_cloud_schedule=True
-        # để tôn trọng thời gian giãn cách retry (backoff)
-        if retry_count > 0 and due_at > now:
-            return False
-
         platform = str(manifest.get("platform") or "").lower()
         use_cloud_schedule = manifest.get("cloud_schedule", True) if platform in ("youtube", "facebook", "tiktok") else bool(manifest.get("cloud_schedule", False))
 
@@ -850,34 +840,44 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 title="Login required",
             )
 
-        if manifest.get("upload_immediately") is not True and (manifest.get("upload_window") or manifest.get("schedule")):
-            search_after = datetime.now(tz=timezone.utc) + (timedelta(minutes=30) if is_auth_err else timedelta())
-            next_slot = next_free_slot_after(
-                manifest.get("upload_window") or manifest.get("schedule"),
-                search_after,
-                self._channel_held_slots(channel_id, taken_slots, exclude_dir_name=pending_dir.name),
-            )
-            if next_slot:
-                manifest["scheduled_time"] = next_slot
-                if taken_slots is not None:
-                    taken_slots.add(next_slot)
-        else:
-            try:
-                retry_count = max(1, int(manifest.get("upload_retry_count", 0)))
-            except (TypeError, ValueError):
-                retry_count = 1
-            delay_sec = min(180 * retry_count, 1800)
-            if is_auth_err:
-                delay_sec = max(delay_sec, 1800)
-            manifest["scheduled_time"] = (datetime.now(tz=timezone.utc) + timedelta(seconds=delay_sec)).isoformat()
+        now_dt = datetime.now(tz=timezone.utc)
+        try:
+            retry_count = max(1, int(manifest.get("upload_retry_count", 0)))
+        except (TypeError, ValueError):
+            retry_count = 1
+        delay_sec = min(180 * retry_count, 1800)
+        if is_auth_err:
+            delay_sec = max(delay_sec, 1800)
+        manifest["next_attempt_at"] = (now_dt + timedelta(seconds=delay_sec)).isoformat()
+
+        slot_shifted = False
+        if manifest.get("upload_immediately") is True:
+            manifest["scheduled_time"] = (now_dt + timedelta(seconds=delay_sec)).isoformat()
+        elif manifest.get("upload_window") or manifest.get("schedule"):
+            current_sched = manifest.get("scheduled_time")
+            sched_dt = _parse_datetime(current_sched) if current_sched else None
+            # Only pick a new slot if scheduled_time is missing or already expired/near (< 30m)
+            if sched_dt is None or sched_dt <= now_dt + timedelta(minutes=30):
+                search_after = now_dt + (timedelta(minutes=30) if is_auth_err else timedelta())
+                next_slot = next_free_slot_after(
+                    manifest.get("upload_window") or manifest.get("schedule"),
+                    search_after,
+                    self._channel_held_slots(channel_id, taken_slots, exclude_dir_name=pending_dir.name),
+                )
+                if next_slot:
+                    manifest["scheduled_time"] = next_slot
+                    slot_shifted = True
+                    if taken_slots is not None:
+                        taken_slots.add(next_slot)
 
         (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        self._shift_same_channel_pending(
-            channel_id,
-            exclude_dir_name=pending_dir.name,
-            anchor=manifest.get("scheduled_time"),
-            window=manifest.get("upload_window") or manifest.get("schedule"),
-        )
+        if slot_shifted:
+            self._shift_same_channel_pending(
+                channel_id,
+                exclude_dir_name=pending_dir.name,
+                anchor=manifest.get("scheduled_time"),
+                window=manifest.get("upload_window") or manifest.get("schedule"),
+            )
 
     async def _channel_login_ready(self, channel_id: str) -> bool:
         if not channel_id or not self._redis:

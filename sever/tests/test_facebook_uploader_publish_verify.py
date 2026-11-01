@@ -21,12 +21,19 @@ def test_click_publish_confirmation_popup_detects_scheduled_and_returns_url() ->
                 return True
             return False
 
-    uploader._page = FakePage()  # type: ignore[assignment]
-    uploader._find_button = lambda *labels: None  # type: ignore[method-assign]
+    page = FakePage()
+    def fake_find(label: str) -> Any:
+        class Btn:
+            def is_visible(self) -> bool: return True
+            def click(self) -> None: page.url = "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61565768766719"
+        return Btn()
+
+    uploader._page = page  # type: ignore[assignment]
+    uploader._find_button = fake_find  # type: ignore[method-assign]
     uploader._confirm_story_share_dialog = lambda *a: False  # type: ignore[method-assign]
 
     res = uploader._click_publish_confirmation_popup()
-    assert res == FakePage.url
+    assert res == page.url
 
 
 def test_click_publish_confirmation_popup_detects_processing_and_returns_url() -> None:
@@ -40,12 +47,19 @@ def test_click_publish_confirmation_popup_detects_processing_and_returns_url() -
                 return True
             return False
 
-    uploader._page = FakePage()  # type: ignore[assignment]
-    uploader._find_button = lambda *labels: None  # type: ignore[method-assign]
+    page = FakePage()
+    def fake_find(label: str) -> Any:
+        class Btn:
+            def is_visible(self) -> bool: return True
+            def click(self) -> None: page.url = "https://business.facebook.com/latest/posts/published_posts?asset_id=61565768766719"
+        return Btn()
+
+    uploader._page = page  # type: ignore[assignment]
+    uploader._find_button = fake_find  # type: ignore[method-assign]
     uploader._confirm_story_share_dialog = lambda *a: False  # type: ignore[method-assign]
 
     res = uploader._click_publish_confirmation_popup()
-    assert res == FakePage.url
+    assert res == page.url
 
 
 def test_wait_publish_success_returns_url_on_schedule_dialog() -> None:

@@ -154,6 +154,7 @@ class PublishService:
                 "tags": tags or [],
                 "privacy": privacy,
                 "scheduled_time": scheduled_time,
+                "cloud_schedule": True if str(platform).lower() in ("youtube", "facebook", "tiktok") else False,
                 "upload_window": upload_window,
                 "upload_immediately": upload_immediately,
                 "series_key": series_key,

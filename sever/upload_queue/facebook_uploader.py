@@ -349,6 +349,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
             if scheduled_time:
                 dt = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
+                if dt.tzinfo is not None:
+                    from zoneinfo import ZoneInfo
+                    dt = dt.astimezone(ZoneInfo("Asia/Ho_Chi_Minh"))
                 time_hour = f"{dt.hour:02d}"
                 time_min = f"{dt.minute:02d}"
                 day = f"{dt.day:02d}"
@@ -495,27 +498,34 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         if not published_url and self._page is not None:
             try:
                 cur_url = self._page.url.lower()
-                if "reels_composer" not in cur_url and "business.facebook.com" in cur_url:
+                if "reels_composer" not in cur_url and ("business.facebook.com" in cur_url or "facebook.com" in cur_url):
                     self.logger.info("facebook_uploader: left composer after publish/schedule (url=%s)", cur_url)
                     return self._page.url
                 is_accepted = self._page.evaluate("""() => {
-                    const raw = document.body.innerText || '';
-                    const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
-                    return body.includes('đã được lên lịch') || body.includes('đã lên lịch')
-                        || body.includes('has been scheduled') || body.includes('scheduled')
-                        || body.includes('thước phim đã được lên lịch') || body.includes('bài viết đã được lên lịch')
-                        || body.includes('đang xử lý thước phim') || body.includes('sẽ đăng thước phim')
-                        || body.includes('reel is being processed') || body.includes('will post your reel')
-                        || body.includes('đang được xử lý') || body.includes('đang xử lý')
-                        || body.includes('is being processed') || body.includes('is processing')
-                        || body.includes('đã được chia sẻ') || body.includes('has been shared')
-                        || body.includes('đã đăng') || body.includes('has been posted')
-                        || body.includes('bài viết của bạn đã được đăng') || body.includes('your post is now live')
-                        || body.includes('post has been published') || body.includes('bài viết đã được chia sẻ');
+                    const dlgs = Array.from(document.querySelectorAll('[role="dialog"], [role="alert"], [aria-modal="true"]'));
+                    for (const d of dlgs) {
+                        const raw = d.innerText || '';
+                        const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
+                        if (body.includes('không hợp lệ') || body.includes('lỗi') || body.includes('error') || body.includes('invalid')) {
+                            continue;
+                        }
+                        if (body.includes('đã được lên lịch') || body.includes('thước phim đã được lên lịch')
+                            || body.includes('bài viết đã được lên lịch') || body.includes('has been scheduled')
+                            || body.includes('đang xử lý thước phim') || body.includes('sẽ đăng thước phim')
+                            || body.includes('reel is being processed') || body.includes('will post your reel')
+                            || body.includes('đang được xử lý') || body.includes('đang xử lý')
+                            || body.includes('is being processed') || body.includes('is processing')
+                            || body.includes('đã được chia sẻ') || body.includes('has been shared')
+                            || body.includes('bài viết của bạn đã được đăng') || body.includes('your post is now live')
+                            || body.includes('post has been published') || body.includes('bài viết đã được chia sẻ')) {
+                            return true;
+                        }
+                    }
+                    return false;
                 }""")
                 if is_accepted:
-                    self.logger.info("facebook_uploader: async-publish or schedule confirmation detected in composer")
-                    for label in ("Xong", "Done", "OK", "Quản lý bài viết", "Xem bài viết"):
+                    self.logger.info("facebook_uploader: async-publish or schedule confirmation detected in modal dialog")
+                    for label in ("Xong", "Done", "Quản lý bài viết", "Xem bài viết"):
                         try:
                             btn = self._find_button(label)
                             if btn and btn.is_visible():
@@ -523,9 +533,10 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                                 break
                         except Exception:
                             pass
-                    if is_schedule and "reels_composer" in self._page.url.lower():
-                        return f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={page_target}"
-                    return self._page.url
+                    for _ in range(8):
+                        time.sleep(1)
+                        if "reels_composer" not in self._page.url.lower():
+                            return self._page.url
             except Exception:
                 pass
 
