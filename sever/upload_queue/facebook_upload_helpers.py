@@ -296,21 +296,27 @@ class FacebookUploadHelpers:
             # negatives and duplicate re-uploads on retry.
             try:
                 reel_accepted = page.evaluate("""() => {
-                  const body = (document.body.innerText || '').toLowerCase();
-                  return body.includes('đang xử lý thước phim')
-                    || body.includes('sẽ đăng thước phim')
-                    || body.includes('reel is being processed')
-                    || body.includes('will post your reel')
-                    || body.includes('đã được lên lịch')
-                    || body.includes('đã lên lịch')
-                    || body.includes('has been scheduled')
-                    || body.includes('scheduled')
-                    || body.includes('thước phim đã được lên lịch')
-                    || body.includes('bài viết đã được lên lịch');
+                  const dlgs = Array.from(document.querySelectorAll('[role="dialog"], [role="alert"], [aria-modal="true"]'));
+                  for (const d of dlgs) {
+                    const raw = d.innerText || '';
+                    const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
+                    if (body.includes('không hợp lệ') || body.includes('lỗi') || body.includes('error')) continue;
+                    if (body.includes('đang xử lý thước phim')
+                      || body.includes('sẽ đăng thước phim')
+                      || body.includes('reel is being processed')
+                      || body.includes('will post your reel')
+                      || body.includes('thước phim đã được lên lịch')
+                      || body.includes('đã được lên lịch')
+                      || body.includes('bài viết đã được lên lịch')
+                      || body.includes('has been scheduled')) {
+                      return true;
+                    }
+                  }
+                  return false;
                 }""")
                 if reel_accepted:
                     self.logger.info(
-                        "facebook_uploader: reel accepted for async publish or scheduled — treating as published"
+                        "facebook_uploader: reel accepted in modal dialog — dismissing"
                     )
                     for label in ("Xong", "Done", "OK", "Quản lý bài viết", "Xem bài viết"):
                         try:
@@ -323,7 +329,10 @@ class FacebookUploadHelpers:
                                 break
                         except Exception:
                             pass
-                    return page.url
+                    for _ in range(8):
+                        time.sleep(1)
+                        if "reels_composer" not in page.url.lower():
+                            return page.url
             except Exception:
                 pass
 
@@ -335,21 +344,25 @@ class FacebookUploadHelpers:
             # Check for success / processing dialog — "Bài viết của bạn đã được chia sẻ", "Video của bạn đang được xử lý"
             try:
                 dlg_status = page.evaluate("""() => {
-                  const raw = document.body.innerText || '';
-                  const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
-                  const isSuccess = body.includes('đã được chia sẻ') || body.includes('has been shared')
-                    || body.includes('đã đăng') || body.includes('has been posted')
-                    || body.includes('bài viết của bạn đã được đăng') || body.includes('your post is now live')
-                    || body.includes('post has been published') || body.includes('bài viết đã được chia sẻ')
-                    || body.includes('sẵn sàng để xem') || body.includes('ready to view')
-                    || body.includes('đã được lên lịch') || body.includes('đã lên lịch')
-                    || body.includes('has been scheduled') || body.includes('scheduled')
-                    || body.includes('thước phim đã được lên lịch') || body.includes('bài viết đã được lên lịch');
-                  const isProcessing = body.includes('đang được xử lý') || body.includes('đang xử lý')
-                    || body.includes('is being processed') || body.includes('is processing')
-                    || body.includes('sẽ gửi thông báo') || body.includes('will notify you');
-                  if (isSuccess) return 'success';
-                  if (isProcessing) return 'processing';
+                  const dlgs = Array.from(document.querySelectorAll('[role="dialog"], [role="alert"], [aria-modal="true"]'));
+                  for (const d of dlgs) {
+                    const raw = d.innerText || '';
+                    const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
+                    if (body.includes('không hợp lệ') || body.includes('lỗi') || body.includes('error')) continue;
+                    const isSuccess = body.includes('đã được chia sẻ') || body.includes('has been shared')
+                      || body.includes('đã đăng') || body.includes('has been posted')
+                      || body.includes('bài viết của bạn đã được đăng') || body.includes('your post is now live')
+                      || body.includes('post has been published') || body.includes('bài viết đã được chia sẻ')
+                      || body.includes('sẵn sàng để xem') || body.includes('ready to view')
+                      || body.includes('đã được lên lịch')
+                      || body.includes('has been scheduled')
+                      || body.includes('thước phim đã được lên lịch') || body.includes('bài viết đã được lên lịch');
+                    const isProcessing = body.includes('đang được xử lý') || body.includes('đang xử lý')
+                      || body.includes('is being processed') || body.includes('is processing')
+                      || body.includes('sẽ gửi thông báo') || body.includes('will notify you');
+                    if (isSuccess) return 'success';
+                    if (isProcessing) return 'processing';
+                  }
                   return null;
                 }""")
                 if dlg_status:

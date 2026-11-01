@@ -282,6 +282,24 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
     def _set_schedule(self, scheduled_time: str | None = None) -> bool:
         assert self._page is not None
         page = self._page
+        if not scheduled_time:
+            self.logger.info("facebook_uploader: no scheduled_time provided — publishing immediately via Share now")
+            return True
+        try:
+            dt = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            min_future = datetime.now(tz=timezone.utc) + timedelta(minutes=25)
+            if dt <= min_future:
+                self.logger.info(
+                    "facebook_uploader: scheduled_time %s is past or < 25m from now — publishing immediately via Share now",
+                    scheduled_time,
+                )
+                return True
+        except Exception as exc:
+            self.logger.warning("facebook_uploader: invalid scheduled_time %s: %s — publishing immediately", scheduled_time, exc)
+            return True
+
         try:
             # 1. Click Schedule option button on Share tab
             clicked = page.evaluate("""() => {
@@ -454,10 +472,8 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
         # Facebook shows a confirmation popup ("Đăng"/"Share"/"Chia sẻ ngay") after the first click
         popup_res = self._click_publish_confirmation_popup()
-        if popup_res:
+        if popup_res and "reels_composer" not in popup_res.lower():
             self.logger.info("facebook_uploader: publish confirmed via confirmation popup (url=%s)", popup_res)
-            if is_schedule and "reels_composer" in popup_res.lower():
-                return f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={page_target}"
             return popup_res
 
         file_size = int(getattr(self, "_active_video_size_bytes", 0) or 0)
@@ -2184,43 +2200,52 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         deadline = time.time() + 25
         story_confirmed = False
         while time.time() < deadline:
-            # Check for success / processing dialog first — "Bài viết của bạn đã được chia sẻ", "Video của bạn đang được xử lý", "đã được lên lịch"
+            # Check for success / processing dialog first — must be inside a dialog container
             try:
                 success_text = page.evaluate("""() => {
-                  const raw = document.body.innerText || '';
-                  const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
-                  return body.includes('đã được chia sẻ') || body.includes('has been shared')
-                    || body.includes('đã đăng') || body.includes('has been posted')
-                    || body.includes('bài viết của bạn đã được đăng') || body.includes('your post is now live')
-                    || body.includes('post has been published') || body.includes('bài viết đã được chia sẻ')
-                    || body.includes('đang được xử lý') || body.includes('đang xử lý')
-                    || body.includes('is being processed') || body.includes('is processing')
-                    || body.includes('đang xử lý thước phim') || body.includes('sẽ đăng thước phim')
-                    || body.includes('reel is being processed') || body.includes('will post your reel')
-                    || body.includes('sẽ gửi thông báo') || body.includes('will notify you')
-                    || body.includes('đã được lên lịch') || body.includes('đã lên lịch')
-                    || body.includes('has been scheduled') || body.includes('scheduled')
-                    || body.includes('thước phim đã được lên lịch') || body.includes('bài viết đã được lên lịch');
+                  const dlgs = Array.from(document.querySelectorAll('[role="dialog"], [role="alert"], [aria-modal="true"]'));
+                  for (const d of dlgs) {
+                    const raw = d.innerText || '';
+                    const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
+                    if (body.includes('không hợp lệ') || body.includes('lỗi') || body.includes('error') || body.includes('invalid')) {
+                      continue;
+                    }
+                    if (body.includes('đã được chia sẻ') || body.includes('has been shared')
+                      || body.includes('bài viết của bạn đã được đăng') || body.includes('your post is now live')
+                      || body.includes('post has been published') || body.includes('bài viết đã được chia sẻ')
+                      || body.includes('đang được xử lý') || body.includes('đang xử lý')
+                      || body.includes('is being processed') || body.includes('is processing')
+                      || body.includes('đang xử lý thước phim') || body.includes('sẽ đăng thước phim')
+                      || body.includes('reel is being processed') || body.includes('will post your reel')
+                      || body.includes('đã được lên lịch') || body.includes('thước phim đã được lên lịch')
+                      || body.includes('has been scheduled')) {
+                      return true;
+                    }
+                  }
+                  return false;
                 }""")
                 if success_text:
-                    self.logger.info("facebook_uploader: publish success/processing dialog detected — clicking dismiss button and returning success url")
-                    for label in ("Xong", "Done", "OK", "Quản lý bài viết", "Xem bài viết"):
+                    self.logger.info("facebook_uploader: publish success/processing dialog detected in modal dialog")
+                    for label in ("Xong", "Done", "Quản lý bài viết", "Xem bài viết"):
                         try:
                             btn = self._find_button(label)
                             if btn and btn.is_visible():
                                 btn.click()
-                                self.logger.info("facebook_uploader: clicked '%s' on publish success/processing dialog", label)
+                                self.logger.info("facebook_uploader: clicked '%s' on publish success dialog", label)
                                 break
                         except Exception:
                             pass
-                    return page.url
+                    for _ in range(8):
+                        time.sleep(1)
+                        if "reels_composer" not in page.url.lower():
+                            return page.url
             except Exception:
                 pass
 
             # If page navigated away from composer, publish succeeded
             try:
                 cur = page.url.lower()
-                if "reels_composer" not in cur and "business.facebook.com" in cur:
+                if "reels_composer" not in cur and ("business.facebook.com" in cur or "facebook.com" in cur):
                     self.logger.info("facebook_uploader: publish confirmed — left composer (url=%s)", page.url[:120])
                     return page.url
             except Exception:
