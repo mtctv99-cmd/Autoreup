@@ -2310,11 +2310,6 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                         dlg_loc.click(timeout=5000)
                         self.logger.info("facebook_uploader: clicked publish confirmation popup via dlg locator '%s'", label)
                         return None
-                    loc = page.get_by_role("button", name=label).first
-                    if loc.is_visible(timeout=500):
-                        loc.click(timeout=5000)
-                        self.logger.info("facebook_uploader: clicked publish confirmation popup via locator '%s'", label)
-                        return None
             except Exception:
                 pass
             time.sleep(1)
