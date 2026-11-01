@@ -2076,66 +2076,37 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     if (!labelSet.has(text)) continue;
                     const rect = el.getBoundingClientRect();
                     if (rect.width === 0 || rect.height === 0) continue;
-                    // Exclude top-bar step indicators (top < 200px)
-                    if (rect.top < 150) continue;
-                    // Score by position: bottom and right get higher score
-                    const score = rect.top + rect.left;
+                    // Exclude form radio buttons and step indicators: footer is at bottom right
+                    if (rect.top < 400) continue;
+                    if (el.getAttribute('role') === 'radio' || el.closest('[role="radiogroup"]')) continue;
+                    const score = rect.top * 2 + rect.left;
                     matched.push({el, text, score});
-                  }
-                  if (matched.length === 0) {
-                    // Fallback without top exclusion if none found
-                    for (const el of candidates) {
-                      const text = (el.innerText || '').trim().toLowerCase();
-                      if (!labelSet.has(text)) continue;
-                      const rect = el.getBoundingClientRect();
-                      if (rect.width === 0 || rect.height === 0) continue;
-                      matched.push({el, text, score: rect.top + rect.left});
-                    }
                   }
                   if (matched.length === 0) return null;
                   matched.sort((a, b) => b.score - a.score);
                   const target = matched[0];
-                  const el = target.el;
-                  el.scrollIntoView({block: 'center', behavior: 'instant'});
-
-                  // Return a Playwright-friendly selector for the element
-                  if (el.id) return {selector: '#' + CSS.escape(el.id), text: target.text};
-                  // Build a unique path-based selector
-                  const path = [];
-                  let cur = el;
-                  while (cur && cur !== document.body) {
-                    let seg = cur.tagName.toLowerCase();
-                    if (cur.id) { seg = '#' + CSS.escape(cur.id); path.unshift(seg); break; }
-                    const parent = cur.parentElement;
-                    if (parent) {
-                      const siblings = Array.from(parent.children).filter(c => c.tagName === cur.tagName);
-                      if (siblings.length > 1) seg += ':nth-of-type(' + (siblings.indexOf(cur) + 1) + ')';
-                    }
-                    path.unshift(seg);
-                    cur = cur.parentElement;
-                  }
-                  return {selector: path.join(' > '), text: target.text};
+                  target.el.scrollIntoView({block: 'center', behavior: 'instant'});
+                  target.el.click();
+                  return {text: target.text, clicked: true};
                 }""")
-                if found:
-                    selector = found["selector"]
-                    text = found["text"]
-                    loc = page.locator(selector).first
-                    loc.click(timeout=5000)
+                if found and found.get("clicked"):
                     self.logger.info(
-                        "facebook_uploader: clicked blue publish button via Playwright+JS '%s' (selector=%s)",
-                        text, selector[:80],
+                        "facebook_uploader: clicked blue publish button via JS el.click() '%s'",
+                        found.get("text"),
                     )
                     return True
             except Exception:
                 pass
 
-            # Strategy 2: Playwright locator on [role="button"] divs with has_text
+            # Strategy 2: Playwright locator on [role="button"] divs with has_text (footer only, y > 400)
             try:
-                for label in ("Lên lịch", "Schedule", "Chia sẻ", "Đăng lên", "Chia sẻ ngay", "Share now",
-                              "Đăng", "Share", "Publish"):
+                for label in ("Lên lịch", "Schedule", "Chia sẻ", "Đăng lên", "Đăng", "Share", "Publish"):
                     locs = page.locator(f'[role="button"]:has-text("{label}")').all()
                     for loc in reversed(locs):
                         if loc.is_visible(timeout=300):
+                            box = loc.bounding_box()
+                            if box and box["y"] < 400:
+                                continue
                             loc.click(timeout=5000)
                             self.logger.info(
                                 "facebook_uploader: clicked blue publish button via role-div '%s'",
@@ -2316,41 +2287,6 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                       }
                       return {selector: path.join(' > '), text: target.text};
                     }
-                  }
-
-                  // Fallback: search candidate buttons outside top bar (top > 150)
-                  const candidates = document.querySelectorAll(
-                    'div[role="button"], button, [role="button"], div[tabindex]'
-                  );
-                  const matched = [];
-                  for (const el of candidates) {
-                    const text = (el.innerText || el.getAttribute('aria-label') || '').trim().toLowerCase();
-                    if (!labelSet.has(text)) continue;
-                    const rect = el.getBoundingClientRect();
-                    if (rect.width === 0 || rect.height === 0) continue;
-                    if (rect.top < 150) continue;
-                    matched.push({el, text, score: rect.top + rect.left});
-                  }
-                  if (matched.length > 0) {
-                    matched.sort((a, b) => b.score - a.score);
-                    const target = matched[0];
-                    const el = target.el;
-                    el.scrollIntoView({block: 'center', behavior: 'instant'});
-                    if (el.id) return {selector: '#' + CSS.escape(el.id), text: target.text};
-                    const path = [];
-                    let cur = el;
-                    while (cur && cur !== document.body) {
-                      let seg = cur.tagName.toLowerCase();
-                      if (cur.id) { seg = '#' + CSS.escape(cur.id); path.unshift(seg); break; }
-                      const parent = cur.parentElement;
-                      if (parent) {
-                        const siblings = Array.from(parent.children).filter(c => c.tagName === cur.tagName);
-                        if (siblings.length > 1) seg += ':nth-of-type(' + (siblings.indexOf(cur) + 1) + ')';
-                      }
-                      path.unshift(seg);
-                      cur = cur.parentElement;
-                    }
-                    return {selector: path.join(' > '), text: target.text};
                   }
                   return null;
                 }""")
