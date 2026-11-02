@@ -989,31 +989,64 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                 month = dt.month
                 year = dt.year
 
-                # 2a. Set time input in #time-of-day-container
+                # 2a. Set time input in #time-of-day-container via dropdown option selection
                 try:
                     time_input = self.page.ele("css:#time-of-day-container input")
                     if time_input:
                         time_input.click()
-                        time_input.input(time_str, clear=True)
-                        time_input.input("\n")
-                        self.logger.info("YouTube schedule: native set time '%s' success", time_str)
-                    else:
-                        script_time = f"""
-                        return (() => {{
-                            const dialog = document.querySelector('ytcp-uploads-dialog') || document.body;
-                            const container = dialog.querySelector('#time-of-day-container');
-                            const input = container ? container.querySelector('input') : null;
-                            if (!input) return false;
+                        time.sleep(0.5)
+
+                    time_script = f"""
+                    return (() => {{
+                        const target = '{time_str}'.trim();
+                        const dialog = document.querySelector('ytcp-uploads-dialog') || document.body;
+                        const container = dialog.querySelector('#time-of-day-container') || dialog.querySelector('ytcp-time-of-day-picker');
+                        const input = container ? container.querySelector('input') : null;
+
+                        // 1. Look for exact matching option in dropdown listbox and click it
+                        const items = Array.from(document.querySelectorAll('tp-yt-paper-item, ytcp-time-of-day-picker tp-yt-paper-item, [role="option"]'));
+                        for (const it of items) {{
+                            const txt = (it.innerText || it.textContent || '').trim();
+                            if (txt === target) {{
+                                it.click();
+                                return {{ ok: true, method: "dropdown_click", value: input ? input.value : txt }};
+                            }}
+                        }}
+
+                        // 2. Fallback: select all and insert via execCommand to trigger input mask properly
+                        if (input) {{
                             input.focus();
-                            input.value = '{time_str}';
+                            input.select();
+                            try {{
+                                input.setSelectionRange(0, input.value.length);
+                                document.execCommand('selectAll', false, null);
+                                document.execCommand('delete', false, null);
+                                document.execCommand('insertText', false, target);
+                            }} catch (e) {{}}
+
+                            input.value = target;
                             input.dispatchEvent(new Event('input', {{ bubbles: true, composed: true }}));
                             input.dispatchEvent(new Event('change', {{ bubbles: true, composed: true }}));
-                            input.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true}}));
-                            return true;
-                        }})()
-                        """
-                        res_time = self.page.run_js(script_time)
-                        self.logger.info("YouTube schedule: js set time '%s' success=%s", time_str, res_time)
+                            input.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }}));
+                            return {{ ok: true, method: "js_input", value: input.value }};
+                        }}
+                        return {{ ok: false, reason: "no_input_or_items" }};
+                    }})()
+                    """
+                    time_res = self.page.run_js(time_script)
+                    self.logger.info("YouTube schedule: set time '%s' via script: %s", time_str, time_res)
+                    time.sleep(0.5)
+
+                    # Verify displayed value in time input
+                    verified_time = self.page.run_js("""
+                    return (() => {
+                        const dialog = document.querySelector('ytcp-uploads-dialog') || document.body;
+                        const container = dialog.querySelector('#time-of-day-container') || dialog.querySelector('ytcp-time-of-day-picker');
+                        const input = container ? container.querySelector('input') : null;
+                        return input ? (input.value || '').trim() : '';
+                    })()
+                    """)
+                    self.logger.info("YouTube schedule: verified time input = '%s' (expected '%s')", verified_time, time_str)
                 except Exception as exc:
                     self.logger.warning("YouTube schedule: set time failed: %s", exc)
 
