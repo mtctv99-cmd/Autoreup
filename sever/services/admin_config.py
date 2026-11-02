@@ -67,6 +67,21 @@ class AdminConfigService:
 
     def delete_browser_profile(self, profile_id: str) -> None:
         BrowserProfilesDB.delete(profile_id)
+        if self.redis is not None:
+            try:
+                import asyncio
+                async def _cleanup():
+                    await self.redis.delete(browser_profile_key(profile_id))
+                    await self.redis.srem(BROWSER_PROFILES_ALL_KEY, profile_id)
+                    await self.redis.delete(sv2_browser_profile_key(profile_id))
+                    await self.redis.srem(sv2_browser_profiles_all_key(), profile_id)
+                try:
+                    loop = asyncio.get_running_loop()
+                    loop.create_task(_cleanup())
+                except RuntimeError:
+                    asyncio.run(_cleanup())
+            except Exception:
+                pass
 
     async def project_browser_profile(self, profile_id: str) -> None:
         if self.redis is None:

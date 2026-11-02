@@ -266,10 +266,16 @@ class ProfileService:
                         pdir = Path(pdir_str)
                 cookie_db = pdir / "Default" / "Cookies"
 
-                if _is_cookie_db_valid(cookie_db, plat):
-                    p["login_required"] = False
-                    p["cookies_valid"] = True
-                    p["health"] = "healthy"
+                if cookie_db.exists():
+                    if _is_cookie_db_valid(cookie_db, plat):
+                        p["login_required"] = False
+                        p["cookies_valid"] = True
+                        p["health"] = "healthy"
+                    else:
+                        p["cookies_valid"] = False
+                        p["health"] = "bad"
+                        p["login_required"] = True
+                        p["last_auth_error"] = auth_errors_by_channel.get(cid) or p.get("last_auth_error") or "Chưa đăng nhập hoặc cookie hết hạn"
                 elif cid in auth_errors_by_channel:
                     p["login_required"] = True
                     p["cookies_valid"] = False
