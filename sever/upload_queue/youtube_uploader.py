@@ -114,6 +114,15 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
 
             # Gate 1: Check Channel Identity & Auto-Switch
             expected_channel = str(metadata.get("channel_name") or "").strip()
+
+            # Wait for Studio URL to settle to /channel/<ucid> if needed
+            if target_ucid and self.page:
+                for _ in range(6):
+                    current_url = str(getattr(self.page, "url", "") or "")
+                    if target_ucid in current_url:
+                        break
+                    time.sleep(1)
+
             current_url = str(getattr(self.page, "url", "") or "")
             actual_ucid = ""
             if "/channel/" in current_url:
@@ -129,7 +138,7 @@ class YouTubeManifestUploader(BaseAgentUploader, YouTubeUploadHelpers):
                     )
                     switched = self._switch_youtube_channel(target_ucid, expected_channel)
                     current_url = str(getattr(self.page, "url", "") or "")
-                    if switched and target_ucid in current_url:
+                    if target_ucid in current_url:
                         self.logger.info("YouTube channel auto-switched successfully to UCID: %s", target_ucid)
                     else:
                         err = (
