@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import json
+import logging
+import re
 from copy import deepcopy
 from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_UPLOAD_SCHEDULE: dict[str, Any] = {
     "mode": "weekly",
@@ -213,3 +219,233 @@ def next_slot_after(
     for candidate in _iter_candidate_slots(schedule, after, search_days=search_days):
         return candidate.isoformat()
     return None
+
+
+def extract_episode_from_title(title: str) -> int | None:
+    """Extract episode number from title in various languages (vi: Tập/Phần, km: ភាគ, en: Ep/Part, etc.)."""
+    if not title:
+        return None
+    match = re.search(r'(?:Tập|tập|EP|Ep|ep|Part|part|Phần|phần|ភាគ)\s*(\d+)', str(title))
+    if match:
+        try:
+            return int(match.group(1))
+        except (ValueError, TypeError):
+            pass
+    return None
+
+
+def compact_channel_pending(
+    upload_queue_base: Path | str,
+    channel_id: str,
+    now_utc: datetime | None = None,
+    *,
+    min_lead_minutes: int = 20,
+    search_days: int = 60,
+) -> int:
+    """Auto-compact and defragment pending schedule slots for a channel.
+
+    Ensures continuous schedule with zero empty days:
+    1. Fills all available schedule slots chronologically from tomorrow (or min_lead_minutes) forward.
+    2. Respects max_per_day, slot_times, allowed_weekdays from channel's upload_window.
+    3. Keeps locked future slots from done/ and uploading/ entries intact.
+    4. Preserves series episode ordering (later episodes always scheduled strictly after earlier ones).
+    5. Returns count of shifted pending entries.
+    """
+    base_dir = Path(upload_queue_base)
+    channel_dir = base_dir / channel_id
+    pending_dir = channel_dir / "pending"
+    if not pending_dir.exists():
+        return 0
+
+    pending_items: list[tuple[Path, dict[str, Any]]] = []
+    for p in sorted(pending_dir.glob("*/manifest.json")):
+        try:
+            m = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if m.get("upload_immediately") is True:
+            continue
+        pending_items.append((p, m))
+
+    if not pending_items:
+        return 0
+
+    # Determine upload_window and platform
+    upload_window = None
+    platform = ""
+    for _, m in pending_items:
+        win = m.get("upload_window") or m.get("schedule")
+        if win and isinstance(win, dict) and win.get("times"):
+            upload_window = win
+            platform = str(m.get("platform") or "").lower()
+            break
+
+    if not upload_window:
+        return 0
+
+    norm_window = normalize_upload_schedule(upload_window)
+    slot_times = _slot_times(norm_window)
+    if not slot_times:
+        return 0
+
+    tz = _schedule_timezone(norm_window)
+    allowed_weekdays = _allowed_weekdays(norm_window)
+    max_per_day = calculate_daily_quota(norm_window, platform=platform)
+
+    now = now_utc or datetime.now(tz=timezone.utc)
+    local_now = now.astimezone(tz) if now.tzinfo else now.replace(tzinfo=timezone.utc).astimezone(tz)
+    min_slot_time = local_now + timedelta(minutes=min_lead_minutes)
+
+    locked_slots: set[datetime] = set()
+    latest_locked_ep: dict[str, dict[int, datetime]] = {}
+    day_counts: dict[Any, int] = {}
+
+    for st in ("done", "uploading"):
+        sdir = channel_dir / st
+        if not sdir.exists():
+            continue
+        for p in sdir.glob("*/manifest.json"):
+            try:
+                m = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            sched = m.get("scheduled_time")
+            if not sched:
+                continue
+            instant = _to_utc_instant(sched)
+            if instant is None:
+                continue
+            slot_dt = instant.astimezone(tz)
+            if slot_dt >= min_slot_time:
+                locked_slots.add(slot_dt)
+                d = slot_dt.date()
+                day_counts[d] = day_counts.get(d, 0) + 1
+
+                skey = str(m.get("series_key") or "")
+                ep_val = m.get("episode_number")
+                try:
+                    ep_int = int(ep_val) if ep_val is not None and int(ep_val) > 0 else None
+                except (TypeError, ValueError):
+                    ep_int = None
+                if ep_int is None:
+                    ep_int = extract_episode_from_title(m.get("title") or "")
+                if skey and ep_int is not None:
+                    latest_locked_ep.setdefault(skey, {})[ep_int] = slot_dt
+
+    def _item_key(item: tuple[Path, dict[str, Any]]):
+        _, m = item
+        sched_dt = _to_utc_instant(m.get("scheduled_time")) or datetime.max.replace(tzinfo=timezone.utc)
+        ep_val = m.get("episode_number")
+        try:
+            ep_int = int(ep_val) if ep_val is not None and int(ep_val) > 0 else None
+        except (TypeError, ValueError):
+            ep_int = None
+        if ep_int is None:
+            ep_int = extract_episode_from_title(m.get("title") or "")
+        created_dt = _to_utc_instant(m.get("created_at")) or datetime.min.replace(tzinfo=timezone.utc)
+        return (sched_dt, ep_int or 0, created_dt)
+
+    pending_items.sort(key=_item_key)
+
+    remaining = []
+    for p, m in pending_items:
+        skey = str(m.get("series_key") or "")
+        ep_val = m.get("episode_number")
+        try:
+            ep_int = int(ep_val) if ep_val is not None and int(ep_val) > 0 else None
+        except (TypeError, ValueError):
+            ep_int = None
+        if ep_int is None:
+            ep_int = extract_episode_from_title(m.get("title") or "")
+        remaining.append({
+            "path": p,
+            "manifest": m,
+            "series_key": skey,
+            "episode_number": ep_int,
+        })
+
+    series_assigned_eps: dict[str, dict[int, datetime]] = {}
+    assigned_slots: dict[Path, datetime] = {}
+
+    for day_offset in range(search_days):
+        day = local_now.date() + timedelta(days=day_offset)
+        if day.weekday() not in allowed_weekdays:
+            continue
+        if day_counts.get(day, 0) >= max_per_day:
+            continue
+
+        for slot in slot_times:
+            candidate = datetime.combine(day, slot, tzinfo=tz)
+            if candidate <= min_slot_time:
+                continue
+            if candidate in locked_slots:
+                continue
+            if day_counts.get(day, 0) >= max_per_day:
+                break
+
+            chosen_idx = None
+            for idx, item in enumerate(remaining):
+                skey = item["series_key"]
+                ep_int = item["episode_number"]
+                if skey and ep_int is not None:
+                    # 1. Must wait if an earlier episode of the same series is still in remaining
+                    if any(
+                        other["series_key"] == skey
+                        and other["episode_number"] is not None
+                        and other["episode_number"] < ep_int
+                        for other in remaining
+                    ):
+                        continue
+
+                    # 2. Must be strictly after earlier locked or assigned episodes of this series
+                    earlier_slots = []
+                    if skey in latest_locked_ep:
+                        for prev_ep, prev_dt in latest_locked_ep[skey].items():
+                            if prev_ep < ep_int:
+                                earlier_slots.append(prev_dt)
+                    if skey in series_assigned_eps:
+                        for prev_ep, prev_dt in series_assigned_eps[skey].items():
+                            if prev_ep < ep_int:
+                                earlier_slots.append(prev_dt)
+                    if earlier_slots and candidate <= max(earlier_slots):
+                        continue
+
+                chosen_idx = idx
+                break
+
+            if chosen_idx is not None:
+                item = remaining.pop(chosen_idx)
+                path = item["path"]
+                assigned_slots[path] = candidate
+                day_counts[day] = day_counts.get(day, 0) + 1
+                skey = item["series_key"]
+                ep_int = item["episode_number"]
+                if skey and ep_int is not None:
+                    series_assigned_eps.setdefault(skey, {})[ep_int] = candidate
+                if not remaining:
+                    break
+        if not remaining:
+            break
+
+    shifted = 0
+    for path, new_dt in assigned_slots.items():
+        new_iso = new_dt.isoformat()
+        try:
+            m = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if m.get("scheduled_time") != new_iso:
+            old_sched = m.get("scheduled_time")
+            m["scheduled_time"] = new_iso
+            try:
+                path.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+                shifted += 1
+                logger.info(
+                    "upload_schedule: auto-compacted chan=%s job=%s: %s -> %s",
+                    channel_id, m.get("job_id") or path.parent.name, old_sched, new_iso,
+                )
+            except OSError:
+                pass
+
+    return shifted
+

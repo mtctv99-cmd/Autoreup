@@ -13,6 +13,7 @@ from sever.services.upload_schedule import (
     _schedule_timezone,
     _slot_times,
     calculate_daily_quota,
+    compact_channel_pending,
 )
 
 logger = logging.getLogger(__name__)
@@ -187,6 +188,10 @@ class PublishService:
             raise
 
         logger.info("publish_service: wrote manifest for job %s to channel %s", job_id, channel_id)
+        try:
+            compact_channel_pending(self.base_dir, channel_id, now_utc=now)
+        except Exception as exc:
+            logger.debug("publish_service: auto-compact failed for channel %s: %s", channel_id, exc)
         return str(job_dir)
 
     def _next_scheduled_time(

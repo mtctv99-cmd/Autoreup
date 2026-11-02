@@ -32,6 +32,7 @@ from sever.services.upload_schedule import (
     _schedule_timezone,
     _slot_times,
     calculate_daily_quota,
+    compact_channel_pending,
     next_free_slot_after,
 )
 from sever.telemetry.client import track
@@ -359,6 +360,17 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
     async def process_once(self) -> int:
         processed = 0
+
+        # Auto-compact pending schedules per channel so slots stay continuous without gaps
+        base = getattr(self, "_base", None)
+        if base and base.exists():
+            for p_dir in base.glob("*/pending"):
+                if p_dir.is_dir():
+                    try:
+                        compact_channel_pending(base, p_dir.parent.name)
+                    except Exception as exc:
+                        logger.debug("upload_queue: auto-compact failed for %s: %s", p_dir.parent.name, exc)
+
         entry_dirs = self._active_entry_dirs()
 
         # Track which channels are already busy with an upload in this cycle.
