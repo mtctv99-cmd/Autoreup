@@ -458,6 +458,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 sched_dt = sched_dt.replace(tzinfo=timezone.utc)
 
             ep_num = _parse_episode_number(m.get("episode_number"))
+            if ep_num is None or ep_num == 0:
+                from sever.services.upload_schedule import extract_episode_from_title
+                ep_num = extract_episode_from_title(m.get("title") or "")
             ep_val = ep_num if ep_num is not None else 0
 
             created_val = m.get("created_at")
@@ -1122,6 +1125,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
         """
         series_key = str(manifest.get("series_key") or "")
         episode_number = _parse_episode_number(manifest.get("episode_number"))
+        if episode_number is None or episode_number == 0:
+            from sever.services.upload_schedule import extract_episode_from_title
+            episode_number = extract_episode_from_title(manifest.get("title") or "")
         channel_id = str(manifest.get("channel_id") or "")
         if not series_key or episode_number is None:
             return False
@@ -1139,6 +1145,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
             if str(other.get("series_key") or "") != series_key:
                 continue
             other_episode = _parse_episode_number(other.get("episode_number"))
+            if other_episode is None or other_episode == 0:
+                from sever.services.upload_schedule import extract_episode_from_title
+                other_episode = extract_episode_from_title(other.get("title") or "")
             if other_episode is None or other_episode >= episode_number:
                 continue
             if other_dir.parent.name != "done":

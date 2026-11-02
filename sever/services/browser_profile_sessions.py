@@ -567,26 +567,39 @@ def _profile_browser_in_use(profile_id: str) -> bool:
         return False
 
 
+_SQLITE_JOURNAL_MAGIC = b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7"
+
+
 def cookies_wal_active(profile_path: str | Path) -> bool:
     """True when a live Chromium may still hold the Cookies DB open.
 
     Checks BOTH SQLite journal modes:
       - non-empty ``Cookies-wal`` (WAL mode, writer mid-checkpoint);
-      - non-empty ``Cookies-journal`` (rollback journal, hot transaction —
-        this is what Chrome writes when the profile is NOT in WAL mode; a
-        WAL-only check never fires there).
+      - hot ``Cookies-journal`` (rollback journal with active magic header;
+        SQLite PERSIST mode zeroes the 8-byte header upon commit without
+        unlinking the file, so size > 0 alone falsely flags inactive journals).
 
     Copying or overwriting ``Cookies`` in either state produces a
     corrupt/inconsistent backup.
     """
     default_dir = Path(profile_path) / "Default"
-    for name in ("Cookies-wal", "Cookies-journal"):
-        side = default_dir / name
-        try:
-            if side.exists() and side.stat().st_size > 0:
+    wal = default_dir / "Cookies-wal"
+    try:
+        if wal.exists() and wal.stat().st_size > 0:
+            return True
+    except OSError:
+        pass
+
+    journal = default_dir / "Cookies-journal"
+    try:
+        if journal.exists() and journal.stat().st_size >= 8:
+            with open(journal, "rb") as f:
+                header = f.read(8)
+            if header == _SQLITE_JOURNAL_MAGIC:
                 return True
-        except OSError:
-            continue
+    except OSError:
+        pass
+
     return False
 
 

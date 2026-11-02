@@ -212,6 +212,9 @@ class PublishService:
 
         # If this is part of an ordered series, find the latest scheduled slot of earlier episodes
         min_candidate_time = local_now
+        if (episode_number is None or episode_number == 0) and series_key:
+            from sever.services.upload_schedule import extract_episode_from_title
+            episode_number = extract_episode_from_title(title)
         if series_key and episode_number is not None and episode_number > 1:
             earlier_slot = self._latest_earlier_episode_slot(channel_id, series_key, episode_number, tz)
             if earlier_slot and earlier_slot >= min_candidate_time:
@@ -270,6 +273,9 @@ class PublishService:
                 ep = int(manifest.get("episode_number")) if manifest.get("episode_number") is not None else None
             except (ValueError, TypeError):
                 ep = None
+            if ep is None or ep == 0:
+                from sever.services.upload_schedule import extract_episode_from_title
+                ep = extract_episode_from_title(manifest.get("title") or "")
             if ep is None:
                 continue
             sched = manifest.get("scheduled_time")
@@ -337,7 +343,10 @@ class PublishService:
                 try:
                     ep_num = int(ep) if ep is not None else None
                 except (ValueError, TypeError):
-                    continue
+                    ep_num = None
+                if ep_num is None or ep_num == 0:
+                    from sever.services.upload_schedule import extract_episode_from_title
+                    ep_num = extract_episode_from_title(manifest.get("title") or "")
                 if ep_num is None or ep_num >= episode_number:
                     continue
                 timestamp = (

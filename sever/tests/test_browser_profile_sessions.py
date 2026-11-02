@@ -396,9 +396,14 @@ def test_cookies_wal_active_detects_hot_rollback_journal(tmp_path: Path) -> None
 
     assert cookies_wal_active(str(profile)) is False  # neither side file present
 
-    # Prod-trace shape: NON-ZERO Cookies-journal, no Cookies-wal at all
-    (default_dir / "Cookies-journal").write_bytes(b"\x00" * 12824)
+    # Prod-trace shape: hot rollback journal has magic header
+    magic = b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7"
+    (default_dir / "Cookies-journal").write_bytes(magic + b"\x00" * 12816)
     assert cookies_wal_active(str(profile)) is True
+
+    # Inactive journal in SQLite PERSIST mode (zeroed header) is quiesced — not hot
+    (default_dir / "Cookies-journal").write_bytes(b"\x00" * 12824)
+    assert cookies_wal_active(str(profile)) is False
 
     # Zero-length journal is quiesced — not hot
     (default_dir / "Cookies-journal").write_bytes(b"")

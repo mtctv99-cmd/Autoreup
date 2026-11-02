@@ -387,6 +387,8 @@ def prepare_browser_profile_dir(
             except Exception:
                 pass
 
+    _clean_inactive_journal(profile_path)
+
     try:
         from sever.browser_controller.worker import _ensure_display_env
         _ensure_display_env()
@@ -407,6 +409,19 @@ def cleanup_browser_profile_locks(profile_path: Path) -> None:
                 os.remove(target)
             except Exception:
                 pass
+    _clean_inactive_journal(profile_path)
+
+
+def _clean_inactive_journal(profile_path: Path) -> None:
+    journal = profile_path / "Default" / "Cookies-journal"
+    if journal.is_file():
+        try:
+            with open(journal, "rb") as f:
+                hdr = f.read(8)
+            if hdr == b"\x00" * 8 or len(hdr) == 0:
+                os.remove(journal)
+        except Exception:
+            pass
 
 
 def dedup_key(text: str, length: int = 60) -> str:
