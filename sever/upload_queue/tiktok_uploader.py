@@ -305,9 +305,11 @@ class TikTokManifestUploader(BaseAgentUploader):
         return None
 
     def _step_open_studio(self) -> None:
+        self._session_verified = False
         self._open_page()
         if not self._ensure_upload_page():
             raise RuntimeError("TikTok upload page is not available or account is not logged in")
+        self._session_verified = True
 
     def _step_upload_file(self, video_path: str) -> None:
         if not self._upload_file(video_path):
@@ -378,14 +380,17 @@ class TikTokManifestUploader(BaseAgentUploader):
             self.page = None
             cleanup_browser_profile_locks(self.profile_path)
         # Snapshot only after Chrome has flushed and released the DB.
-        try:
-            from sever.services.browser_profile_sessions import backup_cookie_db_if_valid
-            cookie_db = self.profile_path / "Default" / "Cookies"
-            backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
-            if backup_cookie_db_if_valid(cookie_db, backup_db, "tiktok"):
-                self.logger.info("Auto-saved fresh TikTok session cookies to backup for %s", self.profile_path.name)
-        except Exception:
-            pass
+        # Only snapshot if the session was verified as working during this run
+        # to prevent overwriting a valid backup when login/auth failed.
+        if getattr(self, "_session_verified", False):
+            try:
+                from sever.services.browser_profile_sessions import backup_cookie_db_if_valid
+                cookie_db = self.profile_path / "Default" / "Cookies"
+                backup_db = self.profile_path / "Default" / "Cookies.last_valid.bak"
+                if backup_cookie_db_if_valid(cookie_db, backup_db, "tiktok"):
+                    self.logger.info("Auto-saved fresh TikTok session cookies to backup for %s", self.profile_path.name)
+            except Exception:
+                pass
 
     def _ensure_upload_page(self) -> bool:
         assert self.page is not None
@@ -394,11 +399,15 @@ class TikTokManifestUploader(BaseAgentUploader):
             time.sleep(5)
             self._dismiss_all_popups()
             if self._file_input() is not None:
+                self._session_verified = True
                 return True
             current_url = str(getattr(self.page, "url", "") or "").lower()
             if "login" in current_url or "signin" in current_url:
                 return False
-        return "tiktokstudio/upload" in str(getattr(self.page, "url", "") or "").lower()
+        if "tiktokstudio/upload" in str(getattr(self.page, "url", "") or "").lower():
+            self._session_verified = True
+            return True
+        return False
 
     def _target(self):
         assert self.page is not None
