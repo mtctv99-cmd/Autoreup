@@ -124,8 +124,8 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
     "final_speed": 1.05,
     "render_engine": "legacy_concat",
     "overlay": {
-        "max_atempo": 1.15,
-        "min_gap_keep_ms": 200,
+        "max_atempo": 1.25,
+        "min_gap_keep_ms": 100,
         "mute_original_in_speech": True,
     },
 }

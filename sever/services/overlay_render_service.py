@@ -296,19 +296,9 @@ class OverlayRenderService:
 
             available_span = max(100.0, hard_deadline - candidate_start)
 
-            if tts_duration <= window and candidate_start <= abs_start:
-                # TTS fits within original segment window — center or natural start
-                offset = (window - tts_duration) / 2.0
-                plan_start = max(candidate_start, abs_start + offset)
-                entry.plan_start_ms = plan_start
-                entry.plan_duration_ms = tts_duration
-                entry.atempo = 1.0
-                entry.borrow_left_ms = 0.0
-                entry.borrow_right_ms = 0.0
-            elif tts_duration <= available_span:
-                # Fits within available span without speeding up — shift right/left smoothly
-                plan_start = min(candidate_start, hard_deadline - tts_duration)
-                plan_start = max(earliest_start, plan_start)
+            if tts_duration <= available_span:
+                # Fits within available span — anchor to speech onset (candidate_start)
+                plan_start = candidate_start
                 entry.plan_start_ms = plan_start
                 entry.plan_duration_ms = tts_duration
                 entry.atempo = 1.0
