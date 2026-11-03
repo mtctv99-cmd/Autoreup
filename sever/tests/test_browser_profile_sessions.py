@@ -420,6 +420,7 @@ def test_youtube_session_accepts_secure_psid_without_login_info(tmp_path: Path) 
         rows=[
             (".youtube.com", "__Secure-3PSID", "token", b"", _chrome_expiry_microseconds(86400 * 30)),
             (".youtube.com", "__Secure-3PAPISID", "token", b"", _chrome_expiry_microseconds(86400 * 30)),
+            (".google.com", "SID", "token", b"", _chrome_expiry_microseconds(86400 * 30)),
         ],
     )
     assert _is_cookie_db_valid(profile / "Default" / "Cookies", "youtube") is True

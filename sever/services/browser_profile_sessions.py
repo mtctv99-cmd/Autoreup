@@ -54,23 +54,29 @@ def _is_cookie_db_valid(db_file: Path, platform: str) -> bool:
                     (chrome_now,),
                 ).fetchone()
             elif plat == "youtube":
-                # Google stopped issuing LOGIN_INFO years ago; a logged-in
-                # profile now carries the __Secure-*PSID family, SID, or SAPISID.
-                # Must be unexpired and readable with basic encryption.
+                # Google session requires core auth cookies: both Google SSO credentials (SID/SAPISID)
+                # and YouTube platform auth (__Secure-3PSID/LOGIN_INFO/SID) must be present.
+                # A lone __Secure-3PSID on youtube without any Google SSO cookie indicates a revoked/expired session.
                 row = conn.execute(
                     f"""
-                    SELECT 1 FROM cookies
-                    WHERE (host_key LIKE '%youtube%' OR host_key LIKE '%google.com%')
-                      AND name IN (
-                          'LOGIN_INFO', 'SID', 'SAPISID', 'APISID', 'SSID',
-                          '__Secure-1PSID', '__Secure-3PSID',
-                          '__Secure-1PAPISID', '__Secure-3PAPISID'
-                      )
-                      AND (expires_utc > ? OR expires_utc = 0)
+                    SELECT 1 FROM cookies yt
+                    WHERE yt.host_key LIKE '%youtube%'
+                      AND yt.name IN ('LOGIN_INFO', '__Secure-3PSID', '__Secure-1PSID', 'SID')
+                      AND (yt.expires_utc > ? OR yt.expires_utc = 0)
                       AND {readable}
+                      AND (
+                          EXISTS (
+                              SELECT 1 FROM cookies sso
+                              WHERE (sso.host_key LIKE '%google.com%' OR sso.host_key LIKE '%google.com.vn%')
+                                AND sso.name IN ('SID', 'SAPISID', 'SSID')
+                                AND (sso.expires_utc > ? OR sso.expires_utc = 0)
+                                AND {readable}
+                          )
+                          OR yt.name = 'LOGIN_INFO'
+                      )
                     LIMIT 1
                     """,
-                    (chrome_now,),
+                    (chrome_now, chrome_now),
                 ).fetchone()
             elif plat == "facebook":
                 row = conn.execute(

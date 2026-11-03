@@ -62,10 +62,10 @@ _MIN_FREE_DISK_GB = 5.0
 # upload runs, so this value is only a safety net for a crashed worker.
 PROFILE_RESERVATION_TTL_SECONDS = 30 * 60
 _RESERVATION_REFRESH_SECONDS = 60
-# login_required is a pause, not a life sentence: it is only cleared by a
-# successful upload, and an entry blocked by it can never succeed — so the
-# flag expires on its own and lets the entry try (and re-flag) again.
-LOGIN_REQUIRED_TTL_SECONDS = float(os.environ.get("SEVER_UPLOAD_LOGIN_TTL_SECONDS", str(6 * 60 * 60)))
+# login_required is a pause until operator explicitly logs in.
+# Default 0 means NEVER auto-expire: once a profile loses auth, it stays paused
+# until the user logs in via UI or explicitly unlocks it, avoiding daily retry storms.
+LOGIN_REQUIRED_TTL_SECONDS = float(os.environ.get("SEVER_UPLOAD_LOGIN_TTL_SECONDS", "0"))
 # A profile held by an orphan Chrome clears only when that browser is reaped;
 # retrying every scan cycle just spams the log and the browser. 60s doubling to
 # 15 minutes keeps an entry actionable inside the operator's patience window.
@@ -920,7 +920,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             except Exception:
                 logger.debug("upload_queue: could not stamp login_required_at for %s", channel_id)
             return False
-        if now - set_at >= timedelta(seconds=LOGIN_REQUIRED_TTL_SECONDS):
+        if LOGIN_REQUIRED_TTL_SECONDS > 0 and (now - set_at >= timedelta(seconds=LOGIN_REQUIRED_TTL_SECONDS)):
             logger.info(
                 "upload_queue: login_required flag for %s expired (%s) — allowing retry",
                 channel_id,

@@ -62,7 +62,8 @@ async def test_channel_login_ready_false_while_flag_is_fresh(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
-async def test_channel_login_ready_true_once_flag_is_older_than_six_hours(tmp_path: Path) -> None:
+async def test_channel_login_ready_true_once_flag_is_older_than_six_hours(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sever.upload_queue.worker.LOGIN_REQUIRED_TTL_SECONDS", 6 * 3600)
     redis = _FakeRedis()
     await redis.hset(
         browser_profile_key("channel-1"),
@@ -76,7 +77,8 @@ async def test_channel_login_ready_true_once_flag_is_older_than_six_hours(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_channel_login_ready_expires_at_exactly_six_hours(tmp_path: Path) -> None:
+async def test_channel_login_ready_expires_at_exactly_six_hours(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sever.upload_queue.worker.LOGIN_REQUIRED_TTL_SECONDS", 6 * 3600)
     redis = _FakeRedis()
     await redis.hset(
         browser_profile_key("channel-1"),
@@ -140,7 +142,8 @@ async def test_legacy_flag_holds_failed_auth_entry_and_is_stamped(tmp_path: Path
 
 
 @pytest.mark.asyncio
-async def test_failed_auth_entry_held_while_flag_fresh_recovered_once_expired(tmp_path: Path) -> None:
+async def test_failed_auth_entry_held_while_flag_fresh_recovered_once_expired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sever.upload_queue.worker.LOGIN_REQUIRED_TTL_SECONDS", 6 * 3600)
     redis = _FakeRedis()
     worker = _worker(tmp_path, redis)
     base = tmp_path / "upload_queue"
