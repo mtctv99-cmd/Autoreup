@@ -360,89 +360,124 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 year = str(dt.year)
                 date_str = f"{day}/{month}/{year}"
 
-                # 2. Set date input via Playwright native typing first, fallback to JS
+                # 2. Set date input by interacting with the calendar popup grid
                 date_set = False
                 try:
-                    for sel in [
-                        'input[placeholder*="dd/mm" i]',
-                        'input[placeholder*="mm/dd" i]',
-                        'input[aria-label*="ngày" i]',
-                        'input[aria-label*="date" i]',
-                    ]:
-                        loc = page.locator(sel).first
-                        if loc.is_visible(timeout=1000):
-                            loc.click()
+                    date_res = page.evaluate("""(args) => {
+                        const { target_day, target_month, target_year } = args;
+                        const inputs = Array.from(document.querySelectorAll('input'));
+                        const dateInp = inputs.find(i => (i.placeholder || '').includes('dd/mm') || (i.value || '').includes('Tháng') || (i.value || '').includes('tháng'));
+                        if (!dateInp) return { ok: false, error: 'date input not found' };
+
+                        let grid = Array.from(document.querySelectorAll('[role="grid"]')).find(g => (g.innerText || '').includes('CN') && (g.innerText || '').includes('T2'));
+                        if (!grid) {
+                            dateInp.click();
+                            grid = Array.from(document.querySelectorAll('[role="grid"]')).find(g => (g.innerText || '').includes('CN') && (g.innerText || '').includes('T2'));
+                        }
+                        if (!grid) return { ok: false, error: 'calendar grid not opened' };
+
+                        // Month navigation if needed
+                        let cur = grid;
+                        let container = null;
+                        while (cur && cur !== document.body) {
+                            if (cur.querySelectorAll('[role="button"], button').length >= 30) {
+                                container = cur;
+                                break;
+                            }
+                            cur = cur.parentElement;
+                        }
+
+                        if (container) {
+                            const parseMonthYear = () => {
+                                const h2 = container.querySelector('h2');
+                                if (!h2) return null;
+                                const m = h2.innerText.match(/(\\d+).*?(\\d{4})/);
+                                if (m) return { month: parseInt(m[1]), year: parseInt(m[2]) };
+                                return null;
+                            };
+                            const nextBtn = Array.from(container.querySelectorAll('[role="button"], button')).find(b => (b.innerText || '').includes('Tháng tới') || (b.getAttribute('aria-label') || '').includes('Next'));
+                            const prevBtn = Array.from(container.querySelectorAll('[role="button"], button')).find(b => (b.innerText || '').includes('Tháng trước') || (b.getAttribute('aria-label') || '').includes('Previous'));
+                            let attempts = 0;
+                            while (attempts < 12) {
+                                const my = parseMonthYear();
+                                if (!my) break;
+                                if (my.year === target_year && my.month === target_month) break;
+                                if (my.year < target_year || (my.year === target_year && my.month < target_month)) {
+                                    if (nextBtn) nextBtn.click(); else break;
+                                } else {
+                                    if (prevBtn) prevBtn.click(); else break;
+                                }
+                                attempts++;
+                            }
+                        }
+
+                        // Click target day in calendar grid
+                        const dayButtons = Array.from(grid.querySelectorAll('[role="button"]'));
+                        const targetBtn = dayButtons.find(b => (b.innerText || '').trim() === String(target_day) && b.getAttribute('aria-disabled') !== 'true');
+                        if (!targetBtn) return { ok: false, error: 'target day button ' + target_day + ' not clickable' };
+                        targetBtn.click();
+                        return { ok: true };
+                    }""", {"target_day": dt.day, "target_month": dt.month, "target_year": dt.year})
+                    if date_res and date_res.get("ok"):
+                        date_set = True
+                    else:
+                        self.logger.warning("facebook_uploader: calendar grid date pick failed: %s", date_res)
+                except Exception as exc:
+                    self.logger.warning("facebook_uploader: calendar date pick error: %s", exc)
+
+                time.sleep(0.5)
+
+                # Fallback: type date if calendar pick didn't verify
+                if not date_set:
+                    try:
+                        date_inp = page.locator('input').filter(has_text="Tháng").or_(page.locator('input[placeholder*="dd"]')).first
+                        if date_inp.is_visible(timeout=1000):
+                            date_inp.click()
                             page.keyboard.press("Control+A")
                             page.keyboard.press("Backspace")
-                            page.keyboard.type(date_str)
-                            time.sleep(0.3)
+                            page.keyboard.type(f"{dt.day:02d}/{dt.month:02d}/{dt.year}")
                             page.keyboard.press("Enter")
                             date_set = True
-                            break
-                except Exception as exc:
-                    self.logger.warning("facebook_uploader: native date type failed: %s", exc)
+                    except Exception as exc:
+                        self.logger.warning("facebook_uploader: fallback type date failed: %s", exc)
 
-                if not date_set:
-                    page.evaluate(f"""() => {{
-                        const setValue = (inp, val) => {{
-                            inp.focus();
-                            const proto = window.HTMLInputElement.prototype;
-                            const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-                            if (setter) setter.call(inp, val); else inp.value = val;
-                            inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                            inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                        }};
-                        const inputs = Array.from(document.querySelectorAll('input'));
-                        for (const inp of inputs) {{
-                            const ph = (inp.getAttribute('placeholder') || '').toLowerCase();
-                            const aria = (inp.getAttribute('aria-label') || '').toLowerCase();
-                            if (ph.includes('dd/mm') || ph.includes('mm/dd') || ph.includes('ngày') || aria.includes('ngày') || aria.includes('date')) {{
-                                setValue(inp, '{date_str}');
-                                return true;
-                            }}
-                        }}
-                        return false;
-                    }}""")
-                # 3. Set hour & minute via keyboard
+                # 3. Set hour & minute via spinbutton inputs
                 try:
-                    focused_hour = page.evaluate("""() => {
-                        const el = document.querySelector('input[aria-label="giờ"], input[aria-label="hour"], input[aria-label*="giờ"]');
-                        if (el) { el.focus(); return true; }
-                        return false;
-                    }""")
-                    if not focused_hour:
-                        hour_loc = page.locator('input[aria-label="giờ"], input[aria-label="hour"], input[aria-label*="giờ"]').first
-                        if hour_loc.is_visible(timeout=1000):
-                            hour_loc.focus()
-                            focused_hour = True
-                    if focused_hour:
+                    hour_loc = page.locator('input[aria-label="giờ"], input[aria-label="hour"], input[aria-label*="giờ"]').first
+                    if hour_loc.is_visible(timeout=1000):
+                        hour_loc.click()
                         page.keyboard.press("Control+A")
                         page.keyboard.press("Backspace")
-                        page.keyboard.type(str(int(time_hour)))
-                        time.sleep(0.3)
+                        page.keyboard.type(f"{dt.hour:02d}")
                 except Exception as exc:
-                    self.logger.warning("facebook_uploader: failed to type hour: %s", exc)
+                    self.logger.warning("facebook_uploader: failed to set hour: %s", exc)
 
                 try:
-                    focused_min = page.evaluate("""() => {
-                        const el = document.querySelector('input[aria-label="phút"], input[aria-label="minute"], input[aria-label*="phút"]');
-                        if (el) { el.focus(); return true; }
-                        return false;
-                    }""")
-                    if not focused_min:
-                        min_loc = page.locator('input[aria-label="phút"], input[aria-label="minute"], input[aria-label*="phút"]').first
-                        if min_loc.is_visible(timeout=1000):
-                            min_loc.focus()
-                            focused_min = True
-                    if focused_min:
+                    min_loc = page.locator('input[aria-label="phút"], input[aria-label="minute"], input[aria-label*="phút"]').first
+                    if min_loc.is_visible(timeout=1000):
+                        min_loc.click()
                         page.keyboard.press("Control+A")
                         page.keyboard.press("Backspace")
-                        page.keyboard.type(str(int(time_min)))
-                        time.sleep(0.3)
+                        page.keyboard.type(f"{dt.minute:02d}")
                 except Exception as exc:
-                    self.logger.warning("facebook_uploader: failed to type minute: %s", exc)
+                    self.logger.warning("facebook_uploader: failed to set minute: %s", exc)
 
-                self.logger.info("facebook_uploader: configured schedule for %s at %s:%s", date_str, time_hour, time_min)
+                time.sleep(0.5)
+
+                # 4. Strict verification of configured date
+                current_date_val = page.evaluate("""() => {
+                    const inputs = Array.from(document.querySelectorAll('input'));
+                    const inp = inputs.find(i => (i.placeholder || '').includes('dd/mm') || (i.value || '').includes('Tháng') || (i.value || '').includes('tháng'));
+                    return inp ? inp.value : '';
+                }""")
+                if not (str(dt.day) in current_date_val and str(dt.year) in current_date_val):
+                    self.logger.error(
+                        "facebook_uploader: schedule date verification failed! Current value='%s', expected day=%s year=%s",
+                        current_date_val, dt.day, dt.year
+                    )
+                    return False
+
+                self.logger.info("facebook_uploader: configured and verified schedule for %s at %s:%s", current_date_val, time_hour, time_min)
             return True
         except Exception as exc:
             self.logger.warning("facebook_uploader: _set_schedule error: %s", exc)
@@ -2055,6 +2090,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         page = self._page
         deadline = time.time() + 60
         attempt = 0
+        is_schedule = getattr(self, "_active_privacy", "") == "schedule" or bool(getattr(self, "_active_scheduled_time", None))
+        valid_labels_json = json.dumps(["lên lịch", "schedule"] if is_schedule else ["chia sẻ", "đăng", "share", "publish", "đăng lên", "chia sẻ ngay", "share now", "lên lịch", "schedule"])
+        playwright_labels = ("Lên lịch", "Schedule") if is_schedule else ("Lên lịch", "Schedule", "Chia sẻ", "Đăng lên", "Đăng", "Share", "Publish")
         while time.time() < deadline:
             attempt += 1
             self._dismiss_all_popups(allow_publish_cancel=False)
@@ -2065,13 +2103,13 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             # Filters candidates by score (bottom-right footer buttons prioritized)
             # so we never click the top step-bar indicator 'Chia sẻ'.
             try:
-                found = page.evaluate("""() => {
-                  const labelSet = new Set(['chia sẻ','đăng','share','publish','đăng lên','chia sẻ ngay','share now','lên lịch','schedule']);
+                found = page.evaluate(f"""() => {{
+                  const labelSet = new Set({valid_labels_json});
                   const candidates = document.querySelectorAll(
                     'div[role="button"], div[tabindex], button, [role="button"]'
                   );
                   const matched = [];
-                  for (const el of candidates) {
+                  for (const el of candidates) {{
                     const text = (el.innerText || '').trim().toLowerCase();
                     if (!labelSet.has(text)) continue;
                     const rect = el.getBoundingClientRect();
@@ -2080,15 +2118,15 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     if (rect.top < 400) continue;
                     if (el.getAttribute('role') === 'radio' || el.closest('[role="radiogroup"]')) continue;
                     const score = rect.top * 2 + rect.left;
-                    matched.push({el, text, score});
-                  }
+                    matched.push({{el, text, score}});
+                  }}
                   if (matched.length === 0) return null;
                   matched.sort((a, b) => b.score - a.score);
                   const target = matched[0];
-                  target.el.scrollIntoView({block: 'center', behavior: 'instant'});
+                  target.el.scrollIntoView({{block: 'center', behavior: 'instant'}});
                   target.el.click();
-                  return {text: target.text, clicked: true};
-                }""")
+                  return {{text: target.text, clicked: true}};
+                }}""")
                 if found and found.get("clicked"):
                     self.logger.info(
                         "facebook_uploader: clicked blue publish button via JS el.click() '%s'",
@@ -2100,7 +2138,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
             # Strategy 2: Playwright locator on [role="button"] divs with has_text (footer only, y > 400)
             try:
-                for label in ("Lên lịch", "Schedule", "Chia sẻ", "Đăng lên", "Đăng", "Share", "Publish"):
+                for label in playwright_labels:
                     locs = page.locator(f'[role="button"]:has-text("{label}")').all()
                     for loc in reversed(locs):
                         if loc.is_visible(timeout=300):
@@ -2118,27 +2156,27 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
             # Strategy 3: JS find + native el.click() (last resort)
             try:
-                clicked = page.evaluate("""() => {
+                clicked = page.evaluate(f"""() => {{
                   const candidates = document.querySelectorAll(
                     'div[role="button"], div[tabindex], button, [role="button"], [role="menuitem"], span'
                   );
-                  const labelSet = new Set(['chia sẻ','đăng','share','publish','đăng lên','chia sẻ ngay','share now','lên lịch','schedule']);
+                  const labelSet = new Set({valid_labels_json});
                   const matched = [];
-                  for (const el of candidates) {
+                  for (const el of candidates) {{
                     const text = (el.innerText || '').trim().toLowerCase();
                     if (!labelSet.has(text)) continue;
                     const rect = el.getBoundingClientRect();
                     if (rect.width === 0 || rect.height === 0) continue;
                     if (rect.top < 150) continue;
-                    matched.push({el, text, score: rect.top + rect.left});
-                  }
+                    matched.push({{el, text, score: rect.top + rect.left}});
+                  }}
                   if (matched.length === 0) return false;
                   matched.sort((a, b) => b.score - a.score);
                   const el = matched[0].el;
-                  el.scrollIntoView({block: 'center', behavior: 'instant'});
+                  el.scrollIntoView({{block: 'center', behavior: 'instant'}});
                   el.click();
                   return matched[0].text;
-                }""")
+                }}""")
                 if clicked:
                     self.logger.info(
                         "facebook_uploader: clicked blue publish button via JS el.click() '%s'",
