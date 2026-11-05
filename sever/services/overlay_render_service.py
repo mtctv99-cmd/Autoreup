@@ -149,7 +149,7 @@ def _glyph_mask_from_roi(
                 and (cols[-1] - cols[0]) >= 0.08 * width
                 and 0.005 * area <= np.count_nonzero(binary) <= 0.30 * area
             ):
-                return cv2.dilate(binary, kernel, iterations=1)
+                return cv2.dilate(binary, kernel, iterations=2)
 
     if not bright_fallback:
         return None
@@ -196,7 +196,7 @@ def _glyph_mask_from_roi(
     cols = np.where(np.any(gray_bright > 0, axis=0))[0]
     if len(cols) < 2 or (cols[-1] - cols[0]) < 0.08 * width:
         return None
-    return cv2.dilate(gray_bright, kernel, iterations=3)
+    return cv2.dilate(gray_bright, kernel, iterations=2)
 
 
 @dataclass

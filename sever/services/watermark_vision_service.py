@@ -140,9 +140,11 @@ class WatermarkVisionService:
         if not sample_tasks:
             return []
 
+        sampled_seg_indices: set[int] = {seg_idx for seg_idx, _ in sample_tasks}
         if max_samples is not None and len(sample_tasks) > max_samples:
             step = (len(sample_tasks) - 1) / float(max_samples - 1) if max_samples > 1 else 1.0
             sample_tasks = [sample_tasks[int(round(i * step))] for i in range(max_samples)]
+            sampled_seg_indices = {seg_idx for seg_idx, _ in sample_tasks}
 
         ocr_available = self._get_ocr() is not None
         frames_extracted = 0
@@ -278,10 +280,14 @@ class WatermarkVisionService:
             if e_adj <= s_adj:
                 continue
             b_list = seg_boxes.get(idx, [])
-            # A segment with no detected text only earns a full-width strip when
-            # the geometry comes from base_box or from the documented fallback;
-            # otherwise it would inpaint clean dialogue pauses.
-            if not b_list and not has_base and not used_fallback:
+            was_sampled = idx in sampled_seg_indices
+            # When subtitles are detected in the video (all_sub is non-empty) or base_box exists,
+            # unsampled segments (e.g. 108 of 124 when max_samples=16) must receive the detected
+            # strip envelope so that hardcoded dialogue subtitles are not left exposed.
+            # Only skip when explicitly sampled with 0 text, or when the video carries no subtitles at all.
+            if was_sampled and not b_list and not has_base and not used_fallback:
+                continue
+            if not was_sampled and not all_sub and not has_base and not used_fallback:
                 continue
             x0, w = seg_envelopes[idx]
             region_dict: dict[str, Any] = {
