@@ -293,14 +293,14 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 dt = dt.replace(tzinfo=timezone.utc)
             min_future = datetime.now(tz=timezone.utc) + timedelta(minutes=25)
             if dt <= min_future:
-                self.logger.info(
-                    "facebook_uploader: scheduled_time %s is past or < 25m from now — publishing immediately via Share now",
+                self.logger.warning(
+                    "facebook_uploader: scheduled_time %s is past or < 25m from now — refusing immediate publish for scheduled upload",
                     scheduled_time,
                 )
-                return True
+                return False
         except Exception as exc:
-            self.logger.warning("facebook_uploader: invalid scheduled_time %s: %s — publishing immediately", scheduled_time, exc)
-            return True
+            self.logger.warning("facebook_uploader: invalid scheduled_time %s: %s", scheduled_time, exc)
+            return False
 
         try:
             # 1. Click Schedule option button on Share tab
@@ -364,15 +364,22 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 # 2. Set date input by interacting with the calendar popup grid
                 date_set = False
                 try:
+                    # Open calendar popup via Playwright locator click
+                    date_inp_loc = page.locator('input').filter(has_text="Tháng").or_(page.locator('xpath=//input[contains(@placeholder, "dd/mm") or contains(@value, "Tháng") or contains(@value, "tháng")]')).first
+                    if date_inp_loc.is_visible(timeout=2000):
+                        date_inp_loc.click()
+                        try:
+                            page.wait_for_selector('[role="grid"]', timeout=3000)
+                        except Exception:
+                            pass
+
                     date_res = page.evaluate("""(args) => {
                         const { target_day, target_month, target_year } = args;
-                        const inputs = Array.from(document.querySelectorAll('input'));
-                        const dateInp = inputs.find(i => (i.placeholder || '').includes('dd/mm') || (i.value || '').includes('Tháng') || (i.value || '').includes('tháng'));
-                        if (!dateInp) return { ok: false, error: 'date input not found' };
-
                         let grid = Array.from(document.querySelectorAll('[role="grid"]')).find(g => (g.innerText || '').includes('CN') && (g.innerText || '').includes('T2'));
                         if (!grid) {
-                            dateInp.click();
+                            const inputs = Array.from(document.querySelectorAll('input'));
+                            const dateInp = inputs.find(i => (i.placeholder || '').includes('dd/mm') || (i.value || '').includes('Tháng') || (i.value || '').includes('tháng'));
+                            if (dateInp) dateInp.click();
                             grid = Array.from(document.querySelectorAll('[role="grid"]')).find(g => (g.innerText || '').includes('CN') && (g.innerText || '').includes('T2'));
                         }
                         if (!grid) return { ok: false, error: 'calendar grid not opened' };
@@ -471,7 +478,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     const inp = inputs.find(i => (i.placeholder || '').includes('dd/mm') || (i.value || '').includes('Tháng') || (i.value || '').includes('tháng'));
                     return inp ? inp.value : '';
                 }""")
-                if not (str(dt.day) in current_date_val and str(dt.year) in current_date_val):
+                day_matched = bool(re.search(r'(?:^|[^\d])' + re.escape(str(dt.day)) + r'(?:[/\s]|\s*Tháng)', current_date_val))
+                year_matched = str(dt.year) in current_date_val
+                if not (day_matched and year_matched):
                     self.logger.error(
                         "facebook_uploader: schedule date verification failed! Current value='%s', expected day=%s year=%s",
                         current_date_val, dt.day, dt.year
@@ -583,7 +592,11 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 verified_sched = self._verify_scheduled_posts(page_target, caption)
                 if verified_sched:
                     return verified_sched
-                return f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={page_target}"
+                raise RuntimeError(
+                    "Facebook scheduled publish completion could not be verified: "
+                    "not found in Business Suite scheduled posts. "
+                    "Will retry on next upload queue cycle."
+                )
 
             # Public upload: re-verify by scraping the page wall (reels tab and main wall)
             verified_url = self._verify_published_on_wall(page_target, caption)
