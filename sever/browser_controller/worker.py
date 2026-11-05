@@ -491,13 +491,21 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             },
         )
         try:
-            process = self._manager.open_profile(
-                profile_id,
-                str(command.get("profile_path") or ""),
-                str(command.get("open_url") or "about:blank"),
-                int(command.get("devtools_port") or 0),
-                str(command.get("platform") or ""),
-            )
+            try:
+                process = self._manager.open_profile(
+                    profile_id,
+                    str(command.get("profile_path") or ""),
+                    str(command.get("open_url") or "about:blank"),
+                    int(command.get("devtools_port") or 0),
+                    str(command.get("platform") or ""),
+                )
+            except TypeError:
+                process = self._manager.open_profile(
+                    profile_id,
+                    str(command.get("profile_path") or ""),
+                    str(command.get("open_url") or "about:blank"),
+                    int(command.get("devtools_port") or 0),
+                )
         except Exception as exc:
             await self.redis.hset(
                 key,
