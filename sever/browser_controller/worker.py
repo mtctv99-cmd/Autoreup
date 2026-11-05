@@ -62,7 +62,14 @@ class BrowserProfileProcessManager:
         # override để dùng tmp_path.
         self._browser_profiles_root = lambda: Path("data/browser_profiles").resolve()
 
-    def open_profile(self, profile_id: str, profile_path: str, open_url: str, devtools_port: int):
+    def open_profile(
+        self,
+        profile_id: str,
+        profile_path: str,
+        open_url: str,
+        devtools_port: int,
+        platform: str = "",
+    ):
         existing = self._processes.get(profile_id)
         if existing is not None and existing.poll() is None:
             return existing
@@ -116,20 +123,26 @@ class BrowserProfileProcessManager:
                         "browser_controller: removed stale %s for %s",
                         ", ".join(removed), profile_id,
                     )
+        cmd = [
+            browser,
+            f"--user-data-dir={profile_path}",
+            "--profile-directory=Default",
+            "--no-profile-picker",
+            "--remote-allow-origins=*",
+            "--disable-dev-shm-usage",
+            COOKIE_BACKEND_ARG,
+            "--no-first-run",
+            "--new-window",
+            url,
+        ]
+        # Only attach remote debugging port when platform actually needs CDP (Facebook, TikTok).
+        # Google actively blocks sign-in ("This browser or app may not be secure" rrk=46)
+        # and revokes tokens when remote-debugging-port is attached during Google auth.
+        if str(platform).lower() != "youtube" and devtools_port:
+            cmd.insert(4, f"--remote-debugging-port={devtools_port}")
+
         process = subprocess.Popen(
-            [
-                browser,
-                f"--user-data-dir={profile_path}",
-                "--profile-directory=Default",
-                "--no-profile-picker",
-                f"--remote-debugging-port={devtools_port}",
-                "--remote-allow-origins=*",
-                "--disable-dev-shm-usage",
-                COOKIE_BACKEND_ARG,
-                "--no-first-run",
-                "--new-window",
-                url,
-            ],
+            cmd,
             start_new_session=True,
         )
         self._processes[profile_id] = process
@@ -483,6 +496,7 @@ class BrowserControllerWorker(WorkerRuntimeBase):
                 str(command.get("profile_path") or ""),
                 str(command.get("open_url") or "about:blank"),
                 int(command.get("devtools_port") or 0),
+                str(command.get("platform") or ""),
             )
         except Exception as exc:
             await self.redis.hset(
