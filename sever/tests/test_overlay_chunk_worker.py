@@ -140,6 +140,7 @@ async def test_overlay_chunk_applies_youtube_default_zoom_1_3_and_mute(tmp_path,
     assert inp.render_config["target_aspect_ratio"] == "16:9"
     assert inp.render_config["background_audio"]["enabled"] is False
     assert inp.render_config["background_audio"]["volume"] == "0"
+    assert inp.render_config["flip"] is True
 
 
 @pytest.mark.asyncio
@@ -175,6 +176,7 @@ async def test_overlay_chunk_applies_tiktok_3_4_ratio_and_audio(tmp_path, monkey
     assert inp.render_config["target_aspect_ratio"] == "3:4"
     assert inp.render_config["background_audio"]["enabled"] is True
     assert inp.render_config["background_audio"]["volume"] == "-20dB"
+    assert inp.render_config["flip"] is False
 
 
 def test_target_dimensions_3_4_framing():

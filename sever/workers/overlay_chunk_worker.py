@@ -258,12 +258,17 @@ class OverlayChunkWorker(StageWorkerBase):
                         if first_target.get("flip") is not None:
                             render_config["flip"] = bool(first_target["flip"])
                         else:
-                            render_config["flip"] = True
+                            # YouTube flips (chống bản quyền), các platform còn lại (TikTok, Facebook, v.v.) không lật
+                            is_yt = first_plat == "youtube" or ("youtube" in platforms and not has_short_form)
+                            render_config["flip"] = True if is_yt else False
             except Exception:
                 pass
 
-        # Always default to True for anti-copyright filters
-        render_config.setdefault("flip", True)
+        # Platform-specific anti-copyright filters:
+        # YouTube defaults to flip=True; TikTok/Facebook/others default to flip=False
+        if "flip" not in render_config:
+            job_plat = str(job_data.get("platform") or "").lower()
+            render_config["flip"] = True if job_plat == "youtube" else False
         render_config.setdefault("remove_sub", True)
         render_config.setdefault("remove_watermark", True)
         if "subtitle" not in render_config or not isinstance(render_config["subtitle"], dict):
