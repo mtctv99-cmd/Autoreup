@@ -115,6 +115,7 @@ class PublishService:
                 series_key=series_key,
                 episode_number=episode_number,
                 platform=platform,
+                title=title,
             )
 
         target_name = f"{job_id}_{artifact_kind}" if artifact_kind else job_id
@@ -202,6 +203,7 @@ class PublishService:
         series_key: str = "",
         episode_number: int | None = None,
         platform: str = "",
+        title: str = "",
     ) -> str | None:
         slot_times = _slot_times(upload_window)
         if not slot_times:

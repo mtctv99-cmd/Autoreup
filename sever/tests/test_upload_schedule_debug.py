@@ -90,7 +90,7 @@ def test_series_episode_strictly_increasing_slots(isolated_queue: Path) -> None:
     """Test series: tập sau bắt buộc phải có scheduled_time >= tập trước."""
     service = PublishService(upload_queue_base=str(isolated_queue))
     tz = ZoneInfo("Asia/Ho_Chi_Minh")
-    now = datetime(2026, 9, 14, 8, 0, tzinfo=tz)
+    now = datetime(2026, 9, 14, 11, 0, tzinfo=tz)
 
     schedule = {
         "mode": "weekly",
