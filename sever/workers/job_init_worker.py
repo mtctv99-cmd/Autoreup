@@ -173,6 +173,20 @@ class JobInitWorker(StageWorkerBase):
         while getattr(self, "_running", True):
             active_count = await self._count_active_pipeline_jobs()
             if active_count < max_active:
+                # Backpressure guard: if downstream overlay_chunk queue is saturated,
+                # hold back admitting new jobs to prevent queue/memory/disk explosion.
+                try:
+                    q_len = await self._blackboard.redis_client.llen("queue:overlay_chunk")
+                    max_q = int(os.getenv("SEVER_MAX_OVERLAY_QUEUE_DEPTH", "500"))
+                    if q_len >= max_q:
+                        logger.info(
+                            "job_init: overlay_chunk queue saturated (%d >= %d). Job %s waiting for queue to drain...",
+                            q_len, max_q, job_id,
+                        )
+                        await asyncio.sleep(10.0)
+                        continue
+                except Exception:
+                    pass
                 break
             logger.info(
                 "job_init: pipeline at capacity (%d/%d active jobs). Job %s waiting for available slot...",

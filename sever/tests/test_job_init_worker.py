@@ -275,3 +275,33 @@ async def test_playlist_job_does_not_claim_pipeline_slot(monkeypatch) -> None:
     )
     members = await redis.smembers(pipeline_active_jobs_key())
     assert b"p1" not in members
+
+
+@pytest.mark.asyncio
+async def test_job_init_backpressure_waits_when_overlay_queue_saturated(monkeypatch) -> None:
+    """When queue:overlay_chunk is saturated, job_init waits and does not claim immediately."""
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    monkeypatch.setenv("SEVER_MAX_OVERLAY_QUEUE_DEPTH", "10")
+
+    # Fill overlay_chunk queue to 10
+    for i in range(10):
+        await redis.rpush("queue:overlay_chunk", json.dumps({"chunk": i}))
+
+    # Set up sleep to pop from queue so loop exits on second check
+    orig_sleep = asyncio.sleep
+    call_count = 0
+    async def fake_sleep(dur):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            # Drain queue below threshold
+            await redis.delete("queue:overlay_chunk")
+        await orig_sleep(0.01)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+
+    await worker._wait_and_claim_pipeline_slot("job-backpressure")
+    assert call_count >= 1
+    members = await redis.smembers(pipeline_active_jobs_key())
+    assert b"job-backpressure" in members
