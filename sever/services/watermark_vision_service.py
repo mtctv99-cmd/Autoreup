@@ -64,8 +64,17 @@ class WatermarkVisionService:
     def _get_ocr(self) -> Callable[[str], Any] | None:
         if self._ocr is None:
             try:
+                import os
+                os.environ.setdefault("OMP_NUM_THREADS", "2")
+                os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+                os.environ.setdefault("MKL_NUM_THREADS", "2")
+                os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "2")
+                os.environ.setdefault("NUMEXPR_NUM_THREADS", "2")
                 from rapidocr_onnxruntime import RapidOCR
-                self._ocr = RapidOCR()
+                try:
+                    self._ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+                except TypeError:
+                    self._ocr = RapidOCR()
             except Exception as exc:  # noqa: BLE001
                 logger.warning("watermark vision: RapidOCR unavailable: %s", exc)
                 return None
