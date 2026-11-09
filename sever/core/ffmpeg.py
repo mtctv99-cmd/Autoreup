@@ -64,24 +64,46 @@ class FFmpegRunner:
             return None
 
     async def _acquire_nvenc_slot(
-        self, ttl: int = 7200, max_wait: float = 30.0, gpu_index: int | None = None
+        self, ttl: int = 1800, max_wait: float = 30.0, gpu_index: int | None = None
     ) -> tuple[int | None, str | None]:
         redis = await self._get_redis()
         if redis is None:
             return None, None
 
         max_slots = get_max_nvenc_sessions()
-        token = uuid.uuid4().hex
+        my_pid = os.getpid()
+        token = f"{my_pid}:{uuid.uuid4().hex}"
         start_time = time.time()
         gpu_prefix = f"gpu{gpu_index}:" if gpu_index is not None else ""
+        safe_ttl = min(1800, max(60, ttl))
 
         while time.time() - start_time < max_wait:
             for slot_id in range(1, max_slots + 1):
                 key = f"ffmpeg_nvenc:slot:{gpu_prefix}{slot_id}"
                 try:
-                    acquired = await redis.set(key, token, nx=True, ex=ttl)
+                    acquired = await redis.set(key, token, nx=True, ex=safe_ttl)
                     if acquired:
                         return slot_id, token
+                    # Reclaim if holder process is dead
+                    val = await redis.get(key)
+                    if val:
+                        val_str = val.decode("utf-8", errors="ignore")
+                        if ":" in val_str:
+                            holder_pid_str = val_str.split(":", 1)[0]
+                            try:
+                                holder_pid = int(holder_pid_str)
+                                try:
+                                    os.kill(holder_pid, 0)
+                                except OSError:
+                                    reclaimed = await redis.set(key, token, xx=True, ex=safe_ttl)
+                                    if reclaimed:
+                                        logger.info(
+                                            "ffmpeg: reclaimed orphaned NVENC slot %s (holder PID %d exited)",
+                                            key, holder_pid,
+                                        )
+                                        return slot_id, token
+                            except ValueError:
+                                pass
                 except Exception as exc:
                     logger.warning("Redis NVENC lock acquire error: %s", exc)
                     return None, None
@@ -220,9 +242,9 @@ class FFmpegRunner:
                     target_gpu = int(cmd[cmd.index("-gpu") + 1])
                 except (ValueError, IndexError):
                     pass
-            ttl = int(timeout or _FFMPEG_MAX_TIMEOUT)
-            # Fail-fast with short wait (15s) so worker yields and retries rather than blocking 600s
-            slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=15.0, gpu_index=target_gpu)
+            ttl = min(1800, int(timeout or _FFMPEG_MAX_TIMEOUT))
+            # Wait up to 45s for slot so worker yields to GPU queue rather than instantly dropping to CPU
+            slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=45.0, gpu_index=target_gpu)
             if slot_id is None and token is None:
                 # If the command pins a GPU explicitly, don't silently move it.
                 # Otherwise reserve and try each healthy GPU before considering CPU.
@@ -498,6 +520,13 @@ class FFmpegRunner:
                     skip_next = True
                     continue
             new_cmd.append(token)
+        # Cap CPU threads to 4 so software encode does not pin all host cores
+        if "-threads" not in new_cmd:
+            new_cmd.extend(["-threads", "4"])
+        else:
+            t_idx = new_cmd.index("-threads")
+            if t_idx + 1 < len(new_cmd):
+                new_cmd[t_idx + 1] = "4"
         return new_cmd
 
     async def get_duration(self, path: str) -> float:
