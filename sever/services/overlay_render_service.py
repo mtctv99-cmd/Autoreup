@@ -105,7 +105,15 @@ def _glyph_mask_from_roi(
         for poly in polygons:
             try:
                 pts = np.asarray(poly, dtype=np.int32) - np.array([offset_x, offset_y], dtype=np.int32)
-                cv2.fillPoly(limit, [pts], 255)
+                if bright_fallback:
+                    # For dynamic subtitles across multi-second segments, text length
+                    # varies frame-by-frame. A 1-frame polygon sets the vertical text band
+                    # but covers the full horizontal line so words in other frames are not clipped.
+                    py0 = max(0, int(pts[:, 1].min()) - 4)
+                    py1 = min(height, int(pts[:, 1].max()) + 4)
+                    limit[py0:py1, :] = 255
+                else:
+                    cv2.fillPoly(limit, [pts], 255)
             except Exception:
                 continue
         limit_area = np.count_nonzero(limit)
@@ -115,7 +123,7 @@ def _glyph_mask_from_roi(
         # Threshold missed (coloured or very thin text): keep the old guarantee
         # by filling the detection box, which erases the line at the cost of a
         # smear, rather than shipping the text.
-        if np.count_nonzero(mask) < 0.02 * limit_area:
+        if np.count_nonzero(mask) < 0.02 * limit_area and not bright_fallback:
             return cv2.dilate(limit, kernel, iterations=1)
         return mask
 

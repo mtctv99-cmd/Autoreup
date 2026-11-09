@@ -733,12 +733,19 @@ class FFmpegRunner:
         pre_flags, filter_v, encoder = self._hw_encode_options(
             f"setpts=(PTS-STARTPTS)*{1/speed}"
         )
+        has_second_audio = await self.has_stream(input_path, "a:1")
+        a_filter_str = ",".join(a_filter)
         cmd = [self.ffmpeg_path, "-y"]
         if start_time > 0:
             cmd.extend(["-ss", f"{start_time:.3f}"])
         cmd.extend([*pre_flags, "-i", input_path])
-        cmd.extend(["-filter:v", filter_v])
-        cmd.extend(["-filter:a", ",".join(a_filter)])
+        if has_second_audio:
+            filter_complex = f"[0:v]{filter_v}[vout];[0:a:0]{a_filter_str}[a0];[0:a:1]{a_filter_str}[a1]"
+            cmd.extend(["-filter_complex", filter_complex])
+            cmd.extend(["-map", "[vout]", "-map", "[a0]", "-map", "[a1]"])
+        else:
+            cmd.extend(["-filter:v", filter_v])
+            cmd.extend(["-filter:a", a_filter_str])
         # Render to a side file and rename on success: a killed encode would
         # otherwise leave a moov-less mp4 at output_path that later retries
         # reuse, so audio_chunk/STT fail forever on a duration-0 file.

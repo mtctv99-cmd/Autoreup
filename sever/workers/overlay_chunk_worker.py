@@ -233,7 +233,8 @@ class OverlayChunkWorker(StageWorkerBase):
                         first_plat = str(first_target.get("platform") or "").lower()
 
                         target_zoom = first_target.get("zoom")
-                        if first_plat in ("tiktok", "facebook") or (("tiktok" in platforms or "facebook" in platforms) and "youtube" not in platforms):
+                        has_short_form = "tiktok" in platforms or "facebook" in platforms
+                        if first_plat in ("tiktok", "facebook") or has_short_form:
                             render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
                             render_config["target_aspect_ratio"] = "3:4"
                             render_config["background_audio"] = {"enabled": True, "volume": "-20dB"}

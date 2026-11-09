@@ -46,7 +46,8 @@ async def test_watermark_vision_detect_segment_subtitles_includes_telea_polygons
 
 
 @pytest.mark.asyncio
-async def test_overlay_render_inpaint_video_with_telea(tmp_path: Path):
+async def test_overlay_render_inpaint_video_with_telea(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("SEVER_ALLOW_FFMPEG_CPU_FALLBACK", "1")
     # Create a small test video with burned-in white text
     video_path = str(tmp_path / "test_src.mp4")
     out_path = str(tmp_path / "test_out.mp4")
@@ -88,7 +89,8 @@ async def test_overlay_render_inpaint_video_with_telea(tmp_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_overlay_render_text_glyph_masking_leaves_clean_frames_untouched(tmp_path: Path):
+async def test_overlay_render_text_glyph_masking_leaves_clean_frames_untouched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("SEVER_ALLOW_FFMPEG_CPU_FALLBACK", "1")
     video_path = str(tmp_path / "test_glyph_src.mp4")
     out_path = str(tmp_path / "test_glyph_out.mp4")
 

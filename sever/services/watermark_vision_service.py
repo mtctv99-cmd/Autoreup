@@ -158,10 +158,12 @@ class WatermarkVisionService:
                     self._detect_text_boxes, str(paths[0]), width=width, height=height
                 )
                 # Only keep boxes in subtitle region (bottom 45% of frame)
+                # Must be dialogue subtitles (horizontally centered, not corner watermarks/tags)
                 sub_boxes = [
                     b for b in boxes
                     if (b["y"] + b["h"] / 2.0) >= height * self._subtitle_min_y_ratio
                     and b["w"] >= width * self._min_width_ratio
+                    and (abs((b["x"] + b["w"] / 2.0) - width / 2.0) <= width * 0.28 or b["w"] >= width * 0.35)
                 ]
                 seg_boxes[seg_idx].extend(sub_boxes)
             finally:
@@ -174,24 +176,21 @@ class WatermarkVisionService:
             obs_bottom = max(b["y"] + b["h"] for b in all_sub)
             obs_h = max(b["h"] for b in all_sub)
             widths = sorted(b["w"] for b in all_sub)
-            # The widest sampled line keeps long subtitles from being clipped;
-            # the renderer only inpaints glyph pixels inside this ROI, so a
-            # generous width no longer erases the whole strip.
             obs_w = widths[-1]
             max_strip_h = int(height * 0.25)
+            obs_left = min(b["x"] for b in all_sub)
+            obs_right = max(b["x"] + b["w"] for b in all_sub)
             if has_base:
                 strip_y = max(0, min(strip_y, obs_y - padding_y))
                 strip_h = max(strip_h, obs_bottom - strip_y + padding_y)
-                obs_left = min(b["x"] for b in all_sub)
-                obs_right = max(b["x"] + b["w"] for b in all_sub)
                 strip_x = max(0, min(strip_x, obs_left - padding_x))
                 default_w = max(default_w, obs_right + padding_x - strip_x)
                 default_w = min(default_w, width - strip_x)
             else:
                 strip_y = max(0, obs_y - padding_y)
-                strip_h = max(4, obs_h + padding_y * 2)
-                default_w = obs_w
-                strip_x = 0
+                strip_h = max(4, obs_bottom - strip_y + padding_y)
+                strip_x = max(0, obs_left - padding_x)
+                default_w = min(width - strip_x, max(4, obs_right + padding_x - strip_x))
             strip_y -= strip_y % 2
             strip_h = min(height - strip_y, min(max_strip_h, strip_h))
             strip_h = max(4, strip_h - (strip_h % 2))
@@ -210,8 +209,9 @@ class WatermarkVisionService:
                 strip_h -= strip_h % 2
                 strip_y = max(0, height - strip_h - int(height * 0.03))
                 strip_y -= strip_y % 2
-                default_w = int(width * 0.86)
-                default_w -= default_w % 2
+                default_w = int(round(width * 0.86))
+                if default_w % 2 != 0:
+                    default_w += 1
                 strip_x = (width - default_w) // 2
                 strip_x -= strip_x % 2
 

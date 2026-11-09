@@ -51,3 +51,31 @@ def test_copy_or_remux_video_for_platform_multi_audio(tmp_path: Path) -> None:
     _copy_or_remux_video_for_platform(src, tiktok_dst, platform="tiktok")
     assert tiktok_dst.exists()
     assert _count_audio_streams(tiktok_dst) == 1
+
+
+@pytest.mark.asyncio
+async def test_apply_speed_preserves_dual_audio_streams(tmp_path: Path) -> None:
+    from sever.core.ffmpeg import FFmpegRunner
+    src = tmp_path / "multi_speed.mp4"
+    cmd = [
+        "ffmpeg", "-y",
+        "-f", "lavfi", "-i", "color=c=black:s=320x240:d=1",
+        "-f", "lavfi", "-i", "sine=f=440:d=1",
+        "-f", "lavfi", "-i", "sine=f=880:d=1",
+        "-map", "0:v", "-map", "1:a", "-map", "2:a",
+        "-c:v", "libx264", "-c:a", "aac",
+        str(src),
+    ]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True)
+    except (subprocess.SubprocessError, FileNotFoundError):
+        pytest.skip("ffmpeg not available in test environment")
+
+    assert _count_audio_streams(src) == 2
+
+    runner = FFmpegRunner()
+    sped = tmp_path / "sped.mp4"
+    ok = await runner.apply_speed(str(src), 1.05, str(sped))
+    assert ok is True
+    assert sped.exists()
+    assert _count_audio_streams(sped) == 2

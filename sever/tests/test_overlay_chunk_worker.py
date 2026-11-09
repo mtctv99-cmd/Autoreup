@@ -296,8 +296,9 @@ async def test_prepare_dynamic_subtitle_regions_disabled_when_remove_sub_false(t
 
 
 @pytest.mark.asyncio
-async def test_inpaint_telea_uses_tempfile_for_stderr_to_prevent_deadlock(tmp_path: Path):
+async def test_inpaint_telea_uses_tempfile_for_stderr_to_prevent_deadlock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Verify that _inpaint_video_with_telea sets -loglevel error and avoids PIPE on stderr."""
+    monkeypatch.setenv("SEVER_ALLOW_FFMPEG_CPU_FALLBACK", "1")
     from unittest.mock import MagicMock, patch
     from sever.services.overlay_render_service import OverlayRenderService
     from sever.core.ffmpeg import FFmpegRunner
