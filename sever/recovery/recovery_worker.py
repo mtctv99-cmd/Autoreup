@@ -465,7 +465,13 @@ class RecoveryWorker(WorkerRuntimeBase):
                         if name not in {"queue_state", "runtime_state"}
                     ]
                     if queue_state != "queued" and "pending" in stage_states:
-                        chunk_candidates_keys.append(ck)
+                        is_in_queue = False
+                        for st in ("overlay_chunk", "translate", "stt"):
+                            if await self._cached_queue_contains(st, ck):
+                                is_in_queue = True
+                                break
+                        if not is_in_queue:
+                            chunk_candidates_keys.append(ck)
             else:
                 chunk_candidates_keys.extend(active_batch)
 

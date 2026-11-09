@@ -1785,6 +1785,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 try:
                     try:
                         def _process_frames() -> int:
+                            cv2.setNumThreads(1)
                             idx = 0
                             while cap.isOpened():
                                 ret, frame = cap.read()
