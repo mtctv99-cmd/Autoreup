@@ -352,6 +352,21 @@ class TTSWorker(StageWorkerBase):
         return False
 
     async def execute_stage(self, stage_input: TTSInput) -> TTSOutput:
+        # Backpressure: if downstream overlay_chunk queue is saturated, wait before producing more TTS
+        try:
+            max_q = int(os.getenv("SEVER_MAX_OVERLAY_QUEUE_DEPTH", "500"))
+            while getattr(self, "_running", True):
+                q_len = await self._blackboard.redis_client.llen("queue:overlay_chunk")
+                if q_len < max_q:
+                    break
+                logger.info(
+                    "tts_worker: overlay_chunk queue saturated (%d >= %d) — waiting before generating audio for %s",
+                    q_len, max_q, stage_input.job_id,
+                )
+                await asyncio.sleep(10.0)
+        except Exception:
+            pass
+
         if not stage_input.text.strip() or self._is_effect_text(stage_input.text):
             logger.info("tts_worker: empty/effect text for segment %d:%d, generating silence",
                         stage_input.chunk_index, stage_input.segment_index)

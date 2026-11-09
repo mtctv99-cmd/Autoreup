@@ -15,7 +15,9 @@ Logic kế thừa từ workers/downloader/main.py:
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -146,6 +148,21 @@ class DownloadWorker(StageWorkerBase):
 
     async def execute_stage(self, stage_input: DownloadInput) -> DownloadOutput:
         """Download and validate video through the narrow download adapter."""
+        # Backpressure: hold off downloading large videos if overlay queue is saturated
+        try:
+            max_q = int(os.getenv("SEVER_MAX_OVERLAY_QUEUE_DEPTH", "500"))
+            while getattr(self, "_running", True):
+                q_len = await self._blackboard.redis_client.llen("queue:overlay_chunk")
+                if q_len < max_q:
+                    break
+                logger.info(
+                    "download_worker: overlay_chunk queue saturated (%d >= %d) — waiting before downloading job %s",
+                    q_len, max_q, stage_input.job_id,
+                )
+                await asyncio.sleep(15.0)
+        except Exception:
+            pass
+
         result = await self._downloader.download_and_validate(
             job_id=stage_input.job_id,
             video_url=stage_input.video_url,
